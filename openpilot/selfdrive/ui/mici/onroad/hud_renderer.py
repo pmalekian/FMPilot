@@ -100,7 +100,7 @@ class HudRenderer(Widget):
     self._wheel_critical_filter = FirstOrderFilter(0, 0.1, 1 / gui_app.target_fps)
     self._wheel_angle_filter = FirstOrderFilter(0, 0.1, 1 / gui_app.target_fps)
 
-    self._fm_readout_started_frame = -1
+    self._fm_readout_started_time = -1.0
     self._fm_readout = None
     self._fm_readout_time = 0.0
     self._fm_lead_readout = LeadReadoutState()
@@ -154,7 +154,7 @@ class HudRenderer(Widget):
 
   def _has_fm_readout_data(self, *services: str) -> bool:
     sm = ui_state.sm
-    return all(sm.alive[s] and sm.valid[s] and sm.recv_frame[s] >= ui_state.started_frame for s in services)
+    return all(sm.alive[s] and sm.valid[s] and ui_state.received_since_started(s) for s in services)
 
   def _draw_fm_top_readout(self, rect: rl.Rectangle) -> None:
     """FM Pilot: sent / limit now / Max Torque / EPAS check, one line at the top center (fm_torque_readout.py)."""
@@ -162,8 +162,8 @@ class HudRenderer(Widget):
     mode = ui_state.fm_top_readout
     if mode == READOUT_OFF or not self._has_fm_readout_data('selfdriveState'):
       return
-    if ui_state.started_frame != self._fm_readout_started_frame:
-      self._fm_readout_started_frame = ui_state.started_frame
+    if ui_state.started_time != self._fm_readout_started_time:
+      self._fm_readout_started_time = ui_state.started_time
       self._fm_readout = None
       self._fm_lead_readout = LeadReadoutState()
 
