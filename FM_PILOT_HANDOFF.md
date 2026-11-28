@@ -72,6 +72,16 @@ connects to the system D-Bus once at start and, if that fails, never tries again
 on older builds: reboot. The device's "Update available" alert always says "sunnypilot <version>": that word is
 hardcoded upstream (`mici/layouts/offroad_alerts.py`); the update is the installed branch's newer commit.
 
+**First drive attempt (Nov 28 evening): onroad UI crash, fixed in `38bf74b`.** Going onroad left the screen on the
+comma splash, with no camera and no engagement. rlog `000000f6--871a86fce8--0` at 6.3 s:
+`AttributeError: 'UIState' object has no attribute 'started_frame'` in FM's top readout
+(`mici/onroad/hud_renderer.py`). openpilot #39385 (in the sync) made it `_started_frame`, and AP's
+`lane_centering_indicator.py` read it too. With ui dead, selfdrived raised `processNotRunning`, so engagement was
+blocked. Everything else ran: cameras, both models, card fingerprinted RIVIAN_R1, radard. Both callers now use
+`received_since_started()` and `started_time`. The new `selfdrive/ui/tests/test_ui_state_attrs.py` fails on any
+`ui_state.<name>` that UIState doesn't define, and it would have caught this one. Not verified: onroad rendering on
+the device. The headless suites don't draw the onroad view, so the first onroad start after any sync is the real test.
+
 ## Setup
 
 - **Truck:** 2022 Rivian R1S Launch Edition (Gen 1), comma 4, torque harness.
