@@ -6,7 +6,9 @@ The Accel Boost picker only lifts the model's (e2e) target. What changes with th
 - AP's / sunnypilot's Following Time Offset (SPFollowingTimeOffset, % on that follow time),
 - the reduced stop distance and Link Stop Distance to Personality (SPStopDistance, SPStopDistancePersonality),
 - the steady-state following distance behind a lead in every personality, for every mode (full planner simulation, as
-  openpilot's test_following_distance.py, with the mode set).
+  openpilot's test_following_distance.py, with the mode set),
+- and all of the above the same with either MPC (FM_LongMpcMode: Default MPC or OP MPC, openpilot #39445): the steady
+  gap for each personality at -20 / 0 / +20 % offset, with and without the reduced stop distance, is identical.
 """
 import itertools
 
@@ -17,9 +19,11 @@ from opendbc.car.honda.values import CAR
 from openpilot.cereal import log
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
-from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import STOP_DISTANCE, get_jerk_factor, get_T_FOLLOW
+from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import (STOP_DISTANCE, MPC_MODE_DEFAULT, MPC_MODE_OP,
+                                                                           get_jerk_factor, get_T_FOLLOW)
 from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
 from openpilot.selfdrive.controls.tests.test_following_distance import desired_follow_distance, run_following_distance_simulation
+from openpilot.selfdrive.test.longitudinal_maneuvers.maneuver import Maneuver
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_accel_boost_mode import MODES, PARAM_MODE
 
 P = log.LongitudinalPersonality
@@ -51,7 +55,7 @@ class TestPersonalitySettingsWithEveryMode(OpenpilotTestCase):
       assert planner.mpc.personality_linked
       lead = log.RadarState.new_message(leadOne={'present': True, 'dRel': 40.0, 'vLead': 20.0, 'aLeadK': 0.0, 'aLeadTau': 0.3})
       for personality in (P.aggressive, P.standard, P.relaxed):
-        planner.mpc.update(lead, personality=personality)
+        planner.mpc.update(None, lead, personality=personality)
         assert planner.mpc.params[0, 4] == pytest.approx(get_T_FOLLOW(personality) * 1.1)  # +10 % follow time
 
   def test_linked_stop_distance_by_personality(self):
@@ -66,7 +70,7 @@ class TestPersonalitySettingsWithEveryMode(OpenpilotTestCase):
         mpc = _planner().mpc
         mpc.v_cruise_for_stop_gate = 10.0  # slow cruise: the reduced stop distance applies
         lead = log.RadarState.new_message(leadOne={'present': True, 'dRel': 20.0, 'vLead': 0.0, 'aLeadK': 0.0, 'aLeadTau': 0.3})
-        mpc.update(lead, personality=personality)
+        mpc.update(None, lead, personality=personality)
         gaps[personality] = float(mpc.params[0, 2])  # the obstacle the MPC sees for the stopped lead
         assert mpc.params[0, 4] == pytest.approx(get_T_FOLLOW(personality))  # follow time for this personality
       # aggressive gets all of the 1.5 m reduction, standard half, relaxed none: the obstacle moves out by that much
@@ -86,3 +90,58 @@ def test_following_distance_with_every_mode(mode, personality, speed):
 def _prefix():
   from openpilot.common.prefix import OpenpilotPrefix
   return OpenpilotPrefix(shared_download_cache=True)
+
+
+# --- FM Pilot MPC picker: the gap settings act the same with Default MPC and OP MPC ---
+
+def test_stop_distance_and_offset_set_the_same_mpc_inputs_in_both_modes():
+  """Same follow time and the same stopped-lead obstacle in both modes, for every personality, linked or not."""
+  with _prefix():
+    params = Params()
+    params.put("SPFollowingTimeOffset", -20, block=True)
+    params.put("SPStopDistance", 45, block=True)
+    for linked in (False, True):
+      params.put_bool("SPStopDistancePersonality", linked, block=True)
+      for personality in (P.aggressive, P.standard, P.relaxed):
+        seen = []
+        for mode in (MPC_MODE_DEFAULT, MPC_MODE_OP):
+          mpc = _planner().mpc
+          mpc.set_mode(mode)
+          mpc.v_cruise_for_stop_gate = 10.0
+          lead = log.RadarState.new_message(leadOne={'present': True, 'dRel': 20.0, 'vLead': 0.0, 'aLeadK': 0.0,
+                                                     'aLeadTau': 0.3, 'modelProb': 0.9})
+          model = log.ModelDataV2.new_message()
+          for model_lead in model.init('leadsV3', 3):
+            model_lead.a = [0.0] * 6
+          mpc.update(model if mode == MPC_MODE_OP else None, lead, personality=personality)
+          seen.append((float(mpc.params[0, 2]), float(mpc.params[0, 4])))
+        assert seen[0] == pytest.approx(seen[1]), (linked, personality)
+
+
+STEADY_CASES = list(itertools.product((P.aggressive, P.standard, P.relaxed), (-20, 0, 20), (60, 45), (0.0, 10.0)))
+
+
+def _steady_gap(mode, personality, offset, stop, v_lead):
+  # cruise at 13.5 m/s (under 50 kph) so the reduced stop distance is in force; the lead is never faster than that
+  man = Maneuver('', duration=100., initial_speed=v_lead, lead_relevancy=True, initial_distance_lead=100.,
+                 speed_lead_values=[v_lead], breakpoints=[0.], cruise_values=[13.5], personality=personality,
+                 settings={"FM_LongMpcMode": mode, "SPFollowingTimeOffset": offset, "SPStopDistance": stop,
+                           "SPStopDistancePersonality": True})
+  valid, output = man.evaluate()
+  assert valid
+  return float(output[-1, 2] - output[-1, 1])
+
+
+@pytest.mark.parametrize("personality,offset,stop,v_lead", STEADY_CASES)
+def test_steady_gap_identical_in_both_mpc_modes(personality, offset, stop, v_lead):
+  gaps = []
+  for mode in (MPC_MODE_DEFAULT, MPC_MODE_OP):
+    with _prefix():
+      gaps.append(_steady_gap(mode, personality, offset, stop, v_lead))
+  assert gaps[0] == pytest.approx(gaps[1], abs=0.05), gaps
+  # and it is the gap the settings ask for (openpilot's tolerance), stop distance linked to personality
+  reduced = stop / 10.
+  effective = {P.aggressive: reduced, P.standard: (reduced + STOP_DISTANCE) / 2, P.relaxed: STOP_DISTANCE}[personality]
+  expected = desired_follow_distance(v_lead, v_lead, get_T_FOLLOW(personality) * (1 + offset / 100)) - (STOP_DISTANCE - effective)
+  margin = 0.5 if v_lead > 0.0 else 1.15
+  assert gaps[0] == pytest.approx(expected, abs=0.2 * expected + margin)

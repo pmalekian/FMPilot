@@ -16,6 +16,7 @@ from openpilot.common.swaglog import cloudlog
 
 from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerSP
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_accel_boost_mode import FmAccelBoostMode
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_long_mpc_mode import FmLongMpcMode, lead_bridge
 
 J_CRUISE_VALS = [1.6, 1.2, 0.8, 0.6]
 J_CRUISE_BP = [0., 10.0, 25., 40.]
@@ -42,6 +43,8 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     # FM Pilot: the Accel Boost picker (FM_AccelBoostMode, fm_accel_boost_mode.py) owns sunnypilot's
     # Acceleration Boost, EVP Set Speed, AP's Acceleration Control and OP Personality, and runs at most one of them
     self.accel_boost = FmAccelBoostMode(CP)
+    # FM Pilot MPC picker (FM_LongMpcMode): Default MPC or OP MPC (openpilot #39445), read while driving
+    self.mpc_mode = FmLongMpcMode()
 
     self.v_desired_filter = FirstOrderFilter(init_v, 2.0, self.dt)
     self.a_cruise = init_a
@@ -89,9 +92,12 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     self.mpc.set_weights(prev_accel_constraint, personality=personality)
     if self.CP.openpilotLongitudinalControl:
       self.mpc.set_cur_state(self.v_desired_filter.x, self.output_a_target)
+      # FM Pilot MPC picker: OP MPC also gets the model's lead prediction (openpilot #39445), Default MPC radar only
+      self.mpc.set_mode(self.mpc_mode.update())
+      self.mpc.update(sm['modelV2'], sm['radarState'], personality=personality, lead_bridge=lead_bridge(sm))
     else:
       self.mpc.set_cur_state(v_ego, sm['carState'].aEgo)
-    self.mpc.update(sm['radarState'], personality=personality)
+      self.mpc.update(None, sm['radarState'], personality=personality)
 
     self.v_desired_trajectory = np.interp(CONTROL_N_T_IDX, T_IDXS_MPC, self.mpc.v_solution)
     self.a_desired_trajectory = np.interp(CONTROL_N_T_IDX, T_IDXS_MPC, self.mpc.a_solution)
@@ -161,4 +167,5 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     fm_plan_send = messaging.new_message('fmPlan')
     fm_plan_send.valid = plan_send.valid
     fm_plan_send.fmPlan.accelBoostMode = int(self.accel_boost.mode)
+    fm_plan_send.fmPlan.longMpcMode = int(self.mpc.mode)
     pm.send('fmPlan', fm_plan_send)

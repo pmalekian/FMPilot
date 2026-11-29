@@ -391,6 +391,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_RadarLeadConfidence", {PERSISTENT | BACKUP, INT, "50"}},  // Radar-matched Lead Confidence
     {"FM_CameraLeadConfidence", {PERSISTENT | BACKUP, INT, "50"}},  // Camera-only Lead Confidence
     {"FM_SmoothLeadHandoffs", {PERSISTENT | BACKUP, BOOL, "0"}},  // Smooth Lead Handoffs
+    {"FM_LongMpcMode", {PERSISTENT | BACKUP, INT, "0"}},  // MPC: 0 Default MPC, 1 OP MPC (openpilot #39445)
 
     // Rivian
     {"RivianResumeEnabled", {PERSISTENT | BACKUP, BOOL, "0"}},

@@ -1491,6 +1491,29 @@
               ]
             },
             {
+              "key": "FM_LongMpcMode",
+              "widget": "multiple_button",
+              "title": "MPC",
+              "description": "How the lead planner predicts the car ahead (FM Pilot). Default MPC: from the radar's speed and acceleration now, as before. OP MPC: openpilot's retune, which follows the model's prediction of how the car ahead will speed up or slow over the next few seconds (used only while the camera is over 50% sure of it), and falls back to the radar's more cautious estimate when that one calls for hard braking. Following Distance Offset, Minimum Stop Distance and Link to Personality work the same in both. Can be changed while driving; takes effect within about a second.",
+              "options": [
+                {
+                  "value": 0,
+                  "label": "Default MPC"
+                },
+                {
+                  "value": 1,
+                  "label": "OP MPC"
+                }
+              ],
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "has_longitudinal_control",
+                  "equals": true
+                }
+              ]
+            },
+            {
               "key": "SPStopDistance",
               "widget": "option",
               "title": "Minimum Stop Distance",

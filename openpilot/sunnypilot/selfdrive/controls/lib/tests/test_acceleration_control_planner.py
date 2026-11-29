@@ -49,7 +49,12 @@ class DeterministicMPC:
   def set_cur_state(self, v, a):
     pass
 
-  def update(self, radar, personality):
+  mode = 0  # FM Pilot MPC picker: Default MPC
+
+  def set_mode(self, mode):
+    pass
+
+  def update(self, model, radar, personality, lead_bridge=(False, False)):
     pass
 
 
@@ -91,6 +96,7 @@ def _planner(monkeypatch, raw, cruise, lead, enabled=True, mode=None):
   planner.mpc = DeterministicMPC(lead)
   mode = (MODE_AP_ACCEL_CONTROL if enabled else MODE_OFF) if mode is None else mode
   planner.accel_boost = FmAccelBoostMode(planner.CP, ModeParams(mode))
+  planner.mpc_mode = SimpleNamespace(update=lambda: 0)  # FM Pilot MPC picker: Default MPC
   # curve control's lateral throttle interlock, inactive
   planner.scc = SimpleNamespace(governor=SimpleNamespace(throttle_scale=lambda: 1.0))
   planner.dt = DT_MDL

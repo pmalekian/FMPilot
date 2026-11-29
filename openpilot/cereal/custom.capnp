@@ -662,6 +662,12 @@ struct FmModel @0xc86a3d38d13eb3ef {
 # every mode publishes, so the boost bar reads one field.
 struct FmPlan @0xa30662f84033036c {
   accelBoostMode @0 :AccelBoostMode;
+  longMpcMode @1 :LongMpcMode;   # MPC picker (FM_LongMpcMode) in use this frame
+
+  enum LongMpcMode {
+    defaultMpc @0;        # radar-only lead extrapolation, 10 QP iterations (FM's MPC before the picker)
+    opMpc @1;             # openpilot #39445: the model's predicted lead trajectory, 20 QP iterations
+  }
 
   enum AccelBoostMode {
     off @0;
