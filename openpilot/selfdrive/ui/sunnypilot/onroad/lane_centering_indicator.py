@@ -329,9 +329,9 @@ class LaneCenteringIndicator:
     upper = rl.Vector2(back_x, cy - r * 0.85)
     lower = rl.Vector2(back_x, cy + r * 0.85)
     if pointing_right:
-      rl.draw_triangle(tip, upper, lower, color)
+      rl.draw_triangle_fan([tip, upper, lower], 3, color)
     else:
-      rl.draw_triangle(tip, lower, upper, color)
+      rl.draw_triangle_fan([tip, lower, upper], 3, color)
 
   def _draw_text(self, font: rl.Font, text: str, pos: rl.Vector2, size: float, spacing: float, color: rl.Color) -> None:
     """draw_text_ex with a dark copy behind it. With nothing drawn behind the widget every string

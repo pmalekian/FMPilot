@@ -210,9 +210,9 @@ class HudRenderer(Widget):
       half = arrow_w / 2
       ax = x + half
       if r.direction < 0:  # left
-        rl.draw_triangle(rl.Vector2(ax - half, cy), rl.Vector2(ax + half, cy + half), rl.Vector2(ax + half, cy - half), color)
+        rl.draw_triangle_fan([rl.Vector2(ax - half, cy), rl.Vector2(ax + half, cy + half), rl.Vector2(ax + half, cy - half)], 3, color)
       else:
-        rl.draw_triangle(rl.Vector2(ax + half, cy), rl.Vector2(ax - half, cy - half), rl.Vector2(ax - half, cy + half), color)
+        rl.draw_triangle_fan([rl.Vector2(ax + half, cy), rl.Vector2(ax - half, cy - half), rl.Vector2(ax - half, cy + half)], 3, color)
 
     rl.draw_text_ex(self._font_semi_bold, text, rl.Vector2(x + arrow_w + gap, y), font_size, 0, color)
 
