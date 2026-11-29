@@ -392,6 +392,9 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_CameraLeadConfidence", {PERSISTENT | BACKUP, INT, "50"}},  // Camera-only Lead Confidence
     {"FM_SmoothLeadHandoffs", {PERSISTENT | BACKUP, BOOL, "0"}},  // Smooth Lead Handoffs
     {"FM_LongMpcMode", {PERSISTENT | BACKUP, INT, "0"}},  // MPC: 0 Default MPC, 1 OP MPC (openpilot #39445)
+    {"FM_OpMpcStopDistance", {PERSISTENT | BACKUP, INT, "60"}},  // OP MPC Minimum Stop Distance, 55-60 (5.5-6.0 m)
+    {"FM_OpMpcStopDistancePersonality", {PERSISTENT | BACKUP, BOOL, "0"}},  // OP MPC Link Stop Distance to Personality
+    {"FM_OpMpcFollowingTimeOffset", {PERSISTENT | BACKUP, INT, "0"}},  // OP MPC Following Distance Offset, 0..+20 %
 
     // Rivian
     {"RivianResumeEnabled", {PERSISTENT | BACKUP, BOOL, "0"}},

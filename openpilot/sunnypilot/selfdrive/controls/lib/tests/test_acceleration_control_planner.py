@@ -21,6 +21,7 @@ from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner, T_IDXS_MPC
 from openpilot.sunnypilot.selfdrive.controls.lib.accel_boost import ACCEL_BOOST_MAX as SUNNY_MAX
 from openpilot.sunnypilot.selfdrive.controls.lib.acceleration_control import ACCELERATION_CONTROL_BOOST
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_long_mpc_mode import GapSettings
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_accel_boost_mode import (
   MODES, MODE_AP_ACCEL_CONTROL, MODE_OFF, MODE_OP_PERSONALITY, MODE_SUNNY, PARAM_CURVE_HOLD, PARAM_MODE, READ_FRAMES, FmAccelBoostMode,
 )
@@ -96,7 +97,7 @@ def _planner(monkeypatch, raw, cruise, lead, enabled=True, mode=None):
   planner.mpc = DeterministicMPC(lead)
   mode = (MODE_AP_ACCEL_CONTROL if enabled else MODE_OFF) if mode is None else mode
   planner.accel_boost = FmAccelBoostMode(planner.CP, ModeParams(mode))
-  planner.mpc_mode = SimpleNamespace(update=lambda: 0)  # FM Pilot MPC picker: Default MPC
+  planner.mpc_mode = SimpleNamespace(update=lambda: 0, gaps=GapSettings(6.0, False, 0), op_used=False)  # Default MPC, stock gaps
   # curve control's lateral throttle interlock, inactive
   planner.scc = SimpleNamespace(governor=SimpleNamespace(throttle_scale=lambda: 1.0))
   planner.dt = DT_MDL

@@ -19,7 +19,10 @@ class Maneuver:
   def __init__(self, title, duration, **kwargs):
     # scenario
     self.title = title
+    # FM Pilot: kept so a test can rebuild the same maneuver with other settings
+    self.duration, self.kwargs = duration, kwargs
     initial_v_ego = kwargs.get("initial_speed", 0.0)
+    self.initial_v_ego = initial_v_ego
     initial_x_lead = kwargs.get("initial_distance_lead", 200.0)
 
     breakpoints = kwargs.get("breakpoints", [0.0, duration])

@@ -8,7 +8,9 @@ from openpilot.common.prefix import OpenpilotPrefix
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import (LongitudinalMpc, MPC_MODE_DEFAULT, MPC_MODE_OP,
                                                                            STOP_DISTANCE)
-from openpilot.sunnypilot.selfdrive.controls.lib.fm_long_mpc_mode import PARAM_MODE, READ_PERIOD, FmLongMpcMode, lead_bridge
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_long_mpc_mode import (DEFAULT_GAP_KEYS, OP_GAP_KEYS, PARAM_MODE, READ_PERIOD,
+                                                                          FmLongMpcMode, GapSettings, lead_bridge,
+                                                                          read_gap_settings)
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_radar import BLEND, DIRECT, HOLD
 
 
@@ -110,3 +112,67 @@ def test_switching_modes_back_and_forth_keeps_solving():
     mpc.update(_model(0.0), _radar(30.0, 10.0, 0.9))
     assert mpc.mode == mode
     assert mpc.solution_status == 0
+
+
+# --- each MPC has its own gap settings (stop distance, link, following offset) ---
+
+STOCK = GapSettings(6.0, False, 0)
+
+
+def _store(keys, stop, linked, offset):
+  params = Params()
+  params.put(keys[0], stop, block=True)
+  params.put_bool(keys[1], linked, block=True)
+  params.put(keys[2], offset, block=True)
+
+
+def test_fresh_install_both_sets_are_stock():
+  picker = FmLongMpcMode()
+  assert picker.default_gaps == STOCK and picker.op_gaps == STOCK
+
+
+def test_each_mpc_reads_only_its_own_set():
+  _store(DEFAULT_GAP_KEYS, 45, True, -20)
+  _store(OP_GAP_KEYS, 55, True, 10)
+  params = Params()
+  assert read_gap_settings(params, MPC_MODE_DEFAULT) == GapSettings(4.5, True, -20)
+  assert read_gap_settings(params, MPC_MODE_OP) == GapSettings(5.5, True, 10)
+
+
+def test_op_mpc_floors_hold_whatever_is_stored():
+  """5.5 m and 0 % are the closest OP MPC may get; a stored 4.5 m / -20 % (e.g. a synced or hand-written value) reads
+  as the floor, never below it."""
+  _store(OP_GAP_KEYS, 45, False, -20)
+  assert read_gap_settings(Params(), MPC_MODE_OP) == GapSettings(5.5, False, 0)
+  _store(OP_GAP_KEYS, 80, False, 50)
+  assert read_gap_settings(Params(), MPC_MODE_OP) == GapSettings(6.0, False, 20)
+
+
+def test_default_mpc_keeps_sunnypilots_clamp():
+  _store(DEFAULT_GAP_KEYS, 10, False, -50)
+  assert read_gap_settings(Params(), MPC_MODE_DEFAULT) == GapSettings(3.0, False, -20)
+
+
+def _switch(picker, mode):
+  Params().put(PARAM_MODE, mode, block=True)
+  for _ in range(round(READ_PERIOD / DT_MDL)):
+    picker.update()
+  assert picker.mode == mode
+
+
+def test_switching_to_op_applies_op_set_at_once_and_back_keeps_it_until_next_drive():
+  _store(DEFAULT_GAP_KEYS, 45, True, -20)
+  _store(OP_GAP_KEYS, 55, False, 0)
+  picker = FmLongMpcMode()
+  assert picker.gaps == GapSettings(4.5, True, -20)  # Default MPC drive
+  _switch(picker, MPC_MODE_OP)
+  assert picker.gaps == GapSettings(5.5, False, 0)
+  _switch(picker, MPC_MODE_DEFAULT)
+  assert picker.gaps == GapSettings(5.5, False, 0)  # Default MPC's closer gaps wait for the next drive
+  assert FmLongMpcMode().gaps == GapSettings(4.5, True, -20)  # next drive
+
+
+def test_op_drive_starts_with_op_set():
+  _store(DEFAULT_GAP_KEYS, 45, True, -20)
+  Params().put(PARAM_MODE, MPC_MODE_OP, block=True)
+  assert FmLongMpcMode().gaps == STOCK

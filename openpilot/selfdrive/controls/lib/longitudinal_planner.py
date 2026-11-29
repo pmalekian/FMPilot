@@ -16,7 +16,7 @@ from openpilot.common.swaglog import cloudlog
 
 from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerSP
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_accel_boost_mode import FmAccelBoostMode
-from openpilot.sunnypilot.selfdrive.controls.lib.fm_long_mpc_mode import FmLongMpcMode, lead_bridge
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_long_mpc_mode import FmLongMpcMode, apply_gap_settings, lead_bridge
 
 J_CRUISE_VALS = [1.6, 1.2, 0.8, 0.6]
 J_CRUISE_BP = [0., 10.0, 25., 40.]
@@ -45,6 +45,10 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     self.accel_boost = FmAccelBoostMode(CP)
     # FM Pilot MPC picker (FM_LongMpcMode): Default MPC or OP MPC (openpilot #39445), read while driving
     self.mpc_mode = FmLongMpcMode()
+    # each MPC has its own stop distance / following offset set (fm_long_mpc_mode.py); this replaces the one
+    # LongitudinalPlannerSP read from sunnypilot's keys
+    if CP.openpilotLongitudinalControl:
+      apply_gap_settings(self.mpc, self.mpc_mode.gaps)
 
     self.v_desired_filter = FirstOrderFilter(init_v, 2.0, self.dt)
     self.a_cruise = init_a
@@ -94,6 +98,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
       self.mpc.set_cur_state(self.v_desired_filter.x, self.output_a_target)
       # FM Pilot MPC picker: OP MPC also gets the model's lead prediction (openpilot #39445), Default MPC radar only
       self.mpc.set_mode(self.mpc_mode.update())
+      apply_gap_settings(self.mpc, self.mpc_mode.gaps)
       self.mpc.update(sm['modelV2'], sm['radarState'], personality=personality, lead_bridge=lead_bridge(sm))
     else:
       self.mpc.set_cur_state(v_ego, sm['carState'].aEgo)
@@ -168,4 +173,8 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     fm_plan_send.valid = plan_send.valid
     fm_plan_send.fmPlan.accelBoostMode = int(self.accel_boost.mode)
     fm_plan_send.fmPlan.longMpcMode = int(self.mpc.mode)
+    fm_plan_send.fmPlan.gapStopDistance = float(self.mpc.stop_distance)
+    fm_plan_send.fmPlan.gapStopDistanceLinked = bool(self.mpc.personality_linked)
+    fm_plan_send.fmPlan.gapFollowingOffsetPct = int(self.mpc.t_follow_offset_pct)
+    fm_plan_send.fmPlan.gapFromOpMpc = bool(self.mpc_mode.op_used)
     pm.send('fmPlan', fm_plan_send)
