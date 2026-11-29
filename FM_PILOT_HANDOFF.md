@@ -1,6 +1,6 @@
 # FM Pilot: handoff for new chats (short)
 
-State as of Nov 28, 2026: **the Nov 28 sunnypilot sync (PR #35) is merged into `fm-dev-sync` at `5332fc67`** after an independent safety review (below). **Next: Frankie installs it (first boot updates AGNOS to 20.6, see below), drives and shares rlogs.** Earlier: plan PRs 1-18 merged and M3 full suites passed Nov 25 (`023ff40f`). Built PR by PR from the agreed plan (project docs
+State as of Nov 28, 2026: **the Nov 28 sunnypilot sync (PR #35) is merged into `fm-dev-sync` at `5332fc67`**, followed by two onroad UI crash fixes and the MPC picker (PR #36, `4f1d891`) after an independent safety review (below). **Next: Frankie installs it (first boot updates AGNOS to 20.6, see below), drives and shares rlogs.** Earlier: plan PRs 1-18 merged and M3 full suites passed Nov 25 (`023ff40f`). Built PR by PR from the agreed plan (project docs
 `claude/FM_DEV_SYNC_BUILD_PLAN.md`, `claude/FM_DEV_SYNC_INVENTORY.md`, `claude/FM_FOLDED_DEFAULTS.md`; repo copy
 `FM_FOLDED_DEFAULTS.md`). Planning and building are finished: don't re-plan. The Nov 27 upstream PRs #29–#33 landed before the Nov 28 sync described below. History before `fm-dev-sync` (every earlier branch, build
 and drive analysis, the old handoff word for word) is in `FM_PILOT_FINDINGS.md`: read it only when a task needs it.
@@ -22,7 +22,7 @@ model-lead MPC try #37824 and its revert #39433. sunnypilot master synced openpi
 Nov 27 (#2094, `efad504`; AGNOS 20.6, tinygrad `3589d75`), plus modeld_v2 custom model handling #2097 and tinygrad
 emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC uses the model's lead prediction, the
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
-The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36 (`fm-sync/mpc-picker`), open and **not merged** (Frankie: hold the merge); see below.
+The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
 ## Nov 28 sunnypilot sync (PR #35, merged `5332fc67`)
 
@@ -90,7 +90,7 @@ color)`, as upstream does. `selfdrive/ui/tests/test_raylib_api.py` checks every 
 installed `raylib_nb`. Against the pinned `comma-deps-raylib` 6.0.0.1.post111, that was the only missing name, and
 every `rl` call's argument count matches the binding. Still unverified on the device: arrow appearance.
 
-## MPC picker (PR #36, open, not merged)
+## MPC picker (PR #36, merged `4f1d891`)
 
 Cruise setting **MPC** `FM_LongMpcMode` (Sunnylink): 0 **Default MPC** (FM's MPC as before, 10 QP iterations, the
 default), 1 **OP MPC** (openpilot #39445 `7837414`: the model's lead acceleration fused with the radar's, fall-back to the
@@ -211,7 +211,7 @@ display); use `-p no:xdist`.
 | Rivian counters 0-14 | merged, PR #31 (`c0e665b`): commaai/opendbc #4077 in `opendbc_repo/` (packer and parser; openpilot now checks Rivian counters like the panda) |
 | hardwared NetworkMetered on change | merged, PR #32 (`fd96b7b`): openpilot #39481's hardwared lines |
 | Nov 28 sunnypilot sync | merged, PR #35 (`5332fc67`): sunnypilot `6b3ac1276` (openpilot `c65119ce1`, AGNOS 20.6, tinygrad `3589d75`, modeld_v2 #2096/#2097), opendbc re-vendored on `6ae14e59` with AP/FM's delta, #4102; independent review found no Rivian panda change (see the section above); + Rivian zero-cut / envelope tests `71aff5c`, qrcode LFS fix `da0ba8a` |
-| MPC picker | PR #36 open, **not merged** (`fm-sync/mpc-picker` `dcf7b5d`): `FM_LongMpcMode` Default MPC / OP MPC (openpilot #39445), see the section above |
+| MPC picker | merged, PR #36 (`4f1d891`): `FM_LongMpcMode` Default MPC / OP MPC (openpilot #39445), each with its own gap settings (OP MPC floored at 5.5 m / 0 %), see the section above |
 
 ## Reference (unchanged from before)
 
