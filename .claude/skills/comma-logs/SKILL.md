@@ -13,7 +13,7 @@ logs; it changes nothing on the comma. Run from the repo root with the venv:
 cd ~/fmpilot && source .venv/bin/activate
 python tools/fm/connect.py drives --since 2d --device      # what drives exist, local times; --device adds the comma's own list
 python tools/fm/connect.py fetch --latest --segs last3
-python tools/fm/connect.py fetch --at "10m ago" --around 1
+python tools/fm/connect.py fetch --at "10m ago"
 python tools/fm/connect.py fetch --at "2026-11-28 14:15" --around 2
 python tools/fm/connect.py fetch --from "13:50" --to "14:02"
 python tools/fm/connect.py fetch --route 000001a3--c20ba54385 --segs 3-7
@@ -27,8 +27,9 @@ The last lines after `FOLDERS:` are the downloaded segment folders. Pass them to
 - Times are his local time (the PC's zone, America/Chicago). Relative times ("10 minutes ago") go in as `--at "10m ago"`.
   For a date or a drive described in words ("yesterday's drive home"), run `drives --date YYYY-MM-DD` (or `--since`)
   first, pick the drive from its times, and say which one you picked.
-- Each segment is one minute. Default to the segment at the moment he names plus one either side (`--around 1`), so an
-  event near a boundary is whole. For "the drive" or "the last drive", don't pull every segment blindly: long drives
+- Each segment is one minute. Fetch only what he names: a moment is the one segment containing it (`--at`, no
+  `--around`); a stretch ("from 2:10 to 2:14", "the turn onto Main") is the segments covering it (`--from/--to`). Add
+  a neighbor only if the event turns out to run across a segment boundary, and say so. For "the drive" or "the last drive", don't pull every segment blindly: long drives
   are ~11-14 MB per minute (rlog.zst) over his hotspot. If he didn't say which part, fetch `--qlog` for the whole drive (small)
   to find the events he describes, then fetch rlogs only for those segments. Over ~10 rlog segments, say how many and
   why before fetching. `--max-segs` (30) refuses larger requests.
