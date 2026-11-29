@@ -106,6 +106,23 @@ doesn't go; with the aggressive gap settings at 10 m/s with a hard-braking lead,
 fall-back gives the same 0.57 m). Not verified: real drives, comma 4 runtime at 20 iterations. `test_leads.py` hangs in
 the cloud environment on the base too. Full numbers in the PR #36 description.
 
+**Per-MPC gap settings (Nov 28 evening, added to PR #36, Frankie's decision).** Isolating his settings on comma's
+wrong-prediction maneuvers (PR #36 comment): with OP MPC, Minimum Stop Distance 4.5 m is the big factor at cruise ≤ 50 kph
+(0.9 m worst alone), the −20 % offset costs ~0.5 m everywhere, and both together hit the lead on Standard (0.32 m). OP MPC
+stop distance sweep, offset 0, low-cruise stops added: 6.0 m 1.61 m worst / stops 4.2-4.3 m; 5.5 m 1.10 / 3.7-3.8; 5.0 m
+0.58 / 3.2-3.3; 4.5 m 0.06 with 18 collisions. Frankie chose 5.5 m as OP MPC's floor. Built: each MPC has its own set
+(`fm_long_mpc_mode.py`): Default MPC keeps `SPStopDistance` / `SPStopDistancePersonality` / `SPFollowingTimeOffset`
+(4.5-6.0 m, −20..+20 %); OP MPC uses `FM_OpMpcStopDistance` (55-60, default 60) / `FM_OpMpcStopDistancePersonality` /
+`FM_OpMpcFollowingTimeOffset` (0..+20). Floors are clamped in the planner. Sunnylink titles "Default MPC: ..." / "OP MPC: ...",
+and only the selected MPC's set is enabled. Onroad: switching to OP applies its set at once, switching back keeps OP's
+set until the next drive (`op_used`). Logged in `fmPlan.gap*`. Checks: Default MPC byte-identical to PR head `595d497` on
+639 maneuvers (71 adversarial × 3 personalities × 3 Default gap sets incl. 4.5 m linked / −20 %); 748 maneuver tests
+pass, incl. OP MPC ignoring the Default set (outputs equal to stock) and OP MPC at the 5.5 m floor, every personality,
+with low-cruise stops; 81 personality/picker tests; Sunnylink compile + validator 10/10; ruff clean; `tools/fm` 89. Also
+fixed `test_curve_speed_swap.py` (the picker PR's `Maneuver` change made `_make_messages` need `track` before `evaluate()`). The 48
+NNLC-data failures in `sunnypilot/selfdrive/controls` come from the `neural_network_data` submodule not being checked out
+here. The comma 3/3X `cruise.py` device layout keeps its old titles (the comma 4 has these settings only in Sunnylink).
+
 ## Setup
 
 - **Truck:** 2022 Rivian R1S Launch Edition (Gen 1), comma 4, torque harness.
