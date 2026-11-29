@@ -30,7 +30,7 @@ ok "Ubuntu $(. /etc/os-release && echo "$VERSION_ID"), $(nproc) cores, $(free -g
 
 step "System packages (asks for your Ubuntu password)"
 sudo apt-get update -qq
-sudo apt-get install -y -qq git git-lfs curl ca-certificates build-essential openssh-client gh xvfb zstd \
+sudo apt-get install -y -qq git git-lfs curl ca-certificates build-essential openssh-client gh wslu xvfb zstd \
   libcurl4-openssl-dev locales xclip >/dev/null
 git lfs install --skip-repo >/dev/null
 ok "git, git-lfs, gh, ssh, xvfb installed"
@@ -113,6 +113,7 @@ step "Done"
 cat <<EOF
 Log: $LOG
 Next, at this Ubuntu prompt:
+  0. source ~/.bashrc     (so this window finds claude; new windows do it automatically)
   1. gh auth login        (GitHub.com > HTTPS > login with a web browser; lets local sessions push)
   2. cd $FM_DIR && claude (sign in once, then type /remote-control to connect from your phone)
 Later, to start a phone-controllable session directly:  cd $FM_DIR && claude --remote-control
