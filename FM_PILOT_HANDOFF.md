@@ -82,7 +82,7 @@ blocked. Everything else ran: cameras, both models, card fingerprinted RIVIAN_R1
 `ui_state.<name>` that UIState doesn't define, and it would have caught this one. Not verified: onroad rendering on
 the device. The headless suites don't draw the onroad view, so the first onroad start after any sync is the real test.
 
-**Second onroad crash (Nov 28 evening), fixed in the commit after `aec44ea`.** `38bf74b` worked: the UI ran onroad,
+**Second onroad crash (Nov 28 evening), fixed in `ed8096d`.** `38bf74b` worked: the UI ran onroad,
 then died at `000000f8--7b86732b55--3` with `AttributeError: module 'raylib_nb' has no attribute 'draw_triangle'` once
 the Top Readout drew its direction arrow. The sync moved the UI to the nanobind binding (openpilot #39193), and that
 binding has no `draw_triangle`. FM's readout and AP's lane centering arrows now use `draw_triangle_fan(points, 3,
