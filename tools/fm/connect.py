@@ -55,6 +55,7 @@ class Connect:
   def __init__(self, token, session=None):
     self.s = session or requests.Session()
     self.s.headers["User-Agent"] = "fm-tools"
+    self.dl = requests.Session()  # file downloads: signed storage URLs, which refuse the API's Authorization header
     if token:
       self.s.headers["Authorization"] = "JWT " + token
 
@@ -451,6 +452,7 @@ def fetch(api, dongle, log_id, fullname, segs, a, say=print, sleep=time.sleep, c
         mine = [i for i in q if log_id in i.get("path", "")]
         cur = [i for i in mine if i.get("current")]
         prog = f", uploading {os.path.basename(os.path.dirname(cur[0]['path']))} {cur[0].get('progress', 0) * 100:.0f}%" \
+          + (f" (try {cur[0]['retry_count'] + 1})" if cur[0].get("retry_count") else "") \
           if cur else ""
         say(f"waiting on {len(waiting)} upload(s): {len(mine)} in the comma's queue{prog}")
         if not mine:
@@ -463,7 +465,11 @@ def fetch(api, dongle, log_id, fullname, segs, a, say=print, sleep=time.sleep, c
   for n in todo:
     if n in cloud and n not in skip:
       dest = os.path.join(a.out, f"{log_id}--{n}", f"{name}.zst")
-      path = download(cloud[n], dest, api.s)
+      try:
+        path = download(cloud[n], dest, api.dl)
+      except requests.RequestException as e:
+        skip[n] = f"download failed ({e.__class__.__name__}: {str(e)[:120]})"
+        continue
       out[n] = os.path.dirname(path)
       say(f"downloaded --{n} ({os.path.getsize(path) / 1e6:.1f} MB)")
   return out, skip

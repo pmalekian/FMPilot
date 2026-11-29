@@ -223,8 +223,10 @@ display); use `-p no:xdist`.
   Use it for builds, full test runs, pulling rlogs straight from the comma and GPU model comparisons.
 - **Logs on command (Nov 28):** `tools/fm/connect.py` + the `comma-logs` Claude Code skill (`.claude/skills/`): local
   sessions fetch a drive he names by time, date or route through comma connect (cloud list, athena upload request,
-  download to `~/fm-logs/<route>--<n>/`), also while he drives on his phone hotspot. Tested only against a fake API so
-  far; the first real run needs `connect.py login` on the PC (token in `~/.comma/auth.json`). Cloud chats can't use it.
+  download to `~/fm-logs/<route>--<n>/`), also while he drives on his phone hotspot. Signed in on the PC (token in
+  `~/.comma/auth.json`); his account has three devices, the truck's comma 4 is `ca7c5c9bf40939cc` (saved in
+  `~/.comma/fm_connect.json`). Live test Nov 28: listing, an rlog already in the cloud and a fresh upload all worked;
+  the parked truck's Wi-Fi upload needed 10 tries (~7 min) for one 13 MB segment. Cloud chats can't use it.
 - **His settings and usage:** never inferred from this file; he has driven all FM features. The migration copies what
   is set on the device.
 - **Logs:** one-minute segments, `<route>--<n>/rlog.zst`. Model name only logged in `--0`. `tools/fm` joins segments.

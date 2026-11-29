@@ -55,7 +55,8 @@ class FakeApi:
   """Cloud has rlogs for drive A segments in `cloud`; the comma holds `device`; uploads land after `upload_polls` polls."""
 
   def __init__(self, online=True, upload_polls=1):
-    self.s = FakeSession()
+    self.s = None  # the API session must not be used for downloads
+    self.dl = FakeSession()
     self.online = online
     self.cloud = {LOG_A: {0, 1, 2}, LOG_B: set()}
     self.device = {LOG_A: {n: {"rlog.zst", "qlog.zst"} for n in range(10)},
