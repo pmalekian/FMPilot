@@ -237,7 +237,7 @@ def test_all_off_lead_mpc_plan_is_identical_to_the_base():
     for raw, (v_ego, _, _) in zip(states, drive, strict=True):
       with log.RadarState.from_bytes(raw) as radar_state:
         mpc.set_cur_state(v_ego, 0.0)
-        mpc.update(radar_state)
+        mpc.update(None, radar_state)
       out.append((mpc.a_solution.copy(), mpc.v_solution.copy(), int(mpc.source)))
     plans.append(out)
   for (a1, v1, s1), (a2, v2, s2) in zip(*plans, strict=True):

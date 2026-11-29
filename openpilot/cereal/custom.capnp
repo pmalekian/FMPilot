@@ -662,6 +662,17 @@ struct FmModel @0xc86a3d38d13eb3ef {
 # every mode publishes, so the boost bar reads one field.
 struct FmPlan @0xa30662f84033036c {
   accelBoostMode @0 :AccelBoostMode;
+  longMpcMode @1 :LongMpcMode;   # MPC picker (FM_LongMpcMode) in use this frame
+  # the gap settings the MPC is using (fm_long_mpc_mode.py): each MPC has its own set
+  gapStopDistance @2 :Float32;   # m, the reduced stop distance setting (in force at cruise <= 50 kph; 6.0 = stock)
+  gapStopDistanceLinked @3 :Bool;
+  gapFollowingOffsetPct @4 :Int8;
+  gapFromOpMpc @5 :Bool;         # OP MPC's set (OP MPC has run this drive), else Default MPC's
+
+  enum LongMpcMode {
+    defaultMpc @0;        # radar-only lead extrapolation, 10 QP iterations (FM's MPC before the picker)
+    opMpc @1;             # openpilot #39445: the model's predicted lead trajectory, 20 QP iterations
+  }
 
   enum AccelBoostMode {
     off @0;

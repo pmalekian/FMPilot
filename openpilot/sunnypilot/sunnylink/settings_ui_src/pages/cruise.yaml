@@ -82,28 +82,49 @@ sections:
       key: FM_AccelBoostMode
       op: '>'
       value: 0
+  - key: FM_LongMpcMode
+    widget: multiple_button
+    title: MPC
+    description: 'How the lead planner predicts the car ahead (FM Pilot). Default MPC: from the radar''s speed and
+      acceleration now, as before. OP MPC: openpilot''s retune, which follows the model''s prediction of how the car
+      ahead will speed up or slow over the next few seconds (used only while the camera is over 50% sure of it), and
+      falls back to the radar''s more cautious estimate when that one calls for hard braking. Each MPC has its own stop
+      distance and following offset settings below; only the selected MPC''s can be changed. OP MPC''s stop distance
+      can''t go under 5.5 m and its offset can''t follow closer than stock, because OP MPC gets much closer when the
+      model wrongly expects the car ahead to speed up. Can be changed while driving: OP MPC''s settings apply at once,
+      and after switching back to Default MPC they stay until the next drive.'
+    options:
+    - value: 0
+      label: Default MPC
+    - value: 1
+      label: OP MPC
+    enablement:
+    - $ref: '#/macros/longitudinal'
   - key: SPStopDistance
     widget: option
-    title: Minimum Stop Distance
+    title: 'Default MPC: Minimum Stop Distance'
     description: >-
-      Gap behind a stopped lead car, in tenths of a metre (45 = 4.5 m, 60 = 6.0 m).
+      Used with Default MPC only. Gap behind a stopped lead car, in tenths of a metre (45 = 4.5 m, 60 = 6.0 m).
       Default is 60 (6.0 m). Only active when cruise set speed is 50 kph / 31 mph or below;
       reverts to 6.0 m above that speed. Takes effect after changing from OffRoad to OnRoad.
+      Locked while OP MPC is selected.
     min: 45
     max: 60
     step: 5
     enablement:
     - $ref: '#/macros/offroad'
     - $ref: '#/macros/longitudinal'
+    - {type: param_compare, key: FM_LongMpcMode, op: '<', value: 1}  # Default MPC selected
   - key: SPStopDistancePersonality
     widget: toggle
-    title: Link Stop Distance to Personality
+    title: 'Default MPC: Link Stop Distance to Personality'
     description: >-
-      When enabled, and while the reduced stop distance is active: Aggressive uses the
-      minimum stop distance; Standard uses the midpoint; Relaxed always uses 6.0 m.
+      Used with Default MPC only. When enabled, and while the reduced stop distance is active: Aggressive uses the
+      minimum stop distance; Standard uses the midpoint; Relaxed always uses 6.0 m. Locked while OP MPC is selected.
     enablement:
     - $ref: '#/macros/offroad'
     - $ref: '#/macros/longitudinal'
+    - {type: param_compare, key: FM_LongMpcMode, op: '<', value: 1}  # Default MPC selected
     visibility:
     - type: param_compare
       key: SPStopDistance
@@ -111,17 +132,62 @@ sections:
       value: 60
   - key: SPFollowingTimeOffset
     widget: option
-    title: Following Distance Offset
+    title: 'Default MPC: Following Distance Offset'
     description: >-
-      Scales the time-gap to the lead car across all personality modes (-20% to +20%).
+      Used with Default MPC only. Scales the time-gap to the lead car across all personality modes (-20% to +20%).
       Negative values follow closer; positive values follow further. Default is 0 (no change).
-      Takes effect after changing from OffRoad to OnRoad.
+      Takes effect after changing from OffRoad to OnRoad. Locked while OP MPC is selected.
     min: -20
     max: 20
     step: 5
     enablement:
     - $ref: '#/macros/offroad'
     - $ref: '#/macros/longitudinal'
+    - {type: param_compare, key: FM_LongMpcMode, op: '<', value: 1}  # Default MPC selected
+  - key: FM_OpMpcStopDistance
+    widget: option
+    title: 'OP MPC: Minimum Stop Distance'
+    description: >-
+      Used with OP MPC only. Gap behind a stopped lead car, in tenths of a metre: 55 = 5.5 m (the closest allowed with
+      OP MPC) or 60 = 6.0 m (stock, the default). Only active when cruise set speed is 50 kph / 31 mph or below;
+      reverts to 6.0 m above that speed. Takes effect after changing from OffRoad to OnRoad.
+      Locked while Default MPC is selected.
+    min: 55
+    max: 60
+    step: 5
+    enablement:
+    - $ref: '#/macros/offroad'
+    - $ref: '#/macros/longitudinal'
+    - {type: param_compare, key: FM_LongMpcMode, op: '>=', value: 1}  # OP MPC selected
+  - key: FM_OpMpcStopDistancePersonality
+    widget: toggle
+    title: 'OP MPC: Link Stop Distance to Personality'
+    description: >-
+      Used with OP MPC only. When enabled, and while the reduced stop distance is active: Aggressive uses the minimum
+      stop distance; Standard uses the midpoint; Relaxed always uses 6.0 m. Locked while Default MPC is selected.
+    enablement:
+    - $ref: '#/macros/offroad'
+    - $ref: '#/macros/longitudinal'
+    - {type: param_compare, key: FM_LongMpcMode, op: '>=', value: 1}  # OP MPC selected
+    visibility:
+    - type: param_compare
+      key: FM_OpMpcStopDistance
+      op: '<'
+      value: 60
+  - key: FM_OpMpcFollowingTimeOffset
+    widget: option
+    title: 'OP MPC: Following Distance Offset'
+    description: >-
+      Used with OP MPC only. Lengthens the time-gap to the lead car across all personality modes (0% to +20%); it can't
+      follow closer than stock with OP MPC. Default is 0 (no change). Takes effect after changing from OffRoad to OnRoad.
+      Locked while Default MPC is selected.
+    min: 0
+    max: 20
+    step: 5
+    enablement:
+    - $ref: '#/macros/offroad'
+    - $ref: '#/macros/longitudinal'
+    - {type: param_compare, key: FM_LongMpcMode, op: '>=', value: 1}  # OP MPC selected
   - key: IntelligentCruiseButtonManagement
     widget: toggle
     title: Intelligent Cruise Button Management (ICBM) (Alpha)

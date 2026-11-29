@@ -22,7 +22,7 @@ model-lead MPC try #37824 and its revert #39433. sunnypilot master synced openpi
 Nov 27 (#2094, `efad504`; AGNOS 20.6, tinygrad `3589d75`), plus modeld_v2 custom model handling #2097 and tinygrad
 emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC uses the model's lead prediction, the
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
-The Nov 28 sync decision is recorded below. The separate OP MPC picker proposal (#39445) remains pending.
+The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36 (`fm-sync/mpc-picker`), open and **not merged** (Frankie: hold the merge); see below.
 
 ## Nov 28 sunnypilot sync (PR #35, merged `5332fc67`)
 
@@ -89,6 +89,39 @@ binding has no `draw_triangle`. FM's readout and AP's lane centering arrows now 
 color)`, as upstream does. `selfdrive/ui/tests/test_raylib_api.py` checks every `rl.<name>` in the UI against the
 installed `raylib_nb`. Against the pinned `comma-deps-raylib` 6.0.0.1.post111, that was the only missing name, and
 every `rl` call's argument count matches the binding. Still unverified on the device: arrow appearance.
+
+## MPC picker (PR #36, open, not merged)
+
+Cruise setting **MPC** `FM_LongMpcMode` (Sunnylink): 0 **Default MPC** (FM's MPC as before, 10 QP iterations, the
+default), 1 **OP MPC** (openpilot #39445 `7837414`: the model's lead acceleration fused with the radar's, fall-back to the
+radar-only trajectory when that needs 2.5-3.5 m/s², model only above modelProb 0.5, 20 QP iterations). FM changes: the
+fall-back uses the effective stop distance; a lead in Smooth Lead Handoffs' hold phase uses radar only (the blend after
+it uses the fused trajectory). Onroad switch, read every 0.5 s. Solver generated at 20, `qp_iter_max` set per mode at runtime through a
+build-time patched copy of acados' Cython template (`longitudinal_mpc_lib/SConscript`). Logged in `fmPlan.longMpcMode`.
+Results: Default MPC bit-identical to `aec44ea` on openpilot's existing maneuvers and following-distance runs; 552
+maneuver tests pass in both modes (adversarial ×3 personalities, OP with 4.5 m linked / Aggressive / −20 %); steady gaps
+identical across modes (max 1.7e-9 m). **OP MPC worse than Default only in adversarial cases (model wrongly predicts the
+lead speeding up):** stock closest 1.6 m (Default 4.1-6.0), including creeping from a stop to 1.6 m behind a lead that
+doesn't go; with the aggressive gap settings at 10 m/s with a hard-braking lead, 0.58 m (Default 2.6; upstream's 6 m
+fall-back gives the same 0.57 m). Not verified: real drives, comma 4 runtime at 20 iterations. `test_leads.py` hangs in
+the cloud environment on the base too. Full numbers in the PR #36 description.
+
+**Per-MPC gap settings (Nov 28 evening, added to PR #36, Frankie's decision).** Isolating his settings on comma's
+wrong-prediction maneuvers (PR #36 comment): with OP MPC, Minimum Stop Distance 4.5 m is the big factor at cruise ≤ 50 kph
+(0.9 m worst alone), the −20 % offset costs ~0.5 m everywhere, and both together hit the lead on Standard (0.32 m). OP MPC
+stop distance sweep, offset 0, low-cruise stops added: 6.0 m 1.61 m worst / stops 4.2-4.3 m; 5.5 m 1.10 / 3.7-3.8; 5.0 m
+0.58 / 3.2-3.3; 4.5 m 0.06 with 18 collisions. Frankie chose 5.5 m as OP MPC's floor. Built: each MPC has its own set
+(`fm_long_mpc_mode.py`): Default MPC keeps `SPStopDistance` / `SPStopDistancePersonality` / `SPFollowingTimeOffset`
+(4.5-6.0 m, −20..+20 %); OP MPC uses `FM_OpMpcStopDistance` (55-60, default 60) / `FM_OpMpcStopDistancePersonality` /
+`FM_OpMpcFollowingTimeOffset` (0..+20). Floors are clamped in the planner. Sunnylink titles "Default MPC: ..." / "OP MPC: ...",
+and only the selected MPC's set is enabled. Onroad: switching to OP applies its set at once, switching back keeps OP's
+set until the next drive (`op_used`). Logged in `fmPlan.gap*`. Checks: Default MPC byte-identical to PR head `595d497` on
+639 maneuvers (71 adversarial × 3 personalities × 3 Default gap sets incl. 4.5 m linked / −20 %); 748 maneuver tests
+pass, incl. OP MPC ignoring the Default set (outputs equal to stock) and OP MPC at the 5.5 m floor, every personality,
+with low-cruise stops; 81 personality/picker tests; Sunnylink compile + validator 10/10; ruff clean; `tools/fm` 89. Also
+fixed `test_curve_speed_swap.py` (the picker PR's `Maneuver` change made `_make_messages` need `track` before `evaluate()`). The 48
+NNLC-data failures in `sunnypilot/selfdrive/controls` come from the `neural_network_data` submodule not being checked out
+here. The comma 3/3X `cruise.py` device layout keeps its old titles (the comma 4 has these settings only in Sunnylink).
 
 ## Setup
 
@@ -178,6 +211,7 @@ display); use `-p no:xdist`.
 | Rivian counters 0-14 | merged, PR #31 (`c0e665b`): commaai/opendbc #4077 in `opendbc_repo/` (packer and parser; openpilot now checks Rivian counters like the panda) |
 | hardwared NetworkMetered on change | merged, PR #32 (`fd96b7b`): openpilot #39481's hardwared lines |
 | Nov 28 sunnypilot sync | merged, PR #35 (`5332fc67`): sunnypilot `6b3ac1276` (openpilot `c65119ce1`, AGNOS 20.6, tinygrad `3589d75`, modeld_v2 #2096/#2097), opendbc re-vendored on `6ae14e59` with AP/FM's delta, #4102; independent review found no Rivian panda change (see the section above); + Rivian zero-cut / envelope tests `71aff5c`, qrcode LFS fix `da0ba8a` |
+| MPC picker | PR #36 open, **not merged** (`fm-sync/mpc-picker` `dcf7b5d`): `FM_LongMpcMode` Default MPC / OP MPC (openpilot #39445), see the section above |
 
 ## Reference (unchanged from before)
 

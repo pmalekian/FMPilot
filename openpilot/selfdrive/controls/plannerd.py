@@ -24,13 +24,14 @@ def main():
 
   gps_location_service = get_gps_location_service(params)
   # FM Pilot: vehicleParameters (roll) is read only by OP Personality's curve check; it never changes plan validity
-  ignore_services = ["liveMapDataSP", "carStateSP", "selfdriveStateSP", gps_location_service, "vehicleParameters"]
+  # fmRadarLead is read only by OP MPC (whether Smooth Lead Handoffs is holding a lead); it never changes plan validity
+  ignore_services = ["liveMapDataSP", "carStateSP", "selfdriveStateSP", gps_location_service, "vehicleParameters", "fmRadarLead"]
 
   ldw = LaneDepartureWarning()
   longitudinal_planner = LongitudinalPlanner(CP, CP_SP)
   pm = messaging.PubMaster(['longitudinalPlan', 'driverAssistance', 'longitudinalPlanSP', 'fmPlan'])  # FM Pilot: fmPlan
   sm = messaging.SubMaster(['carControl', 'carState', 'controlsState', 'radarState', 'modelV2', 'selfdriveState',
-                            'liveMapDataSP', 'carStateSP', 'selfdriveStateSP', gps_location_service, 'vehicleParameters'],
+                            'liveMapDataSP', 'carStateSP', 'selfdriveStateSP', gps_location_service, 'vehicleParameters', 'fmRadarLead'],
                            poll='modelV2', ignore_alive=ignore_services, ignore_avg_freq=ignore_services, ignore_valid=ignore_services)
 
   while True:
