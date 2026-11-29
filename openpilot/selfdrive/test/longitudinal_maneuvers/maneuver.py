@@ -68,6 +68,7 @@ class Maneuver:
     self.prob_lead = np.zeros_like(self.t) if self.only_radar else np.interp(self.t, breakpoints, prob_lead_values)
     self.lead_present = np.logical_and(self.lead_relevancy, np.logical_or(self.only_radar, self.prob_lead > 0.5))
     self.v_cruise = np.interp(self.t, breakpoints, v_cruise_values)
+    self.track = Track(0, float(self.v_lead[0]), KalmanParams(DT_MDL))  # evaluate() starts a fresh one
 
   def _make_messages(self, i):
     v_ego = float(self.v_ego[i])
