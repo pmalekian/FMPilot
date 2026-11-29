@@ -43,8 +43,9 @@ guessed. He favors balanced overall behavior.
 ## Analysis
 
 Frankie tunes by driving, sharing rlogs and describing events. Use `tools/fm` (`turns.py`, `timeline.py`, `events.py`,
-`lead.py`, `sway.py`, `dm.py`, `settle.py`, `jetlink.py`). Lead with the plain-language finding, then the timestamps
-(`--3 +12.4s` = segment 3, 12.4 s in), signals or code. Separate observations from hypotheses. If his impression
+`lead.py`, `sway.py`, `dm.py`, `settle.py`, `jetlink.py`). To get a log he names by time, date or drive, use the
+`comma-logs` skill (`tools/fm/connect.py`: comma connect upload + download, works while he's driving). Lead with the
+plain-language finding, then the timestamps (`--3 +12.4s` = segment 3, 12.4 s in), signals or code. Separate observations from hypotheses. If his impression
 conflicts with your read, re-check the segment and account for model, build, mode or settings differences.
 Sign conventions: curvature and lateral accel positive right; angle, hand torque and torque commands positive left.
 

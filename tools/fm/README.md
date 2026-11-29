@@ -33,7 +33,28 @@ schema when the log's branch is `fm-dev-sync` (or an `fm-sync/` PR branch) or it
 the old one. `FM_SCHEMA=old` or `FM_SCHEMA=new` forces one. Old-only fields (Turn Boost, Lead Shadow Log, Nav Assist)
 read as empty on new drives.
 
-Get logs from Comma Connect or from the comma. To pull several segments of one drive at your PC's `PS C:\...>` prompt
+### Fetch logs through comma connect (`connect.py`)
+
+From anywhere the comma is online (home Wi-Fi, or the phone hotspot while driving), `connect.py` finds a drive by time
+or route, asks the comma to upload any rlog the cloud doesn't have yet (the same calls Connect's upload button makes),
+waits and downloads to `~/fm-logs/<route>--<n>/rlog.zst`. It changes nothing on the comma. Needs `requests`
+(in the repo venv). In Ubuntu (WSL), from the repo root:
+```
+python tools/fm/connect.py login                         # once; or: login --jwt <token from https://jwt.comma.ai>
+python tools/fm/connect.py drives --since 2d --device    # drives with local start/end times
+python tools/fm/connect.py fetch --latest --segs last3
+python tools/fm/connect.py fetch --at "10m ago" --around 1
+python tools/fm/connect.py fetch --at "2026-11-28 14:05" --around 2
+python tools/fm/connect.py fetch --from 13:50 --to 14:02
+python tools/fm/connect.py fetch --route 000001a3--c20ba54385 --segs 3-7   # also: all, 2,5, last3, first2
+```
+`--qlog` fetches qlogs instead (small; good for finding events on a long drive), `--wifi-only` keeps the comma from
+uploading on a metered connection, `--no-upload` only takes what the cloud already has. Segments already on the PC are
+skipped. A drive still going, or whose last qlogs the cloud hasn't processed, is placed from the comma's own file list;
+the segment being recorded is skipped. The sign-in token is in `~/.comma/auth.json` (shared with openpilot's
+`tools/lib/auth.py`). Local Claude Code sessions use it through the `comma-logs` skill (`.claude/skills/`).
+
+Logs can also come from the comma directly. To pull several segments of one drive at your PC's `PS C:\...>` prompt
 (keeps the `<route>--<n>` folder names, which the tools read):
 ```
 $r = "000001a3--c20ba54385"

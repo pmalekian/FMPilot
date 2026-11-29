@@ -95,12 +95,14 @@ build/
 !.vscode/*.code-snippets
 
 # agents
-.claude/
+.claude/*
+!.claude/skills/
 .context/
 PLAN.md
 TASK.md
 CLAUDE.md
 SKILL.md
+!.claude/skills/**/SKILL.md
 
 ### JetBrains ###
 !.idea/customTargets.xml

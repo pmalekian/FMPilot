@@ -221,6 +221,10 @@ display); use `-p no:xdist`.
   (clone at `~/fmpilot`, `ssh comma` alias, Claude Code). Local Claude Code sessions follow the repo's `CLAUDE.md`
   (mirrors the Project rules; keep the two in step) and can be driven from his phone with `claude --remote-control`.
   Use it for builds, full test runs, pulling rlogs straight from the comma and GPU model comparisons.
+- **Logs on command (Nov 28):** `tools/fm/connect.py` + the `comma-logs` Claude Code skill (`.claude/skills/`): local
+  sessions fetch a drive he names by time, date or route through comma connect (cloud list, athena upload request,
+  download to `~/fm-logs/<route>--<n>/`), also while he drives on his phone hotspot. Tested only against a fake API so
+  far; the first real run needs `connect.py login` on the PC (token in `~/.comma/auth.json`). Cloud chats can't use it.
 - **His settings and usage:** never inferred from this file; he has driven all FM features. The migration copies what
   is set on the device.
 - **Logs:** one-minute segments, `<route>--<n>/rlog.zst`. Model name only logged in `--0`. `tools/fm` joins segments.
