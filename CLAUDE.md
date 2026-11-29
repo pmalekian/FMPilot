@@ -37,7 +37,8 @@ guessed. He favors balanced overall behavior.
 - Comma: `ssh comma` (alias for `comma@192.168.1.246`). Pull segments into a working folder outside the repo, keeping
   the `<route>--<n>/rlog.zst` layout the tools expect, e.g.
   `for n in 3 4 5; do mkdir -p ~/fm-logs/R--$n; scp -O comma:/data/media/0/realdata/R--$n/rlog.zst ~/fm-logs/R--$n/; done`
-  Always `scp -O`. The comma is only reachable when the car is on/awake and on home Wi-Fi.
+  Always `scp -O`. The comma is only reachable when the car is on/awake and on home Wi-Fi. If `ssh comma` times out
+  while it's online, its address changed: `python tools/fm/connect.py find` locates it and updates the alias.
 - Live camera streaming from the comma into WSL is not supported; work from logs.
 
 ## Analysis

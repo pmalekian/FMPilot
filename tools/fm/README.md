@@ -54,6 +54,12 @@ skipped. A drive still going, or whose last qlogs the cloud hasn't processed, is
 the segment being recorded is skipped. The sign-in token is in `~/.comma/auth.json` (shared with openpilot's
 `tools/lib/auth.py`). Local Claude Code sessions use it through the `comma-logs` skill (`.claude/skills/`).
 
+`python tools/fm/connect.py find` looks for the comma on the home network when `ssh comma` stops answering (its
+address changed): it checks the comma is online in connect, scans the `/24` of the current `ssh comma` address (or
+`--subnet`) for SSH, confirms the comma by its dongle id over ssh, then points `Host comma` in `~/.ssh/config` at the
+new address (old file kept as `config.bak`) and refreshes that address's known_hosts key. `--no-save` only prints it.
+Needs SSH on (comma: Settings > Developer > Enable SSH) and the comma on the same network.
+
 Logs can also come from the comma directly. To pull several segments of one drive at your PC's `PS C:\...>` prompt
 (keeps the `<route>--<n>` folder names, which the tools read):
 ```

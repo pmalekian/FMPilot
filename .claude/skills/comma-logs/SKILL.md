@@ -46,5 +46,8 @@ The last lines after `FOLDERS:` are the downloaded segment folders. Pass them to
 - `the comma is offline`: it uploads only while it's on (driving, or awake after a drive) with a connection. Segments
   already in the cloud still download. Tell him, and fall back to `ssh comma` + `scp -O` if he's home on Wi-Fi
   (see CLAUDE.md).
+- `ssh comma` times out while connect says the comma is online: its home address changed. Run
+  `python tools/fm/connect.py find` (scans the home network, confirms the comma by dongle id, updates `~/.ssh/config`).
+- The comma's storage runs near full (10% free on Nov 28), so it deletes old logs fast: fetch soon after a drive.
 - `upload not finished`: re-run the same fetch later; finished segments are kept and not downloaded again.
 - `not on the comma`: the comma deleted it to free space, or that segment was never recorded.

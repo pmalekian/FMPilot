@@ -215,3 +215,39 @@ def test_time_past_device_end_is_not_guessed(tmp_path):
   api = FakeApi()  # the comma has drive B through --7; 15:30 is well past it
   with pytest.raises(connect.ConnectError, match="no drive"):
     connect.resolve(api, DONGLE, args(tmp_path, at="15:30"), TZ, now=T_B + 40 * 60)
+
+
+CONFIG = """Host other
+  HostName 10.0.0.5
+
+Host comma
+  HostName 192.168.1.246
+  User comma
+  StrictHostKeyChecking accept-new
+"""
+
+
+def test_ssh_config_edit(tmp_path):
+  p = tmp_path / "config"
+  p.write_text(CONFIG)
+  assert connect.ssh_host_ip("comma", str(p)) == "192.168.1.246"
+  new = connect.set_ssh_host_ip(CONFIG, "192.168.1.77")
+  assert "  HostName 192.168.1.77\n  User comma" in new and "HostName 10.0.0.5" in new and "246" not in new
+  added = connect.set_ssh_host_ip("Host other\n  HostName 10.0.0.5\n", "192.168.1.77")
+  assert added.endswith("Host comma\n  HostName 192.168.1.77\n  User comma\n  StrictHostKeyChecking accept-new\n  ConnectTimeout 5\n")
+  assert connect.set_ssh_host_ip("Host comma\n  User comma\n", "1.2.3.4") == "Host comma\n  HostName 1.2.3.4\n  User comma\n"
+
+
+def test_find_comma():
+  ids = {"192.168.1.18": None, "192.168.1.30": "fedcba9876543210", "192.168.1.31": DONGLE}
+  scans = []
+  def scan(ips):
+    scans.append(len(ips))
+    return list(ids)
+  def find(current):
+    return connect.find_comma(DONGLE, ["192.168.1.0/24"], current, say=lambda *_: None, scan=scan, ident=ids.get)
+  assert find("192.168.1.246") == "192.168.1.31" and scans == [254]
+  scans.clear()
+  assert find("192.168.1.31") == "192.168.1.31" and not scans  # still there: no scan
+  ids["192.168.1.31"] = None
+  assert find(None) is None

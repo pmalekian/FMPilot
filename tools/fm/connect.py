@@ -13,6 +13,7 @@ layout the other tools read. Nothing on the comma is changed; it only lists file
   python connect.py fetch --at "2026-11-28 14:05" --around 2
   python connect.py fetch --from "13:50" --to "14:02"
   python connect.py fetch --route 000001a3--c20ba54385 --segs 3-7
+  python connect.py find                       # find the comma on the home network, point `ssh comma` at it
 
 Times are local (the PC's zone, or --tz). Uploads use the comma's current connection, a phone hotspot included
 (--wifi-only waits for unmetered Wi-Fi). Output ends with the folders written, one per line, after "FOLDERS:".
@@ -475,6 +476,144 @@ def fetch(api, dongle, log_id, fullname, segs, a, say=print, sleep=time.sleep, c
   return out, skip
 
 
+# ---------- find the comma on the home network ----------
+
+SSH_CONFIG = os.path.expanduser("~/.ssh/config")
+
+
+def ssh_host_ip(host="comma", path=SSH_CONFIG):
+  """The HostName of `Host <host>` in the ssh config, or None."""
+  try:
+    lines = open(path).read().splitlines()
+  except OSError:
+    return None
+  inside = False
+  for ln in lines:
+    w = ln.split()
+    if w and w[0].lower() == "host":
+      inside = host in w[1:]
+    elif inside and len(w) >= 2 and w[0].lower() == "hostname":
+      return w[1]
+  return None
+
+
+def set_ssh_host_ip(text, ip, host="comma"):
+  """The ssh config text with `Host <host>`'s HostName set to ip (the block is added if missing)."""
+  lines = text.splitlines()
+  start = next((i for i, ln in enumerate(lines) if ln.split()[:1] and ln.split()[0].lower() == "host" and host in ln.split()[1:]), None)
+  if start is None:
+    block = [f"Host {host}", f"  HostName {ip}", "  User comma", "  StrictHostKeyChecking accept-new", "  ConnectTimeout 5"]
+    return "\n".join(lines + ([""] if lines and lines[-1].strip() else []) + block) + "\n"
+  end = next((i for i in range(start + 1, len(lines)) if lines[i].split()[:1] and lines[i].split()[0].lower() in ("host", "match")),
+             len(lines))
+  for i in range(start + 1, end):
+    if lines[i].split()[:1] and lines[i].split()[0].lower() == "hostname":
+      lines[i] = re.sub(r"(?i)(hostname\s+)\S+", lambda m: m.group(1) + ip, lines[i])
+      break
+  else:
+    lines.insert(start + 1, f"  HostName {ip}")
+  return "\n".join(lines) + "\n"
+
+
+def subnet_hosts(subnet):
+  import ipaddress
+  net = ipaddress.ip_network(subnet, strict=False)
+  if net.num_addresses > 1024:
+    raise ConnectError(f"{subnet} is too big to scan; give a /22 or smaller")
+  return [str(h) for h in net.hosts()]
+
+
+def ssh_hosts(ips, port=22, timeout=0.8):
+  """IPs answering with an SSH banner."""
+  import concurrent.futures
+  import socket
+
+  def probe(ip):
+    try:
+      with socket.create_connection((ip, port), timeout=timeout) as s:
+        s.settimeout(1.5)
+        return ip if s.recv(8).startswith(b"SSH-") else None
+    except OSError:
+      return None
+  with concurrent.futures.ThreadPoolExecutor(128) as ex:
+    return [ip for ip in ex.map(probe, ips) if ip]
+
+
+def comma_dongle_at(ip, timeout=8):
+  """The dongle id the host at ip reports over ssh as user comma, or None (not a comma, or the key isn't accepted).
+  Unknown hosts get only the public key offered; nothing is written to known_hosts here."""
+  import subprocess
+  try:
+    r = subprocess.run(["ssh", "-F", "none", "-o", "BatchMode=yes", "-o", f"ConnectTimeout={timeout}", "-o", "StrictHostKeyChecking=no",
+                        "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR", f"comma@{ip}", "cat /data/params/d/DongleId"],
+                       capture_output=True, text=True, timeout=timeout + 5, check=False)
+  except (OSError, subprocess.TimeoutExpired):
+    return None
+  out = r.stdout.strip()
+  return out if r.returncode == 0 and re.fullmatch(r"[0-9a-f]{16}", out) else None
+
+
+def trust_host_key(ip):
+  """Replace known_hosts' entry for ip with the key it serves now (it was just verified as the comma)."""
+  import subprocess
+  kh = os.path.expanduser("~/.ssh/known_hosts")
+  subprocess.run(["ssh-keygen", "-R", ip, "-f", kh], capture_output=True, check=False)
+  keys = subprocess.run(["ssh-keyscan", "-T", "5", ip], capture_output=True, text=True, check=False).stdout
+  if keys.strip():
+    with open(kh, "a") as f:
+      f.write(keys if keys.endswith("\n") else keys + "\n")
+
+
+def find_comma(dongle, subnets, current=None, say=print, scan=ssh_hosts, ident=comma_dongle_at):
+  """IP of the comma with this dongle id on the given subnets (the current address is tried first), or None."""
+  if current and ident(current) == dongle:
+    return current
+  for subnet in subnets:
+    hosts = scan(subnet_hosts(subnet))
+    say(f"{subnet}: ssh answers at {', '.join(hosts) or 'no address'}")
+    for ip in hosts:
+      if ip != current and ident(ip) == dongle:
+        return ip
+  return None
+
+
+def cmd_find(a, api, dongle, tz):
+  current = ssh_host_ip()
+  subnets = a.subnet or [re.sub(r"\.\d+$", ".0/24", current) if current and re.fullmatch(r"(\d+\.){3}\d+", current)
+                         else "192.168.1.0/24"]
+  try:
+    net = api.rpc(dongle, "getNetworkType", timeout=15)
+    say_net = {0: "no network", 1: "Wi-Fi", 2: "2G", 3: "3G", 4: "LTE", 5: "5G", 6: "ethernet"}.get(net, str(net))
+    print(f"the comma is online on {say_net}")
+  except Offline:
+    print("the comma is offline in comma connect (asleep, or no network); scanning anyway")
+  ip = find_comma(dongle, subnets, current)
+  if not ip:
+    print(f"error: no comma {dongle} reachable over ssh on {', '.join(subnets)}. It may be off or asleep, on another "
+          "network (try --subnet), or SSH may be off (comma: Settings > Developer > Enable SSH).", file=sys.stderr)
+    return 1
+  if ip == current:
+    print(f"the comma is at {ip}; `ssh comma` already points there")
+    return 0
+  if a.no_save:
+    print(f"the comma is at {ip} (ssh config not changed)")
+    return 0
+  try:
+    text = open(SSH_CONFIG).read()
+  except OSError:
+    text = ""
+  if text:
+    with open(SSH_CONFIG + ".bak", "w") as f:
+      f.write(text)
+  os.makedirs(os.path.dirname(SSH_CONFIG), mode=0o700, exist_ok=True)
+  with open(SSH_CONFIG, "w") as f:
+    f.write(set_ssh_host_ip(text, ip))
+  os.chmod(SSH_CONFIG, 0o600)
+  trust_host_key(ip)
+  print(f"the comma is at {ip} (was {current or 'not set'}); `ssh comma` now points there")
+  return 0
+
+
 # ---------- commands ----------
 
 def cmd_login(a):
@@ -555,6 +694,10 @@ def main(argv=None):
   dr.add_argument("--device", type=int, nargs="?", const=5, default=0,
                   help="also list the newest N routes on the comma itself (default 5)")
 
+  fd = sub.add_parser("find", help="find the comma on the home network and point `ssh comma` at it")
+  fd.add_argument("--subnet", action="append", help="network to scan, e.g. 192.168.1.0/24 (default: the /24 of `ssh comma`)")
+  fd.add_argument("--no-save", action="store_true", help="only print the address, don't change ~/.ssh/config")
+
   f = sub.add_parser("fetch", help="upload if needed and download rlogs")
   g = f.add_mutually_exclusive_group(required=True)
   g.add_argument("--latest", action="store_true", help="the most recent drive")
@@ -582,7 +725,7 @@ def main(argv=None):
     api = Connect(token)
     dongle = pick_dongle(api, a.dongle)
     tz = local_tz(a.tz)
-    return (cmd_drives if a.cmd == "drives" else cmd_fetch)(a, api, dongle, tz) or 0
+    return {"drives": cmd_drives, "fetch": cmd_fetch, "find": cmd_find}[a.cmd](a, api, dongle, tz) or 0
   except (ConnectError, Offline) as e:
     print(f"error: {e}", file=sys.stderr)
     return 2
