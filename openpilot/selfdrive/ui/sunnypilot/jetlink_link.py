@@ -10,12 +10,16 @@ an index into the adapter's MODES. The small model is picked as ever: manager
 runs whichever modeld that bundle needs and the link joins it, so the setting
 never changes which modeld runs. Everything else here reads ui_state.jetlink,
 the snapshot the params pass takes.
+
+FM Pilot: Jetlink v0.10.3's Wi-Fi mode (3, an iPhone or iPad hotspot) is set
+over SSH only, as in zoompilot develop f3351fc0 (Zeph Leggett, MIT): the button
+cycles PANEL_MODES, shows "Wi-Fi" while it is set, and goes on to Off from it.
 """
 from openpilot.selfdrive.ui.ui_state import ui_state
-from openpilot.sunnypilot.jetlink_adapter import KEYS, MODES
+from openpilot.sunnypilot.jetlink_adapter import KEYS, MODES, PANEL_MODES
 from openpilot.system.ui.lib.multilang import tr
 
-LINK_MODE_TITLES = {"off": "Off", "usb": "USB", "ios": "iOS"}
+LINK_MODE_TITLES = {"off": "Off", "usb": "USB", "ios": "iOS", "wifi": "Wi-Fi"}
 
 
 def link_mode() -> str:
@@ -39,6 +43,9 @@ def link_toggle_meaningful() -> bool:
 def link_status() -> str:
   """One line under the toggle: what is on the comma's USB-C port right now."""
   jetlink = ui_state.jetlink
+  if link_mode() == "wifi":
+    # set over SSH, with no button of its own: the one place the panels say it
+    return tr("Jetlink over {}, set over SSH.").format(jetlink.transport if jetlink is not None else "Wi-Fi")
   port = jetlink.port_state if jetlink is not None else None
   if port == "connected":
     return f"{tr('Jetlink connected:')} {jetlink.transport}."
@@ -71,8 +78,10 @@ def jetlink_note() -> str:
 
 
 def cycle_link_mode() -> None:
-  """Off -> USB -> iOS -> Off, stored as the index jetlink reads."""
+  """Off -> USB -> iOS -> Off, stored as the index jetlink reads. Wi-Fi, set
+  over SSH, goes on to Off."""
   if not link_toggle_meaningful():
     return
-  index = (MODES.index(link_mode()) + 1) % len(MODES)
-  ui_state.params.put(KEYS.link, index, block=True)
+  mode = link_mode()
+  index = (PANEL_MODES.index(mode) + 1) % len(PANEL_MODES) if mode in PANEL_MODES else 0
+  ui_state.params.put(KEYS.link, MODES.index(PANEL_MODES[index]), block=True)

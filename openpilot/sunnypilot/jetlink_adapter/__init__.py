@@ -4,8 +4,9 @@ Copyright (c) 2026-, Zeph Leggett.
 This file is part of AdventurePilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 
-FM Pilot: Jetlink v0.9.0 support from zoompilot develop 92e1ecb (Zeph Leggett and contributors, MIT),
-on top of AdventurePilot's JetPilot (PR #12, Nimijneb, MIT).
+FM Pilot: Jetlink v0.9.0 support from zoompilot develop 92e1ecb, and v0.10.3's Wi-Fi mode and early-warp
+camera clients from zoompilot develop f3351fc0 (Zeph Leggett and contributors, MIT), on top of
+AdventurePilot's JetPilot (PR #12, Nimijneb, MIT).
 
 jetlink on this fork: the adapter jetlink runs over, and the hooks manager,
 modeld, hardwared, selfdrived, the model manager and the UI call.
@@ -41,8 +42,12 @@ API = 4
 OWNER = 'jetlinkd'
 
 # the Jetlink setting, stored as an index: jetlink.openpilot.MODES,
-# written out so the panels build the setting without a jetlink checkout
-MODES = ('off', 'usb', 'ios')
+# written out so the panels build the setting without a jetlink checkout.
+# wifi (3) is set over SSH only, for testing, so the panels offer the rest
+MODES = ('off', 'usb', 'ios', 'wifi')
+PANEL_MODES = MODES[:3]
+# the modes that hold the comma's USB port, as jetlink.openpilot.interface.PORT_MODES
+PORT_MODES = ('usb', 'ios')
 
 # the params jetlink reads and writes, all declared in params_keys.h. big_model
 # and catalog are the model manager's big-model slot and catalog
@@ -80,13 +85,25 @@ def _params_dir() -> Path:
   return Path(root) / os.environ.get('OPENPILOT_PREFIX', 'd')
 
 
-def link_on() -> bool:
-  """Is the Jetlink setting on? As jetlink reads it, a file, so that a jetlink
-  this build cannot use tells only someone who turned the link on."""
+def _link_mode() -> str:
+  """The Jetlink setting, one of MODES, as jetlink reads it: a file, so it
+  works with no jetlink at all. Unset or unreadable is 'off'."""
   try:
-    return 0 < int((_params_dir() / KEYS.link).read_bytes()) < len(MODES)
+    index = int((_params_dir() / KEYS.link).read_bytes())
   except (OSError, ValueError):
-    return False
+    return 'off'
+  return MODES[index] if 0 <= index < len(MODES) else 'off'
+
+
+def link_on() -> bool:
+  """Is the Jetlink setting on? So that a jetlink this build cannot use tells
+  only someone who turned the link on."""
+  return _link_mode() != 'off'
+
+
+def link_holds_port() -> bool:
+  """Does the Jetlink setting hold the comma's USB port? Over Wi-Fi it does not."""
+  return _link_mode() in PORT_MODES
 
 
 @functools.cache
@@ -133,6 +150,31 @@ def _adapter_class():
       # MADS counts with its lateral paused (a stop, a blinker, the brake): it
       # steers again on its own
       return bool(sm['carControl'].enabled or sm['carControlSP'].mads.enabled)
+
+    def camera_clients(self):
+      # jetlink's own VisionIPC clients for the cameras the model reads, (main, extra)
+      # as modeld pairs them: with them it warps a frame as soon as the rows its crop
+      # reads are in the buffer, before camerad publishes it (jetlink.openpilot.ahead).
+      # A frame warped early is used only when camerad publishes exactly those buffers
+      # under the same transforms; anything else goes the old way. JETLINK_AHEAD=0 in
+      # modeld's environment turns it off
+      import time
+      from msgq.visionipc import VisionIpcClient
+      from openpilot.cereal.visionipc import VisionStreamType
+      available = VisionIpcClient.available_streams('camerad', False)
+      if not available:
+        return None
+      kinds = [VisionStreamType.VISION_STREAM_WIDE_ROAD]
+      if VisionStreamType.VISION_STREAM_NARROW_ROAD in available:
+        kinds.insert(0, VisionStreamType.VISION_STREAM_NARROW_ROAD)
+      clients = [VisionIpcClient('camerad', kind, True) for kind in kinds]
+      end = time.monotonic() + 5.0
+      for client in clients:
+        while not client.connect(False):
+          if time.monotonic() > end:
+            return None
+          time.sleep(0.05)
+      return clients[0], clients[-1]
 
   return Adapter
 
