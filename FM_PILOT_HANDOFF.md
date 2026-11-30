@@ -133,12 +133,13 @@ Boost, FM's "Sunny Boost"): decide at the next sync. zoompilot develop `f3351fc0
 taken here: the submodule bump, adapter Wi-Fi mode (`JetlinkLink` 3, SSH only) with `PORT_MODES`/`link_holds_port()`
 (modeld_v2's chestnut guess uses it), `camera_clients()` for the early warp (on whenever Jetlink is, as upstream;
 `JETLINK_AHEAD=0` turns it off), the Models button's Wi-Fi handling, and the camera offset start/settle fix.
-API stays 4, runtime records unchanged (Jetlink Status, `tools/fm/jetlink.py` and `maclog.py` unaffected).
+Then bumped to v0.10.4 (`214c31c`, Nov 30: Mac/iPad Neural Engine fixes only; the comma side changed
+only its version string). API stays 4, runtime records unchanged (Jetlink Status, `tools/fm/jetlink.py` and `maclog.py` unaffected).
 Frankie's `CameraOffset` is 0.0 (`000000fb--e2e4174c0d`), where the fix leaves every transform bit-identical (test).
 Checks (WSL, Nov 30): scons OK; pytest 2907 passed, 244 skipped, 0 failed (`fm-dev-sync` baseline 2898; +9 new
 tests); on this PC both runs hang at interpreter exit after the summary (CUDA/ZMQ threads, pre-existing: kill it);
 `tools/fm` 102 passed; Sunnylink byte-identical, 10/10; ruff clean; Jetlink's own suite 1328 passed (one tinygrad CPU
-warp test fails here on v0.9.0 too). Not verified: a drive with the Mac/iPad on v0.10.3, the early warp's hit rate on the comma 4 (look for "frames warped
+warp test fails here on v0.9.0 too). Not verified: a drive with the Mac/iPad on v0.10.4, the early warp's hit rate on the comma 4 (look for "frames warped
 ahead of the publish" in modeld's logMessage at the end of a Jetlink drive).
 
 ## Setup
