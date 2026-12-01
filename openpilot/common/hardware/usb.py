@@ -41,6 +41,21 @@ def cable_connected() -> bool:
   return read_int(TYPEC_CC_ORIENTATION_PATH) != 0
 
 
+# FM Pilot (fm-dev-sync-a): a panda on USB (the dual-intercept harness's red panda, a longitudinal kit's black panda)
+PANDA_USB_IDS = ((0x3801, 0xDDCC), (0x3801, 0xDDEE), (0xBBAA, 0xDDCC), (0xBBAA, 0xDDEE))
+
+
+def panda_on_usb() -> bool:
+  """Whether a panda is enumerated on USB. Then a cable on the USB-C port isn't a chestnut on its way."""
+  try:
+    for d in USB_DEVICES_PATH.glob("*"):
+      if (read_int(d / "idVendor", 16), read_int(d / "idProduct", 16)) in PANDA_USB_IDS:
+        return True
+  except OSError:
+    pass
+  return False
+
+
 def usb_host_connected() -> bool:
   """Whether a USB host, e.g. a PC with adb or the UP in CI, is on the USB-C port, also while it has suspended this device.
   A chestnut is a USB device, so then it isn't on that port."""

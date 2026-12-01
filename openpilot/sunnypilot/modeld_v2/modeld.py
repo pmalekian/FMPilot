@@ -29,7 +29,7 @@ from msgq.visionipc import VisionIpcClient, VisionBuf
 from opendbc.car.car_helpers import get_demo_car_params
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.params import Params
-from openpilot.common.hardware.usb import cable_connected
+from openpilot.common.hardware.usb import cable_connected, panda_on_usb
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.realtime import config_realtime_process, DT_MDL
 from openpilot.common.transformations.camera import DEVICE_CAMERAS
@@ -365,7 +365,7 @@ def main(demo=False):
   # there, and HOOKS.prepare() stands down for it. A chestnut that enumerates
   # still counts. Over Wi-Fi Jetlink leaves the port alone, so a cable counts
   CHESTNUT = (_find_driving_pkl(get_active_bundle(chestnut=True)) is not None and
-              (chestnut_present() or (cable_connected() and not jetlink_adapter.link_holds_port())))
+              (chestnut_present() or (cable_connected() and not jetlink_adapter.link_holds_port() and not panda_on_usb())))
   if CHESTNUT:
     from tinygrad.runtime.ops_amd import AMDDevice
     AMDDevice.wait_timeout_ms = 3000
