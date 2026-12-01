@@ -249,13 +249,18 @@ class CarController(CarControllerBase, MadsCarController):
     # a few frames after, as the stock ACM drops EacEnabled before FeatureStatus.
     if self.erc.angle_active:
       self.hwp_hold = HWP_STATUS_HOLD_FRAMES
-    stock_status = CS.acm_status or {"ACM_FeatureStatus": 0, "ACM_FaultStatus": 0, "ACM_FaultSupervisorState": 0, "ACM_Unkown1": 0}
+    # The angle command is identical on both networks. ACM_Status starts from the stock ACM's own copy on each network:
+    # they differ (ACM_Unkown1, route 0000010e--df3403a37f), so each network keeps what the ACM puts there; the
+    # front-object copy falls back to the primary one when it isn't fresh. FeatureStatus is set the same on both.
+    no_status = {"ACM_FeatureStatus": 0, "ACM_FaultStatus": 0, "ACM_FaultSupervisorState": 0, "ACM_Unkown1": 0}
+    stock_status = CS.acm_status or no_status
+    stock_status_fo = getattr(CS, "acm_status_fo", None) or stock_status
     feature_status = 2 if (self.erc.angle_active or self.hwp_hold > 0) else int(stock_status["ACM_FeatureStatus"])
     if not self.erc.angle_active and self.hwp_hold > 0:
       self.hwp_hold -= 1
     for bus in ANGLE_TX_BUSES:
       can_sends.append(create_angle_steering(self.packer, self.frame, self.erc.apply_angle_last, self.erc.angle_active, bus))
-      can_sends.append(create_acm_status(self.packer, self.frame, stock_status, feature_status, bus))
+      can_sends.append(create_acm_status(self.packer, self.frame, stock_status if bus == 0 else stock_status_fo, feature_status, bus))
 
     # the angle channel can't reach the commanded angle: selfdrived shows the stock take-control alert
     if self._params is not None and self.erc.angle_saturated != self._angle_sat_last:

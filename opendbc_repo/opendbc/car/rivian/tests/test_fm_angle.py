@@ -134,6 +134,25 @@ class TestCopies(unittest.TestCase):
         self.assertEqual(f[0], f[4], (i, hex(addr)))
     self.assertGreater(on_angle, 150)
 
+  def test_front_object_status_keeps_its_own_fields(self):
+    # the ACM's front-object ACM_Status has ACM_Unkown1 set where the primary one doesn't (route 0000010e--df3403a37f):
+    # each network's copy carries its own stock fields; FeatureStatus and the angle command are the same on both
+    cc = CarController({Bus.pt: "rivian_primary_actuator"}, _cp(), structs.CarParamsSP())
+    eac_status = 1
+    for i in range(60):
+      cs = _cs(eac_status=eac_status)
+      cs.acm_status = {"ACM_FeatureStatus": 1, "ACM_FaultStatus": 0, "ACM_FaultSupervisorState": 1, "ACM_Unkown1": 0}
+      cs.acm_status_fo = {"ACM_FeatureStatus": 1, "ACM_FaultStatus": 0, "ACM_FaultSupervisorState": 1, "ACM_Unkown1": 1}
+      _, sends = cc.update(_cc(i >= 10, curvature=0.001), structs.CarControlSP(), cs, 0)
+      eac_status = 2 if (_frames(sends, 0x110)[0][1] >> 4) & 1 else 1
+      st = _frames(sends, 0x100)
+      self.assertEqual((st[0][2] >> 2) & 1, 0)
+      self.assertEqual((st[4][2] >> 2) & 1, 1)
+      self.assertEqual((st[0][2] >> 5) & 7, (st[4][2] >> 5) & 7)  # FeatureStatus
+      self.assertEqual(st[0][1], st[4][1])  # counter
+      self.assertEqual(_frames(sends, 0x110)[0], _frames(sends, 0x110)[4])
+    self.assertEqual((st[4][2] >> 5) & 7, 2)  # steering on angle by the end
+
   def test_torque_only_sends_no_copies(self):
     for cp in (_cp(front_object=False), ):
       cc = CarController({Bus.pt: "rivian_primary_actuator"}, cp, structs.CarParamsSP())
@@ -220,6 +239,49 @@ class TestCarState(unittest.TestCase):
           p.update([(t, msgs)])
         out, _ = cs.update(parsers)
       self.assertEqual(out.steerFaultTemporary, expect_fault, angle)
+
+
+class TestFrontObjectStatus(unittest.TestCase):
+  def _run(self, cp, frames):
+    from opendbc.can import CANPacker
+    from opendbc.car.rivian.carstate import CarState
+    from opendbc.car.rivian.values import DBC
+    cs = CarState(cp, structs.CarParamsSP())
+    parsers = CarState.get_can_parsers(cp, structs.CarParamsSP())
+    packer = CANPacker(DBC[cp.carFingerprint][Bus.pt])
+    outs = []
+    for i, with_fo in enumerate(frames):
+      t = int((i + 1) * 1e7)
+      msgs = [packer.make_can_msg("ACM_Status", 2, {"ACM_Unkown1": 0, "ACM_Status_Counter": i % 15})]
+      if with_fo:
+        msgs.append(packer.make_can_msg("ACM_Status", 6, {"ACM_Unkown1": 1, "ACM_Status_Counter": i % 15}))
+      for p in parsers.values():
+        p.update([(t, msgs)])
+      cs.update(parsers)
+      outs.append((cs.acm_status_fo, all(p.can_valid for p in parsers.values() if p.bus == 6)))
+    return parsers, outs
+
+  def test_read_when_fresh_never_invalid(self):
+    parsers, outs = self._run(_cp(), [True] * 5 + [False] * 10)
+    self.assertEqual(outs[4][0]["ACM_Unkown1"], 1)
+    self.assertIsNone(outs[-1][0])  # stale after 50 ms without it
+    self.assertTrue(all(valid for _, valid in outs))  # never makes CAN invalid
+    self.assertTrue(any(p.bus == 6 for p in parsers.values()))
+
+  def test_keeps_the_long_kit_parser(self):
+    # with xnor's long box (0x131a) sunnypilot adds its park-assist parser under Bus.alt: both must be there
+    from opendbc.car.rivian.carstate import CarState
+    from opendbc.sunnypilot.car.rivian.values import RivianFlagsSP
+    cp_sp = structs.CarParamsSP()
+    cp_sp.flags |= RivianFlagsSP.LONGITUDINAL_HARNESS_UPGRADE.value
+    parsers = CarState.get_can_parsers(_cp(), cp_sp)
+    self.assertEqual(parsers[Bus.alt].bus, 1)
+    self.assertEqual(sorted(p.bus for p in parsers.values() if p.bus in (1, 6)), [1, 1, 6])
+
+  def test_not_parsed_without_the_harness(self):
+    parsers, outs = self._run(_cp(front_object=False), [True] * 3)
+    self.assertFalse(any(p.bus == 6 for p in parsers.values()))
+    self.assertIsNone(outs[-1][0])
 
 
 class TestAgainstPandaSafety(unittest.TestCase):
