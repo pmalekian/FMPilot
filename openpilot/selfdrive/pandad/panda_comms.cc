@@ -17,8 +17,15 @@
 
 namespace {
 
+// comma's USB vendor id, and the older one firmware from before Dec 2024 still uses (an outdated red panda shows up
+// with it until pandad.py flashes it)
 constexpr uint16_t PANDA_USB_VID = 0x3801;
+constexpr uint16_t PANDA_USB_VID_OLD = 0xbbaa;
 constexpr uint16_t PANDA_USB_PID = 0xddcc;
+
+bool is_panda(const libusb_device_descriptor &desc) {
+  return (desc.idVendor == PANDA_USB_VID || desc.idVendor == PANDA_USB_VID_OLD) && desc.idProduct == PANDA_USB_PID;
+}
 
 constexpr unsigned int USB_CONTROL_TIMEOUT_MS = 100;
 constexpr unsigned int USB_BULK_READ_TIMEOUT_MS = 10;
@@ -55,7 +62,7 @@ PandaUsbHandle::PandaUsbHandle(std::string serial) {
   for (ssize_t i = 0; i < num_devices; ++i) {
     libusb_device_descriptor desc;
     libusb_get_device_descriptor(dev_list[i], &desc);
-    if (desc.idVendor == PANDA_USB_VID && desc.idProduct == PANDA_USB_PID) {
+    if (is_panda(desc)) {
       int ret = libusb_open(dev_list[i], &dev_handle);
       if (dev_handle == nullptr || ret < 0) {  // another panda that is busy: keep looking
         dev_handle = nullptr;
@@ -137,7 +144,7 @@ std::vector<std::string> PandaUsbHandle::list() {
     libusb_device *device = dev_list[i];
     libusb_device_descriptor desc;
     libusb_get_device_descriptor(device, &desc);
-    if (desc.idVendor == PANDA_USB_VID && desc.idProduct == PANDA_USB_PID) {
+    if (is_panda(desc)) {
       libusb_device_handle *handle = nullptr;
       int ret = libusb_open(device, &handle);
       if (ret < 0) { continue; }

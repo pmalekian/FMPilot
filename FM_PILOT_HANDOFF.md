@@ -83,7 +83,11 @@ on hold (its USB modes make the comma a USB gadget on that same port, and Wi-Fi 
 options: Jetlink over wired Ethernet through the hub (the comma has r8152/ax88179/cdc drivers; Jetlink's network mode
 only dials the iPhone hotspot 172.20.10.1:5599 today), and custom red panda firmware that bridges over CAN like
 Lukas's box, so it needs no USB (needs a network shared with the comma and its own safety). The long box works over CAN
-off USB (its firmware is only checked/flashed when it's on USB).
+off USB (its firmware is only checked/flashed when it's on USB). **Side port (Dec 1, live):** with the red panda plugged straight into
+the side port the port stayed in "none" (and in device mode while Jetlink's USB link held it as a gadget); forced to host
+it enumerated: red panda (type 7), old firmware (USB id bbaa:ddcc, health packet v0). Now: pandad.py forces the side
+port to host at start and every 2 s unless Jetlink's usb/ios mode holds it (`ensure_usb_host`), and pandad also
+recognizes the old bbaa id; pandad.py flashes the red panda on the first start with the truck parked.
 **Step 1 drive (Frankie):** install `pmalekian/fm-dev-sync-a`, drive normally (torque steering as `fm-dev-sync`),
 ideally engage stock Highway+ a few times with openpilot off; then `python tools/fm/harness.py ~/fm-logs/<route>--*`.
 
