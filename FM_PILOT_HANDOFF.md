@@ -67,12 +67,28 @@ panda default 2 Mbps), the comma's build with libusb on the device.
 **Step 1 drive (Frankie):** install `pmalekian/fm-dev-sync-a`, drive normally (torque steering as `fm-dev-sync`),
 ideally engage stock Highway+ a few times with openpilot off; then `python tools/fm/harness.py ~/fm-logs/<route>--*`.
 
-**Step 2 (not started; needs Frankie's OK on panda safety first):** port AP `dev-a-src`'s angle layer onto FM; send
-0x110/0x100 on buses 0 and 4 (two safety configs: internal = rivian + angle, red = restricted mirror of 0x110/0x100 only,
-rewritten from `unified-4h`, not copied); detection by both pandas + front-object traffic, otherwise behave as
-`fm-dev-sync`; follow the stock Highway+ handshake above; FM's `rivian_keepalive` must fill bus 4 identically to bus 0
-(else the EPAS sees mismatched counters); safety tests incl. both streams byte-identical, replay on the step 1 logs, an
-independent review before he drives it. Later: DD-Angle-style handback with a relaxed hand on the wheel.
+**Step 2 (built Dec 1, PR `fm-sync/angle-steering` into `fm-dev-sync-a`; Frankie approved the panda safety changes
+Dec 1 "as long as it can be reverted").** What's in it: see FM_PILOT.md, Branch `fm-dev-sync-a`. Design choices:
+angle only when bus 4 has traffic and no park-assist signature (a swapped M2 or no red panda = torque, red panda listens);
+"Enable angle steering" off strips the harness flag, ANGLE_CONTROL and the second safety config in sunnypilot's
+`setup_interfaces` (before the car code is built), so off really is `fm-dev-sync` torque; FM's torque path in
+`carcontroller.py` is unchanged (only re-indented under `else`); ACM_Status keeps the stock ACM's fault fields (AP sends
+zeros) and holds FeatureStatus 2 for 3 frames after EacEnabled drops (stock Highway+ order); internal panda caps the angle
+at +-500 deg (AP's VM check alone has no absolute cap); red panda config has one RX check, the ACM's own 0x100 on its
+bus 2 (front-object module side), **unverified: if the ACM doesn't send 0x100 on front-object, selfdrived raises
+controlsMismatch and angle won't engage; pick the RX message from the step 1 drive**. Not taken from AP: lateralSmoothSeconds
+(FM's crawl steering covers it; revisit if the angle plant limit-cycles at crawl), the big-screen settings panel
+(comma 4 uses Sunnylink). Found and fixed in AP's UI code for FM's newer UI: `ui_state.started_frame` (the Nov 28 crash
+class) and MousePos passed to `check_collision_point_rec` (crash on the first wheel tap), now tested.
+Checks (WSL, Dec 1): scons OK; Rivian safety 968 passed (angle, secondary and torque-only-blocks-angle classes added);
+`test_fm_angle.py` 11 (detection, switch, identical copies, handshake, Drive-only, and the real controller through the
+real panda checks 1-35 m/s, sweeps/steps/tight/re-engage: no 0x110 refused; copies all pass the red panda config);
+AP's toggle and car_specific tests; comma 4 wheel tap test renders for real; keepalive test; ruff clean.
+**Before Frankie drives step 2:** the step 1 drive must show front-object on buses 4/6, a clean CAN FD data rate (no
+errors on the red panda), the ACM's front-object 0x110/0x100 format (CAN FD or classic: our copies go out as whatever
+the panda's fd-auto picks for that bus, which is FD once it has seen FD there; if the ACM sends them classic, set
+`set_can_fd_auto(0, false)` for the red panda's bus 0) and identical payloads to the primary copies; then an independent
+review; first drive somewhere quiet. Later: DD-Angle-style handback with a relaxed hand.
 **Watch:** `modeld` treats a USB-C cable as a chestnut on its way (`cable_connected()`); harmless unless a chestnut model
 is selected and the hub shares that port.
 
