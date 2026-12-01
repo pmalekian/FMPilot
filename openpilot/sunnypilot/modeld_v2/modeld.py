@@ -29,7 +29,7 @@ from msgq.visionipc import VisionIpcClient, VisionBuf
 from opendbc.car.car_helpers import get_demo_car_params
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.params import Params
-from openpilot.common.hardware.usb import cable_connected
+from openpilot.common.hardware.usb import cable_connected, panda_on_usb
 from openpilot import jetlink_adapter
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.realtime import config_realtime_process, DT_MDL
@@ -273,8 +273,9 @@ def main(demo=False):
 
   HOOKS = jetlink_adapter.hooks()
   # a Jetlink host on the USB-C port looks like a chestnut to cable_connected(): count the cable only with the link off
+  # FM Pilot: nor when the cable is the dual-intercept harness's red panda
   CHESTNUT = _find_driving_pkl(get_active_bundle(chestnut=True)) is not None and \
-    (chestnut_present() or (cable_connected() and not jetlink_adapter.link_on()))
+    (chestnut_present() or (cable_connected() and not jetlink_adapter.link_on() and not panda_on_usb()))
   if CHESTNUT:
     from tinygrad.runtime.ops_amd import AMDDevice
     AMDDevice.wait_timeout_ms = 3000

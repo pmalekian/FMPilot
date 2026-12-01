@@ -12,7 +12,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.ui.lib.prime_state import PrimeState
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.common.hardware import HARDWARE, PC
-from openpilot.common.hardware.usb import cable_connected, get_usb_state, is_chestnut_usb_id
+from openpilot.common.hardware.usb import cable_connected, get_usb_state, is_chestnut_usb_id, panda_on_usb
 from openpilot import jetlink_adapter
 from openpilot.selfdrive.modeld.helpers import chestnut_compiled
 from openpilot.selfdrive.selfdrived.alertmanager import OFFROAD_ALERTS
@@ -218,7 +218,7 @@ class UIState(UIStateSP):
         self.started_time = time.monotonic()
         # a Jetlink host on the USB-C port is a cable too: count it as a chestnut only with the link off, like modeld
         self.chestnut_present = self.sm["deviceState"].chestnutPresent or \
-          (self.chestnut_compiled and self.usb_connected and not jetlink_adapter.link_on())
+          (self.chestnut_compiled and self.usb_connected and not jetlink_adapter.link_on() and not panda_on_usb())
 
       for callback in self._offroad_transition_callbacks:
         callback()
