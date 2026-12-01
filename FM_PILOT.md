@@ -45,7 +45,7 @@ Rivian R1S Launch Edition (Gen 1) with a comma 4 on the torque harness. Every FM
   (e.g. a longitudinal kit's black panda) alone. Steering is FM's torque steering, unchanged.
   `tools/fm/harness.py` reads the first drive: which network is on which bus (and so how connector M2 is pinned), the
   red panda's CAN FD rates and errors, and the stock ACM's copies of 0x100/0x110 on each network.
-- **Step 2: angle steering** (PR `fm-sync/angle-steering`; Frankie approved the panda safety changes Dec 1, reversible).
+- **Step 2: angle steering** (merged from `fm-sync/angle-steering` Dec 1, one merge commit; Frankie approved the panda safety changes, reversible).
   - **On when** the red panda shows front-object traffic on bus 4 and no park-assist there (M2 wired as the DD-Angle
     doc), and **Enable angle steering** (Sunnylink, Steering, Angle Steering; on by default) is on. Otherwise, or with it
     off, the drive is `fm-dev-sync`'s torque steering with the red panda only listening.

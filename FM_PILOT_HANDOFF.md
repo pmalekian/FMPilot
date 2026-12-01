@@ -108,6 +108,18 @@ Checks (WSL, Dec 1): scons OK; Rivian safety 968 passed (angle, secondary and to
 `test_fm_angle.py` 11 (detection, switch, identical copies, handshake, Drive-only, and the real controller through the
 real panda checks 1-35 m/s, sweeps/steps/tight/re-engage: no 0x110 refused; copies all pass the red panda config);
 AP's toggle and car_specific tests; comma 4 wheel tap test renders for real; keepalive test; ruff clean.
+**First drive with the red panda (Dec 1, route `0000010e--df3403a37f`, fm-dev-sync-a `6c5d2c94c`, no Highway+):**
+`tools/fm/harness.py`: both pandas the whole drive (red panda on the side port, never dropped); M2 as the DD-Angle doc
+(front-object on 4/6, park-assist on 5); zero CAN errors on every bus; front-object 500k/2M with BRS. The stock ACM's
+front-object 0x100/0x110 are CAN FD (8 bytes, 100 Hz), same checksums (0x100 xor 0x5F, 0x110 xor 0x41) and counters as
+primary, but not byte copies: 0x110 differs only in the angle LSBs (sampled ~1 frame apart while disengaged); 0x100's
+ACM_Unkown1 (byte 2 bit 2) is always 0 on primary and 1 in 81% of front-object frames, in stretches with no visible
+pattern. So step 2 now sends the identical angle command on both, and each network's 0x100 from its own stock copy
+(front-object read from bus 6, never counted toward CAN validity, primary copy as fallback). Detection on the real
+fingerprint: ANGLE_HARNESS, configs rivian 5 (ANGLE|LONG, the long box's 0x131a is there) + rivian 2 (SECONDARY_TX);
+front-object ACM_Status fresh 100%. The red panda's RX check (ACM 0x100 on its bus 2) is present at 100 Hz.
+**Not verified (Frankie can't do a Highway+ drive for a while, chose to go ahead without it):** the stock
+FeatureStatus/EacEnabled handshake on the front-object network, and whether the rack tolerates the two pandas' timing.
 **Independent review (Dec 1, fresh agent) and fixes:** no path lets an unchecked command through, torque-only safety
 unchanged, bus 0/4 bytes identical, keepalive in step. Fixed: the two new safety flags moved into `safety_setup` (the
 redundant copies; they were file statics); angle mode no longer counts EPAS_HandsOnLevel != 1 as a steering fault (AP
