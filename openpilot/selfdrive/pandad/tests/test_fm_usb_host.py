@@ -62,3 +62,21 @@ def test_wanted_follows_jetlink(monkeypatch):
   assert not pandad.usb_host_wanted()
   monkeypatch.setattr(jetlink_adapter, "link_holds_port", lambda: False)
   assert pandad.usb_host_wanted()
+
+
+def test_params_it_reads_exist():
+  """every param pandad.py reads must be declared: an unknown key raises, and that kept pandad from starting (Dec 1)"""
+  import re
+  from pathlib import Path
+  root = Path(pandad.__file__).resolve().parents[3]
+  declared = set(re.findall(r'\{"(\w+)",', (root / "openpilot/common/params_keys.h").read_text()))
+  used = set(re.findall(r'(?:get_bool|get|put_bool|put|remove)\("(\w+)"', Path(pandad.__file__).read_text()))
+  assert used, "no params found"
+  assert used <= declared, used - declared
+
+
+def test_external_handling_never_raises(monkeypatch):
+  def boom(*a, **kw):
+    raise RuntimeError("anything")
+  monkeypatch.setattr(pandad, "_manage_external_pandas", boom)
+  assert pandad.manage_external_pandas(["x"], "y") == ([], [])

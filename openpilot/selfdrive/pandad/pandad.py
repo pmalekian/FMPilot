@@ -79,6 +79,15 @@ def check_panda_support(panda_serials: list[str]) -> list[str]:
 
 
 def manage_external_pandas(panda_serials: list[str], internal_serial: str) -> tuple[list[str], list[str]]:
+  """Never raises: nothing about an external panda may keep pandad from starting for the internal one."""
+  try:
+    return _manage_external_pandas(panda_serials, internal_serial)
+  except Exception:
+    cloudlog.exception("pandad: external panda handling failed, starting with the internal panda only")
+    return [], []
+
+
+def _manage_external_pandas(panda_serials: list[str], internal_serial: str) -> tuple[list[str], list[str]]:
   """FM Pilot: flash the external red panda of the dual-intercept angle harness. Returns (ignored, known):
   the USB pandas pandad must leave alone, and every external panda handled here. pandad connects to the
   red panda itself, on its own thread (external_panda.h), so a red panda that is missing, slow to enumerate
@@ -88,7 +97,8 @@ def manage_external_pandas(panda_serials: list[str], internal_serial: str) -> tu
   known: list[str] = []
   # never hold up the internal panda while driving (pandad restarting onroad): an outdated red panda is left for
   # pandad, which restarts once the truck is off so it gets flashed then
-  onroad = Params().get_bool("IsOnroad")
+  # manager keeps IsOffroad (True at its start); unset reads as onroad, so nothing is flashed when unsure
+  onroad = not Params().get_bool("IsOffroad")
   usb_serials = set(Panda.usb_list())
   for serial in panda_serials:
     if serial == internal_serial or serial not in usb_serials:
