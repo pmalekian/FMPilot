@@ -93,6 +93,7 @@ path has no route name (e.g. a bare `rlog.zst`) are taken as one drive.
 | `lead.py rlog.zst ... [--csv decisions.csv] [--replay]` | Recorded lead decisions (`fmRadarLead`) for both lead slots (plus the Lead Shadow Log's alternates on old drives), radar/camera switches, dropouts, and planner source/target acceleration. Replay runs all eight lead configurations with the recorded model and radar inputs. |
 | `sway.py rlog.zst ...` | Straight-road sway: wheel, model, lane centering's share, dominant period |
 | `dm.py rlog.zst ...` | Driver monitoring: % distracted and why (pose / eyes / phone), alert levels |
+| `harness.py rlog.zst ...` | `fm-dev-sync-a` dual-intercept harness: pandas reporting (and a panda on USB), traffic per bus 0-6, which network is on which red panda bus (so how connector M2 is pinned), the red panda's CAN FD rates and errors, the stock ACM's 0x100/0x110/0x120 copies on each bus vs the primary bus, Highway+ engagements per bus |
 
 ### Lead decisions and replay
 
