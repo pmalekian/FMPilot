@@ -23,6 +23,21 @@ It installs the packages, clones to `~/fmpilot` with submodules and LFS files, s
 these tools' tests, adds an `ssh comma` alias using your Windows SSH key, and installs Claude Code (which follows the
 repo's `CLAUDE.md`). Safe to re-run. Log in `~/fm_setup.log`.
 
+### Local backup (`backup.py`)
+
+Keeps everything needed to rebuild FM Pilot without GitHub: full mirrors (every branch, tag and PR head) of
+`pmalekian/FMPilot`, the private `pmalekian/jetlink-fm`, the upstreams (AdventurePilot, zoompilot, jetlink) and every
+submodule; dated single-file bundles of the two FM repos; every PR with its comments and reviews (JSON + Markdown); the
+LFS files (served from sunnypilot's huggingface, not GitHub); and local state (uncommitted diff, unpushed commits,
+Claude Code memory and transcripts, `~/.ssh/config`). Updates never delete branches or old commits. Re-run any time;
+it updates in place. In Ubuntu (WSL), from the repo root:
+```
+python tools/fm/backup.py --copy-to /mnt/c/Users/frank/fm-backup
+```
+Writes `~/fm-backup` and copies it, plus `~/fm-logs`, to the Windows drive (outside the WSL disk image). Restore steps
+are in the backup's `README.md`; what was captured is in `MANIFEST.txt`. SSH keys and the comma connect token are not
+copied. `--no-upstream` limits it to FM's own repos.
+
 ### Two log layouts
 
 From `fm-dev-sync` on, FM's log data is in FM's own messages (`fmControls`, `fmModel`, `fmPlan`, `fmCarState`,

@@ -169,6 +169,11 @@ ahead of the publish" in modeld's logMessage at the end of a Jetlink drive).
 - **opendbc:** copied in-repo as AP does (`opendbc_repo/`, a normal folder, no submodule). On a sunnypilot sync, re-sync
   the copy to sunnypilot's new opendbc pin and re-apply AP's and FM's changes: diff AP's copy against the pin it was
   vendored from, cherry-pick that onto the new pin (done for Step 0: `48611ae9` -> `3db0b06`).
+- **Local backup (Nov 30):** after StarPilot's GitHub repo was taken down without explanation, Frankie asked for a
+  local backup. `python tools/fm/backup.py --copy-to /mnt/c/Users/frank/fm-backup` (Ubuntu, repo root) keeps full
+  mirrors of FMPilot, jetlink-fm, the upstreams and submodules, PR exports, LFS files and local state in `~/fm-backup`
+  and a copy plus `~/fm-logs` on the Windows drive. Restore steps: the backup's `README.md`. Re-run it after big
+  merges. The local `~/fmpilot` is a partial clone (`blob:none`), so it alone is not a full backup.
 - **Keeping this file current:** whenever this handoff changes, also write it into the Project as
   `FM_PILOT_HANDOFF (3).md` (replacing the old one) in the same turn. Keep `FM_FOLDED_DEFAULTS.md` (repo) and
   `claude/FM_FOLDED_DEFAULTS.md` (project) identical.
