@@ -82,6 +82,23 @@ straight stretch that crosses a segment boundary is seen whole. Times read `--3 
 missing segment is reported (`missing --5`) and never bridged. Different drives are analyzed separately. Files whose
 path has no route name (e.g. a bare `rlog.zst`) are taken as one drive.
 
+### SSH from anywhere (`tailscale.sh`)
+
+`ssh comma` only works on home Wi-Fi. With Tailscale on the comma (Developer > tailscale ssh) and on this PC, `ssh
+comma-ts` reaches it wherever it has internet (phone hotspot in the truck). Once, at home:
+
+```bash
+tools/fm/tailscale.sh install     # pinned release, SHA-256 checked, to comma:/data/tailscale
+# on the comma: Settings > Developer > tailscale ssh > while parked (or always)
+tools/fm/tailscale.sh login       # open the printed link, sign in to your Tailscale account
+tools/fm/tailscale.sh pc-start    # Tailscale on this PC, userspace, no sudo; prints the ssh config entry
+tools/fm/tailscale.sh pc-login    # open the printed link, same account
+ssh comma-ts
+```
+
+After a PC reboot: `tools/fm/tailscale.sh pc-start`. `status` shows the comma's side; `uninstall` turns it off and
+deletes it from the comma. `scp -O` works through `comma-ts` the same as through `comma`.
+
 ## Log tools
 
 | Script | What it shows |

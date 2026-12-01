@@ -3050,6 +3050,27 @@
               "title": "Enable SSH"
             },
             {
+              "key": "FM_Tailscale",
+              "widget": "multiple_button",
+              "blocked": true,
+              "title": "Tailscale SSH",
+              "description": "Lets your own devices on your Tailscale network SSH into the comma from anywhere, through Tailscale installed on the comma by tools/fm/tailscale.sh. Your SSH keys still decide who can log in. Set on the device.",
+              "options": [
+                {
+                  "value": 0,
+                  "label": "Off"
+                },
+                {
+                  "value": 1,
+                  "label": "While parked"
+                },
+                {
+                  "value": 2,
+                  "label": "Always"
+                }
+              ]
+            },
+            {
               "key": "JoystickDebugMode",
               "widget": "toggle",
               "title": "Joystick Debug Mode",

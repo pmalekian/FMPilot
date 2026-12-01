@@ -123,6 +123,16 @@ fixed `test_curve_speed_swap.py` (the picker PR's `Maneuver` change made `_make_
 NNLC-data failures in `sunnypilot/selfdrive/controls` come from the `neural_network_data` submodule not being checked out
 here. The comma 3/3X `cruise.py` device layout keeps its old titles (the comma 4 has these settings only in Sunnylink).
 
+## Tailscale SSH (branch `fm-sync/tailscale`, Dec 1)
+
+Frankie asked (Dec 1) for SSH into the comma away from home; ssh.comma.ai needs comma prime, which the proxy refused.
+New `FM_Tailscale` (0 Off default, 1 While parked, 2 Always; comma 4 Developer > tailscale ssh, Sunnylink shows it
+blocked): manager process `fm_tailscaled` execs Tailscale's `tailscaled` from `/data/tailscale` in userspace networking
+(no tun/routes/root), nice 19 on cores 0-3, logs to `/data/tailscale/tailscaled.log`, never starts if not installed.
+`tools/fm/tailscale.sh` installs pinned v1.104.7 (SHA-256 checked), logs the comma and the PC (userspace, no sudo) into
+Frankie's tailnet, and uninstalls; `ssh comma-ts`. Not verified yet: the install and login on the comma (it was asleep),
+a remote SSH over the hotspot, and its CPU cost in a drive's rlog vs one without.
+
 ## Jetlink v0.10.3 (branch `fm-sync/jetlink-0.10.3`, Nov 30)
 
 Upstream check Nov 30: AdventurePilot's torque branches (`dev-src` `d06198b`, `upcoming/dev` `6d1fe36`) have no

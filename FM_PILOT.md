@@ -67,6 +67,7 @@ Built PR by PR (plan PRs 1-18, all merged); each row names its settings (Sunnyli
 | Radar Lead Status log: `fmRadarLead`, sent by radard with every radarState that has model leads: leadOne's source (radar / camera / none), the camera's filtered confidence (`leadProb` with a lead, `liveLeadProb` every frame), early lead (a lead under 50 %), the low-speed radar path, early radar matches and ghost drops this drive, the ghost guard and both cutoffs in force, Smooth Lead Handoffs, and a decision for each lead slot (source, confidence, radar track, distance, relative speed, ghost drop, low-speed path, admission, handoff phase, hysteresis). Feeds the Lead readout (plan PR 16) and `tools/fm/lead.py`. Logging only | none | `selfdrive/controls/radard.py`, `sunnypilot/selfdrive/controls/lib/fm_radar.py` | always |
 | Jetlink runs comma's large model on a Mac, Jetson, Linux PC or phone over USB-C. It starts with the small model and waits for a full disengagement to switch. FM pins Jetlink v0.10.4 (API 4; AP's JetPilot base had v0.9.0). Since v0.10.3 the comma sends each frame's image to the computer before the rest of its request (the early warp: Jetlink warps a frame as its rows land, before camerad publishes it, and uses it only when it is exactly the frame modeld then brings; otherwise the frame goes the old way). `JETLINK_AHEAD=0` in modeld's environment turns that off. `JetlinkLink` 3 (Wi-Fi to an iPhone or iPad hotspot at 172.20.10.1:5599) is for testing, set over SSH only; the Models button then shows Wi-Fi and goes from it to Off. FM restores modeld_v2's Blendful and Settle After Turn callback on the remote big model, ahead of optional big-model smoothing. The comma 4 model icon pulses while preparing or joining, shows green when ready or active, dimmed green when waiting to switch, and orange on a problem | `JetlinkLink` (Sunnylink Device; device Models > Jetlink: Off / USB / iOS, offroad) | `sunnypilot/jetlink_adapter/`, `modeld_v2/fm_jetlink_action.py`, `selfdrive/ui/sunnypilot/onroad/fm_jetlink_icon.py` | Off |
 | Jetlink Status records which model drove and when it changed. `fm_jetlinkstatusd` reads the live records and params at low priority while driving with Jetlink on. `tools/fm/jetlink.py` reads the timeline and can align a host `server.log` with `--mac-log` | none | `sunnypilot/fm_jetlink/`, `system/manager/process_config.py`, `tools/fm/jetlink.py` | while driving with Jetlink enabled |
+| Tailscale SSH: SSH into the comma from anywhere through the owner's own Tailscale network. Runs Tailscale's `tailscaled` (not in the repo: `tools/fm/tailscale.sh install` downloads pinned v1.104.7, checks its SHA-256 and copies it to `/data/tailscale`) in userspace networking, so no network interface, routes, firewall rules or root on the comma; only connections to its Tailscale address go through it, and the comma's own sshd and GitHub keys still decide who logs in. Lowest priority on the small cores; its logs stay on the comma (`--no-logs-no-support`). **Off**, **While parked** (only offroad) or **Always**. Never starts unless installed | `FM_Tailscale` (Developer > tailscale ssh on the comma 4; Sunnylink Developer shows it, not changeable remotely) | `sunnypilot/fm_tailscale/`, `system/manager/process_config.py`, `tools/fm/tailscale.sh` | Off |
 
 ## Log messages
 
@@ -138,6 +139,9 @@ Ignore Stationary Radar Ghosts, Radar-matched Lead Confidence, Camera-only Lead 
 (Sunnylink only, as on `fm-dev-nav-settle`). MPC (Default MPC / OP MPC, Sunnylink only) sits after Show Accel Boost On
 Screen, before Minimum Stop Distance; unlike the gap settings it can be changed onroad.
 
+Sunnylink Developer page: Tailscale SSH (`FM_Tailscale`) follows Enable SSH and, like it, can't be changed from
+Sunnylink. On the comma 4 it is Developer > tailscale ssh, after ssh keys.
+
 Sunnylink Visuals page: Top Readout (HUD Elements) is the Off / Torque / CPU (Avg) / CPU (Busiest) / Lead picker. Jetlink is
 in Sunnylink Device (and on the device under Models): `JetlinkLink`, offroad.
 
@@ -208,4 +212,6 @@ in Sunnylink Device (and on the device under Models): `JetlinkLink`, offroad.
 - **hardwared stall diagnostics**: FM Pilot's own, ported from `fm-dev-nav-settle` `eb7550ff`; keeps sunnypilot #2109's params-lock fix (sunnypilot contributors, MIT).
 - **hardwared writes NetworkMetered only when it changes** (each write is a file write and two fsyncs): openpilot #39481
   (`f37cf702`, Nov 27, 2026, comma.ai, MIT), its hardwared lines only.
+- **Tailscale** (Tailscale Inc., BSD-3-Clause): `tailscaled`/`tailscale` v1.104.7 run as released, downloaded by
+  `tools/fm/tailscale.sh`, not copied into this repo. The process, setting and script are FM Pilot's.
 - Everything else here is FM Pilot's own, built on AdventurePilot, sunnypilot and openpilot (MIT).

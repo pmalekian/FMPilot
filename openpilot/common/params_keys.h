@@ -326,6 +326,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     // old (fm-dev-nav-settle) Release Guard toggle + level, now the drop-down: read once by the migration, never written
     {"FM_ReleaseGuard", {PERSISTENT | BACKUP, BOOL}},
     {"FM_ReleaseGuardMax", {PERSISTENT | BACKUP, INT}},
+    {"FM_Tailscale", {PERSISTENT | BACKUP, INT, "0"}},  // Tailscale remote SSH: 0 Off, 1 While parked, 2 Always (sunnypilot/fm_tailscale)
     {"FM_LowSpeedFFLeft", {PERSISTENT | BACKUP, INT, "0"}},   // Low-Speed Feedforward, left turns: 0 Off, 1 Gentle, 2 Medium, 3 Firm, 4 Full
     {"FM_LowSpeedFFRight", {PERSISTENT | BACKUP, INT, "0"}},  // right turns, same steps
     {"FM_LowSpeedCorrectionStrength", {PERSISTENT | BACKUP, INT, "100"}},  // 40-100 %, 100 = stock

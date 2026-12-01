@@ -2,7 +2,8 @@ from collections.abc import Callable
 from openpilot.common.params import UnknownKeyName
 from openpilot.common.time_helpers import system_time_valid
 from openpilot.system.ui.widgets.scroller import NavScroller
-from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigToggle, BigParamControl, BigCircleParamControl, GreyBigButton
+from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigToggle, BigParamControl, BigCircleParamControl, GreyBigButton, \
+  BigMultiParamToggle
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog, BigInputDialog, BigConfirmationCircleButton
 from openpilot.selfdrive.ui.mici.layouts.settings.branch_selector import BranchSelectorMici
 from openpilot.system.ui.lib.application import gui_app
@@ -96,6 +97,12 @@ class DeveloperLayoutMici(NavScroller):
                                               toggle_callback=lambda checked: (gui_app.set_show_touches(checked), gui_app.set_show_fps(checked)),
                                               description="Show touch locations and the UI frame rate.")
 
+    # FM Pilot: SSH from anywhere through the owner's Tailscale network (sunnypilot/fm_tailscale); needs
+    # tools/fm/tailscale.sh to have installed it. Off, while parked, or always.
+    self._tailscale_toggle = BigMultiParamToggle("tailscale ssh", "FM_Tailscale", ["off", "while parked", "always"],
+                                                 description="Lets your own devices on your Tailscale network SSH into the comma " +
+                                                             "from anywhere. Your SSH keys still decide who can log in.")
+
     # lets the opview app on the local network show the road camera and driving display;
     # takes effect the next time the car is turned on
     # (left out on a prebuilt whose params library does not know the setting yet)
@@ -108,6 +115,7 @@ class DeveloperLayoutMici(NavScroller):
       self._adb_toggle,
       self._ssh_toggle,
       self._ssh_keys_btn,
+      self._tailscale_toggle,
       self._branch_btn,
       self._joystick_toggle,
       self._long_maneuver_toggle,
@@ -188,6 +196,7 @@ class DeveloperLayoutMici(NavScroller):
     # Refresh toggles from params to mirror external changes
     for key, item in self._refresh_toggles:
       item.set_checked(ui_state.params.get_bool(key))
+    self._tailscale_toggle._load_value()
 
   def _open_branch_selector(self):
     gui_app.push_widget(BranchSelectorMici(back_callback=gui_app.pop_widget))
