@@ -22,6 +22,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <set>
@@ -65,7 +66,8 @@ public:
 
   // inputs from the main loop, 10 Hz
   void set_inputs(bool engaged, bool engaged_mads, bool ignition, bool is_onroad);
-  // the safety config this panda should run while onroad; nullopt keeps it in NO_OUTPUT (relay off, listen only)
+  // the safety config this panda should run while onroad; nullopt keeps it in SILENT (relay off, listen only: it
+  // doesn't even acknowledge frames, so a bit rate that doesn't match the bus can't disturb it)
   void set_safety(std::optional<ExternalPandaSafety> safety);
 
   // moves the frames received since the last call into out
@@ -77,6 +79,7 @@ public:
 
   static constexpr uint32_t BUS_OFFSET = PANDA_BUS_OFFSET;
   static constexpr size_t MAX_QUEUED_FRAMES = 20000;
+  static constexpr cereal::CarParams::SafetyModel LISTEN_MODE = cereal::CarParams::SafetyModel::SILENT;
 
 private:
   void thread_main();
@@ -105,6 +108,12 @@ private:
   bool engaged_mads_ = false;
   bool ignition_ = false;
   bool is_onroad_ = false;
+  uint64_t inputs_mono_time_ = 0;  // when the main loop last called set_inputs()
+
+  // frames of up to 8 bytes received per (bus, address) as CAN FD / classic since the last summary: on the CAN FD
+  // front-object network an 8-byte frame can be either, and a copy must match the format the EPAS expects
+  std::map<std::pair<long, long>, std::pair<uint32_t, uint32_t>> formats_;
+  uint64_t formats_mono_time_ = 0;
 
   // the thread's own view, set once per onroad session like PandaSafety does for the internal panda
   bool safety_configured_ = false;

@@ -40,6 +40,7 @@ struct can_frame {
   long address;
   std::string dat;
   long src;
+  bool fd = false;  // received as a CAN FD frame (the panda reports it in the header's first bit)
 };
 
 

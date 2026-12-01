@@ -23,6 +23,8 @@ struct FakeState {
   uint16_t safety_param = 0;
   uint16_t alternative_experience = 0;
   bool power_save = true;
+  bool ignition = false;
+  int type_read_failures = 0;  // the next hw type reads that fail
   int heartbeats = 0;
   int fd_auto_set = 0;
   std::vector<uint16_t> safety_history;
@@ -47,13 +49,18 @@ public:
 
   int control_read(uint8_t request, uint16_t, uint16_t, unsigned char *data, uint16_t length, unsigned int) override {
     std::lock_guard lk(st->m);
-    if (request == 0xc1) { data[0] = (uint8_t)st->hw_type; return 1; }
+    if (request == 0xc1) {
+      if (st->type_read_failures > 0) { st->type_read_failures--; return -1; }
+      data[0] = (uint8_t)st->hw_type;
+      return 1;
+    }
     if (request == 0xd2) {
       health_t h{};
       h.safety_mode_pkt = st->safety_mode;
       h.safety_param_pkt = st->safety_param;
       h.alternative_experience_pkt = st->alternative_experience;
-      h.flags_pkt = st->power_save ? HEALTH_FLAG_POWER_SAVE_ENABLED : 0U;
+      h.flags_pkt = (st->power_save ? HEALTH_FLAG_POWER_SAVE_ENABLED : 0U) |
+                    (st->ignition ? (HEALTH_FLAG_IGNITION_LINE | HEALTH_FLAG_IGNITION_CAN) : 0U);
       memcpy(data, &h, std::min<size_t>(length, sizeof(h)));
       return sizeof(h);
     }
@@ -62,7 +69,11 @@ public:
       memcpy(data, &c, std::min<size_t>(length, sizeof(c)));
       return sizeof(c);
     }
-    return 0;  // firmware signature, debug log: nothing
+    if (request == 0xd3 || request == 0xd4) {  // firmware signature halves: one no build here matches
+      memset(data, 0xab, length);
+      return length;
+    }
+    return 0;  // debug log: nothing
   }
 
   int bulk_write(unsigned char, unsigned char *data, int length, unsigned int) override {
@@ -133,7 +144,7 @@ void test_connects_listen_only() {
   Rig rig;
   CHECK(wait_for([&] { return rig.ext->alive(); }));
   CHECK(wait_for([&] { return rig.ext->latest_state().has_value(); }));
-  CHECK(rig.mode() == (uint16_t)SafetyModel::NO_OUTPUT);
+  CHECK(rig.mode() == (uint16_t)SafetyModel::SILENT);
   CHECK(rig.st->fd_auto_set == PANDA_CAN_CNT);
   CHECK(rig.ext->latest_state()->hw_type == PandaType::RED_PANDA);
 
@@ -141,9 +152,27 @@ void test_connects_listen_only() {
   rig.ext->set_inputs(true, true, true, true);
   int hb = rig.st->heartbeats;
   CHECK(wait_for([&] { return rig.st->heartbeats >= hb + 3; }));
-  CHECK(rig.mode() == (uint16_t)SafetyModel::NO_OUTPUT);
+  CHECK(rig.mode() == (uint16_t)SafetyModel::SILENT);
   CHECK(!rig.st->power_save);
-  for (auto m : rig.st->safety_history) CHECK(m == (uint16_t)SafetyModel::NO_OUTPUT);
+  for (auto m : rig.st->safety_history) CHECK(m == (uint16_t)SafetyModel::SILENT);
+
+  // its own ignition flags never reach pandaStates: ignition is the internal panda's
+  {
+    std::lock_guard lk(rig.st->m);
+    rig.st->ignition = true;
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  auto state = rig.ext->latest_state();
+  CHECK(state.has_value());
+  CHECK((state->health.flags_pkt & (HEALTH_FLAG_IGNITION_LINE | HEALTH_FLAG_IGNITION_CAN)) == 0U);
+
+  // the main loop goes quiet: the heartbeat stops, so the panda can time out
+  std::this_thread::sleep_for(std::chrono::milliseconds(600));
+  hb = rig.st->heartbeats;
+  std::this_thread::sleep_for(std::chrono::milliseconds(400));
+  CHECK(rig.st->heartbeats == hb);
+  rig.ext->set_inputs(true, true, true, true);
+  CHECK(wait_for([&] { return rig.st->heartbeats > hb; }));
 }
 
 void test_can_routing() {
@@ -205,9 +234,10 @@ void test_second_safety_config() {
 
   // a second safety config is only applied onroad with ignition, once per onroad session
   rig.ext->set_safety(ExternalPandaSafety{SafetyModel::RIVIAN, 2, 5, 0});
+  rig.ext->set_inputs(false, false, false, false);
   int hb = rig.st->heartbeats;
   CHECK(wait_for([&] { return rig.st->heartbeats >= hb + 3; }));
-  CHECK(rig.mode() == (uint16_t)SafetyModel::NO_OUTPUT);
+  CHECK(rig.mode() == (uint16_t)SafetyModel::SILENT);
 
   rig.ext->set_inputs(false, false, true, true);
   CHECK(wait_for([&] { return rig.mode() == (uint16_t)SafetyModel::RIVIAN; }));
@@ -216,7 +246,7 @@ void test_second_safety_config() {
 
   // ignition off closes the relay
   rig.ext->set_inputs(false, false, false, false);
-  CHECK(wait_for([&] { return rig.mode() == (uint16_t)SafetyModel::NO_OUTPUT; }));
+  CHECK(wait_for([&] { return rig.mode() == (uint16_t)SafetyModel::SILENT; }));
   CHECK(wait_for([&] { std::lock_guard lk(rig.st->m); return rig.st->power_save; }));
 }
 
@@ -252,6 +282,16 @@ void test_not_a_red_panda() {
   CHECK(st->safety_history.empty());
 }
 
+void test_failed_read_is_retried() {
+  Rig rig;
+  {
+    std::lock_guard lk(rig.st->m);
+    rig.st->type_read_failures = 1;  // the first connect can't read the type
+  }
+  CHECK(wait_for([&] { return rig.ext->alive(); }, 4000));
+  CHECK(rig.connects == 2);
+}
+
 void test_outdated_firmware() {
   // no firmware file next to the test: every panda reads as out of date
   unsetenv("BOARDD_SKIP_FW_CHECK");
@@ -276,6 +316,7 @@ void test_all() {
   test_second_safety_config();
   test_disconnect_and_reconnect();
   test_not_a_red_panda();
+  test_failed_read_is_retried();
   test_outdated_firmware();
 }
 

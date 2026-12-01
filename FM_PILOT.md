@@ -38,7 +38,8 @@ Rivian R1S Launch Edition (Gen 1) with a comma 4 on the torque harness. Every FM
   USB (front-object intercept on buses 4/6, park-assist tap on bus 5). The EPAS only takes external angle commands when
   it gets matching `ACM_SteeringControl` (0x110) and `ACM_Status` (0x100) on both primary-actuator and front-object.
 - **Step 1, now: the red panda listens only.** `pandad` runs the red panda on its own thread (`external_panda.h`) in
-  NO_OUTPUT: its relay stays off, so box #2 passes the truck's wiring straight through, and its buses 4-6 are logged.
+  SILENT: its relay stays off, so box #2 passes the truck's wiring straight through, it doesn't even acknowledge frames,
+  and its buses 4-6 are logged (with which frames come as CAN FD, once a minute).
   The internal panda keeps its single-panda code path; a missing, slow or unplugged red panda can't affect it or make
   pandad restart while driving. `pandad.py` flashes the red panda before starting `pandad` and leaves other USB pandas
   (e.g. a longitudinal kit's black panda) alone. Steering is FM's torque steering, unchanged.

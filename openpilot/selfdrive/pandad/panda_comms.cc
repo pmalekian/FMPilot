@@ -57,11 +57,18 @@ PandaUsbHandle::PandaUsbHandle(std::string serial) {
     libusb_get_device_descriptor(dev_list[i], &desc);
     if (desc.idVendor == PANDA_USB_VID && desc.idProduct == PANDA_USB_PID) {
       int ret = libusb_open(dev_list[i], &dev_handle);
-      if (dev_handle == nullptr || ret < 0) { goto fail; }
+      if (dev_handle == nullptr || ret < 0) {  // another panda that is busy: keep looking
+        dev_handle = nullptr;
+        continue;
+      }
 
       unsigned char desc_serial[26] = { 0 };
       ret = libusb_get_string_descriptor_ascii(dev_handle, desc.iSerialNumber, desc_serial, std::size(desc_serial));
-      if (ret < 0) { goto fail; }
+      if (ret < 0) {
+        libusb_close(dev_handle);
+        dev_handle = nullptr;
+        continue;
+      }
 
       hw_serial = std::string((char *)desc_serial, ret);
       if (serial.empty() || serial == hw_serial) {
@@ -204,8 +211,8 @@ int PandaUsbHandle::bulk_write(unsigned char endpoint, unsigned char* data, int 
     if (err == LIBUSB_ERROR_TIMEOUT) {
       LOGE_100("USB panda transmit buffer full");
       break;
-    } else if (err == 0 && transferred == length) {
-      break;
+    } else if (err == 0) {
+      break;  // like the original: a short write is not resent, that would duplicate the frames that did go out
     }
     handle_usb_issue(err, __func__);
   }

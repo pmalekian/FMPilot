@@ -81,7 +81,7 @@ void PandaSafety::setSafetyMode(const std::vector<std::string> &params_string) {
   panda_->set_safety_model(safety_model, safety_param);
 
   // FM Pilot: the external panda (buses 4-6) runs the second safety config if the car declares one,
-  // otherwise it stays in NO_OUTPUT (relay off, listen only), as openpilot did for extra pandas
+  // otherwise it stays in SILENT (relay off, listen only)
   if (external_ != nullptr) {
     std::optional<ExternalPandaSafety> external_safety;
     if (safety_configs.size() > 1) {

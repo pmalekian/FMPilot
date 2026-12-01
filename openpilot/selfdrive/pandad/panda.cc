@@ -251,6 +251,7 @@ bool Panda::unpack_can_buffer(uint8_t *data, uint32_t &size, std::vector<can_fra
     can_frame &canData = out_vec.emplace_back();
     canData.address = header.addr;
     canData.src = header.bus + bus_offset;
+    canData.fd = header.reserved;
     if (header.rejected) {
       canData.src += CAN_REJECTED_BUS_OFFSET;
     }

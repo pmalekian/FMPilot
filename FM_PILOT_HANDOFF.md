@@ -52,7 +52,7 @@ bus 0 only, `rivian.h` angle checks (VM limits), xnor detection 0x1310 on bus 1.
 
 **Step 1 (built Dec 1): multi-panda pandad, red panda listen-only.** openpilot removed multi-panda + USB in #37217;
 restored as: `panda_comms.cc` (USB, finite timeouts, bounded retries), per-panda bus offset in `Panda`, and
-`external_panda.{h,cc}`: the red panda on its own thread (connects whenever it enumerates, NO_OUTPUT unless the car
+`external_panda.{h,cc}`: the red panda on its own thread (connects whenever it enumerates, SILENT unless the car
 declares a second safety config, follows the internal panda's ignition/onroad/heartbeat, frames merged into the same
 `can`, its state as `pandaStates[1]`; sends for buses 4-6 go out at once, not on the next tick). The internal panda's
 path is unchanged and never waits on USB; pandad never restarts onroad for the red panda (an outdated one triggers a
