@@ -24,6 +24,58 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Angle branch `fm-dev-sync-a` (started Dec 1, 2026)
+
+**Goal:** an angle-steering sibling of `fm-dev-sync` for Frankie's dual-intercept harness, like AP's `dev-a` next to `dev`.
+Angle is on whenever the angle hardware is there (no default-off, as on `dev-a`); torque driving = switch to
+`fm-dev-sync`. A single branch for both may come later. Created from `origin/fm-dev-sync` `d61fc0a5`.
+
+**Hardware (Frankie's handout, Dec 1):** custom ACM tee (Uncle-Tony's open design; schematic image + a doc from the
+author of "DD-Angle", whose code is not available). M1 -> box #1 -> comma 4 cuatro: primary intercept (buses 0/2) + HS
+tap (1). M2 -> box #2 -> red panda (OBD-C), USB to the comma through a Janka hub's "Long" port: front-object intercept
+(4/6) + park-assist tap (5). Boxes powered from cabin fuse F33. xnor's long box removed (stock ACC; OP long out of
+scope). **Open:** the doc puts front-object on M2 16/18 (cut) and park-assist on 9/11 (tap); the schematic image has them
+swapped. If front-object is on the tap the comma can't replace its frames: two M2 pairs must move. The step 1 drive
+answers it (`tools/fm/harness.py`).
+
+**Stock Highway+ reference (handout, old harness, primary bus only):** 0x110 tracks the measured angle (0x390) even
+disengaged; engage = FeatureStatus 1 -> 2 with EacEnabled -> 1 in the same frame; disengage = EacEnabled -> 0 about 30 ms
+before FeatureStatus leaves 2; engaged request - measured p95 0.3 deg, max step 0.2 deg/frame; 0x120 torque 0.
+
+**AP history (Frankie, Dec 1): take it as experimental.** Uncle-Tony started AP and designed this harness; he sold his
+Rivian and the new maintainer and most users run xnor's extreme kit, so the dual-panda work was dropped. AP's dual
+version is archived as `archive/unified-4h` (Jul 2: multi-panda pandad `8fd7d0ddf`, `ANGLE_TX_BUSES = (0, 4)`,
+`SECONDARY_TX` mirror-only safety for the red panda, detection `bool(fingerprint.get(4))`) and `archive/dnu-a-dualtest`;
+the next day AP went xnor-only (`670f76fe9`) and nothing shows the dual version was driven. AP's current angle code is
+`dev-a-src` (`3a3e151f`, Nov 29; same base `cf3ad0ec` as FM): `ext_controller.py`, `angle_toggle.py`, 0x110/0x100 TX on
+bus 0 only, `rivian.h` angle checks (VM limits), xnor detection 0x1310 on bus 1.
+
+**Step 1 (built Dec 1): multi-panda pandad, red panda listen-only.** openpilot removed multi-panda + USB in #37217;
+restored as: `panda_comms.cc` (USB, finite timeouts, bounded retries), per-panda bus offset in `Panda`, and
+`external_panda.{h,cc}`: the red panda on its own thread (connects whenever it enumerates, NO_OUTPUT unless the car
+declares a second safety config, follows the internal panda's ignition/onroad/heartbeat, frames merged into the same
+`can`, its state as `pandaStates[1]`; sends for buses 4-6 go out at once, not on the next tick). The internal panda's
+path is unchanged and never waits on USB; pandad never restarts onroad for the red panda (an outdated one triggers a
+restart only offroad, once, then pandad.py flashes it). `pandad.py` flashes red pandas, passes other USB pandas in
+`PANDAD_IGNORE_SERIALS`. libusb from comma-deps-libusb (in AGNOS since Aug 2026); without it pandad builds internal-only.
+Checks (WSL): scons OK; `test_pandad_canprotocol` (+ bus offset test), new `test_external_panda` (fake panda: connect,
+listen-only, routing both ways, second config onroad only, disconnect/reconnect, non-red left alone, outdated firmware
+without a restart loop), `test_rivian_keepalive`; `tools/fm` 109; ruff clean. **Not verified:** any hardware: that the
+red panda enumerates through the Janka hub (deviceState usbState shows it), CAN FD on front-object (data rate unknown;
+panda default 2 Mbps), the comma's build with libusb on the device.
+
+**Step 1 drive (Frankie):** install `pmalekian/fm-dev-sync-a`, drive normally (torque steering as `fm-dev-sync`),
+ideally engage stock Highway+ a few times with openpilot off; then `python tools/fm/harness.py ~/fm-logs/<route>--*`.
+
+**Step 2 (not started; needs Frankie's OK on panda safety first):** port AP `dev-a-src`'s angle layer onto FM; send
+0x110/0x100 on buses 0 and 4 (two safety configs: internal = rivian + angle, red = restricted mirror of 0x110/0x100 only,
+rewritten from `unified-4h`, not copied); detection by both pandas + front-object traffic, otherwise behave as
+`fm-dev-sync`; follow the stock Highway+ handshake above; FM's `rivian_keepalive` must fill bus 4 identically to bus 0
+(else the EPAS sees mismatched counters); safety tests incl. both streams byte-identical, replay on the step 1 logs, an
+independent review before he drives it. Later: DD-Angle-style handback with a relaxed hand on the wheel.
+**Watch:** `modeld` treats a USB-C cable as a chestnut on its way (`cable_connected()`); harmless unless a chestnut model
+is selected and the hub shares that port.
+
 ## Nov 28 sunnypilot sync (PR #35, merged `5332fc67`)
 
 PR #34 merged at `4ea3a1c23`. The sync branch `fm-sync/sunnypilot-nov28` merges sunnypilot `6b3ac1276`, including

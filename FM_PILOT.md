@@ -28,6 +28,24 @@ Rivian R1S Launch Edition (Gen 1) with a comma 4 on the torque harness. Every FM
   Log; Radar Badge. FM's own copies of the v25 model list ports, Blendful's base file, Predictive Boost and gerrylum's
   off-tracking are replaced by the upstream ones already in the base.
 
+## Branch `fm-dev-sync-a` (angle harness)
+
+- **What it is.** `fm-dev-sync` for the dual-intercept angle harness, the way AdventurePilot keeps `dev-a` next to `dev`:
+  the same FM features plus what the angle harness needs. Install string `pmalekian/fm-dev-sync-a`; driving torque means
+  switching back to `fm-dev-sync`. Changes from `fm-dev-sync` are merged in from it.
+- **Hardware.** A custom ACM tee (Uncle-Tony's open dual-intercept design) with two comma harness boxes: box #1 to the
+  comma 4's internal panda (primary-actuator intercept on buses 0/2, HS tap on bus 1), box #2 to an external red panda on
+  USB (front-object intercept on buses 4/6, park-assist tap on bus 5). The EPAS only takes external angle commands when
+  it gets matching `ACM_SteeringControl` (0x110) and `ACM_Status` (0x100) on both primary-actuator and front-object.
+- **Step 1, now: the red panda listens only.** `pandad` runs the red panda on its own thread (`external_panda.h`) in
+  NO_OUTPUT: its relay stays off, so box #2 passes the truck's wiring straight through, and its buses 4-6 are logged.
+  The internal panda keeps its single-panda code path; a missing, slow or unplugged red panda can't affect it or make
+  pandad restart while driving. `pandad.py` flashes the red panda before starting `pandad` and leaves other USB pandas
+  (e.g. a longitudinal kit's black panda) alone. Steering is FM's torque steering, unchanged.
+  `tools/fm/harness.py` reads the first drive: which network is on which bus (and so how connector M2 is pinned), the
+  red panda's CAN FD rates and errors, and the stock ACM's copies of 0x100/0x110 on each network.
+- **Step 2, next:** angle steering, after the step 1 drive and Frankie's go-ahead on the panda safety changes.
+
 ## Features
 
 Built PR by PR (plan PRs 1-18, all merged); each row names its settings (Sunnylink page), code and default.
@@ -143,6 +161,12 @@ in Sunnylink Device (and on the device under Models): `JetlinkLink`, offroad.
 
 ## Credits
 
+- **External panda over USB** (`fm-dev-sync-a`): `openpilot/selfdrive/pandad/panda_comms.cc` is openpilot's USB comms as
+  it was before "pandad: remove multi-panda + USB support" (#37217, `96d1b876`, Feb 14, 2026, comma.ai, MIT), with
+  finite timeouts and bounded retries; the per-panda bus offset comes from the same revision. The separate thread for
+  the external panda, its connect/flash handling and `tools/fm/harness.py` are FM Pilot's own. The idea of the
+  dual-panda intercept and the second panda's bus layout follow AdventurePilot's archived `unified-4h` (Jul 2, 2026)
+  and Uncle-Tony's harness design.
 - **openpilot** (comma.ai), **sunnypilot** (sunnypilot contributors) and **AdventurePilot** (AdventurePilotDev,
   Uncle-Tony and contributors), all MIT: the base of everything here.
 - **Top Readout and torque logging** were ported from FM Pilot's `fm-dev-nav-settle` `ca08aac9`. The Rivian readout uses the existing AP speed and angle cap and FM Pilot's Max Torque setting from PR 4.
