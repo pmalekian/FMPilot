@@ -154,9 +154,66 @@ def ensure_usb_host(path: Path = USB_ROLE_PATH) -> bool:
     return False
 
 
+# After a replug the port can drop its host role while the mode file still reads "host" (seen on the truck, Dec 1:
+# the red panda came back only once host was written again). So with a cable in and nothing enumerated behind it for
+# a few checks, write the role again (none, then host). At most every USB_ROLE_RETRY_S, e.g. for a plain charger.
+USB_ROLE_STALE_CHECKS = 3
+USB_ROLE_RETRY_S = 30.0
+
+
+def side_port_device_present() -> bool:
+  from openpilot.common.hardware.usb import PRIMARY_USB_CONTROLLER, controller, usb_devices
+  for d in usb_devices():
+    ctrl = controller(d)
+    if ctrl is not None and ctrl.name == PRIMARY_USB_CONTROLLER and not d.name.startswith("usb"):  # usbN: root hubs
+      return True
+  return False
+
+
+def reapply_usb_host(path: Path = USB_ROLE_PATH) -> bool:
+  try:
+    for role in (b"none", b"host"):
+      subprocess.run(["sudo", "tee", str(path)], input=role, stdout=subprocess.DEVNULL, check=True, timeout=5)
+      time.sleep(0.5)
+    cloudlog.warning("pandad: side USB-C port: cable in but nothing enumerated, host mode applied again")
+    return True
+  except Exception:
+    cloudlog.exception("pandad: couldn't apply host mode again")
+    return False
+
+
+class UsbHostKeeper:
+  def __init__(self, path: Path = USB_ROLE_PATH):
+    self.path = path
+    self.stale = 0
+    self.last_retry = -USB_ROLE_RETRY_S
+
+  def check(self, now: float) -> None:
+    from openpilot.common.hardware.usb import cable_connected
+    if ensure_usb_host(self.path):
+      self.stale = 0
+      return
+    try:
+      is_host = self.path.exists() and self.path.read_text().strip() == "host"
+    except OSError:
+      is_host = False
+    if is_host and usb_host_wanted() and cable_connected() and not side_port_device_present():
+      self.stale += 1
+    else:
+      self.stale = 0
+    if self.stale >= USB_ROLE_STALE_CHECKS and now - self.last_retry >= USB_ROLE_RETRY_S:
+      self.last_retry = now
+      self.stale = 0
+      reapply_usb_host(self.path)
+
+
 def keep_usb_host(stop: threading.Event) -> None:
+  keeper = UsbHostKeeper()
   while not stop.wait(USB_ROLE_CHECK_S):
-    ensure_usb_host()
+    try:
+      keeper.check(time.monotonic())
+    except Exception:
+      pass
 
 
 def main() -> None:

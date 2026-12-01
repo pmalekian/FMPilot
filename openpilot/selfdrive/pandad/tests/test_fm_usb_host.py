@@ -80,3 +80,54 @@ def test_external_handling_never_raises(monkeypatch):
     raise RuntimeError("anything")
   monkeypatch.setattr(pandad, "_manage_external_pandas", boom)
   assert pandad.manage_external_pandas(["x"], "y") == ([], [])
+
+
+def test_reapplies_after_a_replug(monkeypatch, tmp_path):
+  """the mode file reads host but nothing enumerates behind a cable (seen after a replug): write the role again,
+  after a few checks and at most every USB_ROLE_RETRY_S"""
+  import openpilot.common.hardware.usb as usb
+  path = tmp_path / "mode"
+  path.write_text("host")
+  writes = []
+
+  def fake_run(cmd, **kw):
+    writes.append(kw["input"])
+    path.write_bytes(kw["input"])
+    return subprocess.CompletedProcess(cmd, 0)
+
+  present = {"v": False}
+  monkeypatch.setattr(pandad.subprocess, "run", fake_run)
+  monkeypatch.setattr(pandad.time, "sleep", lambda s: None)
+  monkeypatch.setattr(pandad, "usb_host_wanted", lambda: True)
+  monkeypatch.setattr(pandad, "side_port_device_present", lambda: present["v"])
+  monkeypatch.setattr(usb, "cable_connected", lambda: True)
+
+  keeper = pandad.UsbHostKeeper(path)
+  for t in range(pandad.USB_ROLE_STALE_CHECKS - 1):
+    keeper.check(float(t))
+  assert writes == []
+  keeper.check(10.0)
+  assert writes == [b"none", b"host"]
+  # not again right away
+  for t in range(20):
+    keeper.check(11.0 + t)
+  assert writes == [b"none", b"host"]
+  # a device enumerated: nothing to do
+  present["v"] = True
+  writes.clear()
+  for t in range(10):
+    keeper.check(100.0 + t)
+  assert writes == []
+
+
+def test_no_reapply_without_a_cable(monkeypatch, tmp_path):
+  import openpilot.common.hardware.usb as usb
+  path = tmp_path / "mode"
+  path.write_text("host")
+  monkeypatch.setattr(pandad, "usb_host_wanted", lambda: True)
+  monkeypatch.setattr(pandad, "side_port_device_present", lambda: False)
+  monkeypatch.setattr(usb, "cable_connected", lambda: False)
+  monkeypatch.setattr(pandad.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no write")))
+  keeper = pandad.UsbHostKeeper(path)
+  for t in range(10):
+    keeper.check(float(t))
