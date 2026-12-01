@@ -75,13 +75,16 @@ class Collect:
     self.can_first, self.can_last = {}, {}  # (panda index, bus) -> can state
     self.usb = set()                   # (vendor, product) seen in deviceState.usbState
     self.formats = defaultdict(lambda: [0, 0])  # (bus, address) -> [CAN FD, classic] frames of up to 8 bytes
+    self.refused = Counter()           # (bus, address) -> our frames a panda's safety refused (echoed on bus + 192)
 
   def add(self, e, t):
     w = e.which()
     if w == "can":
       for f in e.can:
         bus = f.src
-        if bus >= 64:  # returned or rejected copies of our own frames
+        if bus >= 64:  # returned (+128) or refused (+192) copies of our own frames
+          if bus >= 192 and f.address in WATCH:
+            self.refused[(bus - 192, f.address)] += 1
           continue
         n = len(f.dat)
         self.frames[bus] += 1
@@ -247,6 +250,12 @@ def report(drive):
         else:
           line += ", no frame matches bus 2 by counter within 30 ms"
       print(line)
+
+  if c.refused:
+    print("  REFUSED by panda safety (each is a gap in that stream): " +
+          ", ".join(f"0x{a:03x} bus {b}: {n}" for (b, a), n in sorted(c.refused.items())))
+  else:
+    print("  no frame of ours refused by panda safety")
 
   print("\nHighway+ (ACM_FeatureStatus 2)")
   ref_runs = highway_runs(c.watch.get((ACM_STATUS, 2), []) or c.watch.get((ACM_STATUS, 0), []))

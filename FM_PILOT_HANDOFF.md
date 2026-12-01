@@ -84,6 +84,16 @@ Checks (WSL, Dec 1): scons OK; Rivian safety 968 passed (angle, secondary and to
 `test_fm_angle.py` 11 (detection, switch, identical copies, handshake, Drive-only, and the real controller through the
 real panda checks 1-35 m/s, sweeps/steps/tight/re-engage: no 0x110 refused; copies all pass the red panda config);
 AP's toggle and car_specific tests; comma 4 wheel tap test renders for real; keepalive test; ruff clean.
+**Independent review (Dec 1, fresh agent) and fixes:** no path lets an unchecked command through, torque-only safety
+unchanged, bus 0/4 bytes identical, keepalive in step. Fixed: the two new safety flags moved into `safety_setup` (the
+redundant copies; they were file statics); angle mode no longer counts EPAS_HandsOnLevel != 1 as a steering fault (AP
+leaves it out: it's the driver's hand, which hands over to torque; FM had it dropping lateral on every firm override);
+the angle channel drops on the brake frame whenever the panda would (also without MADS, not only with MADS brake modes);
+the comma 4 wheel tap now reaches the toggle (the wheel is drawn in the road view's side panel, outside the HUD's rect:
+the road view hands touches to it); the closed-loop and copies tests now really steer on angle (an EPAS model reporting
+EacStatus 2 only after EacEnabled; before, the controller stayed in torque at engage and the "never refused" result only
+covered torque). Open (AP has it too): the panda can see a brake press a frame before card, so one 0x110 can be refused
+on bus 0 while its bus-4 copy goes out; `harness.py` now counts refused frames (src + 192) so a drive shows it.
 **Before Frankie drives step 2:** the step 1 drive must show front-object on buses 4/6, a clean CAN FD data rate (no
 errors on the red panda), the ACM's front-object 0x110/0x100 format (CAN FD or classic: our copies go out as whatever
 the panda's fd-auto picks for that bus, which is FD once it has seen FD there; if the ACM sends them classic, set

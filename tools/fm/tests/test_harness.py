@@ -142,6 +142,14 @@ def test_report_runs():
   assert "CAN FD (250 FD / 0 classic)" in text and "classic (0 FD / 250 classic)" in text
 
 
+def test_refused_frames_counted():
+  d = drive()
+  evs = list(d.evs) + [can_event(1.5, [(0x110, 192, b"\x00" * 8), (0x110, 196, b"\x00" * 8), (0x120, 128, b"\x00" * 8)])]
+  evs.sort(key=lambda e: e.logMonoTime)
+  c = harness.collect(Drive("000001a3--c20ba54385", [(0, "rlog", evs)]))
+  assert c.refused == {(0, 0x110): 1, (4, 0x110): 1}  # returned (+128) isn't refused
+
+
 def test_frame_formats_parsed():
   c = harness.collect(drive())
   assert c.formats[(4, 0x110)] == [250, 0]
