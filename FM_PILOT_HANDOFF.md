@@ -69,6 +69,21 @@ without a restart loop), `test_rivian_keepalive`; `tools/fm` 109; ruff clean. **
 red panda enumerates through the Janka hub (deviceState usbState shows it), CAN FD on front-object (data rate unknown;
 panda default 2 Mbps), the comma's build with libusb on the device.
 
+**Install findings and decisions (Dec 1, checked live over SSH):** the first `fm-dev-sync` start on the new harness
+didn't go onroad because harness box #1 (the comma's) was on M2: the comma saw front-object (CAN FD) on bus 0 and
+park-assist on bus 1, no 0x152 ignition. Swapping the boxes' OBD-C cables fixed it: bus 0 primary (0x152, 0x162, 0x321,
+0x38f), bus 1 HS with the long box's 0x131a and radar tracks, bus 2 the ACM side (0x100/0x101/0x110/0x120/0x160), zero
+new CAN errors, onroad and engageable. That wrong-box state also showed: M2 is pinned as the DD-Angle doc (front-object
+on the cut pair, park-assist on the tap), front-object CAN FD reads with no errors at the panda's default 500k/2M, and the
+ACM's front-object 0x100/0x110 exist as 8-byte frames at 100 Hz. **USB:** the Janka hub's "Long" port has no USB data
+path to the comma (forcing the external controller a600000.ssusb to host mode brought up its one port, the side USB-C,
+and nothing connected; restored to "none"). Never plug USB devices into the Janka OBD-C port (12 V). **Decision
+(Frankie):** the red panda (through a hub, optionally with the long box) goes on the comma 4's side USB-C port; Jetlink is
+on hold (its USB modes make the comma a USB gadget on that same port, and Wi-Fi mode was too slow and unstable). Later
+options: Jetlink over wired Ethernet through the hub (the comma has r8152/ax88179/cdc drivers; Jetlink's network mode
+only dials the iPhone hotspot 172.20.10.1:5599 today), and custom red panda firmware that bridges over CAN like
+Lukas's box, so it needs no USB (needs a network shared with the comma and its own safety). The long box works over CAN
+off USB (its firmware is only checked/flashed when it's on USB).
 **Step 1 drive (Frankie):** install `pmalekian/fm-dev-sync-a`, drive normally (torque steering as `fm-dev-sync`),
 ideally engage stock Highway+ a few times with openpilot off; then `python tools/fm/harness.py ~/fm-logs/<route>--*`.
 
