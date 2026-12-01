@@ -107,13 +107,17 @@ def _frames(can_sends, addr):
 class TestCopies(unittest.TestCase):
   def test_identical_on_both_networks(self):
     cc = CarController({Bus.pt: "rivian_primary_actuator"}, _cp(), structs.CarParamsSP())
+    eac_status, on_angle = 1, 0
     for i in range(300):
       lat = 20 <= i < 250
-      _, sends = cc.update(_cc(lat, curvature=0.002 * math.sin(i / 30)), structs.CarControlSP(), _cs(eac_status=2 if lat else 1), 0)
+      _, sends = cc.update(_cc(lat, curvature=0.002 * math.sin(i / 30)), structs.CarControlSP(), _cs(eac_status=eac_status), 0)
+      eac_status = 2 if (_frames(sends, 0x110)[0][1] >> 4) & 1 else 1
+      on_angle += eac_status == 2
       for addr in (0x110, 0x100):
         f = _frames(sends, addr)
         self.assertEqual(set(f), {0, 4}, (i, hex(addr)))
         self.assertEqual(f[0], f[4], (i, hex(addr)))
+    self.assertGreater(on_angle, 150)
 
   def test_torque_only_sends_no_copies(self):
     for cp in (_cp(front_object=False), ):
@@ -162,6 +166,47 @@ class TestCopies(unittest.TestCase):
         self.assertEqual((lka[3] >> 4) & 1, 0, gear)  # ACM_lkaActToi
 
 
+class TestBrake(unittest.TestCase):
+  def _eac_on_brake(self, alt_exp):
+    cp = _cp()
+    cp.alternativeExperience = alt_exp
+    cc = CarController({Bus.pt: "rivian_primary_actuator"}, cp, structs.CarParamsSP())
+    for i in range(30):  # the EPAS is ready at engage, then steers on angle
+      _, sends = cc.update(_cc(True, curvature=0.002), structs.CarControlSP(), _cs(eac_status=1 if i == 0 else 2), 0)
+    self.assertEqual((_frames(sends, 0x110)[0][1] >> 4) & 3, 1, "on angle before the brake")
+    _, sends = cc.update(_cc(True, curvature=0.002), structs.CarControlSP(), _cs(eac_status=2, brake=True), 0)
+    return (_frames(sends, 0x110)[0][1] >> 4) & 3
+
+  def test_brake_frame_drops_angle_when_the_panda_would(self):
+    from opendbc.safety import ALTERNATIVE_EXPERIENCE as AE
+    # stock (no MADS) and MADS disengage/pause on brake: the panda revokes lateral on this frame, so do we
+    for alt in (0, AE.ENABLE_MADS | AE.MADS_DISENGAGE_LATERAL_ON_BRAKE, AE.ENABLE_MADS | AE.MADS_PAUSE_LATERAL_ON_BRAKE):
+      self.assertEqual(self._eac_on_brake(alt), 0, alt)
+    # MADS "remain active": the panda keeps lateral, so does the angle channel
+    self.assertEqual(self._eac_on_brake(AE.ENABLE_MADS), 1)
+
+
+class TestCarState(unittest.TestCase):
+  def test_hand_on_wheel_is_not_a_fault_on_angle(self):
+    from opendbc.can import CANPacker
+    from opendbc.car.rivian.carstate import CarState
+    from opendbc.car.rivian.values import DBC
+    for angle, expect_fault in ((True, False), (False, True)):
+      cp = _cp(front_object=angle)
+      cs = CarState(cp, structs.CarParamsSP())
+      parsers = CarState.get_can_parsers(cp, structs.CarParamsSP())
+      packer = CANPacker(DBC[cp.carFingerprint][Bus.pt])
+      out = None
+      for i in range(10):
+        t = int((i + 1) * 1e7)
+        msgs = [packer.make_can_msg("EPAS_SystemStatus", 0, {"EPAS_HandsOnLevel": 2, "EPAS_SystemStatus_Counter": i % 15}),
+                packer.make_can_msg("EPAS_AdasStatus", 0, {"EPAS_EacStatus": 2})]
+        for p in parsers.values():
+          p.update([(t, msgs)])
+        out, _ = cs.update(parsers)
+      self.assertEqual(out.steerFaultTemporary, expect_fault, angle)
+
+
 class TestAgainstPandaSafety(unittest.TestCase):
   """The real controller, with the wheel following its command, through the internal panda's angle checks: no 0x110 is
   ever refused (a refused frame is a counter gap on the bus, which faults the EPAS), across speeds, curves, steps in the
@@ -188,14 +233,18 @@ class TestAgainstPandaSafety(unittest.TestCase):
     angle = 0.0
     copies = []
     refused = []
+    on_angle = 0
+    eac_status = 1  # EPAS model: ready, steering on angle (2) the frame after EacEnabled is sent
     for i in range(frames):
       self.safety.set_timer(int(1e6) + i * 10000)
       lat = engage[0] <= i < engage[1]
       self.safety.set_controls_allowed(lat)
       self._rx_state(v, angle)
-      _, sends = cc.update(_cc(lat, curvature=curvature_at(i)), structs.CarControlSP(), _cs(v=v, angle=angle, eac_status=2 if lat else 1), 0)
+      _, sends = cc.update(_cc(lat, curvature=curvature_at(i)), structs.CarControlSP(), _cs(v=v, angle=angle, eac_status=eac_status), 0)
       for addr, dat, bus in sends:
         if addr == 0x110 and bus == 0:
+          eac_status = 2 if (dat[1] >> 4) & 1 else 1
+          on_angle += eac_status == 2
           if not self.safety.safety_tx_hook(libsafety_py.make_CANPacket(addr, bus, dat)):
             refused.append(i)
         if addr in (0x110, 0x100) and bus == 4:
@@ -203,6 +252,7 @@ class TestAgainstPandaSafety(unittest.TestCase):
       # the wheel follows the angle command with a lag, or is left where it is when not steering
       angle += (cc.erc.apply_angle_last - angle) * 0.3 if lat else 0.0
     self.assertEqual(refused, [], f"refused frames at {v} m/s")
+    self.assertGreater(on_angle, (engage[1] - engage[0]) // 2, "mostly steered on angle")
 
     self.safety.set_safety_hooks(SafetyModel.rivian, RivianSafetyFlags.SECONDARY_TX)
     self.safety.init_tests()

@@ -189,7 +189,10 @@ class CarController(CarControllerBase, MadsCarController):
     # this frame's brake press when MADS drops lateral on the brake: the panda revokes it straight off the bus and would
     # refuse the next 0x110 frames, and missing 0x110 frames fault the EPAS (AdventurePilot dev-a 8787f12ae)
     lat_active = self.mads.lat_active and CS.out.gearShifter == GearShifter.drive
-    if lat_active and CS.out.brakePressed and (self.CP.alternativeExperience & BRAKE_DROPS_LATERAL):
+    # the panda keeps lateral through a brake press only with MADS on and its steering mode "remain active"
+    brake_keeps_lateral = bool(self.CP.alternativeExperience & ALTERNATIVE_EXPERIENCE.ENABLE_MADS) and \
+                          not (self.CP.alternativeExperience & BRAKE_DROPS_LATERAL)
+    if lat_active and CS.out.brakePressed and not brake_keeps_lateral:
       lat_active = False
     if lat_active != self.mads.lat_active:
       self.mads = self.mads._replace(lat_active=lat_active)

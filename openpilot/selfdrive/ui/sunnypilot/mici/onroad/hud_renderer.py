@@ -60,13 +60,13 @@ class HudRendererSP(HudRenderer):
     sm = ui_state.sm
     return ui_state.received_since_started("carControl") and sm["carControl"].latActive
 
-  def _handle_mouse_press(self, mouse_pos: MousePos) -> None:
+  def wheel_press(self, mouse_pos: MousePos) -> None:
     # arm a wheel tap only if the press lands on the wheel and the toggle is currently allowed
     self._angle_tap_armed = (self._wheel_hit_rect is not None and
                              rl.check_collision_point_rec(rl.Vector2(mouse_pos.x, mouse_pos.y), self._wheel_hit_rect) and
                              self._torque_toggle_ctx())
 
-  def _handle_mouse_release(self, mouse_pos: MousePos) -> None:
+  def wheel_release(self, mouse_pos: MousePos) -> None:
     # a genuine tap = press + release both on the wheel; flip the request and consume the tap so the
     # road view does not also navigate to the home screen (checked via angle_tap_consumed()).
     if self._angle_tap_armed and self._wheel_hit_rect is not None and rl.check_collision_point_rec(rl.Vector2(mouse_pos.x, mouse_pos.y), self._wheel_hit_rect):

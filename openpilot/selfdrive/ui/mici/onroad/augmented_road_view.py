@@ -220,7 +220,13 @@ class AugmentedRoadView(CameraView):
       self._offroad_label.set_font_size(46)
       self._offroad_sublabel.set_text("to use sunnypilot")
 
+  def _handle_mouse_press(self, mouse_pos: MousePos):
+    super()._handle_mouse_press(mouse_pos)
+    # FM Pilot angle steering: the wheel sits in the side panel, outside the HUD widget's rect, so pass touches on
+    self._hud_renderer.wheel_press(mouse_pos)
+
   def _handle_mouse_release(self, mouse_pos: MousePos):
+    self._hud_renderer.wheel_release(mouse_pos)
     # Don't trigger the go-home click if the bookmark swipe or a wheel-icon tap (angle/torque toggle)
     # consumed this touch.
     if not self._bookmark_icon.interacting() and not self._hud_renderer.angle_tap_consumed():

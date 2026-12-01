@@ -85,7 +85,8 @@ class CarState(CarStateBase, CarStateExt):
       # AdventurePilot dev-a (from xnor's rx-dev): the stock ACM shows EAC errors while inactive, so an EAC error only
       # counts while the EAC is steering; EacStatus 4 is permanent
       ret.steerFaultPermanent = eac_status == 4
-      ret.steerFaultTemporary = (eac_status == 2 and eac_error_code != 0) or toi_fault_persists or hands_on_level != 1
+      # EPAS_HandsOnLevel above 1 is the driver's hand here (the controller hands over to torque on it), not a fault
+      ret.steerFaultTemporary = (eac_status == 2 and eac_error_code != 0) or toi_fault_persists
       # the EPAS reports this error when the driver overrides the angle request
       ret.steeringDisengage = eac_status == 2 and eac_error_code == 12  # EPAS_Hands_On_Detn_Err
     self.eac_status = eac_status

@@ -16,8 +16,7 @@
 // readings), so the two streams can't diverge: a frame the internal panda refuses never reaches the EPAS on the primary
 // network, and the EPAS doesn't act on an angle that only one network carries. Adapted from AdventurePilot's archived
 // unified-4h (Jul 2026, MIT) and AP dev-a-src's angle checks (AdventurePilotDev, MIT).
-static bool rivian_angle_control = false;
-static bool rivian_secondary_tx = false;
+// Both live in safety_setup, so the redundant copies cover them.
 #define RIVIAN_MAX_ANGLE_CAN 5000  // 500 deg, the EPAS's own limit at low speed
 
 static uint8_t rivian_get_counter(const CANPacket_t *msg) {
@@ -226,7 +225,7 @@ static bool rivian_tx_hook(const CANPacket_t *msg) {
     const int desired_angle = (((int)msg->data[2] << 7) | ((int)msg->data[3] >> 1)) - 16384;
     const bool eac_enabled = GET_BIT(msg, 12U);
     const bool in_range = (desired_angle <= RIVIAN_MAX_ANGLE_CAN) && (desired_angle >= -RIVIAN_MAX_ANGLE_CAN);
-    if (rivian_secondary_tx) {
+    if (safety_setup.rivian_secondary_tx) {
       tx = in_range;
     } else {
       // the vehicle-model checks have no absolute cap (at crawl the lateral accel limit is past the EPAS's 500 deg)
@@ -306,7 +305,7 @@ static safety_config rivian_init(uint16_t param) {
     {.msg = {{0x100, 2, 8, 100U, .max_counter = 14U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // ACM_Status (cruise state)
   };
 
-  // angle steering also needs the measured angle (no checksum/counter in the DBC)
+  // angle steering also needs the measured angle (its checksum and counter aren't checked, as on AP)
   static const RxCheck rivian_angle_rx_checks[] = {
     {.msg = {{0x162, 0, 8, 50U, .max_counter = 14U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // VDM_AdasSts (stalk)
     {.msg = {{0x208, 0, 8, 50U, .max_counter = 14U}, { 0 }, { 0 }}},   // ESP_Status (speed)
@@ -325,13 +324,13 @@ static safety_config rivian_init(uint16_t param) {
 
   const uint16_t FLAG_RIVIAN_SECONDARY_TX = 2U;
   const uint16_t FLAG_RIVIAN_ANGLE_CONTROL = 4U;
-  rivian_secondary_tx = GET_FLAG(param, FLAG_RIVIAN_SECONDARY_TX);
-  rivian_angle_control = GET_FLAG(param, FLAG_RIVIAN_ANGLE_CONTROL) && !rivian_secondary_tx;
+  safety_setup.rivian_secondary_tx = GET_FLAG(param, FLAG_RIVIAN_SECONDARY_TX);
+  safety_setup.rivian_angle_control = GET_FLAG(param, FLAG_RIVIAN_ANGLE_CONTROL) && !safety_setup.rivian_secondary_tx;
 
   safety_config ret = BUILD_SAFETY_CFG(rivian_rx_checks, RIVIAN_TX_MSGS);
-  if (rivian_secondary_tx) {
+  if (safety_setup.rivian_secondary_tx) {
     ret = BUILD_SAFETY_CFG(rivian_secondary_rx_checks, RIVIAN_SECONDARY_TX_MSGS);
-  } else if (rivian_angle_control) {
+  } else if (safety_setup.rivian_angle_control) {
     ret = BUILD_SAFETY_CFG(rivian_angle_rx_checks, RIVIAN_ANGLE_TX_MSGS);
   } else {
   }
@@ -347,8 +346,8 @@ static safety_config rivian_init(uint16_t param) {
   safety_setup.rivian_high_torque_cap = safety_setup.rivian_high_torque ? (385 + (15 * (int)rivian_torque_level)) : 385;
   #ifdef ALLOW_DEBUG
     const uint16_t FLAG_RIVIAN_LONG_CONTROL = 1U;
-    if (GET_FLAG(param, FLAG_RIVIAN_LONG_CONTROL) && !rivian_secondary_tx) {
-      ret = rivian_angle_control ? BUILD_SAFETY_CFG(rivian_angle_rx_checks, RIVIAN_ANGLE_LONG_TX_MSGS) :
+    if (GET_FLAG(param, FLAG_RIVIAN_LONG_CONTROL) && !safety_setup.rivian_secondary_tx) {
+      ret = safety_setup.rivian_angle_control ? BUILD_SAFETY_CFG(rivian_angle_rx_checks, RIVIAN_ANGLE_LONG_TX_MSGS) :
                                    BUILD_SAFETY_CFG(rivian_rx_checks, RIVIAN_LONG_TX_MSGS);
     }
   #endif

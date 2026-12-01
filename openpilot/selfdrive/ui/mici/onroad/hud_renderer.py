@@ -121,6 +121,13 @@ class HudRenderer(Widget):
     """did a wheel tap get used this frame (so the road view doesn't also go home)? The sunnypilot HUD overrides it."""
     return False
 
+  # the road view passes every press/release here: the wheel is drawn in its side panel, outside this widget's rect
+  def wheel_press(self, mouse_pos) -> None:
+    pass
+
+  def wheel_release(self, mouse_pos) -> None:
+    pass
+
   def set_torque_bar_hidden(self, hidden: bool):
     self._torque_bar.set_hidden(hidden)
 

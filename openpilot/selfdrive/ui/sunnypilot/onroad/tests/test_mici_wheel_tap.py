@@ -56,15 +56,15 @@ def test_tap_flips_the_request(hud, monkeypatch):
   on = MousePos(r.x + r.width / 2, r.y + r.height / 2)
   off = MousePos(r.x + r.width + 50, r.y)
 
-  hud._handle_mouse_press(on)
-  hud._handle_mouse_release(on)
+  hud.wheel_press(on)
+  hud.wheel_release(on)
   assert hud._params.get_bool("RivianForceTorqueSteerReq")
   assert hud.angle_tap_consumed()
   assert not hud.angle_tap_consumed()  # once per tap
 
   # pressed on the wheel, released elsewhere: not a tap
-  hud._handle_mouse_press(on)
-  hud._handle_mouse_release(off)
+  hud.wheel_press(on)
+  hud.wheel_release(off)
   assert hud._params.get_bool("RivianForceTorqueSteerReq")
   assert not hud.angle_tap_consumed()
 
@@ -75,7 +75,33 @@ def test_no_tap_when_not_allowed(hud, monkeypatch):
   monkeypatch.setattr(hud, "_torque_toggle_ctx", lambda: False)
   r = hud._wheel_hit_rect
   on = MousePos(r.x + r.width / 2, r.y + r.height / 2)
-  hud._handle_mouse_press(on)
-  hud._handle_mouse_release(on)
+  hud.wheel_press(on)
+  hud.wheel_release(on)
   assert not hud._params.get_bool("RivianForceTorqueSteerReq")
   assert not hud.angle_tap_consumed()
+
+
+def test_road_view_passes_touches_to_the_wheel(hud, monkeypatch):
+  """the wheel is drawn in the road view's side panel, outside the HUD widget's own rect: the road view must hand
+  every press/release to it, and skip its go-home click when the tap was the wheel's"""
+  from types import SimpleNamespace
+  from openpilot.selfdrive.ui.mici.onroad.augmented_road_view import AugmentedRoadView
+  _draw(hud, None)
+  monkeypatch.setattr(hud, "_params", DictParams(RivianEnableAngleSteering=True))
+  monkeypatch.setattr(hud, "_torque_toggle_ctx", lambda: True)
+  went_home = []
+  view = object.__new__(AugmentedRoadView)
+  view._hud_renderer = hud
+  view._bookmark_icon = SimpleNamespace(interacting=lambda: False)
+  view._click_delay = None
+  view._click_callback = lambda: went_home.append(True)
+  r = hud._wheel_hit_rect
+  on = MousePos(r.x + r.width / 2, r.y + r.height / 2)
+  AugmentedRoadView._handle_mouse_press(view, on)
+  AugmentedRoadView._handle_mouse_release(view, on)
+  assert hud._params.get_bool("RivianForceTorqueSteerReq")
+  assert went_home == []
+  elsewhere = MousePos(r.x + r.width + 200, r.y)
+  AugmentedRoadView._handle_mouse_press(view, elsewhere)
+  AugmentedRoadView._handle_mouse_release(view, elsewhere)
+  assert went_home == [True]

@@ -783,6 +783,13 @@ class TestRivianSecondarySafety(unittest.TestCase):
     self.assertTrue(self.safety.get_relay_malfunction())
     self.assertFalse(self._tx(self._angle(0, False)))
 
+  def test_stock_copies_not_forwarded(self):
+    # the stock ACM's 0x110/0x100 from the module side (bus 2) never reach the EPAS side: ours replace them
+    for addr in (0x110, 0x100):
+      self.assertEqual(-1, self.safety.safety_fwd_hook(2, addr))
+    self.assertEqual(0, self.safety.safety_fwd_hook(2, 0x7a0))  # everything else passes through
+    self.assertEqual(2, self.safety.safety_fwd_hook(0, 0x110))
+
   def test_angle_and_secondary_dont_combine(self):
     # both flags: secondary wins, never the full angle config
     self.safety.set_safety_hooks(CarParams.SafetyModel.rivian, RivianSafetyFlags.SECONDARY_TX | RivianSafetyFlags.ANGLE_CONTROL)
