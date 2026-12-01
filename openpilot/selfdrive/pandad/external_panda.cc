@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <exception>
+#include <sstream>
 #include <utility>
 
 #include "openpilot/cereal/messaging/messaging.h"
@@ -16,6 +17,8 @@ constexpr auto TICK = std::chrono::milliseconds(10);          // CAN receive, 10
 constexpr int STATE_EVERY_TICKS = 10;                          // health, safety, heartbeat: 10 Hz
 constexpr auto SCAN_INTERVAL = std::chrono::milliseconds(1000);
 constexpr uint64_t STATE_MAX_AGE_NS = 500ULL * 1000 * 1000;
+constexpr uint64_t INPUTS_MAX_AGE_NS = 500ULL * 1000 * 1000;      // main loop quiet this long: stop the heartbeat
+constexpr uint64_t FORMATS_LOG_INTERVAL_NS = 60ULL * 1000 * 1000 * 1000;
 
 }  // namespace
 
@@ -51,6 +54,7 @@ void ExternalPanda::set_inputs(bool engaged, bool engaged_mads, bool ignition, b
   engaged_mads_ = engaged_mads;
   ignition_ = ignition;
   is_onroad_ = is_onroad;
+  inputs_mono_time_ = nanos_since_boot();
 }
 
 void ExternalPanda::set_safety(std::optional<ExternalPandaSafety> safety) {
@@ -66,11 +70,11 @@ void ExternalPanda::drain_can(std::vector<can_frame> &out) {
 }
 
 void ExternalPanda::send(const capnp::List<cereal::CanData>::Reader &frames) {
-  if (!alive_) return;
-
   bool queued = false;
   {
     std::lock_guard lk(mutex_);
+    // under the lock: the thread clears the queue under it when the panda goes away, so nothing is left for the next one
+    if (!alive_) return;
     for (const auto &f : frames) {
       const uint32_t bus = f.getSrc();
       if (bus < BUS_OFFSET || bus >= BUS_OFFSET + PANDA_BUS_OFFSET) continue;
@@ -102,11 +106,11 @@ void ExternalPanda::thread_main() {
     if (panda != nullptr) {
       alive_ = true;
       run(panda);
-      alive_ = false;
       LOGW("external panda %s: %s", panda->hw_serial().c_str(), panda->connected() ? "stopped" : "disconnected");
       delete panda;
 
       std::lock_guard lk(mutex_);
+      alive_ = false;
       rx_.clear();
       tx_.clear();
       state_.reset();
@@ -131,6 +135,12 @@ Panda *ExternalPanda::try_connect() {
       continue;  // may still be coming up, try again on the next scan
     }
 
+    // a failed read is not an answer: try again on the next scan rather than give up on the panda for the drive
+    if (panda->hw_type == cereal::PandaState::PandaType::UNKNOWN) {
+      LOGE_100("external panda %s: couldn't read its type, trying again", serial.c_str());
+      delete panda;
+      continue;
+    }
     if (panda->hw_type != cereal::PandaState::PandaType::RED_PANDA) {
       LOGW("external panda %s: not a red panda (hw_type %d), leaving it alone", serial.c_str(), (int)panda->hw_type);
       skipped_serials_.insert(serial);
@@ -138,7 +148,12 @@ Panda *ExternalPanda::try_connect() {
       continue;
     }
 
-    if (!panda->up_to_date() && !getenv("BOARDD_SKIP_FW_CHECK")) {
+    if (!getenv("BOARDD_SKIP_FW_CHECK") && !panda->get_firmware_version()) {
+      LOGE_100("external panda %s: couldn't read its firmware version, trying again", serial.c_str());
+      delete panda;
+      continue;
+    }
+    if (!getenv("BOARDD_SKIP_FW_CHECK") && !panda->up_to_date()) {
       if (known_serials_.count(serial)) {
         LOGE("external panda %s: firmware out of date and pandad.py couldn't flash it, continuing without it", serial.c_str());
       } else {
@@ -156,7 +171,7 @@ Panda *ExternalPanda::try_connect() {
     for (int i = 0; i < PANDA_CAN_CNT; i++) {
       panda->set_can_fd_auto(i, true);
     }
-    panda->set_safety_model(cereal::CarParams::SafetyModel::NO_OUTPUT);
+    panda->set_safety_model(LISTEN_MODE);
 
     LOGW("external panda %s: connected, buses %u-%u", serial.c_str(), BUS_OFFSET, BUS_OFFSET + PANDA_CAN_CNT - 1);
     return panda;
@@ -197,6 +212,12 @@ void ExternalPanda::run(Panda *panda) {
 
     rx.clear();
     panda->can_receive(rx);
+    for (const auto &f : rx) {
+      if (f.dat.size() <= 8 && f.src < 64) {
+        auto &n = formats_[{f.src, f.address}];
+        (f.fd ? n.first : n.second)++;
+      }
+    }
     if (!rx.empty()) {
       std::lock_guard lk(mutex_);
       if (rx_.size() + rx.size() > MAX_QUEUED_FRAMES) {
@@ -209,6 +230,21 @@ void ExternalPanda::run(Panda *panda) {
     if (++tick % STATE_EVERY_TICKS == 0) {
       update_state(panda);
     }
+
+    // which frames of up to 8 bytes come as CAN FD and which as classic, once a minute (tools/fm/harness.py reads it)
+    const uint64_t now_ns = nanos_since_boot();
+    if (formats_mono_time_ == 0) {
+      formats_mono_time_ = now_ns;
+    } else if (now_ns - formats_mono_time_ > FORMATS_LOG_INTERVAL_NS && !formats_.empty()) {
+      std::ostringstream ss;
+      ss << "external panda frame formats (bus:address:fd:classic):";
+      for (const auto &[key, n] : formats_) {
+        ss << " " << key.first << ":" << std::hex << key.second << std::dec << ":" << n.first << ":" << n.second;
+      }
+      LOGW("%s", ss.str().c_str());
+      formats_.clear();
+      formats_mono_time_ = now_ns;
+    }
   }
 
   // like the internal panda: close the relay on exit unless engaged (pandad exiting engaged is handled by the heartbeat)
@@ -218,7 +254,7 @@ void ExternalPanda::run(Panda *panda) {
     engaged = engaged_ || engaged_mads_;
   }
   if (panda->connected() && !engaged) {
-    panda->set_safety_model(cereal::CarParams::SafetyModel::NO_OUTPUT);
+    panda->set_safety_model(LISTEN_MODE);
   }
 }
 
@@ -235,6 +271,7 @@ void ExternalPanda::update_state(Panda *panda) {
   }
 
   bool engaged, engaged_mads, ignition, is_onroad;
+  uint64_t inputs_mono_time;
   std::optional<ExternalPandaSafety> safety;
   {
     std::lock_guard lk(mutex_);
@@ -242,24 +279,25 @@ void ExternalPanda::update_state(Panda *panda) {
     engaged_mads = engaged_mads_;
     ignition = ignition_;
     is_onroad = is_onroad_;
+    inputs_mono_time = inputs_mono_time_;
     safety = safety_;
   }
 
-  // same rules as the internal panda in send_panda_states() and PandaSafety, driven by the internal panda's ignition
-  if (health.safety_mode_pkt == (uint8_t)(cereal::CarParams::SafetyModel::SILENT)) {
-    panda->set_safety_model(cereal::CarParams::SafetyModel::NO_OUTPUT);
-  }
-
+  // same rules as the internal panda in send_panda_states() and PandaSafety, driven by the internal panda's ignition.
+  // Listening is SILENT here, not NO_OUTPUT: this panda is never the only other node on its buses.
   const bool power_save_desired = !ignition;
   if (((health.flags_pkt & HEALTH_FLAG_POWER_SAVE_ENABLED) != 0U) != power_save_desired) {
     panda->set_power_saving(power_save_desired);
   }
 
+  // a car safety config is set once per onroad session, as PandaSafety does for the internal panda
+  if (!is_onroad) {
+    safety_configured_ = false;
+  }
   const bool should_close_relay = !ignition || !is_onroad;
   if (should_close_relay) {
-    safety_configured_ = false;
-    if (health.safety_mode_pkt != (uint8_t)(cereal::CarParams::SafetyModel::NO_OUTPUT)) {
-      panda->set_safety_model(cereal::CarParams::SafetyModel::NO_OUTPUT);
+    if (health.safety_mode_pkt != (uint8_t)LISTEN_MODE) {
+      panda->set_safety_model(LISTEN_MODE);
     }
   } else if (!safety_configured_ && safety) {
     LOGW("external panda: setting safety model: %d, param: %d, alternative experience: %d, param_sp: %d",
@@ -269,8 +307,15 @@ void ExternalPanda::update_state(Panda *panda) {
     safety_configured_ = true;
   }
 
-  panda->send_heartbeat(engaged, engaged_mads);
+  // the heartbeat stands for the main loop: if it has gone quiet, let this panda time out like the internal one would
+  if (nanos_since_boot() - inputs_mono_time < INPUTS_MAX_AGE_NS) {
+    panda->send_heartbeat(engaged, engaged_mads);
+  }
+
+  // ignition comes from the internal panda only: box #2's ignition pin isn't wired and could read anything
+  health_t reported = health;
+  reported.flags_pkt &= ~(HEALTH_FLAG_IGNITION_LINE | HEALTH_FLAG_IGNITION_CAN);
 
   std::lock_guard lk(mutex_);
-  state_ = ExternalPandaState{panda->hw_type, health, can_health, nanos_since_boot()};
+  state_ = ExternalPandaState{panda->hw_type, reported, can_health, nanos_since_boot()};
 }

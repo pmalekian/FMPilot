@@ -84,21 +84,30 @@ def manage_external_pandas(panda_serials: list[str], internal_serial: str) -> tu
   wasn't known here, so a red panda whose flash keeps failing can't cause a restart loop."""
   ignored: list[str] = []
   known: list[str] = []
+  # never hold up the internal panda while driving (pandad restarting onroad): an outdated red panda is left for
+  # pandad, which restarts once the truck is off so it gets flashed then
+  onroad = Params().get_bool("IsOnroad")
   usb_serials = set(Panda.usb_list())
   for serial in panda_serials:
     if serial == internal_serial or serial not in usb_serials:
       continue
-    known.append(serial)
     try:
       with Panda(serial) as p:
         hw_type = p.get_type()
       if hw_type == Panda.HW_TYPE_RED_PANDA:
+        if onroad:
+          cloudlog.warning(f"external panda {serial}: onroad, not flashing now")
+          continue
+        known.append(serial)
         flash_panda(serial)
       else:
         # e.g. the black panda bridge of a longitudinal kit, which owns its own firmware
+        known.append(serial)
         cloudlog.warning(f"external panda {serial} is not a red panda (hw_type: {hw_type}), pandad leaves it alone")
         ignored.append(serial)
     except Exception:
+      if serial not in known:
+        known.append(serial)  # tried and failed: pandad won't ask again, so no restart loop
       cloudlog.exception(f"external panda {serial}: failed to check or flash, continuing without it")
   return ignored, known
 
