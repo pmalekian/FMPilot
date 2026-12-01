@@ -697,7 +697,7 @@ sections:
       widget: option
       title: Turn Lead Min Speed
       description: Lowest speed Turn Lead works at; it reaches full strength about 2 mph above this. Lower it to help
-        turns that start late when pulling away from a stop. 7 mph is about StarPilot's fixed value and the default.
+        turns that start late when pulling away from a stop. 7 mph is about StarPilot's fixed value. Default 3 mph.
         Below 2 mph, Turn Hold's Hold Path Source covers turns from a stop.
       min: 2
       max: 7
@@ -725,8 +725,8 @@ sections:
       widget: option
       title: Turn Lead Start Distance
       description: With Wait for the Corner, how close the corner has to be (where the planned path has turned 10
-        degrees, a couple of meters into it) before Turn Lead acts. Smaller starts later. Default 5 m, about 2 to 3 m
-        before the corner.
+        degrees, a couple of meters into it) before Turn Lead acts. Smaller starts later. Default 3 m; 5 m is about 2 to
+        3 m before the corner.
       min: 3
       max: 10
       step: 1
@@ -748,7 +748,7 @@ sections:
       title: Turn Path Tightest Radius
       description: The tightest turn Turn Lead may ask for on its own, as a radius. Hold Path Source (Turn Hold
         Settings) and Turn Hold's built-in nudge share this setting. Smaller is stronger; 8 m is the strongest. Default
-        12 m. Your own steering (Hold Adds Your Steering) isn't limited by it.
+        10 m. Your own steering (Hold Adds Your Steering) isn't limited by it.
       min: 8
       max: 20
       step: 1

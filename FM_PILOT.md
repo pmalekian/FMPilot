@@ -3,6 +3,39 @@
 Frankie Malekian's personal fork of [AdventurePilot](https://github.com/AdventurePilotDev/AdventurePilot) for a 2022
 Rivian R1S Launch Edition (Gen 1) with a comma 4 on the torque harness. Every FM Pilot commit starts with "FM Pilot".
 
+## Branch `fm-dev-tq` (shareable)
+
+`fm-dev-sync` with FM's own features preset to Frankie's everyday setup, for sharing with other Gen 1 R1 owners on the
+torque harness. Install string `pmalekian/fm-dev-tq`. The code is `fm-dev-sync`'s; only the defaults in
+`openpilot/common/params_keys.h` differ (plus the Sunnylink descriptions that quote them and the tests that check
+them). Defaults apply only to settings that are unset, so a device that already has values keeps them; a fresh install
+starts with the values below. They come from every Nov 30, 2026 drive on `fm-dev-sync` `d61fc0a5` (routes
+`00000102`–`0000010a`; identical on all of them). Code comments describe `fm-dev-sync`'s stock defaults.
+
+| Setting | `fm-dev-tq` default | `fm-dev-sync` default |
+|---|---|---|
+| Lane Keeping `FM_LaneKeepMode` | Blendful (3) | Off |
+| Release Guard `FM_ReleaseGuardLimit` | 150 | Stock (0) |
+| Low-Speed Feedforward `FM_LowSpeedFFLeft` / `Right` | Gentle / Gentle | Off / Off |
+| Low-Speed Correction Strength `FM_LowSpeedCorrectionStrength` | 80 % | 100 % |
+| Calmer Straight Pull-Away `FM_StraightPullAwayFloor` | on | off |
+| Small Model Lateral Smoothing `FM_SmallModelSmoothingMode` | 0.10 s | Model Default |
+| Turn Hold, Hold Path Source, Hold Adds Your Steering, Hold Follows the Model's Exit, Stop Before Turning Starts Over | on | off |
+| Smooth Turn Start `FM_TurnPhaseIn` | on | off |
+| Turn Path Tightest Radius `FM_TurnPathMinRadius` | 10 m | 12 m |
+| Turn Lead, Adaptive Look-Ahead, Wait for the Corner, Turn Lead Yields to Your Hands | on | off |
+| Turn Lead Min Speed / Start Distance | 3 mph / 3 m | 7 mph / 5 m |
+| Queue Guard, Turn Pulse on Pull-Away, Settle After Turn, Settle After Turn: Early Right Push | on | off |
+| Accel Boost `FM_AccelBoostMode` / Show Accel Boost On Screen | OP Personality (5) / on | Off / off |
+| Ignore Stationary Radar Ghosts, Smooth Lead Handoffs | on | off |
+| Radar-matched / Camera-only Lead Confidence | 35 % / 45 % | 50 % / 50 % |
+| MPC `FM_LongMpcMode` | OP MPC (1) | Default MPC |
+
+Unchanged (his values equal the stock defaults): Calmer Crawl-Speed Steering off, Big Model smoothing Model Default,
+Finish Turn After Signal Cancels off, Hold Boost in Curves on, Top Readout Off, OP MPC gaps 6.0 m / unlinked / 0 %.
+Max Torque stays 385 (stock) for now: he drives 580, and the torque cap default is his call. sunnypilot and AP settings
+keep their own defaults. The one-time migration still runs first, so a device's old FM keys win over these defaults.
+
 ## Branch `fm-dev-sync`
 
 - **Base.** AdventurePilot torque branch `dev-next-src` at `cf3ad0ec`, with sunnypilot master through `6b3ac1276`

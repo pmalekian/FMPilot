@@ -382,7 +382,7 @@ sections:
     title: Radar-matched Lead Confidence
     description: >-
       Camera confidence in percent for radar-backed leads. Radar matching starts above the lower of the two lead
-      confidence settings. Lower values can pick up cars earlier and can admit false leads. Default 50% (stock). From
+      confidence settings. Lower values can pick up cars earlier and can admit false leads. Default 35%; 50% is stock. From
       FrogPilot.
     min: 25
     max: 50
@@ -392,7 +392,7 @@ sections:
   - key: FM_CameraLeadConfidence
     widget: option
     title: Camera-only Lead Confidence
-    description: Minimum camera confidence in percent to follow without a radar match. Default 50% (stock).
+    description: Minimum camera confidence in percent to follow without a radar match. Default 45%; 50% is stock.
     min: 25
     max: 50
     step: 5

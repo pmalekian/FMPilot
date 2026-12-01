@@ -313,7 +313,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     // FM Pilot (fm-dev-sync). Keys of old FM settings that fm-dev-sync reshaped stay declared, never written, so
     // switching back to fm-dev-nav-settle restores the old setup; each lands with the PR that migrates it.
     {"FM_SyncMigration", {PERSISTENT, STRING}},  // the one-time migrations that ran (sunnypilot/system/fm_migration.py)
-    {"FM_LaneKeepMode", {PERSISTENT | BACKUP, INT, "0"}},  // Lane Keeping: 0 Off, 1 Lane Centering (AP), 2 Lane Guard, 3 Blendful
+    {"FM_LaneKeepMode", {PERSISTENT | BACKUP, INT, "3"}},  // Lane Keeping: 0 Off, 1 Lane Centering (AP), 2 Lane Guard, 3 Blendful
     {"LaneGuardEnabled", {PERSISTENT | BACKUP, BOOL}},  // old Lane Guard toggle (fm-dev-set and earlier): read by the migration
     {"FM_CustomMaxTorque", {PERSISTENT | BACKUP, INT, "385"}},  // Max Torque, 385-580 step 15; 385 = stock AP; read at onroad start
     // old (fm-dev-nav-settle) torque settings, folded into Max Torque: read once by the migration, never written
@@ -322,15 +322,15 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_TorqueFastRamp", {PERSISTENT | BACKUP, BOOL}},
     {"FM_TorqueFullCapHighAngle", {PERSISTENT | BACKUP, BOOL}},
     {"FM_TorqueMode", {PERSISTENT | BACKUP, INT}},
-    {"FM_ReleaseGuardLimit", {PERSISTENT | BACKUP, INT, "0"}},  // Release Guard: 0 = Stock (off), 75, 150 counts against you
+    {"FM_ReleaseGuardLimit", {PERSISTENT | BACKUP, INT, "150"}},  // Release Guard: 0 = Stock (off), 75, 150 counts against you
     // old (fm-dev-nav-settle) Release Guard toggle + level, now the drop-down: read once by the migration, never written
     {"FM_ReleaseGuard", {PERSISTENT | BACKUP, BOOL}},
     {"FM_ReleaseGuardMax", {PERSISTENT | BACKUP, INT}},
-    {"FM_LowSpeedFFLeft", {PERSISTENT | BACKUP, INT, "0"}},   // Low-Speed Feedforward, left turns: 0 Off, 1 Gentle, 2 Medium, 3 Firm, 4 Full
-    {"FM_LowSpeedFFRight", {PERSISTENT | BACKUP, INT, "0"}},  // right turns, same steps
-    {"FM_LowSpeedCorrectionStrength", {PERSISTENT | BACKUP, INT, "100"}},  // 40-100 %, 100 = stock
+    {"FM_LowSpeedFFLeft", {PERSISTENT | BACKUP, INT, "1"}},   // Low-Speed Feedforward, left turns: 0 Off, 1 Gentle, 2 Medium, 3 Firm, 4 Full
+    {"FM_LowSpeedFFRight", {PERSISTENT | BACKUP, INT, "1"}},  // right turns, same steps
+    {"FM_LowSpeedCorrectionStrength", {PERSISTENT | BACKUP, INT, "80"}},  // 40-100 %, 100 = stock
     {"FM_LowSpeedCurvatureFloor", {PERSISTENT | BACKUP, BOOL, "0"}},
-    {"FM_StraightPullAwayFloor", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"FM_StraightPullAwayFloor", {PERSISTENT | BACKUP, BOOL, "1"}},
     // old (fm-dev-nav-settle) feedforward toggle + steps and Calmer Low-Speed Correction: read once by the migration
     {"FM_LowSpeedFFEnabled", {PERSISTENT | BACKUP, BOOL}},
     {"FM_LowSpeedFFStepLeft", {PERSISTENT | BACKUP, INT}},
@@ -338,7 +338,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_LowSpeedGainEnabled", {PERSISTENT | BACKUP, BOOL}},
     {"FM_LowSpeedGainPercent", {PERSISTENT | BACKUP, INT}},
 
-    {"FM_SmallModelSmoothingMode", {PERSISTENT | BACKUP, INT, "0"}},  // 0 Model Default, 1 0.00 s, 2 0.10 s
+    {"FM_SmallModelSmoothingMode", {PERSISTENT | BACKUP, INT, "2"}},  // 0 Model Default, 1 0.00 s, 2 0.10 s
     {"FM_BigModelSmoothingMode", {PERSISTENT | BACKUP, INT, "0"}},
     // old (fm-dev-nav-settle) model-smoothing keys: read once by the migration
     {"FM_LateralSmoothingEnabled", {PERSISTENT | BACKUP, BOOL}},
@@ -346,29 +346,29 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_BigModelSmoothing", {PERSISTENT | BACKUP, BOOL}},
 
     // Turn Hold Settings and Smooth Turn Start: same keys and meaning as on fm-dev-nav-settle, so existing values carry
-    {"FM_TurnHoldEnabled", {PERSISTENT | BACKUP, BOOL, "0"}},
-    {"FM_TurnHoldPathSource", {PERSISTENT | BACKUP, BOOL, "0"}},
-    {"FM_TurnHoldDriverAdds", {PERSISTENT | BACKUP, BOOL, "0"}},
-    {"FM_TurnHoldFollowExit", {PERSISTENT | BACKUP, BOOL, "0"}},
-    {"FM_TurnRestartAfterStop", {PERSISTENT | BACKUP, BOOL, "0"}},
-    {"FM_TurnPathMinRadius", {PERSISTENT | BACKUP, FLOAT, "12.0"}},  // Turn Path Tightest Radius, 8-20 m (Hold Path Source, Turn Lead)
-    {"FM_TurnPhaseIn", {PERSISTENT | BACKUP, BOOL, "0"}},  // Smooth Turn Start
+    {"FM_TurnHoldEnabled", {PERSISTENT | BACKUP, BOOL, "1"}},
+    {"FM_TurnHoldPathSource", {PERSISTENT | BACKUP, BOOL, "1"}},
+    {"FM_TurnHoldDriverAdds", {PERSISTENT | BACKUP, BOOL, "1"}},
+    {"FM_TurnHoldFollowExit", {PERSISTENT | BACKUP, BOOL, "1"}},
+    {"FM_TurnRestartAfterStop", {PERSISTENT | BACKUP, BOOL, "1"}},
+    {"FM_TurnPathMinRadius", {PERSISTENT | BACKUP, FLOAT, "10.0"}},  // Turn Path Tightest Radius, 8-20 m (Hold Path Source, Turn Lead)
+    {"FM_TurnPhaseIn", {PERSISTENT | BACKUP, BOOL, "1"}},  // Smooth Turn Start
     // Turn Lead Settings: same keys and meaning as on fm-dev-nav-settle, so existing values carry (Adaptive Look-Ahead
     // and Wait for the Corner defaulted on there; fresh installs start off here)
-    {"FM_TurnLeadEnabled", {PERSISTENT | BACKUP, BOOL, "0"}},
-    {"FM_TurnLeadMinSpeed", {PERSISTENT | BACKUP, FLOAT, "7.0"}},  // mph, 2-7
-    {"FM_TurnLeadAdaptive", {PERSISTENT | BACKUP, BOOL, "0"}},  // Adaptive Look-Ahead
-    {"FM_TurnLeadGate", {PERSISTENT | BACKUP, BOOL, "0"}},  // Wait for the Corner
-    {"FM_TurnLeadGateDist", {PERSISTENT | BACKUP, FLOAT, "5.0"}},  // Turn Lead Start Distance, m, 3-10
-    {"FM_TurnLeadYield", {PERSISTENT | BACKUP, BOOL, "0"}},  // Turn Lead Yields to Your Hands
+    {"FM_TurnLeadEnabled", {PERSISTENT | BACKUP, BOOL, "1"}},
+    {"FM_TurnLeadMinSpeed", {PERSISTENT | BACKUP, FLOAT, "3.0"}},  // mph, 2-7
+    {"FM_TurnLeadAdaptive", {PERSISTENT | BACKUP, BOOL, "1"}},  // Adaptive Look-Ahead
+    {"FM_TurnLeadGate", {PERSISTENT | BACKUP, BOOL, "1"}},  // Wait for the Corner
+    {"FM_TurnLeadGateDist", {PERSISTENT | BACKUP, FLOAT, "3.0"}},  // Turn Lead Start Distance, m, 3-10
+    {"FM_TurnLeadYield", {PERSISTENT | BACKUP, BOOL, "1"}},  // Turn Lead Yields to Your Hands
     // Finish Turn After Signal Cancels: same key and meaning as on fm-dev-nav-settle, so an existing value carries (on by
     // default there; fresh installs start off here)
     {"FM_TurnCarryThrough", {PERSISTENT | BACKUP, BOOL, "0"}},
     // Pre/Post Turn Behavior: same keys and meaning as on fm-dev-nav-settle (off there too), so existing values carry
-    {"FM_TurnQueueGuard", {PERSISTENT | BACKUP, BOOL, "0"}},  // Queue Guard
-    {"FM_TurnPulseOnPullAway", {PERSISTENT | BACKUP, BOOL, "0"}},  // Turn Pulse on Pull-Away
-    {"FM_TurnSettle", {PERSISTENT | BACKUP, BOOL, "0"}},  // Settle After Turn
-    {"FM_TurnSettleEarlyPush", {PERSISTENT | BACKUP, BOOL, "0"}},  // Settle After Turn: Early Right Push
+    {"FM_TurnQueueGuard", {PERSISTENT | BACKUP, BOOL, "1"}},  // Queue Guard
+    {"FM_TurnPulseOnPullAway", {PERSISTENT | BACKUP, BOOL, "1"}},  // Turn Pulse on Pull-Away
+    {"FM_TurnSettle", {PERSISTENT | BACKUP, BOOL, "1"}},  // Settle After Turn
+    {"FM_TurnSettleEarlyPush", {PERSISTENT | BACKUP, BOOL, "1"}},  // Settle After Turn: Early Right Push
     // old (fm-dev-nav-settle) Turn Hold options, folded (always on with Turn Hold): never read, never written
     {"FM_TurnNudgeEnabled", {PERSISTENT | BACKUP, BOOL}},
     {"FM_TurnHoldEarlyCorrection", {PERSISTENT | BACKUP, BOOL}},
@@ -381,17 +381,17 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     // Accel Boost picker: 0 Off, 1 Gas, 2 Sunny Boost, 3 EVP Set Speed, 4 AP Accel Control, 5 OP Personality. Same key as
     // fm-dev-nav-settle, where 0-3 meant the same (its default was 1 Gas; fresh installs start Off here). The picker alone
     // decides: sunnypilot's AccelBoostSP and AP's AccelerationControl toggles are hidden and not read by the planner.
-    {"FM_AccelBoostMode", {PERSISTENT | BACKUP, INT, "0"}},
-    {"FM_AccelBoostIndicator", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"FM_AccelBoostMode", {PERSISTENT | BACKUP, INT, "5"}},
+    {"FM_AccelBoostIndicator", {PERSISTENT | BACKUP, BOOL, "1"}},
     {"FM_OpBoostCurveHold", {PERSISTENT | BACKUP, BOOL, "1"}},  // OP Personality: no boost in curves, as openpilot (on)  // Boost bar on the comma 4 side panel (same key)
     {"FM_TopReadout", {PERSISTENT | BACKUP, INT, "0"}},  // 0 Off, 1 Torque, 2 CPU Avg, 3 CPU Busiest, 4 Lead
     // Lead (Cruise): same keys and meanings as fm-dev-nav-settle (stock/off there too), so stored values carry over.
     // Confidence in percent, 25-50; 50 = openpilot's fixed cutoff
-    {"FM_RadarStationaryGuard", {PERSISTENT | BACKUP, BOOL, "0"}},  // Ignore Stationary Radar Ghosts
-    {"FM_RadarLeadConfidence", {PERSISTENT | BACKUP, INT, "50"}},  // Radar-matched Lead Confidence
-    {"FM_CameraLeadConfidence", {PERSISTENT | BACKUP, INT, "50"}},  // Camera-only Lead Confidence
-    {"FM_SmoothLeadHandoffs", {PERSISTENT | BACKUP, BOOL, "0"}},  // Smooth Lead Handoffs
-    {"FM_LongMpcMode", {PERSISTENT | BACKUP, INT, "0"}},  // MPC: 0 Default MPC, 1 OP MPC (openpilot #39445)
+    {"FM_RadarStationaryGuard", {PERSISTENT | BACKUP, BOOL, "1"}},  // Ignore Stationary Radar Ghosts
+    {"FM_RadarLeadConfidence", {PERSISTENT | BACKUP, INT, "35"}},  // Radar-matched Lead Confidence
+    {"FM_CameraLeadConfidence", {PERSISTENT | BACKUP, INT, "45"}},  // Camera-only Lead Confidence
+    {"FM_SmoothLeadHandoffs", {PERSISTENT | BACKUP, BOOL, "1"}},  // Smooth Lead Handoffs
+    {"FM_LongMpcMode", {PERSISTENT | BACKUP, INT, "1"}},  // MPC: 0 Default MPC, 1 OP MPC (openpilot #39445)
     {"FM_OpMpcStopDistance", {PERSISTENT | BACKUP, INT, "60"}},  // OP MPC Minimum Stop Distance, 55-60 (5.5-6.0 m)
     {"FM_OpMpcStopDistancePersonality", {PERSISTENT | BACKUP, BOOL, "0"}},  // OP MPC Link Stop Distance to Personality
     {"FM_OpMpcFollowingTimeOffset", {PERSISTENT | BACKUP, INT, "0"}},  // OP MPC Following Distance Offset, 0..+20 %
