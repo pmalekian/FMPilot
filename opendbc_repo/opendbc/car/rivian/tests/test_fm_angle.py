@@ -1,0 +1,233 @@
+"""FM Pilot angle steering (fm-dev-sync-a): detection of the dual-intercept harness, the "Enable angle steering" switch,
+the copies on both networks, and the real car code against the real panda safety, frame by frame."""
+import math
+import unittest
+from types import SimpleNamespace
+
+
+from opendbc.car import Bus, structs
+from opendbc.car.rivian.carcontroller import CarController, HWP_STATUS_HOLD_FRAMES
+from opendbc.car.rivian.interface import CarInterface, angle_harness_present
+from opendbc.car.rivian.values import CAR, RivianFlags, RivianSafetyFlags
+from opendbc.safety.tests.common import CANPackerSafety
+from opendbc.safety.tests.libsafety import libsafety_py
+from opendbc.sunnypilot.car.interfaces import _initialize_rivian_angle_steering
+
+GearShifter = structs.CarState.GearShifter
+SafetyModel = structs.CarParams.SafetyModel
+
+
+def _fp(front_object=True, park_assist_on_4=False, gen2=False):
+  fp = {i: {} for i in range(8)}
+  if not gen2:
+    fp[0][0x321] = 7
+  if front_object:
+    fp[4][0x7a0] = 64  # some front-object traffic
+    fp[6][0x7a0] = 64
+    fp[5][0x31a] = 8   # park-assist on the tap
+  if park_assist_on_4:
+    fp[4] = {0x31a: 8, 0x350: 8}
+    fp[6] = {0x31a: 8, 0x350: 8}
+    fp[5] = {0x7a0: 64}
+  return fp
+
+
+def _cp(**kwargs):
+  return CarInterface.get_params(CAR.RIVIAN_R1, _fp(**kwargs), [], alpha_long=False, is_release=False, docs=False)
+
+
+class TestDetection(unittest.TestCase):
+  def test_dual_intercept_harness(self):
+    cp = _cp()
+    self.assertTrue(cp.flags & RivianFlags.ANGLE_HARNESS)
+    self.assertEqual(len(cp.safetyConfigs), 2)
+    self.assertEqual(cp.safetyConfigs[0].safetyParam & RivianSafetyFlags.ANGLE_CONTROL, RivianSafetyFlags.ANGLE_CONTROL)
+    self.assertEqual(cp.safetyConfigs[1].safetyParam, RivianSafetyFlags.SECONDARY_TX)
+    self.assertEqual(cp.steerControlType, structs.CarParams.SteerControlType.torque)
+    self.assertTrue(cp.steerAtStandstill)
+
+  def test_no_red_panda_is_torque(self):
+    cp = _cp(front_object=False)
+    self.assertFalse(cp.flags & RivianFlags.ANGLE_HARNESS)
+    self.assertEqual(len(cp.safetyConfigs), 1)
+    self.assertEqual(cp.safetyConfigs[0].safetyParam, 0)
+    self.assertFalse(cp.steerAtStandstill)
+
+  def test_swapped_m2_is_torque(self):
+    # park-assist on the cut pins: the comma can't replace front-object frames
+    self.assertFalse(angle_harness_present(_fp(front_object=False, park_assist_on_4=True)))
+    cp = _cp(front_object=False, park_assist_on_4=True)
+    self.assertFalse(cp.flags & RivianFlags.ANGLE_HARNESS)
+    self.assertEqual(len(cp.safetyConfigs), 1)
+
+  def test_switch_off_sets_the_harness_aside(self):
+    for value, angle in ((True, True), ("1", True), (False, False), ("0", False)):
+      cp = _cp()
+      _initialize_rivian_angle_steering(cp, {"RivianEnableAngleSteering": value})
+      self.assertEqual(bool(cp.flags & RivianFlags.ANGLE_HARNESS), angle, value)
+      self.assertEqual(len(cp.safetyConfigs), 2 if angle else 1, value)
+      self.assertEqual(bool(cp.safetyConfigs[0].safetyParam & RivianSafetyFlags.ANGLE_CONTROL), angle, value)
+      self.assertEqual(cp.steerAtStandstill, angle, value)
+    # missing: the default, on
+    cp = _cp()
+    _initialize_rivian_angle_steering(cp, {})
+    self.assertTrue(cp.flags & RivianFlags.ANGLE_HARNESS)
+
+
+def _cs(v=15.0, angle=0.0, gear=GearShifter.drive, eac_status=1, brake=False, torque=0.0):
+  out = structs.CarState()
+  out.vEgoRaw = out.vEgo = v
+  out.steeringAngleDeg = angle
+  out.steeringTorque = torque
+  out.steeringPressed = abs(torque) > 1.0
+  out.gearShifter = gear
+  out.brakePressed = brake
+  return SimpleNamespace(
+    out=out, eac_status=eac_status, eac_error_code=0, hands_on_level=1, toi_active=True, toi_fault=False,
+    acm_lka_hba_cmd={"ACM_hbaSysState": 0, "ACM_hbaLamp": 0, "ACM_hbaOnOffState": 0, "ACM_slifOnOffState": 0},
+    sccm_wheel_touch={"SCCM_WheelTouch_Counter": 0, "SCCM_WheelTouch_HandsOn": 0, "SCCM_WheelTouch_CapacitiveValue": 0,
+                      "SCCM_WheelTouch_Calibration": 100, "SCCM_WheelTouch_ResistiveValue": 0},
+    vdm_adas_status=[], acm_status={"ACM_FeatureStatus": 1, "ACM_FaultStatus": 0, "ACM_FaultSupervisorState": 1, "ACM_Unkown1": 1},
+  )
+
+
+def _cc(lat_active=True, curvature=0.0, torque=0.0):
+  cc = structs.CarControl()
+  cc.latActive = lat_active
+  cc.enabled = lat_active
+  cc.actuators.curvature = curvature
+  cc.actuators.torque = torque
+  return cc.as_reader()
+
+
+def _frames(can_sends, addr):
+  return {bus: dat for a, dat, bus in can_sends if a == addr}
+
+
+class TestCopies(unittest.TestCase):
+  def test_identical_on_both_networks(self):
+    cc = CarController({Bus.pt: "rivian_primary_actuator"}, _cp(), structs.CarParamsSP())
+    for i in range(300):
+      lat = 20 <= i < 250
+      _, sends = cc.update(_cc(lat, curvature=0.002 * math.sin(i / 30)), structs.CarControlSP(), _cs(eac_status=2 if lat else 1), 0)
+      for addr in (0x110, 0x100):
+        f = _frames(sends, addr)
+        self.assertEqual(set(f), {0, 4}, (i, hex(addr)))
+        self.assertEqual(f[0], f[4], (i, hex(addr)))
+
+  def test_torque_only_sends_no_copies(self):
+    for cp in (_cp(front_object=False), ):
+      cc = CarController({Bus.pt: "rivian_primary_actuator"}, cp, structs.CarParamsSP())
+      for _ in range(20):
+        _, sends = cc.update(_cc(True, torque=0.2), structs.CarControlSP(), _cs(), 0)
+        self.assertFalse(_frames(sends, 0x110) or _frames(sends, 0x100))
+        self.assertIn(0x120, {a for a, _, _ in sends})
+
+  def test_feature_status_handshake(self):
+    # engage: FeatureStatus 2 with EacEnabled in the same frame; disengage: EacEnabled drops first, FeatureStatus a few
+    # frames later (as the stock ACM does); otherwise the stock ACM's own value
+    cc = CarController({Bus.pt: "rivian_primary_actuator"}, _cp(), structs.CarParamsSP())
+    trace = []
+    for i in range(80):
+      lat = 10 <= i < 50
+      _, sends = cc.update(_cc(lat), structs.CarControlSP(), _cs(eac_status=1), 0)
+      st, steer = _frames(sends, 0x100)[0], _frames(sends, 0x110)[0]
+      trace.append(((st[2] >> 5) & 7, (steer[1] >> 4) & 3, st[3], st[5]))
+    feature = [t[0] for t in trace]
+    eac = [t[1] for t in trace]
+    on = eac.index(1)
+    self.assertEqual(feature[on], 2)
+    self.assertEqual(feature[on - 1], 1)
+    off = on + eac[on:].index(0)
+    self.assertEqual(feature[off:off + HWP_STATUS_HOLD_FRAMES], [2] * HWP_STATUS_HOLD_FRAMES)
+    self.assertEqual(feature[off + HWP_STATUS_HOLD_FRAMES], 1)
+
+  def test_stock_fault_fields_pass_through(self):
+    cc = CarController({Bus.pt: "rivian_primary_actuator"}, _cp(), structs.CarParamsSP())
+    cs = _cs()
+    cs.acm_status = {"ACM_FeatureStatus": 0, "ACM_FaultStatus": 1, "ACM_FaultSupervisorState": 3, "ACM_Unkown1": 0}
+    _, sends = cc.update(_cc(False), structs.CarControlSP(), cs, 0)
+    packer = CANPackerSafety("rivian_primary_actuator")
+    expect = packer.make_can_msg_safety("ACM_Status", 0, {"ACM_FeatureStatus": 0, "ACM_FaultStatus": 1, "ACM_FaultSupervisorState": 3,
+                                                         "ACM_Unkown1": 0, "ACM_Status_Counter": 0})
+    self.assertEqual(_frames(sends, 0x100)[0][2:], bytes(expect[0].data[2:8]))
+
+  def test_lateral_only_in_drive(self):
+    for gear in (GearShifter.reverse, GearShifter.park, GearShifter.neutral):
+      cc = CarController({Bus.pt: "rivian_primary_actuator"}, _cp(), structs.CarParamsSP())
+      for _ in range(30):
+        _, sends = cc.update(_cc(True, curvature=0.01, torque=0.5), structs.CarControlSP(), _cs(v=1.0, gear=gear), 0)
+        self.assertEqual((_frames(sends, 0x110)[0][1] >> 4) & 3, 0, gear)
+        lka = [dat for a, dat, b in sends if a == 0x120][0]
+        self.assertEqual((lka[3] >> 4) & 1, 0, gear)  # ACM_lkaActToi
+
+
+class TestAgainstPandaSafety(unittest.TestCase):
+  """The real controller, with the wheel following its command, through the internal panda's angle checks: no 0x110 is
+  ever refused (a refused frame is a counter gap on the bus, which faults the EPAS), across speeds, curves, steps in the
+  model's request, engage and disengage. Then the bus-4 copies through the red panda's mirror config."""
+
+  def setUp(self):
+    self.safety = libsafety_py.libsafety
+    self.packer = CANPackerSafety("rivian_primary_actuator")
+
+  def _rx_state(self, v, angle):
+    for msg in (self.packer.make_can_msg_safety("ESP_Status", 0, {"ESP_Vehicle_Speed": v * 3.6, "ESP_Vehicle_Speed_Q": 1,
+                                                                  "ESP_Status_Counter": self.cnt % 15}),
+                self.packer.make_can_msg_safety("VDM_PropStatus", 0, {"VDM_VehicleSpeed": v * 3.6, "VDM_VehicleSpeedQ": 1,
+                                                                      "VDM_PropStatus_Counter": self.cnt % 15}),
+                self.packer.make_can_msg_safety("EPAS_AdasStatus", 0, {"EPAS_InternalSas": angle})):
+      self.safety.safety_rx_hook(msg)
+    self.cnt += 1
+
+  def _run(self, v, curvature_at, frames=1500, engage=(50, 1300)):
+    self.safety.set_safety_hooks(SafetyModel.rivian, RivianSafetyFlags.ANGLE_CONTROL)
+    self.safety.init_tests()
+    self.cnt = 0
+    cc = CarController({Bus.pt: "rivian_primary_actuator"}, _cp(), structs.CarParamsSP())
+    angle = 0.0
+    copies = []
+    refused = []
+    for i in range(frames):
+      self.safety.set_timer(int(1e6) + i * 10000)
+      lat = engage[0] <= i < engage[1]
+      self.safety.set_controls_allowed(lat)
+      self._rx_state(v, angle)
+      _, sends = cc.update(_cc(lat, curvature=curvature_at(i)), structs.CarControlSP(), _cs(v=v, angle=angle, eac_status=2 if lat else 1), 0)
+      for addr, dat, bus in sends:
+        if addr == 0x110 and bus == 0:
+          if not self.safety.safety_tx_hook(libsafety_py.make_CANPacket(addr, bus, dat)):
+            refused.append(i)
+        if addr in (0x110, 0x100) and bus == 4:
+          copies.append((addr, dat))
+      # the wheel follows the angle command with a lag, or is left where it is when not steering
+      angle += (cc.erc.apply_angle_last - angle) * 0.3 if lat else 0.0
+    self.assertEqual(refused, [], f"refused frames at {v} m/s")
+
+    self.safety.set_safety_hooks(SafetyModel.rivian, RivianSafetyFlags.SECONDARY_TX)
+    self.safety.init_tests()
+    self.safety.set_controls_allowed(False)
+    for addr, dat in copies:
+      self.assertTrue(self.safety.safety_tx_hook(libsafety_py.make_CANPacket(addr, 0, dat)))
+    return cc
+
+  def test_curves_and_steps(self):
+    profiles = {
+      "sweep": lambda i: 0.02 * math.sin(i / 120),
+      "steps": lambda i: (0.03 if (i // 200) % 2 else -0.03),
+      "zero": lambda i: 0.0,
+      "tight": lambda i: 0.15 if i > 300 else 0.0,
+    }
+    for v in (1.0, 3.0, 8.0, 15.0, 25.0, 35.0):
+      for name, prof in profiles.items():
+        with self.subTest(v=v, profile=name):
+          self._run(v, prof)
+
+  def test_reengage(self):
+    for v in (5.0, 20.0):
+      with self.subTest(v=v):
+        self._run(v, lambda i: 0.01, frames=900, engage=(100, 400))
+
+
+if __name__ == "__main__":
+  unittest.main()

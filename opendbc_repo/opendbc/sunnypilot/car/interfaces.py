@@ -117,9 +117,26 @@ def setup_interfaces(CI, CP: structs.CarParams, CP_SP: structs.CarParamsSP,
   _initialize_tesla_mads_screen_button(CP, CP_SP, params_dict)
   _initialize_rivian_enhanced_mads(CP, CP_SP, params_dict)
   _initialize_rivian_max_torque(CP, CP_SP, params_dict)
+  _initialize_rivian_angle_steering(CP, params_dict)
   _initialize_radar_tracks(CP, CP_SP, can_recv, can_send)
   _initialize_stop_and_go(CP, CP_SP, params_dict)
   _initialize_toyota(CP, CP_SP, params_dict)
+
+
+def _initialize_rivian_angle_steering(CP: structs.CarParams, params_dict: dict[str, str]) -> None:
+  """FM Pilot "Enable angle steering" (fm-dev-sync-a, on by default). Off, the angle harness is set aside for the drive:
+  FM's torque steering, the internal panda without the angle permission, the red panda only listening (its relay off,
+  so the front-object network runs stock). Runs before the car code is built, so the car code never sees the harness."""
+  from opendbc.car import get_safety_config
+  from opendbc.car.rivian.values import RivianFlags, RivianSafetyFlags
+  if CP.brand != 'rivian' or not CP.flags & RivianFlags.ANGLE_HARNESS:
+    return
+  if str(params_dict.get("RivianEnableAngleSteering", "1")) in ("1", "True", "true"):
+    return
+  CP.flags &= ~RivianFlags.ANGLE_HARNESS.value
+  param = CP.safetyConfigs[0].safetyParam & ~RivianSafetyFlags.ANGLE_CONTROL.value
+  CP.safetyConfigs = [get_safety_config(structs.CarParams.SafetyModel.rivian, param)]
+  CP.steerAtStandstill = False
 
 
 def _initialize_custom_longitudinal_tuning(CI, CP: structs.CarParams, CP_SP: structs.CarParamsSP,

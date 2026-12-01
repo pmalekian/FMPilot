@@ -31,6 +31,30 @@ def create_lka_steering(packer, frame, acm_lka_hba_cmd, apply_torque, enabled, a
   return packer.make_can_msg("ACM_lkaHbaCmd", 0, values)
 
 
+def create_angle_steering(packer, frame, angle, active, bus=0):
+  """ACM_SteeringControl for the EPAS's external angle control (FM Pilot fm-dev-sync-a, from AdventurePilot dev-a, MIT).
+  The packer fills in the checksum."""
+  values = {
+    "ACM_SteeringControl_Counter": frame % 15,
+    "ACM_SteeringAngleRequest": angle,
+    "ACM_EacEnabled": 1 if active else 0,
+    "ACM_HapticRequired": 0,
+  }
+  return packer.make_can_msg("ACM_SteeringControl", bus, values)
+
+
+def create_acm_status(packer, frame, acm_status, feature_status, bus=0):
+  """ACM_Status toward the truck, replacing the stock ACM's (it's cut on this harness): the stock ACM's own fields, with
+  ACM_FeatureStatus 2 (Highway+) while openpilot steers on angle. AdventurePilot dev-a sends zeros for the fault fields;
+  FM passes the stock ACM's through, so its faults still reach the VDM and EPAS."""
+  values = {s: acm_status[s] for s in ("ACM_FaultStatus", "ACM_FaultSupervisorState", "ACM_Unkown1")}
+  values |= {
+    "ACM_Status_Counter": frame % 15,
+    "ACM_FeatureStatus": feature_status,
+  }
+  return packer.make_can_msg("ACM_Status", bus, values)
+
+
 def create_wheel_touch(packer, sccm_wheel_touch, enabled):
   values = {s: sccm_wheel_touch[s] for s in (
     "SCCM_WheelTouch_Counter",

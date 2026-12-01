@@ -35,6 +35,11 @@ class CarState(CarStateBase, CarStateExt):
     self.toi_dropout_warn = False
     # not 0 while the ACM is not ready to take ACC (e.g. the first ~60 s after the truck wakes), see carcontroller
     self.acm_fault_supervisor_state = 0
+    # FM Pilot angle steering (fm-dev-sync-a, from AdventurePilot dev-a): the EPAS's external angle control state
+    self.hands_on_level = 0
+    self.eac_status = 0      # EPAS_EacStatus: 1 ready, 2 steering on angle, 4 permanent fault
+    self.eac_error_code = 0
+    self.acm_status: dict | None = None  # the stock ACM's ACM_Status (bus 2), copied into the one we send
 
   def update(self, can_parsers) -> tuple[structs.CarState, structs.CarStateSP]:
     cp = can_parsers[Bus.pt]
@@ -66,9 +71,26 @@ class CarState(CarStateBase, CarStateExt):
     # EPAS_HandsOnLevel: 1 = normal/hands-on; any other value is a car-reported hands-off fault
     hands_on_level = cp.vl["EPAS_SystemStatus"]["EPAS_HandsOnLevel"]
     self.toi_fault = cp.vl["EPAS_SystemStatus"]["H_CAN_EPSS_ToiFlt"] != 0
-    self.toi_fault_frames = self.toi_fault_frames + 1 if self.toi_fault else 0
+    angle_harness = bool(self.CP.flags & RivianFlags.ANGLE_HARNESS)
+    eac_status = int(cp.vl["EPAS_AdasStatus"]["EPAS_EacStatus"])
+    eac_error_code = int(cp.vl["EPAS_AdasStatus"]["EPAS_EacErrorCode"])
+    # with the angle harness, a ToiFlt doesn't count while the angle channel steers (the torque overlay isn't in use)
+    toi_fault = self.toi_fault and not (angle_harness and eac_status == 2)
+    self.toi_fault_frames = self.toi_fault_frames + 1 if toi_fault else 0
     self.toi_active = cp.vl["EPAS_SystemStatus"]["H_CAN_EPSS_ToiActive"] != 0
-    ret.steerFaultTemporary = self.toi_fault_frames > TOI_FAULT_FRAMES or self.toi_dropout_warn or hands_on_level != 1
+    toi_fault_persists = self.toi_fault_frames > TOI_FAULT_FRAMES or self.toi_dropout_warn
+    ret.steerFaultTemporary = toi_fault_persists or hands_on_level != 1
+
+    if angle_harness:
+      # AdventurePilot dev-a (from xnor's rx-dev): the stock ACM shows EAC errors while inactive, so an EAC error only
+      # counts while the EAC is steering; EacStatus 4 is permanent
+      ret.steerFaultPermanent = eac_status == 4
+      ret.steerFaultTemporary = (eac_status == 2 and eac_error_code != 0) or toi_fault_persists or hands_on_level != 1
+      # the EPAS reports this error when the driver overrides the angle request
+      ret.steeringDisengage = eac_status == 2 and eac_error_code == 12  # EPAS_Hands_On_Detn_Err
+    self.eac_status = eac_status
+    self.eac_error_code = eac_error_code
+    self.hands_on_level = int(hands_on_level)
 
     # Cruise state
     ret.cruiseState.enabled = cp_cam.vl["ACM_Status"]["ACM_FeatureStatus"] == 1
@@ -115,6 +137,7 @@ class CarState(CarStateBase, CarStateExt):
     # Messages needed by carcontroller
     self.acm_fault_supervisor_state = int(cp_cam.vl["ACM_Status"]["ACM_FaultSupervisorState"])
     self.acm_lka_hba_cmd = copy.copy(cp_cam.vl["ACM_lkaHbaCmd"])
+    self.acm_status = copy.copy(cp_cam.vl["ACM_Status"])
     if not (self.CP.flags & RivianFlags.GEN2):
       self.sccm_wheel_touch = copy.copy(cp.vl["SCCM_WheelTouch"])
     # This message can lag and send two messages at once, make sure we forward all of them
