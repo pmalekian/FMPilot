@@ -41,8 +41,8 @@ def panda_states(t, n):
     pss[1].pandaType = "redPanda"
     pss[1].safetyModel = "noOutput"
     pss[1].canState0.canfdEnabled = True
-    pss[1].canState0.canSpeed = 5000
-    pss[1].canState0.canDataSpeed = 20000
+    pss[1].canState0.canSpeed = 500
+    pss[1].canState0.canDataSpeed = 2000
     pss[1].canState0.totalRxCnt = int(t * 100)
   return e.as_reader()
 

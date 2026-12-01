@@ -226,7 +226,7 @@ def report(drive):
     print("\nCAN FD (red panda, per local bus: global bus = local + 4)")
     for b, first, last in red:
       d = {k: last[k] - first[k] for k in ("totalRxCnt", "totalTxCnt", "totalErrorCnt", "totalRxLostCnt", "busOffCnt")}
-      print(f"  CAN{b} (bus {b + 4}): {last['canSpeed'] / 10:.0f}/{last['canDataSpeed'] / 10:.0f} kbps, FD {'yes' if last['canfdEnabled'] else 'no'}, "
+      print(f"  CAN{b} (bus {b + 4}): {last['canSpeed']}/{last['canDataSpeed']} kbps, FD {'yes' if last['canfdEnabled'] else 'no'}, "
             f"BRS {'yes' if last['brsEnabled'] else 'no'}, rx {d['totalRxCnt']}, errors {d['totalErrorCnt']}, rx lost {d['totalRxLostCnt']}, "
             f"bus off {d['busOffCnt']}, last error {last['lastError']} / data {last['lastDataError']}")
 
