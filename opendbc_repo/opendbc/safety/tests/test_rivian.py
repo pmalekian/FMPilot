@@ -737,6 +737,25 @@ class TestRivianAngleSafety(common.AngleSteeringSafetyTest, TestRivianStockSafet
         self.assertTrue(self._tx(self.packer.make_can_msg_safety("ACM_Status", 0, {"ACM_FeatureStatus": feature})))
 
 
+class TestRivianAngleLongitudinalSafety(TestRivianAngleSafety):
+  """xnor's longitudinal box stays on the dual-intercept harness: angle steering and openpilot longitudinal together."""
+
+  SAFETY_PARAM = RivianSafetyFlags.ANGLE_CONTROL | RivianSafetyFlags.LONG_CONTROL
+  LONGITUDINAL = True
+
+  TX_MSGS = [[0x100, 0], [0x110, 0], [0x120, 0], [0x321, 2], [0x160, 0], [0x162, 2]]
+  RELAY_MALFUNCTION_ADDRS = {0: (0x100, 0x110, 0x120, 0x160), 2: (0x321, 0x162)}
+  FWD_BLACKLISTED_ADDRS = {0: [0x321, 0x162], 2: [0x100, 0x110, 0x120, 0x160]}
+
+  def test_adas_status(self):
+    # forwarded to the ACM in long mode, as in TestRivianLongitudinalSafety
+    for controls_allowed in (True, False):
+      self.safety.set_controls_allowed(controls_allowed)
+      for interface_status in range(4):
+        values = {"VDM_AdasInterfaceStatus": interface_status}
+        self.assertTrue(self._tx(self.packer.make_can_msg_safety("VDM_AdasSts", 2, values)))
+
+
 class TestRivianSecondarySafety(unittest.TestCase):
   """FM Pilot angle steering: the external red panda (SECONDARY_TX) may send only 0x110/0x100 on its bus 0 (the
   front-object network), with the angle in range, whatever its own state: its stream must match the internal panda's."""

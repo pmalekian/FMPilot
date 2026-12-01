@@ -60,6 +60,21 @@ class TestDetection(unittest.TestCase):
     self.assertFalse(cp.flags & RivianFlags.ANGLE_HARNESS)
     self.assertEqual(len(cp.safetyConfigs), 1)
 
+  def test_with_the_longitudinal_box(self):
+    # xnor's long box (0x131a on bus 1) stays: openpilot long and angle steering together, and the switch keeps long
+    fp = _fp()
+    fp[1][0x131a] = 8
+    cp = CarInterface.get_params(CAR.RIVIAN_R1, fp, [], alpha_long=True, is_release=False, docs=False)
+    CarInterface.get_params_sp(cp, CAR.RIVIAN_R1, fp, [], alpha_long=True, is_release_sp=False, docs=False)
+    self.assertTrue(cp.flags & RivianFlags.ANGLE_HARNESS)
+    self.assertTrue(cp.openpilotLongitudinalControl)
+    self.assertEqual(cp.safetyConfigs[0].safetyParam, RivianSafetyFlags.ANGLE_CONTROL | RivianSafetyFlags.LONG_CONTROL)
+    self.assertEqual(cp.safetyConfigs[1].safetyParam, RivianSafetyFlags.SECONDARY_TX)
+    _initialize_rivian_angle_steering(cp, {"RivianEnableAngleSteering": False})
+    self.assertEqual(len(cp.safetyConfigs), 1)
+    self.assertEqual(cp.safetyConfigs[0].safetyParam, RivianSafetyFlags.LONG_CONTROL)
+    self.assertTrue(cp.openpilotLongitudinalControl)
+
   def test_switch_off_sets_the_harness_aside(self):
     for value, angle in ((True, True), ("1", True), (False, False), ("0", False)):
       cp = _cp()
