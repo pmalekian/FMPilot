@@ -12,20 +12,33 @@
 
 const bool PANDAD_MAXOUT = getenv("PANDAD_MAXOUT") != nullptr;
 
-Panda::Panda(std::string serial) {
-  handle = std::make_unique<PandaSpiHandle>(serial);
-  LOGW("connected to %s over SPI", serial.c_str());
+Panda::Panda(std::string serial, uint32_t bus_offset, bool usb) : bus_offset(bus_offset) {
+  if (usb) {
+#ifdef PANDAD_NO_USB
+    throw std::runtime_error("pandad built without USB support");
+#else
+    handle = std::make_unique<PandaUsbHandle>(serial);
+    LOGW("connected to %s over USB, buses from %u", serial.c_str(), bus_offset);
+#endif
+  } else {
+    handle = std::make_unique<PandaSpiHandle>(serial);
+    LOGW("connected to %s over SPI", serial.c_str());
+  }
 
   hw_type = get_hw_type();
   can_reset_communications();
 }
 
 bool Panda::connected() {
-  return handle->connected;
+  return handle->connected();
 }
 
 bool Panda::comms_healthy() {
   return handle->comms_healthy;
+}
+
+Panda::Panda(std::unique_ptr<PandaCommsHandle> test_handle, uint32_t bus_offset) : handle(std::move(test_handle)), bus_offset(bus_offset) {
+  hw_type = get_hw_type();
 }
 
 std::string Panda::hw_serial() {
@@ -34,6 +47,14 @@ std::string Panda::hw_serial() {
 
 std::vector<std::string> Panda::list() {
   return PandaSpiHandle::list();
+}
+
+std::vector<std::string> Panda::usb_list() {
+#ifdef PANDAD_NO_USB
+  return {};
+#else
+  return PandaUsbHandle::list();
+#endif
 }
 
 void Panda::set_safety_model(cereal::CarParams::SafetyModel safety_model, uint16_t safety_param) {
@@ -173,7 +194,7 @@ void Panda::pack_can_buffer(const capnp::List<cereal::CanData>::Reader &can_data
   for (const auto &cmsg : can_data_list) {
     // check if the message is intended for this panda
     uint8_t bus = cmsg.getSrc();
-    if (bus >= PANDA_BUS_OFFSET) {
+    if (bus < bus_offset || bus >= (bus_offset + PANDA_BUS_OFFSET)) {
       continue;
     }
     auto can_data = cmsg.getDat();
@@ -185,7 +206,7 @@ void Panda::pack_can_buffer(const capnp::List<cereal::CanData>::Reader &can_data
     header.addr = cmsg.getAddress();
     header.extended = (cmsg.getAddress() >= 0x800) ? 1 : 0;
     header.data_len_code = data_len_code;
-    header.bus = bus;
+    header.bus = bus - bus_offset;
     header.checksum = 0;
 
     memcpy(&send_buf[pos], (uint8_t *)&header, sizeof(can_header));
@@ -261,7 +282,7 @@ bool Panda::unpack_can_buffer(uint8_t *data, uint32_t &size, std::vector<can_fra
 
     can_frame &canData = out_vec.emplace_back();
     canData.address = header.addr;
-    canData.src = header.bus;
+    canData.src = header.bus + bus_offset;
     if (header.rejected) {
       canData.src += CAN_REJECTED_BUS_OFFSET;
     }
