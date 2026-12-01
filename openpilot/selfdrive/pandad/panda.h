@@ -45,17 +45,22 @@ struct can_frame {
 
 class Panda {
 private:
-  std::unique_ptr<PandaSpiHandle> handle;
+  std::unique_ptr<PandaCommsHandle> handle;
 
 public:
-  Panda(std::string serial);
+  // FM Pilot: an external panda (usb=true) owns buses bus_offset..bus_offset+3, e.g. 4-6 for the second panda
+  Panda(std::string serial, uint32_t bus_offset=0, bool usb=false);
+
+  const uint32_t bus_offset = 0;
 
   cereal::PandaState::PandaType hw_type = cereal::PandaState::PandaType::UNKNOWN;
 
   std::string hw_serial();
+  bool connected() { return handle->connected(); }
 
   // Static functions
   static std::vector<std::string> list();
+  static std::vector<std::string> usb_list();
 
   // Panda functionality
   cereal::PandaState::PandaType get_hw_type();
@@ -82,7 +87,11 @@ protected:
   uint8_t receive_buffer[RECV_SIZE + sizeof(can_header) + 64];
   uint32_t receive_buffer_size = 0;
 
-  Panda() {}
+  Panda(uint32_t bus_offset=0) : bus_offset(bus_offset) {}
+public:
+  // for unit tests: a panda on a fake comms handle
+  Panda(std::unique_ptr<PandaCommsHandle> test_handle, uint32_t bus_offset);
+protected:
   void pack_can_buffer(const capnp::List<cereal::CanData>::Reader &can_data_list,
                          std::function<void(uint8_t *, size_t)> write_func);
   bool unpack_can_buffer(uint8_t *data, uint32_t &size, std::vector<can_frame> &out_vec);

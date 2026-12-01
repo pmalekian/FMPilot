@@ -76,6 +76,33 @@ def check_panda_support(panda_serials: list[str]) -> list[str]:
   return []
 
 
+def manage_external_pandas(panda_serials: list[str], internal_serial: str) -> tuple[list[str], list[str]]:
+  """FM Pilot: flash the external red panda of the dual-intercept angle harness. Returns (ignored, known):
+  the USB pandas pandad must leave alone, and every external panda handled here. pandad connects to the
+  red panda itself, on its own thread (external_panda.h), so a red panda that is missing, slow to enumerate
+  or fails to flash never holds up the internal panda. pandad only restarts to get a panda flashed if it
+  wasn't known here, so a red panda whose flash keeps failing can't cause a restart loop."""
+  ignored: list[str] = []
+  known: list[str] = []
+  usb_serials = set(Panda.usb_list())
+  for serial in panda_serials:
+    if serial == internal_serial or serial not in usb_serials:
+      continue
+    known.append(serial)
+    try:
+      with Panda(serial) as p:
+        hw_type = p.get_type()
+      if hw_type == Panda.HW_TYPE_RED_PANDA:
+        flash_panda(serial)
+      else:
+        # e.g. the black panda bridge of a longitudinal kit, which owns its own firmware
+        cloudlog.warning(f"external panda {serial} is not a red panda (hw_type: {hw_type}), pandad leaves it alone")
+        ignored.append(serial)
+    except Exception:
+      cloudlog.exception(f"external panda {serial}: failed to check or flash, continuing without it")
+  return ignored, known
+
+
 def main() -> None:
   # signal pandad to close the relay and exit
   def signal_handler(signum, frame):
@@ -121,14 +148,18 @@ def main() -> None:
         # custom flasher for xnor's Rivian Longitudinal Upgrade Kit
         flash_rivian_long(panda_serials)
         # find the internal supported panda (e.g. skip external Black Panda)
-        panda_serials = check_panda_support(panda_serials)
+        all_serials = Panda.list()
+        panda_serials = check_panda_support(all_serials)
 
         assert len(panda_serials) == 1
         cloudlog.info(f"{len(panda_serials)} panda found, connecting - {panda_serials}")
         flash_panda(panda_serials[0])
+        ignored_serials, known_serials = manage_external_pandas(all_serials, panda_serials[0])
 
         # run real pandad
         os.environ['MANAGER_DAEMON'] = 'pandad'
+        os.environ['PANDAD_IGNORE_SERIALS'] = ','.join(ignored_serials)
+        os.environ['PANDAD_KNOWN_SERIALS'] = ','.join(known_serials)
         process = subprocess.Popen(["./pandad"], cwd=os.path.join(BASEDIR, "openpilot/selfdrive/pandad"))
         process.wait()
     # TODO: wrap all panda exceptions in a base panda exception

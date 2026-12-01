@@ -5,6 +5,8 @@
 #include <cassert>
 #include <cerrno>
 #include <memory>
+#include <set>
+#include <sstream>
 #include <thread>
 #include <utility>
 
@@ -16,6 +18,7 @@
 #include "common/timing.h"
 #include "common/util.h"
 #include "common/hardware/hw.h"
+#include "selfdrive/pandad/external_panda.h"
 #include "selfdrive/pandad/rivian_keepalive.h"
 
 #define MAX_IR_PANDA_VAL 50
@@ -81,7 +84,7 @@ static void send_keepalive_frames(Panda *panda, const std::vector<KeepaliveFrame
   panda->can_send(out.asReader());
 }
 
-void can_send_thread(Panda *panda, bool fake_send) {
+void can_send_thread(Panda *panda, ExternalPanda *external, bool fake_send) {
   util::set_thread_name("pandad_can_send");
 
   AlignedBuffer aligned_buf;
@@ -145,6 +148,7 @@ void can_send_thread(Panda *panda, bool fake_send) {
       const auto frames = event.getSendcan();
       if (!keepalive_on) {
         panda->can_send(frames);
+        external->send(frames);
       } else if (!keepalive.needs_rewrite()) {
         // nothing has been filled yet: remember the control frames and pass the message through untouched
         for (const auto &f : frames) {
@@ -156,6 +160,7 @@ void can_send_thread(Panda *panda, bool fake_send) {
           }
         }
         panda->can_send(frames);
+        external->send(frames);
       } else {
         // a fill moved the counters on: shift the counters of the control frames to match
         MessageBuilder out_msg;
@@ -174,6 +179,7 @@ void can_send_thread(Panda *panda, bool fake_send) {
           }
         }
         panda->can_send(out.asReader());
+        external->send(out.asReader());
       }
 
       if (keepalive_on) {
@@ -188,11 +194,13 @@ void can_send_thread(Panda *panda, bool fake_send) {
   }
 }
 
-void can_recv(Panda *panda, PubMaster *pm) {
+void can_recv(Panda *panda, ExternalPanda *external, PubMaster *pm) {
   static std::vector<can_frame> raw_can_data;
   {
     raw_can_data.clear();
     bool valid = panda->can_receive(raw_can_data);
+    // the external panda's frames (buses 4-6), received on its own thread since the last cycle
+    external->drain_can(raw_can_data);
 
     MessageBuilder msg;
     auto evt = msg.initEvent();
@@ -267,11 +275,28 @@ void fill_panda_can_state(cereal::PandaState::PandaCanState::Builder &cs, const 
   cs.setCanCoreResetCnt(can_health.can_core_reset_cnt);
 }
 
-std::optional<bool> send_panda_states(PubMaster *pm, Panda *panda, bool is_onroad, bool spoofing_started, bool always_offroad) {
-  // build msg
+static void fill_panda_faults(cereal::PandaState::Builder &ps, const health_t &health) {
+  // Convert faults bitset to capnp list
+  // bits above the last fault type would leave unset entries, which read as relayMalfunction
+  std::bitset<sizeof(health.faults_pkt) * 8> fault_bits(health.faults_pkt & ((2U << size_t(cereal::PandaState::FaultType::SAFETY_REDUNDANCY)) - 1U));
+  auto faults = ps.initFaults(fault_bits.count());
+
+  size_t j = 0;
+  for (size_t f = size_t(cereal::PandaState::FaultType::RELAY_MALFUNCTION);
+       f <= size_t(cereal::PandaState::FaultType::SAFETY_REDUNDANCY); f++) {
+    if (fault_bits.test(f)) {
+      faults.set(j, cereal::PandaState::FaultType(f));
+      j++;
+    }
+  }
+}
+
+std::optional<bool> send_panda_states(PubMaster *pm, Panda *panda, ExternalPanda *external, bool is_onroad, bool spoofing_started, bool always_offroad) {
+  // build msg: the internal panda first, then the external one if it reported recently
   MessageBuilder msg;
   auto evt = msg.initEvent();
-  auto pss = evt.initPandaStates(1);
+  const auto external_state = external->latest_state();
+  auto pss = evt.initPandaStates(external_state ? 2 : 1);
 
   auto health_opt = panda->get_state();
   if (!health_opt) {
@@ -319,18 +344,16 @@ std::optional<bool> send_panda_states(PubMaster *pm, Panda *panda, bool is_onroa
     fill_panda_can_state(cs[j], can_health[j]);
   }
 
-  // Convert faults bitset to capnp list
-  // bits above the last fault type would leave unset entries, which read as relayMalfunction
-  std::bitset<sizeof(health.faults_pkt) * 8> fault_bits(health.faults_pkt & ((2U << size_t(cereal::PandaState::FaultType::SAFETY_REDUNDANCY)) - 1U));
-  auto faults = ps.initFaults(fault_bits.count());
+  fill_panda_faults(ps, health);
 
-  size_t j = 0;
-  for (size_t f = size_t(cereal::PandaState::FaultType::RELAY_MALFUNCTION);
-       f <= size_t(cereal::PandaState::FaultType::SAFETY_REDUNDANCY); f++) {
-    if (fault_bits.test(f)) {
-      faults.set(j, cereal::PandaState::FaultType(f));
-      j++;
+  if (external_state) {
+    auto eps = pss[1];
+    fill_panda_state(eps, external_state->hw_type, external_state->health);
+    auto ecs = std::array{eps.initCanState0(), eps.initCanState1(), eps.initCanState2()};
+    for (uint32_t k = 0; k < PANDA_CAN_CNT; k++) {
+      fill_panda_can_state(ecs[k], external_state->can_health[k]);
     }
+    fill_panda_faults(eps, external_state->health);
   }
 
   pm->send("pandaStates", msg);
@@ -360,14 +383,31 @@ void send_peripheral_state(Panda *panda, PubMaster *pm) {
   pm->send("peripheralState", msg);
 }
 
-void process_panda_state(Panda *panda, PubMaster *pm, bool engaged, bool engaged_mads, bool is_onroad, bool spoofing_started, bool always_offroad) {
-  auto ignition_opt = send_panda_states(pm, panda, is_onroad, spoofing_started, always_offroad);
+std::optional<bool> process_panda_state(Panda *panda, ExternalPanda *external, PubMaster *pm, bool engaged, bool engaged_mads, bool is_onroad, bool spoofing_started, bool always_offroad) {
+  auto ignition_opt = send_panda_states(pm, panda, external, is_onroad, spoofing_started, always_offroad);
   if (!ignition_opt) {
     LOGE("Failed to get ignition_opt");
-    return;
+    return std::nullopt;
   }
 
   panda->send_heartbeat(engaged, engaged_mads);
+  // the external panda follows the internal panda's ignition, onroad state and heartbeat
+  external->set_inputs(engaged, engaged_mads, *ignition_opt, is_onroad);
+  return ignition_opt;
+}
+
+// comma-separated serials from pandad.py: PANDAD_IGNORE_SERIALS are never opened (e.g. the black panda
+// bridge of a longitudinal kit), PANDAD_KNOWN_SERIALS are the external pandas pandad.py already handled
+static std::set<std::string> serials_from_env(const char *name) {
+  std::set<std::string> serials;
+  const char *env = getenv(name);
+  if (env == nullptr) return serials;
+  std::stringstream ss(env);
+  std::string s;
+  while (std::getline(ss, s, ',')) {
+    if (!s.empty()) serials.insert(s);
+  }
+  return serials;
 }
 
 void process_peripheral_state(Panda *panda, PubMaster *pm, bool no_fan_control, bool is_onroad) {
@@ -456,21 +496,26 @@ void pandad_run(Panda *panda) {
   const bool spoofing_started = getenv("STARTED") != nullptr;
   const bool fake_send = getenv("FAKESEND") != nullptr;
 
+  // FM Pilot: the external (USB) panda runs on its own thread, see external_panda.h
+  ExternalPanda external(serials_from_env("PANDAD_IGNORE_SERIALS"), serials_from_env("PANDAD_KNOWN_SERIALS"));
+  external.start();
+
   // Start helper thread for event-driven sendcan.
-  std::thread send_thread(can_send_thread, panda, fake_send);
+  std::thread send_thread(can_send_thread, panda, &external, fake_send);
 
   RateKeeper rk("pandad", 100);
   SubMaster sm({"selfdriveState", "deviceState", "selfdriveStateSP"});
   PubMaster pm({"can", "pandaStates", "peripheralState"});
-  PandaSafety panda_safety(panda);
+  PandaSafety panda_safety(panda, &external);
   bool engaged = false;
   bool engaged_mads = false;
   bool is_onroad = false;
   bool always_offroad = false;
+  bool ignition = false;
 
   // Main loop: receive CAN first, then process lower priority panda and peripheral state.
   while (!do_exit) {
-    can_recv(panda, &pm);
+    can_recv(panda, &external, &pm);
 
     // Process peripheral state at 20 Hz
     if (rk.frame() % 5 == 0) {
@@ -486,8 +531,16 @@ void pandad_run(Panda *panda) {
       }
       engaged_mads = process_mads_heartbeat(&sm);
       always_offroad = panda_safety.getOffroadMode();
-      process_panda_state(panda, &pm, engaged, engaged_mads, is_onroad, spoofing_started, always_offroad);
+      if (auto ignition_opt = process_panda_state(panda, &external, &pm, engaged, engaged_mads, is_onroad, spoofing_started, always_offroad)) {
+        ignition = *ignition_opt;
+      }
       panda_safety.configureSafetyMode(is_onroad);
+
+      // an external panda with old firmware: restart while the truck is off so pandad.py flashes it
+      if (external.needs_flash() && !ignition && !is_onroad) {
+        LOGW("external panda needs flashing, restarting pandad");
+        do_exit = true;
+      }
     }
 
     // Send out peripheralState at 2Hz
@@ -515,6 +568,7 @@ void pandad_run(Panda *panda) {
   }
 
   send_thread.join();
+  external.stop();
 }
 
 void pandad_main_thread(std::string serial) {

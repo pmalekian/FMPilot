@@ -1,11 +1,28 @@
 Import('env', 'arch', 'common', 'messaging')
 
 if arch != "Darwin":
-  libs = [common, messaging, 'pthread']
-  panda = env.Library('panda', ['panda.cc', 'spi.cc'])
+  # FM Pilot: libusb for the external (USB) panda of the dual-intercept angle harness. Vendored by comma
+  # (comma-deps-libusb, in AGNOS since Aug 2026), linked statically like cabana and jotpluggler do.
+  # Without it pandad still builds, internal panda only, rather than failing the build on the device.
+  panda_env = env.Clone()
+  try:
+    import libusb
+    panda_env['CPPPATH'] += [libusb.INCLUDE_DIR]
+    panda_env['LIBPATH'] += [libusb.LIB_DIR]
+    usb_libs = ['usb-1.0']
+    usb_srcs = ['panda_comms.cc']
+  except ImportError:
+    print("WARNING: libusb (comma-deps-libusb) not found, pandad is built without external panda support")
+    panda_env.Append(CPPDEFINES=['PANDAD_NO_USB'])
+    usb_libs = []
+    usb_srcs = []
 
-  env.Program('pandad', ['main.cc', 'pandad.cc', 'panda_safety.cc'], LIBS=[panda] + libs)
+  libs = [common, messaging] + usb_libs + ['pthread']
+  panda = panda_env.Library('panda', ['panda.cc', 'spi.cc'] + usb_srcs)
+
+  panda_env.Program('pandad', ['main.cc', 'pandad.cc', 'panda_safety.cc', 'external_panda.cc'], LIBS=[panda] + libs)
 
   if GetOption('extras'):
-    env.Program('tests/test_pandad_canprotocol', ['tests/test_pandad_canprotocol.cc'], LIBS=[panda] + libs)
-    env.Program('tests/test_rivian_keepalive', ['tests/test_rivian_keepalive.cc'])
+    panda_env.Program('tests/test_pandad_canprotocol', ['tests/test_pandad_canprotocol.cc'], LIBS=[panda] + libs)
+    panda_env.Program('tests/test_rivian_keepalive', ['tests/test_rivian_keepalive.cc'])
+    panda_env.Program('tests/test_external_panda', ['tests/test_external_panda.cc', 'external_panda.cc'], LIBS=[panda] + libs)
