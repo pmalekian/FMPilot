@@ -110,6 +110,54 @@ void test_can_protocol() {
   }
 }
 
+// FM Pilot: the external panda of the dual-intercept harness owns buses 4-6 (its local 0-2 + PANDA_BUS_OFFSET)
+struct OffsetPandaTest : public Panda {
+  explicit OffsetPandaTest(uint32_t offset) : Panda(offset) {
+    this->hw_type = cereal::PandaState::PandaType::RED_PANDA;
+  }
+  using Panda::pack_can_buffer;
+  using Panda::unpack_can_buffer;
+};
+
+void test_bus_offset() {
+  // one frame on every global bus 0-7, address = 0x100 + bus
+  MessageBuilder msg;
+  auto can_list = msg.initEvent().initSendcan(8);
+  uint8_t dat[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+  for (uint8_t bus = 0; bus < 8; ++bus) {
+    can_list[bus].setAddress(0x100 + bus);
+    can_list[bus].setSrc(bus);
+    can_list[bus].setDat(kj::ArrayPtr(dat, sizeof(dat)));
+  }
+
+  for (uint32_t offset : {0U, (uint32_t)PANDA_BUS_OFFSET}) {
+    OffsetPandaTest panda(offset);
+    std::vector<uint8_t> packed;
+    panda.pack_can_buffer(can_list.asReader(), [&](uint8_t *chunk, size_t size) {
+      packed.insert(packed.end(), chunk, &chunk[size]);
+    });
+
+    // only this panda's four buses are packed, with the local bus number on the wire
+    CHECK(packed.size() == 4 * (sizeof(can_header) + sizeof(dat)));
+    for (size_t i = 0, pos = 0; pos < packed.size(); ++i, pos += sizeof(can_header) + sizeof(dat)) {
+      can_header header;
+      memcpy(&header, &packed[pos], sizeof(can_header));
+      CHECK(header.bus == i);
+      CHECK(header.addr == 0x100 + offset + i);
+    }
+
+    // received frames come back with the global bus number
+    std::vector<can_frame> frames;
+    uint32_t size = packed.size();
+    CHECK(panda.unpack_can_buffer(packed.data(), size, frames));
+    CHECK(frames.size() == 4);
+    for (size_t i = 0; i < frames.size(); ++i) {
+      CHECK(frames[i].src == (long)(offset + i));
+      CHECK(frames[i].address == (long)(0x100 + offset + i));
+    }
+  }
+}
+
 int main() {
-  return run_native_test(test_can_protocol);
+  return run_native_test(test_can_protocol) || run_native_test(test_bus_offset);
 }

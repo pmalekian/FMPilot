@@ -234,7 +234,7 @@ int PandaSpiHandle::spi_transfer_retry(uint8_t endpoint, uint8_t *tx_data, uint1
   int nack_count = 0;
   while (true) {
     ret = spi_transfer(endpoint, id, tx_data, tx_len, rx_data, max_rx_len, deadline);
-    if (ret >= 0 || !connected) {
+    if (ret >= 0 || !connected_) {
       break;
     }
 
