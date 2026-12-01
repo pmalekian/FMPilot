@@ -15,7 +15,9 @@ Reports:
   copies    ACM_Status (0x100), ACM_SteeringControl (0x110) and ACM_lkaHbaCmd (0x120) on every bus, and how the copies
             on the other buses match the primary bus's ACM side (bus 2): same payload for the same counter, and the
             time between them as logged. CAN frames carry no time of their own: pandad stamps each batch it reads
-            (every 10 ms), so the offset only shows whether copies arrive in the same cycle, not the bus timing
+            (every 10 ms), so the offset only shows whether copies arrive in the same cycle, not the bus timing.
+            On the red panda's buses also whether each was sent as CAN FD or classic: on the CAN FD front-object
+            network an 8-byte frame can be either, and our copy has to match (pandad logs it once a minute)
   Highway+  stock angle-steering engagements (ACM_FeatureStatus 2) seen on the primary bus, and when each bus saw them
 
 Global bus numbers: 0 primary vehicle side, 1 HS tap, 2 primary ACM side (internal panda); 4-6 the red panda's
@@ -24,9 +26,10 @@ CAN0-CAN2 (local 0-2 + 4).
 from collections import Counter, defaultdict
 
 import numpy as np
-from fmlog import load_drives, log_args
+from fmlog import load_drives, log_args, log_msg
 
-KEEP = {"can", "pandaStates", "deviceState", "carState", "initData"}
+KEEP = {"can", "pandaStates", "deviceState", "carState", "initData", "logMessage"}
+FORMATS_PREFIX = "external panda frame formats (bus:address:fd:classic):"
 
 ACM_STATUS, STEERING_CONTROL, LKA_CMD, EPAS_ADAS = 0x100, 0x110, 0x120, 0x390
 WATCH = (ACM_STATUS, STEERING_CONTROL, LKA_CMD, EPAS_ADAS)
@@ -71,6 +74,7 @@ class Collect:
     self.pandas = {}                   # index -> last seen (type, safety model, harness)
     self.can_first, self.can_last = {}, {}  # (panda index, bus) -> can state
     self.usb = set()                   # (vendor, product) seen in deviceState.usbState
+    self.formats = defaultdict(lambda: [0, 0])  # (bus, address) -> [CAN FD, classic] frames of up to 8 bytes
 
   def add(self, e, t):
     w = e.which()
@@ -100,6 +104,17 @@ class Collect:
           d["lastDataError"] = str(cs.lastDataError)
           self.can_first.setdefault((i, b), d)
           self.can_last[(i, b)] = d
+    elif w == "logMessage":
+      msg = log_msg(e)
+      if isinstance(msg, str) and msg.startswith(FORMATS_PREFIX):
+        for tok in msg[len(FORMATS_PREFIX):].split():
+          try:
+            bus, addr, fd, classic = tok.split(":")
+            n = self.formats[(int(bus), int(addr, 16))]
+            n[0] += int(fd)
+            n[1] += int(classic)
+          except ValueError:
+            continue
     elif w == "deviceState":
       for dev in e.deviceState.usbState.devices:
         self.usb.add((dev.vendorId, dev.productId))
@@ -221,6 +236,9 @@ def report(drive):
       span = fr[-1][0] - fr[0][0]
       lens = sorted({len(d) for _, d in fr})
       line = f"    bus {bus}: {len(fr):7d} frames, {len(fr) / span if span > 0 else 0:5.1f} Hz, length {lens}"
+      if (bus, addr) in c.formats:
+        fd, classic = c.formats[(bus, addr)]
+        line += f", {'CAN FD' if fd and not classic else 'classic' if classic and not fd else 'mixed'} ({fd} FD / {classic} classic)"
       if bus != 2 and ref:
         m, same, offs = match_copies(ref, fr)
         if m:

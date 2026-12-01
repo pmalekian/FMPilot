@@ -4,6 +4,7 @@ run: cd tools/fm && python -m pytest tests
 """
 import contextlib
 import io
+import json
 import os
 import sys
 
@@ -46,6 +47,13 @@ def panda_states(t, n):
   return e.as_reader()
 
 
+def log_message(t, text):
+  e = log.Event.new_message()
+  e.logMonoTime = int((1000.0 + t) * 1e9)
+  e.logMessage = json.dumps({"msg": text})
+  return e.as_reader()
+
+
 def drive(front=(4, 6), park=5, front_offset=0.002, highway=(1.0, 2.0), copy_payload=True):
   """2.5 s at 100 Hz: primary on buses 0/2 (+ HS 1), the red panda's front-object and park-assist on the given buses.
   The ACM's front-object copies of 0x100/0x110 trail bus 2 by front_offset seconds."""
@@ -66,6 +74,7 @@ def drive(front=(4, 6), park=5, front_offset=0.002, highway=(1.0, 2.0), copy_pay
     evs.append(can_event(t + front_offset, fo))
     if i % 10 == 0:
       evs.append(panda_states(t, 2))
+  evs.append(log_message(2.4, harness.FORMATS_PREFIX + " 4:110:250:0 6:110:250:0 4:100:0:250 5:31a:0:250 6:100:bad"))
   evs.sort(key=lambda e: e.logMonoTime)
   return Drive("000001a3--c20ba54385", [(0, "rlog", evs)])
 
@@ -130,3 +139,11 @@ def test_report_runs():
   assert "redPanda" in text
   assert "CAN0 (bus 4): 500/2000 kbps, FD yes" in text
   assert "100% match a bus 2 frame by counter, 100% of those identical" in text
+  assert "CAN FD (250 FD / 0 classic)" in text and "classic (0 FD / 250 classic)" in text
+
+
+def test_frame_formats_parsed():
+  c = harness.collect(drive())
+  assert c.formats[(4, 0x110)] == [250, 0]
+  assert c.formats[(4, 0x100)] == [0, 250]
+  assert (6, 0x100) not in c.formats  # the malformed entry is skipped
