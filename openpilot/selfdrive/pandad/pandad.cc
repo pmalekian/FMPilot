@@ -73,7 +73,7 @@ static bool is_rivian(Params &params) {
   return cmsg.getRoot<cereal::CarParams>().getBrand() == kj::StringPtr("rivian");
 }
 
-static void send_keepalive_frames(Panda *panda, const std::vector<KeepaliveFrame> &frames) {
+static void send_keepalive_frames(Panda *panda, ExternalPanda *external, const std::vector<KeepaliveFrame> &frames) {
   MessageBuilder msg;
   auto out = msg.initEvent().initSendcan(frames.size());
   for (size_t i = 0; i < frames.size(); ++i) {
@@ -82,6 +82,7 @@ static void send_keepalive_frames(Panda *panda, const std::vector<KeepaliveFrame
     out[i].setDat(kj::arrayPtr(frames[i].dat, frames[i].len));
   }
   panda->can_send(out.asReader());
+  external->send(out.asReader());  // the front-object copies (bus 4)
 }
 
 void can_send_thread(Panda *panda, ExternalPanda *external, bool fake_send) {
@@ -117,7 +118,7 @@ void can_send_thread(Panda *panda, ExternalPanda *external, bool fake_send) {
         } else {
           const auto frames = keepalive.fill(now);
           if (!frames.empty()) {
-            send_keepalive_frames(panda, frames);
+            send_keepalive_frames(panda, external, frames);
           }
         }
       }

@@ -818,6 +818,59 @@
           ]
         },
         {
+          "id": "fm_angle",
+          "title": "Angle Steering",
+          "description": "FM Pilot (fm-dev-sync-a) - steering on wheel angle with the dual-intercept harness",
+          "items": [
+            {
+              "key": "RivianEnableAngleSteering",
+              "widget": "toggle",
+              "needs_onroad_cycle": true,
+              "title": "Enable angle steering",
+              "description": "With the dual-intercept harness, openpilot steers by asking the steering rack for a wheel angle and switches to torque while you steer. Off, the harness is set aside for the drive: torque steering as on fm-dev-sync, and the second panda only listens, so the front-object network runs stock. Only changes in off-road mode and applies from the next drive.",
+              "enablement": [
+                {
+                  "type": "offroad_only"
+                },
+                {
+                  "type": "capability",
+                  "field": "brand",
+                  "equals": "rivian"
+                }
+              ]
+            },
+            {
+              "key": "RivianAngleSteerMinSpeed",
+              "widget": "option",
+              "needs_onroad_cycle": true,
+              "title": "Always-Torque Below Speed",
+              "description": "Below this speed openpilot always steers with torque, even with angle steering on. 0 = no minimum. True vehicle speed (the dash may read about 1 mph higher); angle steering comes back about 3 mph above it.",
+              "min": 0,
+              "max": 40,
+              "step": 1,
+              "unit": {
+                "metric": "km/h",
+                "imperial": "mph"
+              },
+              "enablement": [
+                {
+                  "type": "offroad_only"
+                },
+                {
+                  "type": "capability",
+                  "field": "brand",
+                  "equals": "rivian"
+                },
+                {
+                  "type": "param",
+                  "key": "RivianEnableAngleSteering",
+                  "equals": true
+                }
+              ]
+            }
+          ]
+        },
+        {
           "id": "fm_torque",
           "title": "FM Custom Torque Settings",
           "description": "FM Pilot - how much steering torque openpilot may use on the Rivian and how it backs off when you steer",

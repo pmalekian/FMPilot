@@ -9,6 +9,26 @@ from opendbc.sunnypilot.car.rivian.carstate_ext import CarStateExt
 
 GearShifter = structs.CarState.GearShifter
 
+# FM Pilot angle steering: the stock ACM's ACM_Status on the front-object network, as the red panda receives it from the
+# ACM side (bus 6). It differs from the primary copy (ACM_Unkown1 is often 1 there, always 0 on primary; route
+# 0000010e--df3403a37f), so the copy we send on front-object starts from this one.
+FRONT_OBJECT_ACM_BUS = 6
+FRONT_OBJECT_STALE_NS = 50_000_000  # older than this (e.g. the red panda is gone): use the primary copy's fields
+# its parser's slot: Bus.alt is the longitudinal kit's park-assist parser (carstate_ext), so not that one
+FRONT_OBJECT_PARSER = Bus.chassis
+
+
+class OptionalParser(CANParser):
+  """A parser that never makes CAN invalid: the front-object network is only there with the red panda, and losing it
+  must fall back to torque steering, not end openpilot's control with a CAN error."""
+  @property
+  def can_valid(self) -> bool:
+    return True
+
+  @property
+  def bus_timeout(self) -> bool:
+    return False
+
 # EPAS torque-overlay fault (ToiFlt) held this long: the EPAS is ignoring our torque requests. Debounced so a
 # single-frame glitch does not drop lateral, and so a latch the controller clears (within a few frames) does not
 # flash the warning.
@@ -35,6 +55,12 @@ class CarState(CarStateBase, CarStateExt):
     self.toi_dropout_warn = False
     # not 0 while the ACM is not ready to take ACC (e.g. the first ~60 s after the truck wakes), see carcontroller
     self.acm_fault_supervisor_state = 0
+    # FM Pilot angle steering (fm-dev-sync-a, from AdventurePilot dev-a): the EPAS's external angle control state
+    self.hands_on_level = 0
+    self.eac_status = 0      # EPAS_EacStatus: 1 ready, 2 steering on angle, 4 permanent fault
+    self.eac_error_code = 0
+    self.acm_status: dict | None = None  # the stock ACM's ACM_Status (bus 2), copied into the one we send
+    self.acm_status_fo: dict | None = None  # its front-object copy (bus 6), None when not fresh
 
   def update(self, can_parsers) -> tuple[structs.CarState, structs.CarStateSP]:
     cp = can_parsers[Bus.pt]
@@ -66,9 +92,27 @@ class CarState(CarStateBase, CarStateExt):
     # EPAS_HandsOnLevel: 1 = normal/hands-on; any other value is a car-reported hands-off fault
     hands_on_level = cp.vl["EPAS_SystemStatus"]["EPAS_HandsOnLevel"]
     self.toi_fault = cp.vl["EPAS_SystemStatus"]["H_CAN_EPSS_ToiFlt"] != 0
-    self.toi_fault_frames = self.toi_fault_frames + 1 if self.toi_fault else 0
+    angle_harness = bool(self.CP.flags & RivianFlags.ANGLE_HARNESS)
+    eac_status = int(cp.vl["EPAS_AdasStatus"]["EPAS_EacStatus"])
+    eac_error_code = int(cp.vl["EPAS_AdasStatus"]["EPAS_EacErrorCode"])
+    # with the angle harness, a ToiFlt doesn't count while the angle channel steers (the torque overlay isn't in use)
+    toi_fault = self.toi_fault and not (angle_harness and eac_status == 2)
+    self.toi_fault_frames = self.toi_fault_frames + 1 if toi_fault else 0
     self.toi_active = cp.vl["EPAS_SystemStatus"]["H_CAN_EPSS_ToiActive"] != 0
-    ret.steerFaultTemporary = self.toi_fault_frames > TOI_FAULT_FRAMES or self.toi_dropout_warn or hands_on_level != 1
+    toi_fault_persists = self.toi_fault_frames > TOI_FAULT_FRAMES or self.toi_dropout_warn
+    ret.steerFaultTemporary = toi_fault_persists or hands_on_level != 1
+
+    if angle_harness:
+      # AdventurePilot dev-a (from xnor's rx-dev): the stock ACM shows EAC errors while inactive, so an EAC error only
+      # counts while the EAC is steering; EacStatus 4 is permanent
+      ret.steerFaultPermanent = eac_status == 4
+      # EPAS_HandsOnLevel above 1 is the driver's hand here (the controller hands over to torque on it), not a fault
+      ret.steerFaultTemporary = (eac_status == 2 and eac_error_code != 0) or toi_fault_persists
+      # the EPAS reports this error when the driver overrides the angle request
+      ret.steeringDisengage = eac_status == 2 and eac_error_code == 12  # EPAS_Hands_On_Detn_Err
+    self.eac_status = eac_status
+    self.eac_error_code = eac_error_code
+    self.hands_on_level = int(hands_on_level)
 
     # Cruise state
     ret.cruiseState.enabled = cp_cam.vl["ACM_Status"]["ACM_FeatureStatus"] == 1
@@ -115,6 +159,13 @@ class CarState(CarStateBase, CarStateExt):
     # Messages needed by carcontroller
     self.acm_fault_supervisor_state = int(cp_cam.vl["ACM_Status"]["ACM_FaultSupervisorState"])
     self.acm_lka_hba_cmd = copy.copy(cp_cam.vl["ACM_lkaHbaCmd"])
+    self.acm_status = copy.copy(cp_cam.vl["ACM_Status"])
+    cp_fo = can_parsers.get(FRONT_OBJECT_PARSER)
+    self.acm_status_fo = None
+    if cp_fo is not None:
+      seen = cp_fo.ts_nanos["ACM_Status"]["ACM_FeatureStatus"]
+      if seen > 0 and cp_fo._last_update_nanos - seen < FRONT_OBJECT_STALE_NS:
+        self.acm_status_fo = copy.copy(cp_fo.vl["ACM_Status"])
     if not (self.CP.flags & RivianFlags.GEN2):
       self.sccm_wheel_touch = copy.copy(cp.vl["SCCM_WheelTouch"])
     # This message can lag and send two messages at once, make sure we forward all of them
@@ -128,10 +179,13 @@ class CarState(CarStateBase, CarStateExt):
 
   @staticmethod
   def get_can_parsers(CP, CP_SP):
-    return {
+    parsers = {
       Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 0),
       Bus.adas: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 1),
       Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 2),
       Bus.main: refused_torque_parser(DBC[CP.carFingerprint][Bus.pt]),
       **CarStateExt.get_parser(CP, CP_SP),
     }
+    if CP.flags & RivianFlags.ANGLE_HARNESS:
+      parsers[FRONT_OBJECT_PARSER] = OptionalParser(DBC[CP.carFingerprint][Bus.pt], [("ACM_Status", float("nan"))], FRONT_OBJECT_ACM_BUS)
+    return parsers

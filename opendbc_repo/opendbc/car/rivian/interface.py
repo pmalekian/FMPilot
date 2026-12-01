@@ -6,6 +6,17 @@ from opendbc.car.rivian.radar_interface import RadarInterface
 from opendbc.car.rivian.values import CAR, R1T_WHEELBASE, RivianFlags, RivianSafetyFlags, is_r1t
 from opendbc.sunnypilot.car.rivian.values import RivianFlagsSP
 
+# FM Pilot angle steering (fm-dev-sync-a): the dual-intercept harness's external red panda carries the front-object
+# network on its CAN0/CAN2 (global buses 4/6) and park-assist on its tap (bus 5). Wired the other way round (as the
+# harness diagram image has it) park-assist shows on bus 4, and the comma can't replace front-object frames, so no angle.
+FRONT_OBJECT_BUS = 4
+PARK_ASSIST_SIGNATURE = {0x31a, 0x350}  # WheelButtons, BSM_BlindSpotIndicator (rivian_park_assist_can.dbc)
+
+
+def angle_harness_present(fingerprint) -> bool:
+  front_object = fingerprint.get(FRONT_OBJECT_BUS, {})
+  return len(front_object) > 0 and not (set(front_object) & PARK_ASSIST_SIGNATURE)
+
 
 class CarInterface(CarInterfaceBase):
   CarState = CarState
@@ -28,6 +39,17 @@ class CarInterface(CarInterfaceBase):
 
     ret.steerControlType = structs.CarParams.SteerControlType.torque
     ret.radarUnavailable = True
+
+    # FM Pilot angle steering: torque stays the control type (as on AdventurePilot dev-a): the car code derives the angle
+    # from the requested curvature and uses cooperative torque for driver overrides and as the fallback. The internal
+    # panda gets the angle checks, the red panda (second config) may send only the matching 0x110/0x100 copies.
+    # "Enable angle steering" off removes all of it again (sunnypilot interfaces, before the car code is built).
+    if angle_harness_present(fingerprint):
+      ret.flags |= RivianFlags.ANGLE_HARNESS.value
+      ret.safetyConfigs = [get_safety_config(structs.CarParams.SafetyModel.rivian, RivianSafetyFlags.ANGLE_CONTROL.value),
+                           get_safety_config(structs.CarParams.SafetyModel.rivian, RivianSafetyFlags.SECONDARY_TX.value)]
+      # the angle channel can hold the wheel at a standstill; lateral is limited to Drive in the car code
+      ret.steerAtStandstill = True
 
     # TODO: pending finding/handling missing set speed
     ret.alphaLongitudinalAvailable = False

@@ -41,8 +41,8 @@ def panda_states(t, n):
     pss[1].pandaType = "redPanda"
     pss[1].safetyModel = "noOutput"
     pss[1].canState0.canfdEnabled = True
-    pss[1].canState0.canSpeed = 5000
-    pss[1].canState0.canDataSpeed = 20000
+    pss[1].canState0.canSpeed = 500
+    pss[1].canState0.canDataSpeed = 2000
     pss[1].canState0.totalRxCnt = int(t * 100)
   return e.as_reader()
 
@@ -140,6 +140,14 @@ def test_report_runs():
   assert "CAN0 (bus 4): 500/2000 kbps, FD yes" in text
   assert "100% match a bus 2 frame by counter, 100% of those identical" in text
   assert "CAN FD (250 FD / 0 classic)" in text and "classic (0 FD / 250 classic)" in text
+
+
+def test_refused_frames_counted():
+  d = drive()
+  evs = list(d.evs) + [can_event(1.5, [(0x110, 192, b"\x00" * 8), (0x110, 196, b"\x00" * 8), (0x120, 128, b"\x00" * 8)])]
+  evs.sort(key=lambda e: e.logMonoTime)
+  c = harness.collect(Drive("000001a3--c20ba54385", [(0, "rlog", evs)]))
+  assert c.refused == {(0, 0x110): 1, (4, 0x110): 1}  # returned (+128) isn't refused
 
 
 def test_frame_formats_parsed():

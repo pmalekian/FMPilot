@@ -45,7 +45,21 @@ Rivian R1S Launch Edition (Gen 1) with a comma 4 on the torque harness. Every FM
   (e.g. a longitudinal kit's black panda) alone. Steering is FM's torque steering, unchanged.
   `tools/fm/harness.py` reads the first drive: which network is on which bus (and so how connector M2 is pinned), the
   red panda's CAN FD rates and errors, and the stock ACM's copies of 0x100/0x110 on each network.
-- **Step 2, next:** angle steering, after the step 1 drive and Frankie's go-ahead on the panda safety changes.
+- **Step 2: angle steering** (merged from `fm-sync/angle-steering` Dec 1, one merge commit; Frankie approved the panda safety changes, reversible).
+  - **On when** the red panda shows front-object traffic on bus 4 and no park-assist there (M2 wired as the DD-Angle
+    doc), and **Enable angle steering** (Sunnylink, Steering, Angle Steering; on by default) is on. Otherwise, or with it
+    off, the drive is `fm-dev-sync`'s torque steering with the red panda only listening.
+  - **Controller:** AdventurePilot dev-a's ExternalController (angle from the requested curvature, cooperative torque
+    while the driver steers and as fallback, make-before-break handoff, EPAS rate/angle envelopes) with FM's Max Torque
+    in its torque channel. 0x110/0x100 go out identical on bus 0 and bus 4 every frame; 0x100 carries the stock ACM's own
+    fields with FeatureStatus 2 while steering on angle and 3 frames after EacEnabled drops (as the stock ACM does).
+    Lateral only in Drive. pandad's keepalive fills bus 4 in step with bus 0.
+  - **Panda safety** (`rivian.h`): internal panda with ANGLE_CONTROL may also send 0x110/0x100, 0x110 checked on a
+    vehicle model (lateral accel and jerk, real-time rate, controls allowed, near the measured angle when not steering,
+    within +-500 deg); red panda with SECONDARY_TX may send only 0x110/0x100, angle within +-500 deg, no state-dependent
+    check. Torque-only configs are unchanged and still block 0x110/0x100.
+  - **On screen (comma 4):** the wheel icon is green on angle, blue on torque; tap it to switch (hold the wheel to
+    confirm, AP's hold-to-confirm). **Always-Torque Below Speed** (Sunnylink, 0 = off).
 
 ## Features
 
@@ -168,6 +182,14 @@ in Sunnylink Device (and on the device under Models): `JetlinkLink`, offroad.
   the external panda, its connect/flash handling and `tools/fm/harness.py` are FM Pilot's own. The idea of the
   dual-panda intercept and the second panda's bus layout follow AdventurePilot's archived `unified-4h` (Jul 2, 2026)
   and Uncle-Tony's harness design.
+- **Angle steering** (`fm-dev-sync-a`): AdventurePilot `dev-a-src` `3a3e151f` (Nov 29, 2026, AdventurePilotDev, MIT;
+  built there on xnor's / Lukas's rx work): `ext_controller.py` and `angle_toggle.py` (FM adds Max Torque to the torque
+  channel), the angle parts of `carcontroller.py`, `carstate.py` and `riviancan.py`, the `rivian.h` angle checks and their
+  safety tests, the toggle events (`events.py`, `car_specific.py`), the wheel tint/tap, torque bar and big-screen
+  steering button UI, and the Sunnylink items. The red panda's mirror-only safety config follows AP's archived
+  `unified-4h`. FM Pilot's own: detection by front-object traffic, the on/off switch that sets the harness aside, ACM_Status
+  carrying the stock ACM's fields and the FeatureStatus hold, the absolute angle cap on the internal panda, the bus 4
+  keepalive, and the closed-loop tests against the panda.
 - **openpilot** (comma.ai), **sunnypilot** (sunnypilot contributors) and **AdventurePilot** (AdventurePilotDev,
   Uncle-Tony and contributors), all MIT: the base of everything here.
 - **Top Readout and torque logging** were ported from FM Pilot's `fm-dev-nav-settle` `ca08aac9`. The Rivian readout uses the existing AP speed and angle cap and FM Pilot's Max Torque setting from PR 4.

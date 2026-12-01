@@ -99,6 +99,10 @@ class HudRenderer(Widget):
     self._status = StatusFade(0.1)
     self._wheel_critical_filter = FirstOrderFilter(0, 0.1, 1 / gui_app.target_fps)
     self._wheel_angle_filter = FirstOrderFilter(0, 0.1, 1 / gui_app.target_fps)
+    # FM Pilot angle steering (from AdventurePilot dev-a): the wheel's colour shows angle or torque, and a tap on it
+    # switches (sunnypilot's mici HUD handles the tap)
+    self.wheel_tint: rl.Color | None = None
+    self._wheel_hit_rect: rl.Rectangle | None = None
 
     self._fm_readout_started_time = -1.0
     self._fm_readout = None
@@ -112,6 +116,17 @@ class HudRenderer(Widget):
   def set_wheel_critical_icon(self, critical: bool):
     """Set the wheel icon to critical or normal state."""
     self._show_wheel_critical = critical
+
+  def angle_tap_consumed(self) -> bool:
+    """did a wheel tap get used this frame (so the road view doesn't also go home)? The sunnypilot HUD overrides it."""
+    return False
+
+  # the road view passes every press/release here: the wheel is drawn in its side panel, outside this widget's rect
+  def wheel_press(self, mouse_pos) -> None:
+    pass
+
+  def wheel_release(self, mouse_pos) -> None:
+    pass
 
   def set_torque_bar_hidden(self, hidden: bool):
     self._torque_bar.set_hidden(hidden)
@@ -313,12 +328,17 @@ class HudRenderer(Widget):
     engaged = self._status.weight(UIStatus.ENGAGED) + self._status.weight(UIStatus.LAT_ONLY)
     critical = self._wheel_critical_filter.update(self._show_wheel_critical) * engaged
     status_color = self._status.color({UIStatus.ENGAGED: WHEEL_GREEN, UIStatus.OVERRIDE: WHEEL_WHITE, UIStatus.DISENGAGED: WHEEL_WHITE})
+    if self.wheel_tint is not None:  # angle-harness Rivian steering: green on angle, blue on torque
+      status_color = self.wheel_tint
     wheel_color = lerp_color(status_color, WHEEL_ORANGE, critical)
     wheel_txt = self._txt_wheel
 
     # pos
     pos_x = int(rect.x + rect.width / 2)
     pos_y = int(rect.y + rect.height - 10 - wheel_txt.height / 2)
+    tap_pad = 25  # padded tap target around the wheel, for the angle/torque toggle
+    self._wheel_hit_rect = rl.Rectangle(pos_x - wheel_txt.width / 2 - tap_pad, pos_y - wheel_txt.height / 2 - tap_pad,
+                                        wheel_txt.width + 2 * tap_pad, wheel_txt.height + 2 * tap_pad)
     # ease between the live angle and rest on ignition changes; carState keeps its last angle once stopped
     rotation = -ui_state.sm['carState'].steeringAngleDeg * self._wheel_angle_filter.update(ui_state.started and ui_state.received_since_started('carState'))
 

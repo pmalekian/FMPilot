@@ -71,7 +71,7 @@ class Car:
 
   def __init__(self, CI=None, RI=None) -> None:
     self.can_sock = messaging.sub_sock('can', timeout=20)
-    self.sm = messaging.SubMaster(['pandaStates', 'carControl', 'onroadEvents'] + ['carControlSP', 'longitudinalPlanSP'])
+    self.sm = messaging.SubMaster(['pandaStates', 'carControl', 'onroadEvents', 'vehicleParameters'] + ['carControlSP', 'longitudinalPlanSP'])
     self.pm = messaging.PubMaster(['sendcan', 'carState', 'carParams', 'carOutput', 'radarTracks',
                                    'carParamsSP', 'carStateSP', 'fmCarState'])
 
@@ -301,6 +301,11 @@ class Car:
       self.params.put_bool("ControlsReady", True)
 
     if self.sm.all_alive(['carControl']):
+      # FM Pilot angle steering (from AdventurePilot dev-a): road roll and angle offset for car code that works out its
+      # own angle command (Rivian)
+      if (update_live_params := getattr(self.CI.CC, 'update_live_params', None)) is not None and self.sm.all_checks(['vehicleParameters']):
+        lp = self.sm['vehicleParameters']
+        update_live_params(lp.roll, lp.angleOffsetDeg)
       # send car controls over can
       now_nanos = self.can_log_mono_time if REPLAY else int(time.monotonic() * 1e9)
       # tell the car port whether selfdrived would refuse an engagement (any NO_ENTRY event), so ports whose stock

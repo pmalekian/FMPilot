@@ -13,6 +13,7 @@ from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.polygon import draw_polygon, Gradient
 from openpilot.system.ui.widgets import Widget
 from openpilot.common.filter_simple import FirstOrderFilter
+from opendbc.car.rivian.values import RivianFlags
 
 # TODO: arc_bar_pts doesn't consider rounded end caps part of the angle span
 TORQUE_ANGLE_SPAN = 12.7  # degrees on the default 476 px camera view; narrower views beside the navigation panel scale down
@@ -163,7 +164,13 @@ class TorqueBar(Widget):
 
   def _update_state(self):
     # torque line
-    if ui_state.sm['controlsState'].lateralControlState.which() in ('angleState', 'curvatureState'):
+    # FM Pilot angle steering (from AdventurePilot dev-a): an angle-harness Rivian sends no torque while it steers on
+    # angle, so show the lateral accel estimate there instead of a flat zero bar
+    cp = ui_state.CP
+    actuators_output = ui_state.sm['carOutput'].actuatorsOutput
+    angle_capable = cp is not None and cp.brand == "rivian" and bool(cp.flags & RivianFlags.ANGLE_HARNESS)
+    on_angle = angle_capable and ui_state.sm['carControl'].latActive and actuators_output.torqueOutputCan == 0
+    if ui_state.sm['controlsState'].lateralControlState.which() in ('angleState', 'curvatureState') or on_angle:
       controls_state = ui_state.sm['controlsState']
       car_state = ui_state.sm['carState']
       vehicle_parameters = ui_state.sm['vehicleParameters']

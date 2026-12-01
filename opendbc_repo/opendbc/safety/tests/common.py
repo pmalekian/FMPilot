@@ -1178,9 +1178,10 @@ class SafetyTest(SafetyTestBase):
             if attr.startswith('TestHyundaiLongitudinal'):
               # exceptions for common msgs across different Hyundai CAN platforms
               tx = list(filter(lambda m: m[0] not in [0x420, 0x50A, 0x389, 0x4A2], tx))
-            # Rivian stock and longitudinal modes both forward VDM_AdasSts to the ACM
+            # Rivian stock and longitudinal modes both forward VDM_AdasSts to the ACM. FM Pilot: the angle modes all send
+            # ACM_Status (0x100), which steers nothing by itself (0x110 is checked)
             if attr.startswith('TestRivian') and current_test.startswith('TestRivian'):
-              tx = list(filter(lambda m: m[0] not in [0x162, ], tx))
+              tx = list(filter(lambda m: m[0] not in [0x162, 0x100], tx))
             all_tx.append([[m[0], m[1], attr] for m in tx])
 
     # make sure we got all the msgs

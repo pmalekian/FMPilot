@@ -1,10 +1,11 @@
 from dataclasses import dataclass, field
-from enum import StrEnum, IntFlag
+from enum import StrEnum, IntFlag, IntEnum
 
 from opendbc.car import Bus, CarSpecs, DbcDict, PlatformConfig, Platforms, structs, uds
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.docs_definitions import CarHarness, CarDocs, CarParts
 from opendbc.car.fw_query_definitions import FwQueryConfig, Request, StdQueries, p16
+from opendbc.car.lateral import AngleSteeringLimitsVM
 from opendbc.car.vin import Vin
 
 
@@ -42,10 +43,31 @@ class RivianPlatformConfig(PlatformConfig):
 
 class RivianFlags(IntFlag):
   GEN2 = 1
+  # FM Pilot (fm-dev-sync-a): the dual-intercept harness is there and wired for angle steering: the external red panda
+  # carries the front-object network on buses 4/6 (see interface.py)
+  ANGLE_HARNESS = 2
 
 
 class RivianSafetyFlags(IntFlag):
   LONG_CONTROL = 1
+  # FM Pilot angle steering (rivian.h): the external panda may send only the matching 0x110/0x100 copies
+  SECONDARY_TX = 2
+  # FM Pilot angle steering: the internal panda may also send 0x110/0x100, with the angle checks
+  ANGLE_CONTROL = 4
+
+
+class RivianAngleSteerPhase(IntEnum):
+  # UI phase for the angle-steering hold-to-confirm toggle (AdventurePilot dev-a, MIT). Written by CarController,
+  # read by CarSpecificEventsSP (selfdrived) to show the matching message.
+  QUIET = 0                 # steady state (angle or forced torque), no message
+  HOLD_TO_DEACTIVATE = 1    # waiting for the driver to hold the wheel to switch to torque
+  HOLD_TO_REACTIVATE = 2    # waiting for the driver to hold the wheel to re-enable angle
+  DEACTIVATED = 3           # torque locked in
+  REACTIVATED = 4           # angle re-armed
+  DEACTIVATE_TIMEOUT = 5    # no hold within 5 s
+  ACTIVATE_TIMEOUT = 6      # no hold within 5 s
+  DEACTIVATE_CANCELED = 7   # second tap aborted the pending deactivate
+  ACTIVATE_CANCELED = 8     # second tap aborted the pending reactivate
 
 
 class CAR(Platforms):
@@ -159,6 +181,12 @@ class CarControllerParams:
     (at 17 m/s it is (cap+295)/2 >= 340). Shape from AP 5270cbba (Uncle-Tony, MIT), its 481 replaced by the setting."""
     return [9, 17, 25, 27], [cap, 332, 295, 275]
   STEER_STEP = 1
+  # FM Pilot angle steering (fm-dev-sync-a): the angle limits, as AdventurePilot dev-a; the lateral accel and jerk
+  # limits are the panda's (rivian.h), STEER_ANGLE_MAX the EPAS's own at low speed
+  ANGLE_LIMITS: AngleSteeringLimitsVM = AngleSteeringLimitsVM(
+    500,  # deg
+    MAX_ANGLE_RATE=2.5,  # deg per 10 ms frame
+  )
   STEER_DELTA_UP = 3  # torque increase per refresh
   STEER_DELTA_DOWN = 5  # torque decrease per refresh
   # FM Pilot: torque increase per refresh below FAST_RAMP_MAX_SPEED with Max Torque above 385 (the panda allows it

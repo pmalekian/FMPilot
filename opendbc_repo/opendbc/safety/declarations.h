@@ -431,6 +431,8 @@ typedef struct {
   uint8_t tesla_mads_screen_button_fingers;  // touch points for a MADS button press, 0 = disabled
   bool rivian_enhanced_mads;
   bool rivian_high_torque;
+  bool rivian_angle_control;  // FM Pilot angle steering: the internal panda may send 0x110/0x100
+  bool rivian_secondary_tx;   // FM Pilot angle steering: the external panda, matching copies only
   int rivian_high_torque_cap;
 } SafetySetup;
 
