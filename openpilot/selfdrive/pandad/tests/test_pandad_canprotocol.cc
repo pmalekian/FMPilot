@@ -154,8 +154,26 @@ void test_bus_offset() {
     for (size_t i = 0; i < frames.size(); ++i) {
       CHECK(frames[i].src == (long)(offset + i));
       CHECK(frames[i].address == (long)(0x100 + offset + i));
+      CHECK(!frames[i].fd);
     }
   }
+
+  // the panda marks a frame received as CAN FD in the header's first bit
+  OffsetPandaTest panda(PANDA_BUS_OFFSET);
+  std::vector<uint8_t> packed;
+  panda.pack_can_buffer(can_list.asReader(), [&](uint8_t *chunk, size_t size) {
+    packed.insert(packed.end(), chunk, &chunk[size]);
+  });
+  can_header first;
+  memcpy(&first, packed.data(), sizeof(first));
+  first.reserved = 1;
+  memcpy(packed.data(), &first, sizeof(first));
+  packed[sizeof(can_header) - 1] ^= 1U;  // keep the frame's checksum valid
+  std::vector<can_frame> frames;
+  uint32_t size = packed.size();
+  CHECK(panda.unpack_can_buffer(packed.data(), size, frames));
+  CHECK(frames.size() == 4);
+  CHECK(frames[0].fd && !frames[1].fd);
 }
 
 int main() {
