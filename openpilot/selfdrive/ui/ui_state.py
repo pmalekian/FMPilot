@@ -13,7 +13,7 @@ from openpilot.selfdrive.ui.lib.prime_state import PrimeState
 from openpilot.selfdrive.ui.lib.notifications import Notifications
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.common.hardware import HARDWARE, PC
-from openpilot.common.hardware.usb import cable_connected, get_usb_state, is_chestnut_usb_id, usb_host_connected
+from openpilot.common.hardware.usb import cable_connected, get_usb_state, is_chestnut_usb_id, panda_on_usb, usb_host_connected
 from openpilot.selfdrive.modeld.helpers import chestnut_compiled
 from openpilot.selfdrive.selfdrived.alertmanager import OFFROAD_ALERTS
 
@@ -232,7 +232,7 @@ class UIState(UIStateSP):
         self._started_frame = self.sm.frame
         self.started_time = time.monotonic()
         self.chestnut_present = self.sm["deviceState"].chestnutPresent or (
-          self.chestnut_compiled and self.usb_connected and not self.adb_blocked and not usb_host_connected())
+          self.chestnut_compiled and self.usb_connected and not self.adb_blocked and not usb_host_connected() and not panda_on_usb())
 
       for callback in self._offroad_transition_callbacks:
         callback()

@@ -26,6 +26,7 @@ struct FakeState {
   bool ignition = false;
   int type_read_failures = 0;  // the next hw type reads that fail
   int heartbeats = 0;
+  int writes = 0;  // every control write
   int fd_auto_set = 0;
   std::vector<uint16_t> safety_history;
   std::vector<uint8_t> rx_bytes;  // what the next bulk read returns
@@ -39,6 +40,7 @@ public:
 
   int control_write(uint8_t request, uint16_t param1, uint16_t param2, unsigned int) override {
     std::lock_guard lk(st->m);
+    st->writes++;
     if (request == 0xdc) { st->safety_mode = param1; st->safety_param = param2; st->safety_history.push_back(param1); }
     if (request == 0xdf) st->alternative_experience = param1;
     if (request == 0xe7) st->power_save = param1;
@@ -271,7 +273,7 @@ void test_disconnect_and_reconnect() {
 
 void test_not_a_red_panda() {
   auto st = std::make_shared<FakeState>();
-  st->hw_type = PandaType::CUATRO;
+  st->hw_type = PandaType::BLACK_PANDA;
   std::atomic<int> connects{0};
   ExternalPanda ext({}, {}, [] { return std::vector<std::string>{"x"}; },
                     [&](const std::string &) { connects++; return new Panda(std::make_unique<FakeHandle>(st), ExternalPanda::BUS_OFFSET); });
@@ -280,6 +282,7 @@ void test_not_a_red_panda() {
   CHECK(!ext.alive());
   CHECK(connects == 1);  // checked once, then left alone
   CHECK(st->safety_history.empty());
+  CHECK(st->writes == 0);  // not even the comms reset: it may be a longitudinal kit's bridge with its own firmware
 }
 
 void test_failed_read_is_retried() {

@@ -24,13 +24,20 @@ Panda::Panda(std::string serial, uint32_t bus_offset, bool usb) : bus_offset(bus
     handle = std::make_unique<PandaSpiHandle>(serial);
     LOGW("connected to %s over SPI", serial.c_str());
   }
+  init_comms(usb);
+}
 
+void Panda::init_comms(bool external) {
   hw_type = get_hw_type();
-  can_reset_communications();
+  // FM Pilot: an external panda that isn't a red panda (e.g. the black panda bridge of xnor's longitudinal kit, which
+  // runs its own firmware) gets no write at all; ExternalPanda leaves it alone after reading its type
+  if (!external || hw_type == cereal::PandaState::PandaType::RED_PANDA) {
+    can_reset_communications();
+  }
 }
 
 Panda::Panda(std::unique_ptr<PandaCommsHandle> test_handle, uint32_t bus_offset) : handle(std::move(test_handle)), bus_offset(bus_offset) {
-  hw_type = get_hw_type();
+  init_comms(true);
 }
 
 std::string Panda::hw_serial() {

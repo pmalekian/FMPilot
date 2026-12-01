@@ -33,8 +33,13 @@ Angle is on whenever the angle hardware is there (no default-off, as on `dev-a`)
 **Hardware (Frankie's handout, Dec 1):** custom ACM tee (Uncle-Tony's open design; schematic image + a doc from the
 author of "DD-Angle", whose code is not available). M1 -> box #1 -> comma 4 cuatro: primary intercept (buses 0/2) + HS
 tap (1). M2 -> box #2 -> red panda (OBD-C), USB to the comma through a Janka hub's "Long" port: front-object intercept
-(4/6) + park-assist tap (5). Boxes powered from cabin fuse F33. xnor's long box removed (stock ACC; OP long out of
-scope). **Open:** the doc puts front-object on M2 16/18 (cut) and park-assist on 9/11 (tap); the schematic image has them
+(4/6) + park-assist tap (5). Boxes powered from cabin fuse F33. **Correction (Frankie, Dec 1): xnor's longitudinal box stays**:
+its own car-side adapter on M3 (in place of the comma adapter), its USB-C on the same USB hub as the red panda (behind
+the Janka "Long" port; if the hub doesn't work, the red panda goes on the comma's side port for now). So OP long
+(0x131a on bus 1) must keep working with angle steering. Unverified: that the long box's adapter doesn't use M3 pins
+4/3 or 10/15 (front-object, park-assist). pandad.py flashes the long box (xnor firmware) and has pandad ignore it;
+pandad never writes to an external panda that isn't a red panda; a panda on USB no longer counts as a chestnut cable
+in modeld/ui (matters on the side port with a chestnut model selected). **Open:** the doc puts front-object on M2 16/18 (cut) and park-assist on 9/11 (tap); the schematic image has them
 swapped. If front-object is on the tap the comma can't replace its frames: two M2 pairs must move. The step 1 drive
 answers it (`tools/fm/harness.py`).
 
