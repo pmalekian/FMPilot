@@ -1,8 +1,8 @@
 """FM Pilot: Jetlink v0.10.3's link modes on this fork (from zoompilot develop f3351fc0, Zeph Leggett, MIT).
 
 Wi-Fi (3) is Ethernet on this fork (jetlink_adapter.ethernet): on, leaves the comma's USB port host (for the red
-panda), but its adapter is on the port's hub, so a cable there is not a chestnut. The panels' button cycles Off, USB,
-iOS and Ethernet.
+panda), but its adapter is on the port's hub, so a cable there is not a chestnut. On dev-a-jet the panels' button
+toggles Off and Ethernet, and a stored USB or iOS is turned off at start (drop_port_modes).
 """
 from unittest import mock
 
@@ -19,7 +19,7 @@ class TestLinkModes(GuardedTest, OpenpilotTestCase):
   def test_the_modes_are_jetlinks(self):
     assert jetlink_adapter.MODES == interface.MODES
     assert jetlink_adapter.PORT_MODES == interface.PORT_MODES
-    assert jetlink_adapter.PANEL_MODES == ('off', 'usb', 'ios', 'wifi')
+    assert jetlink_adapter.PANEL_MODES == ('off', 'wifi')
 
   def test_only_usb_and_ios_hold_the_port(self):
     params = Params()
@@ -28,6 +28,16 @@ class TestLinkModes(GuardedTest, OpenpilotTestCase):
       assert jetlink_adapter.link_on() == (mode != 'off'), mode
       assert jetlink_adapter.link_holds_port() == (mode in interface.PORT_MODES), mode
       assert jetlink_adapter.link_on_side_port() == (mode != 'off'), mode
+
+  def test_usb_and_ios_are_dropped_at_start(self):
+    params = Params()
+    for i, mode in enumerate(jetlink_adapter.MODES):
+      params.put(KEYS.link, i, block=True)
+      dropped = jetlink_adapter.drop_port_modes(params)
+      assert dropped == (mode if mode in ('usb', 'ios') else None), mode
+      assert params.get(KEYS.link) == (0 if mode in ('usb', 'ios') else i), mode
+    params.remove(KEYS.link)
+    assert jetlink_adapter.drop_port_modes(params) is None and params.get(KEYS.link) is None
 
   def test_unset_or_out_of_range_is_off(self):
     assert not jetlink_adapter.link_on() and not jetlink_adapter.link_holds_port()
@@ -55,11 +65,11 @@ class TestPanelButton(GuardedTest, OpenpilotTestCase):
       jetlink_link.cycle_link_mode()
       return jetlink_link.MODES[params.get(KEYS.link)]
 
-  def test_the_button_cycles_the_panel_modes(self):
-    assert self._cycle_from(0) == 'usb'
-    assert self._cycle_from(1) == 'ios'
-    assert self._cycle_from(2) == 'wifi'
+  def test_the_button_toggles_off_and_ethernet(self):
+    assert self._cycle_from(0) == 'wifi'
     assert self._cycle_from(3) == 'off'
+    assert self._cycle_from(1) == 'off'   # USB, set over SSH
+    assert self._cycle_from(2) == 'off'   # iOS
 
   def test_ethernet_says_where_the_cable_stands(self):
     from openpilot.selfdrive.ui.sunnypilot import jetlink_link

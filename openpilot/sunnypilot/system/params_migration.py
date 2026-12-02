@@ -164,6 +164,14 @@ def run_migration(_params):
   # seed the chestnut model slot from the pre-split single slot
   _migrate_model_bundle_slots(_params)
 
+  # FM Pilot (dev-a-jet): Jetlink over USB or iOS would take the side port from the red panda; every start
+  try:
+    from openpilot.sunnypilot import jetlink_adapter
+    if (dropped := jetlink_adapter.drop_port_modes(_params)) is not None:
+      cloudlog.warning(f"FM Pilot: Jetlink {dropped} turned off: the side port is the red panda's here (use Ethernet)")
+  except Exception as e:
+    cloudlog.exception(f"Error checking the Jetlink setting: {e}")
+
   # FM Pilot: copy the old FM settings into fm-dev-sync's new or reshaped ones, once per migration
   try:
     from openpilot.sunnypilot.system import fm_migration

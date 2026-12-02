@@ -73,6 +73,9 @@ Rivian R1S Launch Edition (Gen 1) with a comma 4 on the torque harness. Every FM
 - **How.** `JetlinkLink` 3 (jetlink's Wi-Fi mode) is Ethernet on this branch: jetlinkd sets the comma's end to
   192.168.61.1 and hands the far end 192.168.61.2 by DHCP (`jetlink_adapter/ethernet.py`, `fm_jetlink_eth.sh`), and
   modeld dials 192.168.61.2:5599 each drive. The Mac serves it with Jetlink's TCP transport (`developerTransport tcp`).
+- **Jetlink setting here: Off / Ethernet only.** USB and iOS would turn the side port into a USB device and drop the
+  red panda, so the panels and Sunnylink don't offer them, and a stored USB or iOS (from another branch or SSH) is
+  turned Off at every manager start (`jetlink_adapter.drop_port_modes`, called from `params_migration.run_migration`).
 
 ## Features
 

@@ -45,9 +45,11 @@ OWNER = 'jetlinkd'
 
 # the Jetlink setting, stored as an index: jetlink.openpilot.MODES,
 # written out so the panels build the setting without a jetlink checkout.
-# FM Pilot: wifi (3) is Ethernet on this fork (ethernet.py), offered in the panels
+# FM Pilot: wifi (3) is Ethernet on this fork (ethernet.py). dev-a-jet's red panda is on the side port, which USB and
+# iOS would turn into a USB device: the panels offer Off and Ethernet only, and drop_port_modes() turns a stored USB
+# or iOS off at every manager start
 MODES = ('off', 'usb', 'ios', 'wifi')
-PANEL_MODES = MODES
+PANEL_MODES = ('off', 'wifi')
 # the modes that hold the comma's USB port, as jetlink.openpilot.interface.PORT_MODES
 PORT_MODES = ('usb', 'ios')
 # FM Pilot: the modes whose far end is on the side USB-C port: the two above, and Ethernet through the port's hub,
@@ -114,6 +116,16 @@ def link_holds_port() -> bool:
 def link_on_side_port() -> bool:
   """FM Pilot: is the link's far end on the side USB-C port, held (USB, iOS) or through its hub (Ethernet)?"""
   return _link_mode() in SIDE_PORT_MODES
+
+
+def drop_port_modes(params) -> str | None:
+  """FM Pilot (dev-a-jet): a Jetlink setting that would take the side port from the red panda (USB, iOS: chosen on
+  another branch, or over SSH) is turned off, at every manager start. Returns what was dropped, for the log."""
+  index = params.get(KEYS.link)
+  if isinstance(index, int) and 0 <= index < len(MODES) and MODES[index] in PORT_MODES:
+    params.put(KEYS.link, MODES.index('off'), block=True)
+    return MODES[index]
+  return None
 
 
 def _offroad() -> bool:

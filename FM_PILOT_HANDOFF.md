@@ -62,6 +62,8 @@ controller at 192.168.61.1/24 (NetworkManager off it, receive work on core 6, no
 192.168.61.2, lease forgotten when the cable comes out); the adapter points jetlink's `WIFI_DIAL` at
 192.168.61.2:5599 (no submodule change: the comma clones public zoompilot/jetlink, `jetlink-fm` is private). 192.168.61.x
 on purpose, so the iPad app doesn't take it for its USB cable. modeld/modeld_v2 don't take the adapter for a chestnut.
+**Decision (Frankie, Dec 2):** on this branch the Jetlink setting is Off / Ethernet only (USB, iOS would drop the red
+panda); a stored USB/iOS is set Off at every manager start (`drop_port_modes`).
 Checks (WSL): ruff clean, Sunnylink compiled 10/10; **tests written, not run yet** (`jetlink_adapter/tests/test_fm_ethernet.py`,
 updated `test_fm_link_modes.py`: waiting for Frankie's go-ahead). **Unverified on hardware:** the comma bringing the
 adapter up beside the red panda on one hub (handoff Dec 1 says r8152/ax88179 drivers are there), sudo for the script

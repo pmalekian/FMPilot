@@ -13,8 +13,9 @@ the snapshot the params pass takes.
 
 FM Pilot: Jetlink v0.10.3's Wi-Fi mode (3) from zoompilot develop f3351fc0
 (Zeph Leggett, MIT) is Ethernet on this fork (jetlink_adapter.ethernet): a USB
-Ethernet adapter on the side port's hub, beside the red panda. The button cycles
-Off, USB, iOS and Ethernet.
+Ethernet adapter on the side port's hub, beside the red panda. On dev-a-jet the
+button toggles Off and Ethernet only: USB and iOS would take the port from the red
+panda (a stored one is turned off at start, jetlink_adapter.drop_port_modes).
 """
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.sunnypilot.jetlink_adapter import KEYS, MODES, PANEL_MODES
@@ -89,7 +90,7 @@ def jetlink_note() -> str:
 
 
 def cycle_link_mode() -> None:
-  """Off -> USB -> iOS -> Ethernet -> Off, stored as the index jetlink reads."""
+  """Off <-> Ethernet, stored as the index jetlink reads. USB or iOS (set over SSH) goes to Off."""
   if not link_toggle_meaningful():
     return
   mode = link_mode()
