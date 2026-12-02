@@ -127,7 +127,17 @@ def read(path, keep=None):
     import bz2
     data = bz2.decompress(data)
   schema = log_new if pick_schema(data) == "new" else log_old
-  evs = schema.Event.read_multiple_bytes(data)
+
+  def complete(it):
+    # a segment still being written, or cut off when the comma lost power, ends in a partial message: keep the rest
+    try:
+      yield from it
+    except Exception as err:
+      if "ends prematurely" not in str(err):
+        raise
+      print(f"note: {path} ends in a partial message (cut off); read up to it", file=sys.stderr)
+
+  evs = complete(schema.Event.read_multiple_bytes(data))
   if keep is None:
     evs = list(evs)
   else:
