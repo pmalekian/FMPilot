@@ -251,3 +251,31 @@ def test_find_comma():
   assert find("192.168.1.31") == "192.168.1.31" and not scans  # still there: no scan
   ids["192.168.1.31"] = None
   assert find(None) is None
+
+
+class TailscaleApi:
+  def __init__(self, result=None, error=None):
+    self.result, self.error, self.calls = result, error, []
+
+  def rpc(self, dongle, method, params=None, timeout=30):
+    self.calls.append((method, params))
+    if self.error:
+      raise self.error
+    return self.result
+
+
+def test_tailscale_login_link(capsys):
+  api = TailscaleApi({"fmTailscaleStatus": {"state": "NeedsLogin", "authUrl": "https://login.tailscale.com/a/abc",
+                                            "version": "1.104.7", "ip": "", "hostname": "", "error": ""}})
+  assert connect.cmd_tailscale(None, api, DONGLE, None) == 0
+  assert api.calls == [("getMessage", {"service": "fmTailscaleStatus", "timeout": 4000})]
+  out = capsys.readouterr().out
+  assert "login link: https://login.tailscale.com/a/abc" in out and "state: NeedsLogin" in out
+
+
+def test_tailscale_not_running(capsys):
+  for err in (connect.ConnectError("getMessage: {'data': {'type': 'TimeoutError'}}"), connect.Offline("{'type': 'TimeoutError'}")):
+    assert connect.cmd_tailscale(None, TailscaleApi(error=err), DONGLE, None) == 1
+    assert "Tailscale Remote SSH" in capsys.readouterr().out
+  with pytest.raises(connect.Offline):
+    connect.cmd_tailscale(None, TailscaleApi(error=connect.Offline("Device not connected")), DONGLE, None)

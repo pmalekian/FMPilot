@@ -14,6 +14,7 @@ layout the other tools read. Nothing on the comma is changed; it only lists file
   python connect.py fetch --from "13:50" --to "14:02"
   python connect.py fetch --route 000001a3--c20ba54385 --segs 3-7
   python connect.py find                       # find the comma on the home network, point `ssh comma` at it
+  python connect.py tailscale                  # the comma's Tailscale state and login link (Tailscale Remote SSH)
 
 Times are local (the PC's zone, or --tz). Uploads use the comma's current connection, a phone hotspot included
 (--wifi-only waits for unmetered Wi-Fi). Output ends with the folders written, one per line, after "FOLDERS:".
@@ -678,6 +679,32 @@ def cmd_fetch(a, api, dongle, tz):
   return 0 if got else 1
 
 
+def tailscale_status(api, dongle):
+  """The comma's fmTailscaleStatus through athena (free, no prime): state, login link, tailnet IP."""
+  try:
+    msg = api.rpc(dongle, "getMessage", {"service": "fmTailscaleStatus", "timeout": 4000}, timeout=20) or {}
+  except (ConnectError, Offline) as e:
+    if "TimeoutError" in str(e):  # athena answered: nothing published fmTailscaleStatus (setting off or old build)
+      return None
+    raise
+  return msg.get("fmTailscaleStatus") or None
+
+
+def cmd_tailscale(a, api, dongle, tz):
+  st = tailscale_status(api, dongle)
+  if st is None:
+    print("The comma is online but not running Tailscale: turn on Sunnylink > Developer > Tailscale Remote SSH "
+          "(and update to an FM Pilot build that has it).")
+    return 1
+  for k in ("state", "hostname", "ip", "version", "error"):
+    if st.get(k):
+      print(f"{k}: {st[k]}")
+  if st.get("authUrl"):
+    print(f"login link: {st['authUrl']}")
+    print("Open it on your phone and approve the comma.")
+  return 0
+
+
 def main(argv=None):
   p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
   p.add_argument("--dongle", help="device id (only needed with several devices on the account)")
@@ -697,6 +724,8 @@ def main(argv=None):
   fd = sub.add_parser("find", help="find the comma on the home network and point `ssh comma` at it")
   fd.add_argument("--subnet", action="append", help="network to scan, e.g. 192.168.1.0/24 (default: the /24 of `ssh comma`)")
   fd.add_argument("--no-save", action="store_true", help="only print the address, don't change ~/.ssh/config")
+
+  sub.add_parser("tailscale", help="the comma's Tailscale state and login link (Tailscale Remote SSH)")
 
   f = sub.add_parser("fetch", help="upload if needed and download rlogs")
   g = f.add_mutually_exclusive_group(required=True)
@@ -725,7 +754,7 @@ def main(argv=None):
     api = Connect(token)
     dongle = pick_dongle(api, a.dongle)
     tz = local_tz(a.tz)
-    return {"drives": cmd_drives, "fetch": cmd_fetch, "find": cmd_find}[a.cmd](a, api, dongle, tz) or 0
+    return {"drives": cmd_drives, "fetch": cmd_fetch, "find": cmd_find, "tailscale": cmd_tailscale}[a.cmd](a, api, dongle, tz) or 0
   except (ConnectError, Offline) as e:
     print(f"error: {e}", file=sys.stderr)
     return 2

@@ -39,6 +39,9 @@ guessed. He favors balanced overall behavior.
   `for n in 3 4 5; do mkdir -p ~/fm-logs/R--$n; scp -O comma:/data/media/0/realdata/R--$n/rlog.zst ~/fm-logs/R--$n/; done`
   Always `scp -O`. The comma is only reachable when the car is on/awake and on home Wi-Fi. If `ssh comma` times out
   while it's online, its address changed: `python tools/fm/connect.py find` locates it and updates the alias.
+- Away from home (phone hotspot): `ssh comma-ts` / `scp -O comma-ts:...` over Tailscale when `FM_Tailscale` is on
+  (`tools/fm/tailscale.sh status`; the comma's login link: `tools/fm/tailscale.sh comma`; README has the setup). Don't change anything on the comma while
+  he's driving unless he asks.
 - Live camera streaming from the comma into WSL is not supported; work from logs.
 
 ## Analysis

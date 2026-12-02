@@ -3103,6 +3103,12 @@
               "title": "Enable SSH"
             },
             {
+              "key": "FM_Tailscale",
+              "widget": "toggle",
+              "title": "Tailscale Remote SSH",
+              "description": "Keep the comma on your Tailscale network so a PC can SSH into it from anywhere, a phone hotspot included, without comma prime. The first time it downloads Tailscale (about 38 MB) and waits for you to approve its login link (tools/fm/tailscale.sh comma on the PC shows it). Needs Enable SSH. Uses a little data while idle. Has no effect on driving."
+            },
+            {
               "key": "JoystickDebugMode",
               "widget": "toggle",
               "title": "Joystick Debug Mode",

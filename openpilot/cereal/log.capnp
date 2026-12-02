@@ -2656,7 +2656,7 @@ struct Event {
     gpsLocationSP @136 :Custom.GpsLocationSP;
     customReserved11 @137 :Custom.CustomReserved11;
     customReserved12 @138 :Custom.CustomReserved12;
-    customReserved13 @139 :Custom.CustomReserved13;
+    fmTailscaleStatus @139 :Custom.FmTailscaleStatus;  # FM Pilot (was customReserved13)
     fmJetlinkStatus @140 :Custom.FmJetlinkStatus;  # FM Pilot (was customReserved14)
     fmRadarLead @141 :Custom.FmRadarLead;  # FM Pilot (was customReserved15)
     fmCarState @142 :Custom.FmCarState;  # FM Pilot (was customReserved16)

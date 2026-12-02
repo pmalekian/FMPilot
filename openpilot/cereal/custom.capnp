@@ -550,7 +550,15 @@ struct CustomReserved11 @0xc2243c65e0340384 {
 struct CustomReserved12 @0x9ccdc8676701b412 {
 }
 
-struct CustomReserved13 @0xcd96dafb67a082d0 {
+# fmTailscaleStatus (fm_tailscaled, 1 Hz while Tailscale Remote SSH is on; not logged): Tailscale on the comma, read
+# from athena's getMessage (tools/fm/connect.py tailscale) to get the login link without SSH. Text is "" when unknown.
+struct FmTailscaleStatus @0xcd96dafb67a082d0 {
+  state @0 :Text;      # installing, install failed, starting, or tailscaled's BackendState (NeedsLogin, Running, ...)
+  authUrl @1 :Text;    # the login link while the comma waits to be approved into the tailnet
+  ip @2 :Text;         # the comma's tailnet IPv4
+  hostname @3 :Text;   # its tailnet name (fm-comma)
+  version @4 :Text;    # the Tailscale version installed in /data/tailscale
+  error @5 :Text;      # the last problem (download, start, login)
 }
 
 # ---------------------------------------------------------------------------------------------------------------------

@@ -34,6 +34,7 @@ from openpilot.sunnypilot.selfdrive.car.intelligent_cruise_button_management.con
 from openpilot.sunnypilot.selfdrive.selfdrived.button_state_tracker import ButtonStateTracker
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
 from openpilot.sunnypilot import jetlink_adapter
+from openpilot.sunnypilot.fm_tailscale import tailscaled as fm_tailscaled
 
 REPLAY = "REPLAY" in os.environ
 SIMULATION = "SIMULATION" in os.environ
@@ -160,7 +161,8 @@ class SelfdriveD:
 
     # webrtcd and stream_encoderd only feed a viewer (opview, livestream): one of them dying must not
     # take control away from the driver (route 000000e6: a webrtcd crash raised processNotRunning)
-    self.ignored_processes = {'mapd', 'webrtcd', 'stream_encoderd', jetlink_adapter.OWNER}
+    # fm_tailscaled only gives remote SSH access; it has nothing to do with driving
+    self.ignored_processes = {'mapd', 'webrtcd', 'stream_encoderd', jetlink_adapter.OWNER, fm_tailscaled.OWNER}
 
     # Determine startup event
     is_remote = build_metadata.openpilot.comma_remote or build_metadata.openpilot.sunnypilot_remote

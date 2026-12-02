@@ -60,6 +60,27 @@ address changed): it checks the comma is online in connect, scans the `/24` of t
 new address (old file kept as `config.bak`) and refreshes that address's known_hosts key. `--no-save` only prints it.
 Needs SSH on (comma: Settings > Developer > Enable SSH) and the comma on the same network.
 
+### SSH to the comma from anywhere (Tailscale)
+
+`ssh comma-ts` and `scp -O comma-ts:...` reach the comma over your Tailscale network (tailnet) wherever both have
+internet, a phone hotspot included. No comma prime and no comma servers in the path (comma's own remote SSH needs
+prime); Tailscale's free Personal plan is enough. Setup, all doable from a phone with a PC session doing the PC part:
+```
+tools/fm/tailscale.sh pc          # Ubuntu (WSL), once: installs Tailscale for your user (no sudo), prints this PC's
+                                  # login link, writes `Host comma-ts`
+```
+1. Open the PC's login link, sign in to Tailscale, approve `fm-pc`.
+2. Update the comma to a build with `fm_tailscaled`, then turn on Sunnylink > Developer > Tailscale Remote SSH
+   (needs Enable SSH). The comma downloads Tailscale itself (about 38 MB, sha256 checked) into `/data/tailscale`.
+3. `tools/fm/tailscale.sh comma` (= `python tools/fm/connect.py tailscale`) shows the comma's state and its login link,
+   read through comma connect's athena. Open it with the same Tailscale account and approve `fm-comma`.
+4. In the Tailscale admin console choose Disable key expiry on `fm-comma` (and `fm-pc`), or they drop off in 180 days.
+
+`tools/fm/tailscale.sh status` checks both ends. On the PC Tailscale runs as your user in userspace networking
+(`~/.local/share/fm-tailscale`, started on demand by `ssh comma-ts`); on the comma also in userspace networking with
+Tailscale SSH off, so SSH still goes to the comma's own sshd and your key. `ssh comma` stays the home-network alias.
+The comma's Tailscale log is `/data/tailscale/tailscaled.log`; turning the setting off stops it.
+
 Logs can also come from the comma directly. To pull several segments of one drive at your PC's `PS C:\...>` prompt
 (keeps the `<route>--<n>` folder names, which the tools read):
 ```

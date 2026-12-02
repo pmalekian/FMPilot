@@ -104,6 +104,7 @@ _services: dict[str, tuple] = {
   "fmCarState": (True, 100., 10),
   "fmRadarLead": (True, 20., 5),
   "fmJetlinkStatus": (True, 1., 1),
+  "fmTailscaleStatus": (False, 1.),  # not logged: it can carry a login link
 
   # debug
   "uiDebug": (True, 0., 1),
