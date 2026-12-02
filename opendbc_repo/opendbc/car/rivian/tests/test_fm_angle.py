@@ -358,3 +358,71 @@ class TestAgainstPandaSafety(unittest.TestCase):
 
 if __name__ == "__main__":
   unittest.main()
+
+
+class TestDriverOverride(unittest.TestCase):
+  """FM Pilot: hand over at a firm push even when the touch sensor doesn't see the hands, and don't push back against
+  the driver right after (route 00000110--776324fe5b: released only at 3.5-5 Nm, then torque ramped up against him)."""
+
+  def _cs(self, torque, eac_status=2):
+    out = structs.CarState()
+    out.vEgoRaw = out.vEgo = 6.0
+    out.steeringTorque = torque
+    out.steeringPressed = abs(torque) > 1.0
+    out.gearShifter = GearShifter.drive
+    return SimpleNamespace(out=out, eac_status=eac_status, eac_error_code=0, hands_on_level=1, toi_active=True, toi_fault=False,
+                           sccm_wheel_touch={"SCCM_WheelTouch_CapacitiveValue": 0, "SCCM_WheelTouch_Calibration": 100})
+
+  def _erc(self):
+    from opendbc.car.rivian.ext_controller import ExternalController
+    erc = ExternalController(_cp())
+    act = SimpleNamespace(curvature=0.0, torque=0.0)
+    erc.update(self._cs(0.0, eac_status=1), True, act)  # engage: the EPAS is ready, then steers on angle
+    for _ in range(20):
+      erc.update(self._cs(0.0), True, act)
+    self.assertTrue(erc.angle_active)
+    return erc
+
+  def test_firm_push_hands_over_without_touch(self):
+    from opendbc.car.rivian.ext_controller import OVERRIDE_FRAMES
+    erc = self._erc()
+    act = SimpleNamespace(curvature=0.0, torque=0.0)
+    for _ in range(OVERRIDE_FRAMES + 1):
+      erc.update(self._cs(-2.2), True, act)
+    self.assertTrue(erc.torque_active)
+    self.assertFalse(erc.angle_active)
+
+  def test_resting_hand_stays_on_angle(self):
+    erc = self._erc()
+    act = SimpleNamespace(curvature=0.0, torque=0.0)
+    for _ in range(200):
+      erc.update(self._cs(-0.9), True, act)
+    self.assertTrue(erc.angle_active)
+
+  def test_no_push_back_while_steering_then_ramps(self):
+    from opendbc.car.rivian.ext_controller import YIELD_OPPOSE_MAX, YIELD_RAMP_FRAMES
+    from opendbc.car.rivian.values import CarControllerParams as CCP
+    erc = self._erc()
+    pull_back = SimpleNamespace(curvature=0.0, torque=1.0)  # the controller wants full torque left; the driver pushes right
+    sent = []
+    for _ in range(60):
+      erc.update(self._cs(-3.0), True, pull_back)
+      sent.append(erc.torque_cmd)
+    self.assertTrue(erc.torque_active)
+    self.assertLessEqual(max(sent), YIELD_OPPOSE_MAX)
+    for _ in range(YIELD_RAMP_FRAMES + 120):  # the driver lets go: assist comes back
+      erc.update(self._cs(0.0), True, pull_back)
+      sent.append(erc.torque_cmd)
+    self.assertFalse(erc.yielding)
+    self.assertGreater(sent[-1], 200)
+    steps = [b - a for a, b in zip(sent, sent[1:], strict=False) if a and b]  # blips (0) aside
+    self.assertLessEqual(max(steps), CCP.STEER_DELTA_UP)
+    self.assertGreaterEqual(min(steps), -CCP.STEER_DELTA_DOWN)
+
+  def test_assist_with_the_driver_is_not_limited(self):
+    from opendbc.car.rivian.ext_controller import YIELD_OPPOSE_MAX
+    erc = self._erc()
+    with_driver = SimpleNamespace(curvature=0.0, torque=-1.0)  # same direction as the push
+    for _ in range(80):
+      erc.update(self._cs(-3.0), True, with_driver)
+    self.assertLess(erc.torque_cmd, -YIELD_OPPOSE_MAX)

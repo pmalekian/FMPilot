@@ -71,6 +71,18 @@ HIGH_ANGLE_CAP_FRAC = 0.95
 ANGLE_SAT_MIN_LAT_ACCEL = 1.0   # m/s^2, the "turning" gate (matches selfdrived)
 ANGLE_SAT_FRAMES = 30           # ~0.3 s sustained before warning (100 Hz loop)
 
+# FM Pilot: driver override without the wheel's touch sensor. On Frankie's truck the capacitive sensor often doesn't
+# see his hands; AP then only hands over at the 4 Nm torsion count, so the angle servo held the wheel until he pushed
+# 3.5-5 Nm, and the release sprang the wheel 25-45 deg in 0.2 s (route 00000110--776324fe5b). A sustained push of
+# OVERRIDE_TORQUE_NM for OVERRIDE_FRAMES hands over too (with the sensor it went at ~1-1.4 Nm and was smooth).
+OVERRIDE_TORQUE_NM = 2.0
+OVERRIDE_FRAMES = 5
+# FM Pilot: after a driver handoff, the torque channel doesn't push against the driver while they steer: torque
+# opposing their push is held to YIELD_OPPOSE_MAX, and comes back over YIELD_RAMP_FRAMES once they ease off.
+# (After the snap the path was 25+ deg away and the torque ramped up to 240 against him.)
+YIELD_OPPOSE_MAX = 30
+YIELD_RAMP_FRAMES = 50
+
 # make-before-break for a *predictable* forced angle->torque transition (low-speed threshold or the
 # driver's force-torque toggle). The torque channel is rate-limited up from 0 at STEER_DELTA_UP and
 # takes ~0.5s to reach the torque that holds the current curve; panda enforces the same limit, so we
@@ -189,6 +201,13 @@ class ExternalController:
     self.toi_dropout_warn = False  # releases have not brought it back: carstate reports a steering fault
     self.toi_dropout_warn_hold = 0
 
+    # FM Pilot: driver override and the yield after it
+    self.override_frames = 0
+    self.firm_push = False
+    self.yielding = False
+    self.yield_dir = 0
+    self.yield_scale = 1.0
+
     # FM Pilot "Max Torque", set by CarController from CarParamsSP (the panda enforces the same): with it above 385
     # the torque channel gets the higher low-speed cap, the faster ramp below 25 mph and the full cap past 90 degrees
     self.high_torque = False
@@ -231,7 +250,33 @@ class ExternalController:
     else:
       wheel_touch = False
     torsion = self._update_torsion(CS.out.steeringTorque, 4.0, 9)
+    self.override_frames = self.override_frames + 1 if abs(CS.out.steeringTorque) >= OVERRIDE_TORQUE_NM else 0
+    self.firm_push = self.override_frames >= OVERRIDE_FRAMES
     self.hands_on = wheel_touch or torsion or CS.hands_on_level > 1
+
+  def _start_yield(self, CS):
+    self.yielding = True
+    self.yield_dir = int(np.sign(CS.out.steeringTorque))
+    self.yield_scale = 0.0
+
+  def _yield_limit(self, CS, new_torque: int, steer_cap: int) -> int:
+    """the torque request with the push against the driver held back after a driver handoff (before the rate limits,
+    so the result stays inside what the panda allows)"""
+    if not self.yielding:
+      return new_torque
+    if CS.out.steeringPressed:
+      self.yield_scale = 0.0
+      if abs(CS.out.steeringTorque) >= OVERRIDE_TORQUE_NM:
+        self.yield_dir = int(np.sign(CS.out.steeringTorque))
+    else:
+      self.yield_scale = min(self.yield_scale + 1.0 / YIELD_RAMP_FRAMES, 1.0)
+      if self.yield_scale >= 1.0:
+        self.yielding = False
+        return new_torque
+    if self.yield_dir != 0 and new_torque * self.yield_dir < 0:
+      limit = int(round(YIELD_OPPOSE_MAX + (steer_cap - YIELD_OPPOSE_MAX) * self.yield_scale))
+      new_torque = int(np.clip(new_torque, -limit, limit))
+    return new_torque
 
   def _reset_prearm(self):
     self.torque_prearm = False
@@ -329,7 +374,9 @@ class ExternalController:
     if not lat_active:
       self.torque_active = False
     # enter torque the moment the driver touches the wheel, which is when the EPAS drops angle control
-    elif self.hands_on and CS.out.steeringPressed:
+    elif (self.hands_on and CS.out.steeringPressed) or self.firm_push:
+      if not self.torque_active:
+        self._start_yield(CS)
       self.torque_active = True
     # EPAS lost angle and won't recover, torque re-arms it
     elif self.eac_dead_frames >= EAC_RECOVER_FRAMES:
@@ -338,7 +385,8 @@ class ExternalController:
     elif not self.lat_active_last and not epas_ready:
       self.torque_active = True
     # hand back to angle once hands off and the wheel is settled near the commanded angle
-    elif self.torque_active and self.torque_active_frames >= MIN_TORQUE_FRAMES and not self.hands_on and epas_ready:
+    elif (self.torque_active and self.torque_active_frames >= MIN_TORQUE_FRAMES and not self.hands_on and epas_ready and
+          not CS.out.steeringPressed):  # FM: not while still steering (without the touch sensor hands_on can miss it)
       fw_max = float(np.interp(CS.out.vEgoRaw, EPAS_FW_MAX_ANGLE_BP, EPAS_FW_MAX_ANGLE_V)) * EPAS_FW_ANGLE_MARGIN
       in_envelope = abs(CS.out.steeringAngleDeg) < fw_max
       # only once the wheel motion fits the EPAS rate budget
@@ -444,6 +492,7 @@ class ExternalController:
 
   def _update_torque(self, CS, actuators):
     if not (self.torque_active or self.torque_prearm):
+      self.yielding = False
       self.apply_torque_last = 0
       self.torque_cmd = 0
       self.toi_act_cmd = False
@@ -475,7 +524,7 @@ class ExternalController:
     limits = CCP
     if self.high_torque and v_ego < CCP.FAST_RAMP_MAX_SPEED:
       limits = self.fast_ramp_params
-    new_torque = int(round(float(actuators.torque) * steer_max))
+    new_torque = self._yield_limit(CS, int(round(float(actuators.torque) * steer_max)), steer_cap)
     apply_torque = apply_driver_steer_torque_limits(new_torque, self.apply_torque_last,
                                                     CS.out.steeringTorque, limits, steer_cap)
 
