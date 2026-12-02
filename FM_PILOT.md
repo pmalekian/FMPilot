@@ -5,19 +5,33 @@ Rivian R1S Launch Edition (Gen 1) with a comma 4 on the torque harness. Every FM
 
 ## Branch `fm-dev-tq` (shareable)
 
-`fm-dev-sync` with FM's own features preset to Frankie's everyday setup, for sharing with other Gen 1 R1 owners on the
-torque harness. Install string `pmalekian/fm-dev-tq`. The code is `fm-dev-sync`'s; only the defaults in
-`openpilot/common/params_keys.h` differ (plus the Sunnylink descriptions that quote them and the tests that check
-them). Defaults apply only to settings that are unset, so a device that already has values keeps them; a fresh install
-starts with the values below. They come from every Nov 30, 2026 drive on `fm-dev-sync` `d61fc0a5` (routes
-`00000102`–`0000010a`; identical on all of them). Code comments describe `fm-dev-sync`'s stock defaults.
+`fm-dev-sync` preset and trimmed to Frankie's everyday setup, for sharing with other Gen 1 R1 owners on the torque
+harness. Install string `pmalekian/fm-dev-tq`. Defaults apply only to settings that are unset, so a device that already
+has values keeps them (except the locked ones below); the one-time migration still runs first. The values come from every
+Nov 30, 2026 drive on `fm-dev-sync` `d61fc0a5` (routes `00000102`–`0000010a`, identical on all of them) and his Dec 1
+decisions.
+
+**Removed settings, behavior locked** (the code stays; a flag in each module locks it, and the root `conftest.py` turns
+the flags off so the `fm-dev-sync` feature tests still run; `test_fm_tq_locks.py` checks the locked behavior):
+- MPC picker and every gap setting (Default MPC's and OP MPC's stop distance, link to personality, following offset):
+  OP MPC always, stock gaps 6.0 m / unlinked / 0 % (`fm_long_mpc_mode.LOCKED`).
+- Release Guard: always 150 (`fm_release_guard.LOCKED_LIMIT`); still off with Lateral Jerk.
+- Lane Keeping: Blendful is the only option (Off / On, On by default). Lane Centering and Lane Guard are gone; a stored or
+  migrated choice of either reads as Blendful (`fm_lane_keep_mode.BLENDFUL_ONLY`).
+- NNLC: never enabled, and a stored setting is cleared at car start (`nnlc/helpers.NNLC_AVAILABLE`).
+- Top Readout: no setting (Off by default; a stored value still shows).
+
+**Sunnylink:** Accel Boost options are Off / Sunnypilot / EVPilot / AdventurePilot / OpenPilot (same values as
+`fm-dev-sync`, also on the comma 4's accel boost button) with a short description. Hold Boost in Curves is now Stop Boost
+in Curves (same key and meaning: on = no OpenPilot boost in curves), in Smart Cruise Control after Curve. Show Accel Boost
+On Screen moved to Visuals. Feedforward levels are Off / Low / Medium / High (40 / 60 / 80 %; Full is no longer offered).
+Model Lateral Smoothing moved to Models. The comma 3/3X's own settings pages are unchanged.
 
 | Setting | `fm-dev-tq` default | `fm-dev-sync` default |
 |---|---|---|
 | Max Torque `FM_CustomMaxTorque` (the panda follows it) | 580 | 385 (stock) |
-| Lane Keeping `FM_LaneKeepMode` | Blendful (3) | Off |
-| Release Guard `FM_ReleaseGuardLimit` | 150 | Stock (0) |
-| Low-Speed Feedforward `FM_LowSpeedFFLeft` / `Right` | Gentle / Gentle | Off / Off |
+| Blendful `FM_LaneKeepMode` | On (3) | Off |
+| Low-Speed Feedforward `FM_LowSpeedFFLeft` / `Right` | Low / Low | Off / Off |
 | Low-Speed Correction Strength `FM_LowSpeedCorrectionStrength` | 80 % | 100 % |
 | Calmer Straight Pull-Away `FM_StraightPullAwayFloor` | on | off |
 | Small Model Lateral Smoothing `FM_SmallModelSmoothingMode` | 0.10 s | Model Default |
@@ -27,15 +41,17 @@ starts with the values below. They come from every Nov 30, 2026 drive on `fm-dev
 | Turn Lead, Adaptive Look-Ahead, Wait for the Corner, Turn Lead Yields to Your Hands | on | off |
 | Turn Lead Min Speed / Start Distance | 3 mph / 3 m | 7 mph / 5 m |
 | Queue Guard, Turn Pulse on Pull-Away, Settle After Turn, Settle After Turn: Early Right Push | on | off |
-| Accel Boost `FM_AccelBoostMode` / Show Accel Boost On Screen | OP Personality (5) / on | Off / off |
+| Accel Boost `FM_AccelBoostMode` / Show Accel Boost On Screen | OpenPilot (5) / on | Off / off |
 | Ignore Stationary Radar Ghosts, Smooth Lead Handoffs | on | off |
 | Radar-matched / Camera-only Lead Confidence | 35 % / 45 % | 50 % / 50 % |
-| MPC `FM_LongMpcMode` | OP MPC (1) | Default MPC |
+| Steering Arc `TorqueBar` (comma 3/3X; the comma 4 always shows it) | on | off |
+| Release Guard `FM_ReleaseGuardLimit`, MPC `FM_LongMpcMode` | 150, OP MPC (locked, no setting) | Stock, Default MPC |
 
-Unchanged (his values equal the stock defaults): Calmer Crawl-Speed Steering off, Big Model smoothing Model Default,
-Finish Turn After Signal Cancels off, Hold Boost in Curves on, Top Readout Off, OP MPC gaps 6.0 m / unlinked / 0 %.
-Max Torque 580 by default is Frankie's decision (Dec 1). sunnypilot and AP settings keep their own defaults (Torque
-Control Tune stays 0.0, his decision Dec 1). The one-time migration still runs first, so a device's old FM keys win over these defaults.
+Unchanged (his values equal the stock defaults or he chose stock): Calmer Crawl-Speed Steering off, Big Model smoothing
+Model Default, Finish Turn After Signal Cancels off, Stop Boost in Curves on, Torque Control Tune 0.0, Enhanced Rivian
+MADS off, MADS with main cruise / minimum speed stock, off-tracking compensation off, sunnypilot longitudinal (alpha) off
+(on the comma 4: Settings > Developer > alpha longitudinal, shown once the truck has been seen with the longitudinal
+harness), Driving Personality Standard, Rivian Resume off, blind spot / green light / lead departure alerts off.
 
 ## Branch `fm-dev-sync`
 
