@@ -77,6 +77,23 @@ Models > Jetlink > Ethernet. The Mac listens on every interface in this mode (ho
 **Phase 3 (Samsung), later:** Android listens with developer settings on (`ServerController.kt`); or USB tethering into
 the hub (needs host RNDIS/NCM drivers on the comma, unchecked).
 
+## Rivian data on the red panda's buses (Dec 2, `tools/fm/canmap.py`)
+
+From Dec 2's 102 segments (routes `00000114`-`0000011d`, red panda on USB; `~/fm-logs/dec2-notes.md` has Frankie's
+moments; comma clock UTC, CST = -6 h). Frankie wants these for steering (Dec 2): camera data, the ACM's lane request,
+park-assist ultrasonics. Found so far (correlation, not yet scaled):
+- **Ultrasonics:** park-assist `0x636`-`0x639`, 50 Hz, bytes 2/4/6 each a distance (255 = none). Front `638[2]`,
+  `638[4]`, `639[4]`, `639[6]`; rear `636[2]`, `636[4]`, `637[4]`, `637[6]`; corners `636[6]`, `637[2]`, `638[6]`,
+  `639[2]` (by distance rate vs signed speed). Units unconfirmed (likely cm): ask Frankie for a tape-measured stop.
+- **Front-object camera:** `0x240` signed Motorola field from bit 146 = lateral offset in lane (r -0.79 vs openpilot's
+  lane center); `0x2a3` lane-line confidence (left u4 Motorola bit 191 r 0.80, right bit 391 r -0.78); `0x225` lead
+  distance (u7 Motorola bit 102, r 0.93; likely the top of a wider field); `0x220`-`0x22f` look like the object list,
+  `0x2d0`-`0x2d7` an object list that fills in order. Road edges and lane width: nothing above r 0.56 yet.
+- Also: park-assist `0x246` byte 2 = left blinker; `0x350` byte 3 = right blind spot; front-object carries copies of
+  `0x390` (angle), `0x208`/`0x150` (speed). xnor's extreme-box marker `0x1310` = park-assist `0x310` relayed to HS.
+- Dec 2 bus 6 has about 1/8 of bus 4's frames: the red panda's front-object relay was closed (intercepting), so bus 6
+  is the ACM side only. The ACM's lane request (`0x110`) needs a stock Highway+ drive (Frankie, Dec 3 commute).
+
 ## Red panda over CAN (research, parked Dec 2)
 
 xnor's (Lukas Loetkolben's) Rivian long kit is a black panda (F4) with his private gateway firmware
