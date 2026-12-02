@@ -1262,7 +1262,7 @@ class TestSettings:
     params = Params()
     for key in SETTING_KEYS + LEAD_TOGGLES:
       assert params.get_default_value(key) is (key != PARAM_CARRY), key
-    assert params.get_default_value(PARAM_MIN_RADIUS) == pytest.approx(10.0)
+    assert params.get_default_value(PARAM_MIN_RADIUS) == pytest.approx(MIN_RADIUS_DEFAULT)
     assert params.get_default_value(PARAM_LEAD_MIN_SPEED) == pytest.approx(3.0)
     assert params.get_default_value(PARAM_LEAD_GATE_DIST) == pytest.approx(3.0)
     for key in FOLDED_KEYS:  # still declared, so switching back to fm-dev-nav-settle keeps them; no default written

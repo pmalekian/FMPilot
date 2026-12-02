@@ -210,7 +210,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"QuickBootToggle", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"QuietMode", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"RainbowMode", {PERSISTENT | BACKUP, BOOL, "0"}},
-    {"RoadEdgeLaneChangeEnabled", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"RoadEdgeLaneChangeEnabled", {PERSISTENT | BACKUP, BOOL, "1"}},
     {"RocketFuel", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"ScreenSaverCustomText", {PERSISTENT | BACKUP, STRING}},
     {"ScreenSaverEnabled", {PERSISTENT | BACKUP, BOOL, "1"}},
@@ -274,11 +274,11 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
 
     // sunnypilot model params
     {"CameraOffset", {PERSISTENT | BACKUP, FLOAT, "0.0"}},
-    {"LagdToggle", {PERSISTENT | BACKUP, BOOL, "1"}},
-    {"LagdToggleDelay", {PERSISTENT | BACKUP, FLOAT, "0.2"}},
+    {"LagdToggle", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"LagdToggleDelay", {PERSISTENT | BACKUP, FLOAT, "0.1"}},
     {"LagdValueCache", {PERSISTENT, FLOAT, "0.2"}},
-    {"LaneTurnDesire", {PERSISTENT | BACKUP, BOOL, "0"}},
-    {"LaneTurnValue", {PERSISTENT | BACKUP, FLOAT, "19.0"}},
+    {"LaneTurnDesire", {PERSISTENT | BACKUP, BOOL, "1"}},
+    {"LaneTurnValue", {PERSISTENT | BACKUP, FLOAT, "20.0"}},
     {"Blendful", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"PlanplusControl", {PERSISTENT | BACKUP, FLOAT, "1.0"}},
 
@@ -312,7 +312,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
 
     // FM Pilot (fm-dev-sync). Keys of old FM settings that fm-dev-sync reshaped stay declared, never written, so
     // switching back to fm-dev-nav-settle restores the old setup; each lands with the PR that migrates it.
-    {"FM_SyncMigration", {PERSISTENT, STRING}},  // the one-time migrations that ran (sunnypilot/system/fm_migration.py)
+    {"FM_SyncMigration", {PERSISTENT, STRING}},
+    {"FM_AutoDefaultModel", {PERSISTENT, BOOL}},  // fm-dev-tq: first-boot download of the default model bundle settled (models/manager.py)  // the one-time migrations that ran (sunnypilot/system/fm_migration.py)
     {"FM_LaneKeepMode", {PERSISTENT | BACKUP, INT, "3"}},  // Lane Keeping: 0 Off, 1 Lane Centering (AP), 2 Lane Guard, 3 Blendful
     {"LaneGuardEnabled", {PERSISTENT | BACKUP, BOOL}},  // old Lane Guard toggle (fm-dev-set and earlier): read by the migration
     {"FM_CustomMaxTorque", {PERSISTENT | BACKUP, INT, "580"}},  // Max Torque, 385-580 step 15; 385 = stock AP; read at onroad start
@@ -351,7 +352,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_TurnHoldDriverAdds", {PERSISTENT | BACKUP, BOOL, "1"}},
     {"FM_TurnHoldFollowExit", {PERSISTENT | BACKUP, BOOL, "1"}},
     {"FM_TurnRestartAfterStop", {PERSISTENT | BACKUP, BOOL, "1"}},
-    {"FM_TurnPathMinRadius", {PERSISTENT | BACKUP, FLOAT, "10.0"}},  // Turn Path Tightest Radius, 8-20 m (Hold Path Source, Turn Lead)
+    {"FM_TurnPathMinRadius", {PERSISTENT | BACKUP, FLOAT, "12.0"}},  // Turn Path Tightest Radius, 8-20 m (Hold Path Source, Turn Lead)
     {"FM_TurnPhaseIn", {PERSISTENT | BACKUP, BOOL, "1"}},  // Smooth Turn Start
     // Turn Lead Settings: same keys and meaning as on fm-dev-nav-settle, so existing values carry (Adaptive Look-Ahead
     // and Wait for the Corner defaulted on there; fresh installs start off here)
@@ -368,7 +369,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_TurnQueueGuard", {PERSISTENT | BACKUP, BOOL, "1"}},  // Queue Guard
     {"FM_TurnPulseOnPullAway", {PERSISTENT | BACKUP, BOOL, "1"}},  // Turn Pulse on Pull-Away
     {"FM_TurnSettle", {PERSISTENT | BACKUP, BOOL, "1"}},  // Settle After Turn
-    {"FM_TurnSettleEarlyPush", {PERSISTENT | BACKUP, BOOL, "1"}},  // Settle After Turn: Early Right Push
+    {"FM_TurnSettleEarlyPush", {PERSISTENT | BACKUP, BOOL, "0"}},  // Settle After Turn: Early Right Push
     // old (fm-dev-nav-settle) Turn Hold options, folded (always on with Turn Hold): never read, never written
     {"FM_TurnNudgeEnabled", {PERSISTENT | BACKUP, BOOL}},
     {"FM_TurnHoldEarlyCorrection", {PERSISTENT | BACKUP, BOOL}},
@@ -416,14 +417,14 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"MapTargetVelocities", {CLEAR_ON_ONROAD_TRANSITION, STRING}},
     {"SmartCruiseControlMap", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"SmartCruiseControlVision", {PERSISTENT | BACKUP, BOOL, "0"}},
-    {"CurveSpeedControl", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"CurveSpeedControl", {PERSISTENT | BACKUP, BOOL, "1"}},
 
     // Torque lateral control custom params
     {"CustomTorqueParams", {PERSISTENT | BACKUP , BOOL}},
-    {"EnforceTorqueControl", {PERSISTENT | BACKUP, BOOL}},
+    {"EnforceTorqueControl", {PERSISTENT | BACKUP, BOOL, "1"}},
     {"LateralJerkTorqueController", {PERSISTENT | BACKUP, BOOL, "0"}},
-    {"LiveTorqueParamsToggle", {PERSISTENT | BACKUP , BOOL}},
-    {"LiveTorqueParamsRelaxedToggle", {PERSISTENT | BACKUP , BOOL}},
+    {"LiveTorqueParamsToggle", {PERSISTENT | BACKUP , BOOL, "1"}},
+    {"LiveTorqueParamsRelaxedToggle", {PERSISTENT | BACKUP , BOOL, "1"}},
     {"TorqueControlTune", {PERSISTENT | BACKUP, FLOAT, "0.0"}},
     {"TorqueParamsOverrideEnabled", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"TorqueParamsOverrideFriction", {PERSISTENT | BACKUP, FLOAT, "0.1"}},

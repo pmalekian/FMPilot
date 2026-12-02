@@ -172,9 +172,9 @@ def test_off_logs_nothing_new():
   assert all(f.push == 0.0 and f.limit == fts.LIMIT_NONE and f.phase == fts.PHASE_IDLE and f.guard == 0.0 for f in sim.log)
 
 
-def test_setting_is_on_by_default():  # fm-dev-tq: Frankie's setting
+def test_setting_is_off_by_default():
   keys = (Path(__file__).parents[3] / "common" / "params_keys.h").read_text()
-  assert re.search(r'\{"FM_TurnSettleEarlyPush", \{PERSISTENT \| BACKUP, BOOL, "1"\}\}', keys)
+  assert re.search(r'\{"FM_TurnSettleEarlyPush", \{PERSISTENT \| BACKUP, BOOL, "0"\}\}', keys)
 
 
 def test_settle_off_with_early_on_is_zero():

@@ -330,8 +330,8 @@ class TestPrePostTurnPage:
              if sp["id"] == "pre_post_turn"]
     assert len(found) == 1 and [i["key"] for i in found[0]["items"]] == list(PRE_POST_KEYS)
 
-  def test_defaults_on(self):  # fm-dev-tq: Frankie's settings
+  def test_defaults(self):  # fm-dev-tq: Frankie's settings, all on but Early Right Push
     from openpilot.common.params import Params
     params = Params()
     for key in PRE_POST_KEYS:
-      assert params.get_default_value(key) is True, key
+      assert params.get_default_value(key) is (key != "FM_TurnSettleEarlyPush"), key
