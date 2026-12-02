@@ -330,8 +330,8 @@ class TestPrePostTurnPage:
              if sp["id"] == "pre_post_turn"]
     assert len(found) == 1 and [i["key"] for i in found[0]["items"]] == list(PRE_POST_KEYS)
 
-  def test_defaults_off(self):
+  def test_defaults_on(self):  # fm-dev-tq: Frankie's settings
     from openpilot.common.params import Params
     params = Params()
     for key in PRE_POST_KEYS:
-      assert params.get_default_value(key) is False, key
+      assert params.get_default_value(key) is True, key

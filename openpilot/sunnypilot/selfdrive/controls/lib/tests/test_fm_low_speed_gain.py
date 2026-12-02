@@ -42,9 +42,9 @@ def test_setting(enabled, percent, expected):
   assert g.update() == pytest.approx(expected)
 
 
-def test_stock_by_default():
+def test_default():
   from openpilot.common.params import Params
-  assert int(Params().get(PARAM_PERCENT, return_default=True)) == 100
+  assert int(Params().get(PARAM_PERCENT, return_default=True)) == 80  # fm-dev-tq: Frankie's setting
 
 
 def test_other_brands_unchanged():

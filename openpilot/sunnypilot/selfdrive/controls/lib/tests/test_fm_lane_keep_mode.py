@@ -118,7 +118,8 @@ def test_device_toggle_off_leaves_other_modes_alone():
     assert get_lane_keep_mode(params) == mode
 
 
-def test_real_params_key_defaults_to_off():
-  # the seed runs before manager writes defaults, so a default of Off doesn't hide the older toggles
+def test_real_params_key_defaults_to_blendful():
+  # fm-dev-tq: Blendful by default (Frankie's setting); the seed runs before manager writes defaults, so the
+  # default doesn't hide the older toggles
   from openpilot.common.params import Params
-  assert Params().get(PARAM_MODE, return_default=True) == MODE_OFF
+  assert Params().get(PARAM_MODE, return_default=True) == MODE_BLENDFUL

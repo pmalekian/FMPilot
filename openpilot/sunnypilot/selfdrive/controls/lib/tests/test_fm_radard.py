@@ -193,19 +193,23 @@ class DictParams:
 
 # --- defaults ---
 
-def test_fresh_install_defaults_are_stock():
+STOCK = {PARAM_GUARD: False, PARAM_RADAR: 50, PARAM_CAMERA: 50, PARAM_SMOOTH: False}
+
+
+def test_fresh_install_defaults():
+  # fm-dev-tq: Frankie's settings (fm-dev-sync: stock, off / 50 / 50 / off)
   with OpenpilotPrefix():
     params = Params()
-    assert params.get(PARAM_GUARD, return_default=True) is False
-    assert params.get(PARAM_RADAR, return_default=True) == 50
-    assert params.get(PARAM_CAMERA, return_default=True) == 50
-    assert params.get(PARAM_SMOOTH, return_default=True) is False
+    assert params.get(PARAM_GUARD, return_default=True) is True
+    assert params.get(PARAM_RADAR, return_default=True) == 35
+    assert params.get(PARAM_CAMERA, return_default=True) == 45
+    assert params.get(PARAM_SMOOTH, return_default=True) is True
     for key in KEYS:  # what manager writes on first boot
       default = params.get_default_value(key)
       if default is not None:
         params.put(key, default)
     rd = RadarD(CP, CP_SP, 0.0, params)
-    assert rd.fm_radar.guard is False and rd.fm_radar.config == FmLeadConfig(.5, .5, False)
+    assert rd.fm_radar.guard is True and rd.fm_radar.config == FmLeadConfig(.35, .45, True)
 
 
 # --- all off = the base ---
@@ -216,7 +220,7 @@ def test_all_off_radar_state_is_identical_to_the_base(seed):
   with OpenpilotPrefix():
     params = Params()
     for key in KEYS:
-      params.put(key, params.get_default_value(key))
+      params.put(key, STOCK[key])  # fm-dev-tq: the defaults aren't stock, so write the stock values
     stock, unset, defaults, written = (StockRadarD(CP, CP_SP), RadarD(CP, CP_SP), RadarD(CP, CP_SP, 0.0, params),
                                        RadarD(CP, CP_SP, 0.0, DictParams({PARAM_RADAR: 50, PARAM_CAMERA: 50})))
     base, *fm = run([stock, unset, defaults, written], drive)

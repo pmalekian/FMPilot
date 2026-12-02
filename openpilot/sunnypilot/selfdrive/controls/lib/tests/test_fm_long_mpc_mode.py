@@ -20,8 +20,8 @@ def prefix():
     yield
 
 
-def test_default_is_default_mpc():
-  assert FmLongMpcMode().mode == MPC_MODE_DEFAULT
+def test_default_is_op_mpc():  # fm-dev-tq: FM_LongMpcMode defaults to OP MPC
+  assert FmLongMpcMode().mode == MPC_MODE_OP
 
 
 def test_setting_changes_while_driving_within_a_second():

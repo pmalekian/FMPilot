@@ -41,10 +41,10 @@ def step(g, P, v=3.5, pressed=True, hand=HANDS_INTO_LEFT, k=LEFT_TURN):
   return g.update(P, True, v, pressed, hand, k, LAF)
 
 
-def test_off_by_default_and_rivian_only():
+def test_default_and_rivian_only():
   from openpilot.common.params import Params
-  with OpenpilotPrefix():
-    assert Params().get(PARAM_LIMIT, return_default=True) == STOCK == 0
+  with OpenpilotPrefix():  # fm-dev-tq: 150 by default (Frankie's setting)
+    assert Params().get(PARAM_LIMIT, return_default=True) == 150
   g = FmReleaseGuard(RIVIAN, FakeParams(enabled=False))
   P = pid(10.0)
   assert step(g, P) == pytest.approx(P.control) and P.p == 10.0 and not g.active

@@ -52,11 +52,11 @@ def counts(ff, wheel_deg, v):
   return -ff.update(k, v, VM, LAF) / LAF * BASE_COUNTS
 
 
-def test_off_by_default_values():
+def test_default_values():
   from openpilot.common.params import Params
-  with OpenpilotPrefix():
-    assert int(Params().get(PARAM_LEFT, return_default=True)) == 0  # Off
-    assert int(Params().get(PARAM_RIGHT, return_default=True)) == 0
+  with OpenpilotPrefix():  # fm-dev-tq: Gentle both ways (Frankie's setting)
+    assert int(Params().get(PARAM_LEFT, return_default=True)) == 1
+    assert int(Params().get(PARAM_RIGHT, return_default=True)) == 1
 
 
 @pytest.mark.parametrize("step,frac", sorted(STEPS.items()))
