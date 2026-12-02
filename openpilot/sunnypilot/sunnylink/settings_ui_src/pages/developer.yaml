@@ -29,8 +29,17 @@ sections:
     description: >-
       Keep the comma on your Tailscale network so a PC can SSH into it from anywhere, a phone hotspot included, without
       comma prime. The first time it downloads Tailscale (about 38 MB) and waits for you to approve its login link
-      (tools/fm/tailscale.sh comma on the PC shows it). Needs Enable SSH. Uses a little data while idle. Has no
+      (shown below as Tailscale Status). Needs Enable SSH. Uses a little data while idle. Has no
       effect on driving.
+  - key: FM_TailscaleStatus
+    widget: info
+    blocked: true
+    title: Tailscale Status
+    description: >-
+      The comma's Tailscale state. While it waits to be approved this is its login link: open it, sign in to the same
+      Tailscale account as your PC and approve fm-comma.
+    visibility:
+    - {type: param, key: FM_Tailscale, equals: true}
   - key: JoystickDebugMode
     widget: toggle
     title: Joystick Debug Mode

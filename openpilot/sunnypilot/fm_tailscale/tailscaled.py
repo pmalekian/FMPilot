@@ -10,7 +10,8 @@ Off by default (FM_Tailscale). With it on, this process:
   firewall changes. Inbound tailnet connections reach the comma's own ports, so SSH goes to its normal sshd and keys
   (Tailscale SSH stays off). Tailscale's log upload is off to save hotspot data;
 - logs the comma in when it isn't: starts `tailscale up` and publishes the login link in fmTailscaleStatus (1 Hz, not
-  logged), which a PC reads through comma connect's athena (tools/fm/connect.py tailscale). Approving the link adds
+  logged), read through comma connect's athena (tools/fm/connect.py tailscale), and in FM_TailscaleStatus, shown in
+  Sunnylink > Developer as Tailscale Status. Approving the link adds
   the comma to the tailnet; the login is kept in /data/tailscale/state after that.
 
 Nothing here talks to the car or any openpilot control process, and selfdrived ignores this process, so it exiting can't
@@ -35,6 +36,7 @@ from openpilot.common.swaglog import cloudlog
 PARAM = "FM_Tailscale"
 OWNER = "fm_tailscaled"
 SERVICE = "fmTailscaleStatus"
+STATUS_PARAM = "FM_TailscaleStatus"  # the same, as one line of text for Sunnylink's Tailscale Status
 TS_DIR = "/data/tailscale"
 HOSTNAME = "fm-comma"
 
@@ -144,6 +146,24 @@ def parse_status(text: str) -> dict:
   }
 
 
+def status_text(st: dict) -> str:
+  """One line for Sunnylink: the login link while waiting for approval, else the state."""
+  state = st.get("state", "")
+  if st.get("authUrl"):
+    return f"Approve this comma: {st['authUrl']}"
+  if state == "Running":
+    return f"Connected as {st.get('hostname') or HOSTNAME} ({st.get('ip', '')}). ssh comma-ts works."
+  if state == "installing":
+    return "Downloading Tailscale..."
+  if state == "install failed":
+    return f"Download failed, retrying: {st.get('error', '')}"
+  if state in ("", "starting", "NoState", "Starting"):
+    return "Starting Tailscale..."
+  if state == "NeedsLogin":
+    return "Getting a login link..."
+  return f"{state} {st.get('error', '')}".strip()
+
+
 def next_delay(delay: float, ran_s: float) -> float:
   """Back off while tailscaled keeps exiting quickly; start over after a long run."""
   if ran_s > RESTART_MAX_S:
@@ -178,9 +198,11 @@ def _pipe_to_log(proc: subprocess.Popen, log: logging.Logger) -> None:
 
 
 class Supervisor:
-  def __init__(self, p: TsPaths, pm=None):
+  def __init__(self, p: TsPaths, pm=None, params: Params | None = None):
     self.p = p
     self.pm = pm
+    self.params = params
+    self.last_text: str | None = None
     self.status = {"state": "", "authUrl": "", "ip": "", "hostname": "", "version": "", "error": ""}
     self.daemon: subprocess.Popen | None = None
     self.daemon_started = 0.0
@@ -193,6 +215,10 @@ class Supervisor:
     self.log: logging.Logger | None = None
 
   def publish(self) -> None:
+    text = status_text(self.status)
+    if self.params is not None and text != self.last_text:
+      self.params.put(STATUS_PARAM, text, block=True)  # only on a change: these are rare
+      self.last_text = text
     if self.pm is None:
       return
     import openpilot.cereal.messaging as messaging
@@ -295,6 +321,8 @@ class Supervisor:
           proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
           proc.kill()
+    if self.params is not None:
+      self.params.remove(STATUS_PARAM)
 
 
 def main() -> None:
@@ -305,7 +333,7 @@ def main() -> None:
     pass
 
   import openpilot.cereal.messaging as messaging
-  sup = Supervisor(TsPaths(), messaging.PubMaster([SERVICE]))
+  sup = Supervisor(TsPaths(), messaging.PubMaster([SERVICE]), Params())
   stopping = threading.Event()
   signal.signal(signal.SIGINT, lambda *_: stopping.set())
   signal.signal(signal.SIGTERM, lambda *_: stopping.set())

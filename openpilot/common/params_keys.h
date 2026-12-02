@@ -396,6 +396,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_OpMpcStopDistancePersonality", {PERSISTENT | BACKUP, BOOL, "0"}},  // OP MPC Link Stop Distance to Personality
     {"FM_OpMpcFollowingTimeOffset", {PERSISTENT | BACKUP, INT, "0"}},  // OP MPC Following Distance Offset, 0..+20 %
     {"FM_Tailscale", {PERSISTENT | BACKUP, BOOL, "0"}},  // Tailscale remote SSH: run /data/tailscale/tailscaled (tools/fm/tailscale.sh)
+    {"FM_TailscaleStatus", {CLEAR_ON_MANAGER_START | DONT_LOG, STRING}},  // fm_tailscaled: state or login link, shown in Sunnylink
 
     // Rivian
     {"RivianResumeEnabled", {PERSISTENT | BACKUP, BOOL, "0"}},

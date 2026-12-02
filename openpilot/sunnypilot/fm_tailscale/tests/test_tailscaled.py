@@ -100,3 +100,23 @@ def test_selfdrived_ignores_it():
   import inspect
   from openpilot.selfdrive.selfdrived import selfdrived
   assert "fm_tailscaled.OWNER" in inspect.getsource(selfdrived.SelfdriveD.__init__)
+
+
+def test_status_text():
+  url = "https://login.tailscale.com/a/abc"
+  assert ts.status_text({"state": "NeedsLogin", "authUrl": url}) == f"Approve this comma: {url}"
+  assert "100.1.2.3" in ts.status_text({"state": "Running", "authUrl": "", "ip": "100.1.2.3", "hostname": "fm-comma"})
+  assert ts.status_text({"state": "installing"}) == "Downloading Tailscale..."
+  assert "no network" in ts.status_text({"state": "install failed", "error": "install: no network"})
+
+
+def test_status_param_written_on_change_and_cleared(tmp_path):
+  params = Params()
+  sup = ts.Supervisor(ts.TsPaths(str(tmp_path / "ts")), params=params)
+  sup.status.update(state="NeedsLogin", authUrl="https://login.tailscale.com/a/abc")
+  sup.publish()
+  params.put(ts.STATUS_PARAM, "changed elsewhere", block=True)
+  sup.publish()  # unchanged text: not written again
+  assert params.get(ts.STATUS_PARAM, block=False) == "changed elsewhere"
+  sup.stop()
+  assert params.get(ts.STATUS_PARAM) is None

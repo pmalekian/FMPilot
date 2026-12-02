@@ -72,8 +72,9 @@ tools/fm/tailscale.sh pc          # Ubuntu (WSL), once: installs Tailscale for y
 1. Open the PC's login link, sign in to Tailscale, approve `fm-pc`.
 2. Update the comma to a build with `fm_tailscaled`, then turn on Sunnylink > Developer > Tailscale Remote SSH
    (needs Enable SSH). The comma downloads Tailscale itself (about 38 MB, sha256 checked) into `/data/tailscale`.
-3. `tools/fm/tailscale.sh comma` (= `python tools/fm/connect.py tailscale`) shows the comma's state and its login link,
-   read through comma connect's athena. Open it with the same Tailscale account and approve `fm-comma`.
+3. Sunnylink > Developer > Tailscale Status shows the comma's state and, until it's approved, its login link (also:
+   `tools/fm/tailscale.sh comma`, through comma connect's athena). Open it with the same Tailscale account and approve
+   `fm-comma`.
 4. In the Tailscale admin console choose Disable key expiry on `fm-comma` (and `fm-pc`), or they drop off in 180 days.
 
 `tools/fm/tailscale.sh status` checks both ends. On the PC Tailscale runs as your user in userspace networking

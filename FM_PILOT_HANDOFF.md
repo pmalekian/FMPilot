@@ -266,7 +266,7 @@ ahead of the publish" in modeld's logMessage at the end of a Jetlink drive).
 
 - **Truck:** 2022 Rivian R1S Launch Edition (Gen 1), comma 4, torque harness.
 - **Remote SSH (Dec 2, 2026, `fm-dev-sync-a`):** Tailscale Remote SSH (`FM_Tailscale`, off by default): the comma installs
-  and runs Tailscale itself, its login link comes back over athena (`tools/fm/tailscale.sh comma`), the PC runs
+  and runs Tailscale itself, its login link shows in Sunnylink (Developer > Tailscale Status) and over athena (`tools/fm/tailscale.sh comma`), the PC runs
   Tailscale as the user (`tools/fm/tailscale.sh pc`, done on Frankie's PC Dec 2). `ssh comma-ts` from anywhere, no prime.
   Unit tests pass; not yet run on the comma.
 - **Repo:** `pmalekian/FMPilot`. **Active branch `fm-dev-sync`**, install string `pmalekian/fm-dev-sync`. Original integration base: AP
