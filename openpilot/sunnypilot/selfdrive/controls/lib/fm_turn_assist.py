@@ -136,6 +136,7 @@ PARAM_LEAD_GATE = "FM_TurnLeadGate"  # Wait for the Corner
 PARAM_LEAD_GATE_DIST = "FM_TurnLeadGateDist"  # Turn Lead Start Distance, m
 PARAM_LEAD_YIELD = "FM_TurnLeadYield"  # Turn Lead Yields to Your Hands
 PARAM_CARRY = "FM_TurnCarryThrough"  # Finish Turn After Signal Cancels
+CARRY_AVAILABLE = False  # fm-dev-tq (Frankie, Dec 1 2026): Finish Turn After Signal Cancels removed, always off
 # Folded on fm-dev-sync (always on): six into Turn Hold, Carry Only at Turn-In into Finish Turn After Signal Cancels.
 # Their old keys stay declared and are never read.
 FOLDED_KEYS = ("FM_TurnNudgeEnabled", "FM_TurnHoldEarlyCorrection", "FM_TurnHoldReleaseDebounce",
@@ -395,7 +396,7 @@ class FmTurnAssist:
     self.lead_gate = self.params.get_bool(PARAM_LEAD_GATE)
     self.lead_gate_dist = self._read_float(PARAM_LEAD_GATE_DIST, LEAD_GATE_DIST_DEFAULT, LEAD_GATE_DIST_LIMITS)
     self.lead_yield = self.params.get_bool(PARAM_LEAD_YIELD)
-    self.carry_enabled = self.params.get_bool(PARAM_CARRY)
+    self.carry_enabled = CARRY_AVAILABLE and self.params.get_bool(PARAM_CARRY)
     if was_enabled and not self.enabled:
       self.reset()
 

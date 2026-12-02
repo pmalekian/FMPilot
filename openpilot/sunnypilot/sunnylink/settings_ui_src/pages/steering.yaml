@@ -441,20 +441,6 @@ sections:
       back to the model. Never asks for a tighter turn than Turn Path Tightest Radius. Works with Turn Hold (which then
       holds what Turn Lead asked for), but using one at a time makes each turn easier to judge. From StarPilot's Model
       Turn Assist.
-  - key: FM_TurnCarryThrough
-    widget: toggle
-    title: Finish Turn After Signal Cancels
-    description: If the blinker goes off (or cancels itself) early in a turn while the truck is still turning, Turn Lead
-      and Turn Hold keep helping until the truck straightens out, for up to 6 seconds, instead of dropping back to the
-      model at once. Ends right away if you steer against the turn, openpilot stops steering or you reach 20 mph. If the
-      blinker goes off after the truck has turned 45 degrees, or once it is already straightening out, the turn is ending,
-      so Turn Assist lets go over half a second as usual. The model, the Turning alert and lane changes still follow the
-      blinker.
-    enablement:
-    - type: any
-      conditions:
-      - {type: param, key: FM_TurnHoldEnabled, equals: true}
-      - {type: param, key: FM_TurnLeadEnabled, equals: true}
   sub_panels:
   - id: turn_hold_settings
     label: Turn Hold Settings
@@ -563,7 +549,7 @@ sections:
       title: Turn Path Tightest Radius
       description: The tightest turn Turn Lead may ask for on its own, as a radius. Hold Path Source (Turn Hold
         Settings) and Turn Hold's built-in nudge share this setting. Smaller is stronger; 8 m is the strongest. Default
-        10 m. Your own steering (Hold Adds Your Steering) isn't limited by it.
+        12 m. Your own steering (Hold Adds Your Steering) isn't limited by it.
       min: 8
       max: 20
       step: 1
@@ -584,7 +570,7 @@ sections:
         forward steers toward the turn. With this on, once you are stopped with a car within 8 m ahead, the turn waits
         (no steering toward it, and the Turning alert goes away) until that car is more than 10 m ahead or gone, or you
         reach 10 mph; then the turn starts fresh. A turn the truck has already started (10 degrees or more) is never
-        held, and a wait is never taken for the blinker cancelling (Finish Turn After Signal Cancels doesn't carry it).
+        held.
     - key: FM_TurnPulseOnPullAway
       widget: toggle
       title: Turn Pulse on Pull-Away
@@ -596,10 +582,10 @@ sections:
       widget: toggle
       title: Settle After Turn
       description: For up to 6 seconds after a blinker turn, between 8 and 30 mph, gently steers toward the middle of the
-        lane using lane lines the model is only 30% sure of, before Blendful or lane centering trust them. After a left
+        lane using lane lines the model is only 30% sure of, before Blendful trusts them. After a left
         turn it only moves away from the center line, never toward it. Road edges only keep it from aiming too close to
         the curb. It lets go as soon as Blendful takes over, you steer, a new blinker or lane change starts, or you pass
-        30 mph. When Finish Turn After Signal Cancels carries a turn on, it waits until that carry ends.
+        30 mph.
     - key: FM_TurnSettleEarlyPush
       widget: toggle
       title: 'Settle After Turn: Early Right Push'
