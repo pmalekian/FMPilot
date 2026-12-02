@@ -502,14 +502,14 @@ class ModelManagerSP:
     if self.params.get_bool(FM_AUTO_MODEL_DONE):
       return
     if get_selected_bundle(self.params, "qcom") is not None:
-      self.params.put_bool(FM_AUTO_MODEL_DONE, True)
+      self.params.put_bool(FM_AUTO_MODEL_DONE, True, block=True)
       return
     now = time.monotonic()
     if (self.params.get_bool("IsOffroad") and self.params.get("ModelManager_DownloadRef") is None and
         now - self._fm_auto_model_last >= FM_AUTO_MODEL_RETRY_S):
       from openpilot.sunnypilot.models.model_name import DEFAULT_MODEL_REF
       self._fm_auto_model_last = now
-      self.params.put("ModelManager_DownloadRef", DEFAULT_MODEL_REF)
+      self.params.put("ModelManager_DownloadRef", DEFAULT_MODEL_REF, block=True)
 
   def clear_model_cache(self) -> None:
     """ Clears the model cache directory of all files except those in the active model bundle."""
