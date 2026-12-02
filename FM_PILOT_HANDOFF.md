@@ -120,6 +120,12 @@ fingerprint: ANGLE_HARNESS, configs rivian 5 (ANGLE|LONG, the long box's 0x131a 
 front-object ACM_Status fresh 100%. The red panda's RX check (ACM 0x100 on its bus 2) is present at 100 Hz.
 **Not verified (Frankie can't do a Highway+ drive for a while, chose to go ahead without it):** the stock
 FeatureStatus/EacEnabled handshake on the front-object network, and whether the rack tolerates the two pandas' timing.
+**First angle drive (Dec 1-2, route `0000010f--485e6740c6`, `4692d2632`): the rack takes angle from the two pandas.**
+Each engage: EacEnabled 1 on bus 0 and bus 4 in the same frame, EPAS_EacStatus 1 -> 2 within ~20 ms, wheel follows,
+no EacError while steering; no 0x110/0x100 refused while driving (12 per message at startup, 12.20-12.34 s, before the
+pandas left ELM327/SILENT: normal, relays still off). But every engagement ended ~2 s in with controlsMismatchLateral:
+MADS (and selfdrived for full engagement) require every non-silent panda to report controls allowed, and the red panda's
+SECONDARY_TX config never does (by design). Fixed in `f405e9e1b`: `is_mirror_panda()` skips it in those two checks only.
 **Independent review (Dec 1, fresh agent) and fixes:** no path lets an unchecked command through, torque-only safety
 unchanged, bus 0/4 bytes identical, keepalive in step. Fixed: the two new safety flags moved into `safety_setup` (the
 redundant copies; they were file statics); angle mode no longer counts EPAS_HandsOnLevel != 1 as a steering fault (AP
