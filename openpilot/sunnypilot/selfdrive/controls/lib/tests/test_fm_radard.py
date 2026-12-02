@@ -207,7 +207,7 @@ def test_fresh_install_defaults():
     for key in KEYS:  # what manager writes on first boot
       default = params.get_default_value(key)
       if default is not None:
-        params.put(key, default)
+        params.put(key, default, block=True)
     rd = RadarD(CP, CP_SP, 0.0, params)
     assert rd.fm_radar.guard is True and rd.fm_radar.config == FmLeadConfig(.35, .45, True)
 

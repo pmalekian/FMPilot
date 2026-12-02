@@ -226,6 +226,10 @@ def _output(version, enabled, pressed=True, hand=HANDS_INTO_LEFT, frames=40):
   """Left turn at 8 mph, the wheel held at 340 deg while openpilot asks for 30% less (Rebel Legion, 00000067--0)."""
   from opendbc.car.structs import car
   with OpenpilotPrefix():
+    from openpilot.common.params import Params
+    params = Params()  # fm-dev-tq: its Low feedforward / 80 % correction defaults would mask the guard; run them stock
+    for key, value in (("FM_LowSpeedFFLeft", 0), ("FM_LowSpeedFFRight", 0), ("FM_LowSpeedCorrectionStrength", 100)):
+      params.put(key, value, block=True)
     CP, CP_SP, CI = _rivian()
     VM = _vm(CP)
     lac = _controllers()[version](CP, CP_SP, CI, DT_CTRL)

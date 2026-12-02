@@ -14,7 +14,8 @@ from opendbc.car import structs
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
 
-from openpilot.sunnypilot.selfdrive.controls.lib.fm_accel_boost_mode import MODE_OFF, MODE_SUNNY, PARAM_MODE, READ_FRAMES, FmAccelBoostMode
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_accel_boost_mode import (MODE_OP_PERSONALITY, MODE_SUNNY, PARAM_MODE,
+                                                                             READ_FRAMES, FmAccelBoostMode)
 from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerSP
 
 
@@ -35,7 +36,7 @@ class TestAccelBoostInterlock(OpenpilotTestCase):
         for _ in range(3 * READ_FRAMES):
           LongitudinalPlannerSP.update(planner, {})
         assert planner.accel_boost is kept
-        assert kept.mode == MODE_OFF  # the toggles don't choose a mode
+        assert kept.mode == MODE_OP_PERSONALITY  # the toggles don't choose a mode (fm-dev-tq default: OpenPilot)
 
   def test_the_picker_mode_is_what_runs(self):
     Params().put(PARAM_MODE, MODE_SUNNY, block=True)

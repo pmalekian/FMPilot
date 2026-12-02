@@ -50,8 +50,8 @@ def test_options_are_the_picker_modes():
   assert 1 not in VALUES
 
 
-@pytest.mark.parametrize("stored,shown", [(None, "off"), (0, "off"), (1, "off"), (2, "sunny boost"), (3, "evp set speed"),
-                                          (4, "ap accel control"), (5, "op personality"), (9, "off")])
+@pytest.mark.parametrize("stored,shown", [(None, "off"), (0, "off"), (1, "off"), (2, "sunnypilot"), (3, "evpilot"),
+                                          (4, "adventurepilot"), (5, "openpilot"), (9, "off")])  # fm-dev-tq: fork names
 def test_shows_the_stored_mode(picker, stored, shown):
   params = Params()
   if stored is None:

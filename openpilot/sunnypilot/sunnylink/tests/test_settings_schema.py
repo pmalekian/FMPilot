@@ -266,13 +266,10 @@ class TestKnownPanels(OpenpilotTestCase):
         elif item["key"] == "LateralJerkTorqueController":
           enhanced = item
     assert torque is not None, "EnforceTorqueControl item missing"
-    assert nnlc is not None, "NeuralNetworkLateralControl item missing"
+    assert nnlc is None, "NeuralNetworkLateralControl is removed on FM Pilot fm-dev-tq"
     assert enhanced is not None, "LateralJerkTorqueController item missing"
     torque_enable_keys = {r.get("key") for r in torque.get("enablement", []) if r.get("type") == "param"}
     assert "NeuralNetworkLateralControl" in torque_enable_keys
-    nnlc_enable_keys = {r.get("key") for r in nnlc.get("enablement", []) if r.get("type") == "param"}
-    assert "EnforceTorqueControl" in nnlc_enable_keys
-    assert "LateralJerkTorqueController" in nnlc_enable_keys
     enhanced_enable_keys = {r.get("key") for r in enhanced.get("enablement", []) if r.get("type") == "param"}
     assert "NeuralNetworkLateralControl" in enhanced_enable_keys
 

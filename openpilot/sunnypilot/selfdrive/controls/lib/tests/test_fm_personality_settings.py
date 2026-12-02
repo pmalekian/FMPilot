@@ -45,6 +45,7 @@ def _planner():
 class TestPersonalitySettingsWithEveryMode(OpenpilotTestCase):
   def test_planner_reads_follow_offset_and_stop_distance(self):
     params = Params()
+    params.put(PARAM_MPC, 0, block=True)  # Default MPC's keys (fm-dev-tq: OP MPC is the default)
     for mode in MODES:
       params.put(PARAM_MODE, mode, block=True)
       params.put("SPFollowingTimeOffset", 10, block=True)
@@ -62,6 +63,7 @@ class TestPersonalitySettingsWithEveryMode(OpenpilotTestCase):
 
   def test_linked_stop_distance_by_personality(self):
     params = Params()
+    params.put(PARAM_MPC, 0, block=True)  # Default MPC's keys (fm-dev-tq: OP MPC is the default)
     params.put("SPFollowingTimeOffset", 0, block=True)
     params.put("SPStopDistance", 45, block=True)
     params.put_bool("SPStopDistancePersonality", True, block=True)

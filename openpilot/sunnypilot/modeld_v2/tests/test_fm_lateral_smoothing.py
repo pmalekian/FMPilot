@@ -30,7 +30,8 @@ class TestSmoothingOptions(OpenpilotTestCase):
   def test_small_model_uses_bundle_or_override(self):
     params = Params()
     model = model_state(0.2)
-    for mode, seconds in ((None, 0.2), (1, 0.0), (2, 0.1), (0, 0.2), (99, 0.2)):
+    # fm-dev-tq: unset reads the 0.10 s default (fm-dev-sync: Model Default)
+    for mode, seconds in ((None, 0.1), (1, 0.0), (2, 0.1), (0, 0.2), (99, 0.2)):
       if mode is not None:
         params.put(PARAM_SMALL_MODEL, mode, block=True)
       model.apply_lateral_smoothing(params)

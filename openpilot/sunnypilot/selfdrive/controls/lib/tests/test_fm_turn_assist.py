@@ -1276,14 +1276,18 @@ class TestSettings:
     assert a.lead_min_speed == pytest.approx(7.0 * CV.MPH_TO_MS) and a.lead_gate_dist == 5.0
     assert a.max_curvature == pytest.approx(1 / MIN_RADIUS_DEFAULT)
 
-  def test_fresh_install_with_real_params_is_off(self):
-    """Unset keys read through Params' declared defaults: Turn Lead and its options off, 7 mph, 5 m, 12 m."""
+  def test_fresh_install_with_real_params(self):
+    """Unset keys read through Params' declared defaults. fm-dev-tq: Turn Lead and its options on, 3 mph, 3 m, 12 m;
+    the carry off (removed)."""
     from openpilot.common.params import Params
     from openpilot.common.prefix import OpenpilotPrefix
-    with OpenpilotPrefix():  # an empty params store, as on a fresh install
-      a = FmTurnAssist(Params())
-    assert not a.lead_enabled and not a.lead_adaptive and not a.lead_gate and not a.lead_yield and not a.carry_enabled
-    assert a.lead_min_speed == pytest.approx(7.0 * CV.MPH_TO_MS) and a.lead_gate_dist == pytest.approx(5.0)
+    with OpenpilotPrefix():  # an empty params store, as on a fresh install, then the defaults manager writes
+      params = Params()
+      for key in SETTING_KEYS + LEAD_TOGGLES + (PARAM_LEAD_MIN_SPEED, PARAM_LEAD_GATE_DIST, PARAM_MIN_RADIUS):
+        params.put(key, params.get_default_value(key), block=True)
+      a = FmTurnAssist(params)
+    assert a.lead_enabled and a.lead_adaptive and a.lead_gate and a.lead_yield and not a.carry_enabled
+    assert a.lead_min_speed == pytest.approx(3.0 * CV.MPH_TO_MS) and a.lead_gate_dist == pytest.approx(3.0)
     assert a.max_curvature == pytest.approx(1 / MIN_RADIUS_DEFAULT)
 
   def test_smooth_turn_start_needs_turn_hold_or_lead(self):
@@ -1299,7 +1303,7 @@ class TestSettings:
 
   def test_turn_hold_settings_sub_page(self):
     turns = self._sections()["fm_turns"]
-    assert [item["key"] for item in turns["items"]] == [PARAM_HOLD, PARAM_LEAD, PARAM_CARRY]
+    assert [item["key"] for item in turns["items"]] == [PARAM_HOLD, PARAM_LEAD]  # fm-dev-tq: the carry is removed
     sub = turns["sub_panels"][0]
     assert sub["label"] == "Turn Hold Settings" and sub["trigger_key"] == PARAM_HOLD
     assert [item["key"] for item in sub["items"]] == [PARAM_HOLD_PATH, PARAM_HOLD_DRIVER, PARAM_HOLD_FOLLOW_EXIT,
@@ -1336,19 +1340,9 @@ class TestSettings:
     for key in SETTING_KEYS + LEAD_TOGGLES + (PARAM_LEAD_MIN_SPEED, PARAM_LEAD_GATE_DIST, PARAM_MIN_RADIUS):
       assert params.check_key(key), key
 
-  def test_finish_turn_after_signal_cancels_on_the_turns_section(self):
-    """A toggle on the Turns section itself (not a sub-page), enabled by Turn Hold or Turn Lead; Carry Only at Turn-In is
-    folded into its description, with no entry of its own."""
-    turns = self._sections()["fm_turns"]
-    (item,) = [i for i in turns["items"] if i["key"] == PARAM_CARRY]
-    assert item["widget"] == "toggle" and item["title"] == "Finish Turn After Signal Cancels"
-    (any_of,) = item["enablement"]
-    assert any_of["type"] == "any" and {c["key"] for c in any_of["conditions"]} == {PARAM_HOLD, PARAM_LEAD}
-    assert all(c["equals"] is True for c in any_of["conditions"])
-    assert "Boost" not in item["description"] and "On by default" not in item["description"]
-    assert "45 degrees" in item["description"]
-    assert all(PARAM_CARRY not in [i["key"] for i in sub["items"]] for sub in turns["sub_panels"])
-    assert self.STEERING_YAML.read_text().count(f"key: {PARAM_CARRY}\n") == 1
+  def test_finish_turn_after_signal_cancels_is_not_in_the_settings(self):
+    """fm-dev-tq: Finish Turn After Signal Cancels is removed (fm-dev-sync: a toggle on the Turns section)."""
+    assert f"key: {PARAM_CARRY}\n" not in self.STEERING_YAML.read_text()
 
   def test_folded_keys_not_in_the_settings(self):
     text = self.STEERING_YAML.read_text()

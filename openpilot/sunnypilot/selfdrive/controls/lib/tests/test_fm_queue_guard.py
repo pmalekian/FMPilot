@@ -161,9 +161,9 @@ REPO = Path(__file__).resolve().parents[6]
 
 
 class TestDefaultOff:
-  def test_param_declared_off(self):
+  def test_param_declared_on(self):  # fm-dev-tq: on by default (Frankie's setting)
     keys = (REPO / "openpilot" / "common" / "params_keys.h").read_text()
-    assert re.search(r'\{"FM_TurnQueueGuard", \{PERSISTENT \| BACKUP, BOOL, "0"\}\}', keys)
+    assert re.search(r'\{"FM_TurnQueueGuard", \{PERSISTENT \| BACKUP, BOOL, "1"\}\}', keys)
 
   def test_unset_param_reads_off(self):
     g = FmQueueGuard(FakeParams(None))

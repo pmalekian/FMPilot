@@ -163,6 +163,7 @@ def _switch(picker, mode):
 def test_switching_to_op_applies_op_set_at_once_and_back_keeps_it_until_next_drive():
   _store(DEFAULT_GAP_KEYS, 45, True, -20)
   _store(OP_GAP_KEYS, 55, False, 0)
+  Params().put(PARAM_MODE, MPC_MODE_DEFAULT, block=True)  # fm-dev-tq: OP MPC is the default
   picker = FmLongMpcMode()
   assert picker.gaps == GapSettings(4.5, True, -20)  # Default MPC drive
   _switch(picker, MPC_MODE_OP)

@@ -380,7 +380,7 @@ class TestPickerDecidesAlone(OpenpilotTestCase):
       params.put(PARAM_MODE, mode, block=True)
       assert FmAccelBoostMode(CP).mode == mode
     params.remove(PARAM_MODE)
-    assert FmAccelBoostMode(CP).mode == MODE_OFF  # fresh install
+    assert FmAccelBoostMode(CP).mode == MODE_OP_PERSONALITY  # fresh install (fm-dev-tq default: OpenPilot)
 
 
 class _NoGasPress:

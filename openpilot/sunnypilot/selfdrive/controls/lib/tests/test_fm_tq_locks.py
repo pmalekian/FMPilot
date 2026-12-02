@@ -101,9 +101,10 @@ def test_nnlc_is_removed():
   assert nnlc_helpers.NNLC_AVAILABLE is False
   with OpenpilotPrefix():
     params = Params()
-    params.put_bool("NeuralNetworkLateralControl", True)
-    CP = SimpleNamespace(steerControlType=structs.CarParams.SteerControlType.torque, openpilotLongitudinalControl=True)
-    CP_SP = SimpleNamespace(intelligentCruiseButtonManagementAvailable=False)
+    params.put_bool("NeuralNetworkLateralControl", True, block=True)
+    CP = structs.CarParams(brand="rivian", steerControlType=structs.CarParams.SteerControlType.torque,
+                           openpilotLongitudinalControl=True)
+    CP_SP = structs.CarParamsSP()
     _cleanup_unsupported_params(CP, CP_SP, params)
     assert not params.get_bool("NeuralNetworkLateralControl")
 
@@ -171,7 +172,7 @@ class TestAutoDefaultModel:
     from openpilot.sunnypilot.models.model_name import DEFAULT_MODEL_REF
     with OpenpilotPrefix():
       m, mm = self.manager()
-      m.params.put_bool("IsOffroad", True)
+      m.params.put_bool("IsOffroad", True, block=True)
       m._fm_auto_default_model()
       assert m.params.get("ModelManager_DownloadRef") == DEFAULT_MODEL_REF
       m.params.remove("ModelManager_DownloadRef")
@@ -181,14 +182,14 @@ class TestAutoDefaultModel:
   def test_not_onroad(self):
     with OpenpilotPrefix():
       m, _ = self.manager()
-      m.params.put_bool("IsOffroad", False)
+      m.params.put_bool("IsOffroad", False, block=True)
       m._fm_auto_default_model()
       assert m.params.get("ModelManager_DownloadRef") is None
 
   def test_done_once_a_bundle_is_selected(self):
     with OpenpilotPrefix():
       m, mm = self.manager()
-      m.params.put_bool(mm.FM_AUTO_MODEL_DONE, True)
-      m.params.put_bool("IsOffroad", True)
+      m.params.put_bool(mm.FM_AUTO_MODEL_DONE, True, block=True)
+      m.params.put_bool("IsOffroad", True, block=True)
       m._fm_auto_default_model()
       assert m.params.get("ModelManager_DownloadRef") is None
