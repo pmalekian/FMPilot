@@ -363,9 +363,10 @@ def main(demo=False):
   # is usually the phone: jetlink mirrors the phone's pick into the chestnut
   # bundle, so a bare cable would send modeld after a chestnut that isn't
   # there, and HOOKS.prepare() stands down for it. A chestnut that enumerates
-  # still counts. Over Wi-Fi Jetlink leaves the port alone, so a cable counts
+  # still counts. FM Pilot: Jetlink over Ethernet leaves the port host, but its
+  # adapter is on the port's hub, so a cable doesn't count then either
   CHESTNUT = (_find_driving_pkl(get_active_bundle(chestnut=True)) is not None and
-              (chestnut_present() or (cable_connected() and not jetlink_adapter.link_holds_port() and not panda_on_usb())))
+              (chestnut_present() or (cable_connected() and not jetlink_adapter.link_on_side_port() and not panda_on_usb())))
   if CHESTNUT:
     from tinygrad.runtime.ops_amd import AMDDevice
     AMDDevice.wait_timeout_ms = 3000

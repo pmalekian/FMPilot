@@ -63,8 +63,10 @@ sections:
     widget: multiple_button
     title: Jetlink (Experimental)
     description: Runs the big driving model on a Jetson, Mac or Linux PC (USB), or an iPhone/iPad (iOS), plugged into
-      the comma's USB-C port with a USB 3 cable. Power the comma from the car, not that port. If the link drops, the comma
-      keeps driving on the small model. Not used when a chestnut is fitted. Also on the device under Models.
+      the comma's USB-C port with a USB 3 cable. Ethernet keeps that port free for a USB hub (e.g. with the red panda) and
+      runs the link over a gigabit USB Ethernet adapter on the hub to the Mac, iPad or phone, which gets 192.168.61.2.
+      Power the comma from the car, not that port. If the link drops, the comma keeps driving on the small model. Not
+      used when a chestnut is fitted. Also on the device under Models.
     options:
     - value: 0
       label: 'Off'
@@ -72,6 +74,8 @@ sections:
       label: USB
     - value: 2
       label: iOS
+    - value: 3
+      label: Ethernet
     enablement:
     - $ref: '#/macros/offroad'
 - id: language

@@ -6,7 +6,9 @@ See the LICENSE.md file in the root directory for more details.
 
 FM Pilot: Jetlink v0.9.0 support from zoompilot develop 92e1ecb, and v0.10.3's Wi-Fi mode and early-warp
 camera clients from zoompilot develop f3351fc0 (Zeph Leggett and contributors, MIT), on top of
-AdventurePilot's JetPilot (PR #12, Nimijneb, MIT).
+AdventurePilot's JetPilot (PR #12, Nimijneb, MIT). On this fork the Wi-Fi setting (3) is Jetlink over Ethernet
+(ethernet.py): modeld dials the far end of a USB Ethernet adapter on the side port's hub, which leaves the port host
+for the red panda.
 
 jetlink on this fork: the adapter jetlink runs over, and the hooks manager,
 modeld, hardwared, selfdrived, the model manager and the UI call.
@@ -43,11 +45,14 @@ OWNER = 'jetlinkd'
 
 # the Jetlink setting, stored as an index: jetlink.openpilot.MODES,
 # written out so the panels build the setting without a jetlink checkout.
-# wifi (3) is set over SSH only, for testing, so the panels offer the rest
+# FM Pilot: wifi (3) is Ethernet on this fork (ethernet.py), offered in the panels
 MODES = ('off', 'usb', 'ios', 'wifi')
-PANEL_MODES = MODES[:3]
+PANEL_MODES = MODES
 # the modes that hold the comma's USB port, as jetlink.openpilot.interface.PORT_MODES
 PORT_MODES = ('usb', 'ios')
+# FM Pilot: the modes whose far end is on the side USB-C port: the two above, and Ethernet through the port's hub,
+# which leaves the port host. Something on the port is then not a chestnut on its way (modeld_v2's guess)
+SIDE_PORT_MODES = ('usb', 'ios', 'wifi')
 
 # the params jetlink reads and writes, all declared in params_keys.h. big_model
 # and catalog are the model manager's big-model slot and catalog
@@ -102,8 +107,21 @@ def link_on() -> bool:
 
 
 def link_holds_port() -> bool:
-  """Does the Jetlink setting hold the comma's USB port? Over Wi-Fi it does not."""
+  """Does the Jetlink setting hold the comma's USB port? Over Wi-Fi (FM: Ethernet) it does not."""
   return _link_mode() in PORT_MODES
+
+
+def link_on_side_port() -> bool:
+  """FM Pilot: is the link's far end on the side USB-C port, held (USB, iOS) or through its hub (Ethernet)?"""
+  return _link_mode() in SIDE_PORT_MODES
+
+
+def _offroad() -> bool:
+  """IsOffroad as a file, as jetlink reads it: missing reads as parked."""
+  try:
+    return (_params_dir() / KEYS.offroad).read_bytes().strip() != b'0'
+  except OSError:
+    return True
 
 
 @functools.cache
@@ -191,8 +209,20 @@ def owner_config():
 
 
 def main() -> None:
-  """jetlinkd: hold the USB gadget until manager stops this process."""
-  _adapter_class().main()
+  """jetlinkd: hold the USB gadget until manager stops this process. FM Pilot: and keep the comma's end of the
+  Ethernet cable up while the setting is Ethernet."""
+  from openpilot.sunnypilot.jetlink_adapter import ethernet
+
+  def log(msg: str) -> None:
+    from jetlink.comma import gadget   # the owner's file logger once its main has set it
+    gadget.log.warning(msg)
+
+  keeper = ethernet.Keeper(_link_mode, _offroad, log=log)
+  keeper.start()
+  try:
+    _adapter_class().main()
+  finally:
+    keeper.stop()
 
 
 # -- the hooks ----------------------------------------------------------------
@@ -220,6 +250,7 @@ def _guard():
     if getattr(jetlink, '__file__', None) is None:
       return _Off()   # an empty jetlink_repo, which Python takes for a namespace package
     from jetlink.openpilot.hooks import Hooks
+    _route_wifi_over_ethernet()
   except ModuleNotFoundError as e:
     if e.name == 'jetlink':
       return _Off()   # no checkout: the link does not exist on this device
@@ -232,6 +263,22 @@ def _guard():
     return Hooks(API, adapter, link_on=link_on, log=_cloudlog)
   except Exception as e:
     return _unusable(str(e), e)   # another API, which it names
+
+
+def _route_wifi_over_ethernet() -> None:
+  """FM Pilot: jetlink's Wi-Fi mode dials WIFI_DIAL (an iPhone's hotspot), a constant its modules take at import:
+  point every loaded copy at the Ethernet cable's far end instead (ethernet.DIAL). interface's copy covers the
+  modules that import it later (joining, at modeld's join). test_fm_ethernet pins the names."""
+  import sys
+  from openpilot.sunnypilot.jetlink_adapter.ethernet import DIAL
+  for name in ETHERNET_DIAL_MODULES:
+    module = sys.modules.get(name)
+    if module is not None and hasattr(module, 'WIFI_DIAL'):
+      module.WIFI_DIAL = DIAL
+
+
+# the jetlink modules that hold a WIFI_DIAL of their own
+ETHERNET_DIAL_MODULES = ('jetlink.openpilot.interface', 'jetlink.openpilot.status', 'jetlink.openpilot.joining')
 
 
 def _cloudlog():

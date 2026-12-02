@@ -253,8 +253,10 @@ class ModelState(ModelStateBase):
 def main(demo=False):
   cloudlog.warning("modeld init")
 
-  # a cable is a chestnut on its way, unless a USB host or a panda (FM Pilot's dual-intercept red panda) is on it
-  CHESTNUT = chestnut_compiled() and (chestnut_present() or (cable_connected() and not usb_host_connected() and not panda_on_usb()))
+  # a cable is a chestnut on its way, unless a USB host or a panda (FM Pilot's dual-intercept red panda) is on it, or
+  # (FM Pilot) Jetlink's far end is on the port, a USB Ethernet adapter on its hub included
+  CHESTNUT = chestnut_compiled() and (chestnut_present() or (cable_connected() and not usb_host_connected() and not panda_on_usb()
+                                                             and not jetlink_adapter.link_on_side_port()))
   if CHESTNUT:
     from tinygrad.runtime.ops_amd import AMDDevice
     AMDDevice.wait_timeout_ms = 3000

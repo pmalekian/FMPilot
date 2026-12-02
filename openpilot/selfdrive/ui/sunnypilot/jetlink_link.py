@@ -11,15 +11,17 @@ runs whichever modeld that bundle needs and the link joins it, so the setting
 never changes which modeld runs. Everything else here reads ui_state.jetlink,
 the snapshot the params pass takes.
 
-FM Pilot: Jetlink v0.10.3's Wi-Fi mode (3, an iPhone or iPad hotspot) is set
-over SSH only, as in zoompilot develop f3351fc0 (Zeph Leggett, MIT): the button
-cycles PANEL_MODES, shows "Wi-Fi" while it is set, and goes on to Off from it.
+FM Pilot: Jetlink v0.10.3's Wi-Fi mode (3) from zoompilot develop f3351fc0
+(Zeph Leggett, MIT) is Ethernet on this fork (jetlink_adapter.ethernet): a USB
+Ethernet adapter on the side port's hub, beside the red panda. The button cycles
+Off, USB, iOS and Ethernet.
 """
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.sunnypilot.jetlink_adapter import KEYS, MODES, PANEL_MODES
+from openpilot.sunnypilot.jetlink_adapter.ethernet import HOST_ADDR, cable_state
 from openpilot.system.ui.lib.multilang import tr
 
-LINK_MODE_TITLES = {"off": "Off", "usb": "USB", "ios": "iOS", "wifi": "Wi-Fi"}
+LINK_MODE_TITLES = {"off": "Off", "usb": "USB", "ios": "iOS", "wifi": "Ethernet"}
 
 
 def link_mode() -> str:
@@ -44,8 +46,17 @@ def link_status() -> str:
   """One line under the toggle: what is on the comma's USB-C port right now."""
   jetlink = ui_state.jetlink
   if link_mode() == "wifi":
-    # set over SSH, with no button of its own: the one place the panels say it
-    return tr("Jetlink over {}, set over SSH.").format(jetlink.transport if jetlink is not None else "Wi-Fi")
+    # FM Pilot: Ethernet. The owner records no port state for it; the dial is modeld's, each drive
+    if jetlink is not None and getattr(jetlink, "active", False):
+      return tr("Jetlink connected over Ethernet ({}).").format(HOST_ADDR)
+    cable = cable_state()
+    if cable is None:
+      return tr("Ethernet: no USB Ethernet adapter on the side port.")
+    if cable.startswith("error"):
+      return tr("Ethernet adapter: {}").format(cable)
+    if cable.startswith("unplugged"):
+      return tr("Ethernet adapter found, no cable to the Mac/iPad.")
+    return tr("Ethernet ready: the comma dials {} each drive.").format(HOST_ADDR)
   port = jetlink.port_state if jetlink is not None else None
   if port == "connected":
     return f"{tr('Jetlink connected:')} {jetlink.transport}."
@@ -78,8 +89,7 @@ def jetlink_note() -> str:
 
 
 def cycle_link_mode() -> None:
-  """Off -> USB -> iOS -> Off, stored as the index jetlink reads. Wi-Fi, set
-  over SSH, goes on to Off."""
+  """Off -> USB -> iOS -> Ethernet -> Off, stored as the index jetlink reads."""
   if not link_toggle_meaningful():
     return
   mode = link_mode()

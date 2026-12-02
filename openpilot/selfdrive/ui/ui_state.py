@@ -309,7 +309,9 @@ class UIState(UIStateSP):
         self.usb_connected_ts = now
         self.usb_unknown = False
       elif self.usb_connected_ts is not None and now - self.usb_connected_ts > 10.:
-        self.usb_unknown = not (jetlink_host or self.adb_blocked or
+        # FM Pilot: with Jetlink over Ethernet the port carries its USB Ethernet adapter
+        ethernet = self.jetlink is not None and self.jetlink.mode == "wifi"
+        self.usb_unknown = not (jetlink_host or self.adb_blocked or ethernet or
                                 any(is_chestnut_usb_id(d["vendorId"], d["productId"], True) for d in get_usb_state()))
         self.usb_connected_ts = None
     elif self.usb_connected:
