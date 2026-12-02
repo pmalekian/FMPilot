@@ -426,3 +426,64 @@ class TestDriverOverride(unittest.TestCase):
     for _ in range(80):
       erc.update(self._cs(-3.0), True, with_driver)
     self.assertLess(erc.torque_cmd, -YIELD_OPPOSE_MAX)
+
+
+class TestObserverAndHandback(TestDriverOverride):
+  """EVPilot's torsion-bar observer and handback guards (adbd5d2b, Lukas Lotkolben, MIT) on FM's angle controller."""
+
+  def test_fast_servo_move_is_not_a_hand(self):
+    import math
+    from opendbc.car.rivian import ext_controller as ec
+    erc = self._erc()
+    act = SimpleNamespace(curvature=0.0, torque=0.0)
+    # a hands-free wheel on the torsion bar, the column swung by the servo at ~300 deg/s: the bar reads the wheel's
+    # inertia (the same model as the observer, simulated separately)
+    wheel, rate, col_last, raw_peak = 0.0, 0.0, 0.0, 0.0
+    for k in range(40):
+      col = math.radians(min(k * 3.0, 60.0))
+      h = 0.01 / ec.OBS_SUBSTEPS
+      for i in range(ec.OBS_SUBSTEPS):
+        c = col_last + (col - col_last) * (i + 1) / ec.OBS_SUBSTEPS
+        bar = ec.OBS_STIFFNESS * (wheel - c)
+        acc = (-bar - ec.OBS_DAMPING * rate - ec.OBS_FRICTION * math.tanh(rate / 0.0066)) / ec.OBS_INERTIA
+        rate += acc * h
+        wheel += rate * h
+      col_last = col
+      measured = ec.OBS_STIFFNESS * (wheel - col)
+      raw_peak = max(raw_peak, abs(measured))
+      cs = self._cs(measured)
+      cs.out.steeringAngleDeg = math.degrees(col)
+      cs.out.steeringPressed = False
+      erc.update(cs, True, act)
+      self.assertLess(abs(erc.driver_torque), 0.2)
+    self.assertGreater(raw_peak, ec.OVERRIDE_TORQUE_NM)  # the raw bar torque alone would have looked like a push
+    self.assertFalse(erc.firm_push)
+    self.assertTrue(erc.angle_active)
+
+  def _push_then_release(self, wheel_angle):
+    import math
+    erc = self._erc()
+    # the target is where the wheel is, so only the hands-off and mid-turn rules decide
+    curvature = -erc.VM_cmd.calc_curvature(math.radians(wheel_angle), 6.0, 0.0)
+    act = SimpleNamespace(curvature=curvature, torque=0.0)
+    for _ in range(20):
+      erc.update(self._cs(-3.0), True, act)
+    self.assertTrue(erc.torque_active)
+    frames_to_angle = None
+    for k in range(300):
+      cs = self._cs(0.0, eac_status=1)
+      cs.out.steeringAngleDeg = wheel_angle
+      erc.update(cs, True, act)
+      if not erc.torque_active and frames_to_angle is None:
+        frames_to_angle = k
+    return frames_to_angle
+
+  def test_back_to_angle_only_after_hands_off(self):
+    from opendbc.car.rivian.ext_controller import HANDS_OFF_EXIT_FRAMES
+    k = self._push_then_release(0.0)
+    self.assertIsNotNone(k)
+    self.assertGreaterEqual(k, HANDS_OFF_EXIT_FRAMES - 1)
+
+  def test_no_handback_mid_turn(self):
+    self.assertIsNone(self._push_then_release(40.0))
+    self.assertIsNotNone(self._push_then_release(20.0))

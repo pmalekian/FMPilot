@@ -190,6 +190,10 @@ in Sunnylink Device (and on the device under Models): `JetlinkLink`, offroad.
   `unified-4h`. FM Pilot's own: detection by front-object traffic, the on/off switch that sets the harness aside, ACM_Status
   carrying the stock ACM's fields and the FeatureStatus hold, the absolute angle cap on the internal panda, the bus 4
   keepalive, and the closed-loop tests against the panda.
+- **Angle handover detection** (`fm-dev-sync-a`, `ext_controller.py`): the torsion-bar observer, the hands presence latch
+  and the handback guards (0.75 s hands-off, not above 25 deg, inside the panda's lateral accel limit) are from EVPilot
+  `adbd5d2b` "Rivian: angle control" (evpilotgo/openpilot, Lukas Lötkolben, Oct 2026, MIT). The 2 Nm override without
+  the touch sensor and the yield after a handover are FM Pilot's own.
 - **openpilot** (comma.ai), **sunnypilot** (sunnypilot contributors) and **AdventurePilot** (AdventurePilotDev,
   Uncle-Tony and contributors), all MIT: the base of everything here.
 - **Top Readout and torque logging** were ported from FM Pilot's `fm-dev-nav-settle` `ca08aac9`. The Rivian readout uses the existing AP speed and angle cap and FM Pilot's Max Torque setting from PR 4.

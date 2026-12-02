@@ -83,6 +83,23 @@ OVERRIDE_FRAMES = 5
 YIELD_OPPOSE_MAX = 30
 YIELD_RAMP_FRAMES = 50
 
+# From EVPilot (evpilotgo/openpilot adbd5d2b "Rivian: angle control", Lukas Lotkolben, Oct 2026, MIT):
+# - a torsion-bar observer: the angle servo moving the column twists the torsion bar through the wheel's own inertia,
+#   which reads as hand torque; model the wheel and subtract it, so the low override thresholds above see the driver
+#   and not the servo (e.g. a quick turn-in)
+# - a hands "presence" latch (a light hand held a moment counts for a while), and back to angle only after a stretch
+#   with no hands at all, and not mid-turn or past what the panda's lateral accel check allows
+OBS_INERTIA = 0.0205      # kg*m^2
+OBS_STIFFNESS = 51.0      # Nm/rad
+OBS_DAMPING = 0.156       # Nm/(rad/s)
+OBS_FRICTION = 0.141      # Nm, tanh-blended over 0.0066 rad/s
+OBS_SUBSTEPS = 10
+PRESENCE_TORQUE_THRESHOLD = 1.5
+PRESENCE_MIN_FRAMES = 30      # frames above threshold to latch (0.3 s)
+PRESENCE_HOLD_FRAMES = 100    # latch hold (1.0 s)
+HANDS_OFF_EXIT_FRAMES = 75    # no hands this long before handing back to angle (0.75 s)
+HANDOFF_MAX_ANGLE_DEG = 25.0  # no handing back to angle mid-turn
+
 # make-before-break for a *predictable* forced angle->torque transition (low-speed threshold or the
 # driver's force-torque toggle). The torque channel is rate-limited up from 0 at STEER_DELTA_UP and
 # takes ~0.5s to reach the torque that holds the current curve; panda enforces the same limit, so we
@@ -201,7 +218,14 @@ class ExternalController:
     self.toi_dropout_warn = False  # releases have not brought it back: carstate reports a steering fault
     self.toi_dropout_warn_hold = 0
 
-    # FM Pilot: driver override and the yield after it
+    # FM Pilot: driver override and the yield after it; the torsion observer and presence latch (EVPilot)
+    self.driver_torque = 0.0
+    self.obs_wheel_angle = None  # rad
+    self.obs_wheel_rate = 0.0    # rad/s
+    self.obs_column_angle_last = 0.0
+    self.presence_cnt = 0
+    self.presence_hold = 0
+    self.hands_off_frames = 0
     self.override_frames = 0
     self.firm_push = False
     self.yielding = False
@@ -249,14 +273,43 @@ class ExternalController:
       wheel_touch = self._update_wheel_touched(CS.sccm_wheel_touch["SCCM_WheelTouch_CapacitiveValue"] > calibration * 0.9, 25)
     else:
       wheel_touch = False
-    torsion = self._update_torsion(CS.out.steeringTorque, 4.0, 9)
-    self.override_frames = self.override_frames + 1 if abs(CS.out.steeringTorque) >= OVERRIDE_TORQUE_NM else 0
+    # the driver's own torque: the torsion bar minus what the servo's motion puts on it (EVPilot's observer)
+    self.driver_torque = self._update_driver_torque(CS)
+    torsion = self._update_torsion(self.driver_torque, 4.0, 9)
+    self.override_frames = self.override_frames + 1 if abs(self.driver_torque) >= OVERRIDE_TORQUE_NM else 0
     self.firm_push = self.override_frames >= OVERRIDE_FRAMES
+    presence = self._update_presence(self.driver_torque)
     self.hands_on = wheel_touch or torsion or CS.hands_on_level > 1
+    self.hands_off_frames = 0 if (self.hands_on or presence or self.firm_push) else self.hands_off_frames + 1
+
+  def _update_driver_torque(self, CS) -> float:
+    """From EVPilot adbd5d2b (Lukas Lotkolben, MIT): the wheel as an inertia on the torsion bar, driven by the column
+    angle; the bar torque that motion explains is subtracted from the measured torque."""
+    column_angle = math.radians(CS.out.steeringAngleDeg)
+    if self.obs_wheel_angle is None:
+      self.obs_wheel_angle = self.obs_column_angle_last = column_angle
+    h = 0.01 / OBS_SUBSTEPS
+    for i in range(OBS_SUBSTEPS):
+      c = self.obs_column_angle_last + (column_angle - self.obs_column_angle_last) * (i + 1) / OBS_SUBSTEPS
+      bar_torque = OBS_STIFFNESS * (self.obs_wheel_angle - c)
+      accel = (-bar_torque - OBS_DAMPING * self.obs_wheel_rate - OBS_FRICTION * math.tanh(self.obs_wheel_rate / 0.0066)) / OBS_INERTIA
+      self.obs_wheel_rate += accel * h
+      self.obs_wheel_angle += self.obs_wheel_rate * h
+    self.obs_column_angle_last = column_angle
+    return float(CS.out.steeringTorque) - OBS_STIFFNESS * (self.obs_wheel_angle - column_angle)
+
+  def _update_presence(self, torque: float) -> bool:
+    """a light hand held a moment, latched for a while (EVPilot)"""
+    self.presence_cnt = self.presence_cnt + 1 if abs(torque) > PRESENCE_TORQUE_THRESHOLD else 0
+    if self.presence_cnt >= PRESENCE_MIN_FRAMES:
+      self.presence_hold = PRESENCE_HOLD_FRAMES
+    elif self.presence_hold > 0:
+      self.presence_hold -= 1
+    return self.presence_hold > 0
 
   def _start_yield(self, CS):
     self.yielding = True
-    self.yield_dir = int(np.sign(CS.out.steeringTorque))
+    self.yield_dir = int(np.sign(self.driver_torque))
     self.yield_scale = 0.0
 
   def _yield_limit(self, CS, new_torque: int, steer_cap: int) -> int:
@@ -266,8 +319,8 @@ class ExternalController:
       return new_torque
     if CS.out.steeringPressed:
       self.yield_scale = 0.0
-      if abs(CS.out.steeringTorque) >= OVERRIDE_TORQUE_NM:
-        self.yield_dir = int(np.sign(CS.out.steeringTorque))
+      if abs(self.driver_torque) >= OVERRIDE_TORQUE_NM:
+        self.yield_dir = int(np.sign(self.driver_torque))
     else:
       self.yield_scale = min(self.yield_scale + 1.0 / YIELD_RAMP_FRAMES, 1.0)
       if self.yield_scale >= 1.0:
@@ -385,10 +438,13 @@ class ExternalController:
     elif not self.lat_active_last and not epas_ready:
       self.torque_active = True
     # hand back to angle once hands off and the wheel is settled near the commanded angle
+    # (FM: not while still steering, and, from EVPilot, only after HANDS_OFF_EXIT_FRAMES with no hands at all and not
+    # mid-turn or past the panda's lateral accel limit)
     elif (self.torque_active and self.torque_active_frames >= MIN_TORQUE_FRAMES and not self.hands_on and epas_ready and
-          not CS.out.steeringPressed):  # FM: not while still steering (without the touch sensor hands_on can miss it)
+          not CS.out.steeringPressed and self.hands_off_frames >= HANDS_OFF_EXIT_FRAMES):
       fw_max = float(np.interp(CS.out.vEgoRaw, EPAS_FW_MAX_ANGLE_BP, EPAS_FW_MAX_ANGLE_V)) * EPAS_FW_ANGLE_MARGIN
-      in_envelope = abs(CS.out.steeringAngleDeg) < fw_max
+      iso_max = get_max_angle_vm(max(CS.out.vEgoRaw, 1.0), self.VM, CCP)
+      in_envelope = abs(CS.out.steeringAngleDeg) < min(fw_max, HANDOFF_MAX_ANGLE_DEG, iso_max)
       # only once the wheel motion fits the EPAS rate budget
       thr_dps = float(np.interp(CS.out.vEgoRaw, EPAS_FW_RATE_BP, EPAS_FW_RATE_V)) * 100.0
       lo, hi = self.rate_budget.bounds(thr_dps, EPAS_FW_RATE_MARGIN)
