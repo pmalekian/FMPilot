@@ -42,6 +42,52 @@ the QCOM mock check (`DEV=MOCKQCOM mock_parity.py check`, needs `tinymesa`, now 
 any offline comparison of Chronos against his current model on his logs. Unverified: Chronos loading/running on the comma,
 its stop-light behavior, its steering vs his current model, comma 4 timing (115 MB, 420 kernels vs CCM's 84 MB, 257).
 
+## Jetlink over Ethernet: branch `dev-a-jet` (started Dec 2, 2026)
+
+**Goal (Frankie, Dec 2):** free the side USB-C port so it carries the red panda *and* Jetlink. From `fm-dev-sync-a`
+`c9296d352`. Priority: Mac, then iPad, then Samsung. Research behind it (CAN-only red panda, xnor's long box firmware)
+is in "Red panda over CAN (research, parked)" below.
+
+**Found in Jetlink's code (not its guides, which Frankie calls experimental):** in every cable mode the comma is the USB
+device (Mac/Jetson: FunctionFS vendor interface, the Mac is host; Android: the phone is host through its USB host API;
+iOS: a CDC-NCM gadget at 192.168.60.1, the iPad dials it). So no hub lets the red panda share the port with them.
+Jetlink's Wi-Fi mode already does the rest: leaves the port alone, modeld dials the far end each drive
+(`joining.py` `Link(dial=WIFI_DIAL)`), the far end builds its own engine. The iPad app treats any `192.168.60.x` address
+as the comma's cable and dials 192.168.60.1 (`ios/Jetlink/Device/NetworkInterfaces.swift`); the Mac app listens on
+0.0.0.0:5599 with `developerTransport tcp` and never dials; Android listens only with developer settings on.
+
+**Phase 1 (Mac), built Dec 2, commit `43571b484`:** `JetlinkLink` 3 = Ethernet on this branch (panels and Sunnylink
+offer it). `jetlink_adapter/ethernet.py` + `fm_jetlink_eth.sh`: jetlinkd keeps a USB Ethernet adapter on the side port's
+controller at 192.168.61.1/24 (NetworkManager off it, receive work on core 6, no conntrack, dnsmasq handing out only
+192.168.61.2, lease forgotten when the cable comes out); the adapter points jetlink's `WIFI_DIAL` at
+192.168.61.2:5599 (no submodule change: the comma clones public zoompilot/jetlink, `jetlink-fm` is private). 192.168.61.x
+on purpose, so the iPad app doesn't take it for its USB cable. modeld/modeld_v2 don't take the adapter for a chestnut.
+Checks (WSL): ruff clean, Sunnylink compiled 10/10; **tests written, not run yet** (`jetlink_adapter/tests/test_fm_ethernet.py`,
+updated `test_fm_link_modes.py`: waiting for Frankie's go-ahead). **Unverified on hardware:** the comma bringing the
+adapter up beside the red panda on one hub (handoff Dec 1 says r8152/ax88179 drivers are there), sudo for the script
+from jetlinkd, dnsmasq/iptables-legacy on AGNOS (jetlink's own script uses both), macOS taking the lease and letting
+Jetlink accept the comma's connection (firewall prompt), latency (estimate ~3 ms/frame on gigabit vs ~1 ms on USB 3).
+**Mac setup:** Jetlink quit, then in Terminal `defaults write io.zoompilot.jetlink developerTransport tcp` and
+`defaults write io.zoompilot.jetlink tcpPort -int 5599`; reopen; Mac's Ethernet adapter on DHCP (default). On the comma:
+Models > Jetlink > Ethernet. The Mac listens on every interface in this mode (home Wi-Fi too).
+**Phase 2 (iPad), next:** probably no app change: its developer "listening" setting serves on every interface; check in
+`ios/Jetlink/Server/PhoneServer.swift` that it does over Ethernet, and that iPadOS takes DHCP from a USB Ethernet dock.
+**Phase 3 (Samsung), later:** Android listens with developer settings on (`ServerController.kt`); or USB tethering into
+the hub (needs host RNDIS/NCM drivers on the comma, unchecked).
+
+## Red panda over CAN (research, parked Dec 2)
+
+xnor's (Lukas Loetkolben's) Rivian long kit is a black panda (F4) with his private gateway firmware
+(`rivian_long_fw.bin.signed`, `DEV-d86a1d40-DEBUG`, one version ever published: sunnypilot #1712 Feb 25; AP's Jul 16
+commit only moved it). It reads a 3-pin strap at boot: 7 = `RIVIAN_LONGITUDINAL` (copies park-assist 0x31a/0x350 onto
+HS as extended 0x131a/0x1350), 6 = `RIVIAN_ULTRA_STEERING` (intercepts a 0x100/0x110 network and copies the comma's
+0x100/0x110 from primary onto it, gated by a debounced input pin), 5 = unnamed. In gateway mode it skips the USB
+heartbeat; a USB host setting a safety mode ends it. The extreme harness's newer firmware (announces 0x1310 on bus 1)
+is in no public repo. Options for a CAN-only red panda: rewire its third CAN channel to primary (harness), or an OBD-C
+splice adapter by the comma (pinout from Lukas's open HarnessBox: CAN0 A2/A3, CAN2 B2/B3, CAN1 A10/A11, 4th pair
+B10/B11, 12 V A4/A9/B4/B9; cable flips swap CAN0/CAN2, standard cables cross pins: confirm by continuity). Parked by
+Frankie for the Ethernet route.
+
 ## Angle branch `fm-dev-sync-a` (started Dec 1, 2026)
 
 **Goal:** an angle-steering sibling of `fm-dev-sync` for Frankie's dual-intercept harness, like AP's `dev-a` next to `dev`.
