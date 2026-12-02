@@ -86,155 +86,21 @@ sections:
       - $ref: '#/macros/offroad'
       - $ref: '#/macros/rivian_enhanced_mads'
 - id: lane_centering
-  title: Lane Centering
-  description: Keep the car in its lane. One of Lane Centering, Lane Guard or Blendful (FM Pilot)
+  title: Lane Keeping
+  description: Blendful lane keeping (FM Pilot)
   items:
   - key: FM_LaneKeepMode
-    widget: option
-    title: Lane Keeping
-    description: 'FM Pilot - pick one way of keeping the car in its lane, or Off for the driving model alone. Lane
-      Centering (AdventurePilot): keeps the car in the middle of the painted lane instead of wherever the driving model
-      chooses to sit; only acts when both lane lines are clearly visible (unless One-Line Mode is on), and steps aside for
-      lane changes and turn signals. Lane Guard: a gentle correction only when the planned path brings the body too close
-      to a lane line or road edge; pauses while you steer or signal (from gerrylum''s rx-wb). Blendful (alpha): a gentle
-      nudge toward the lane center on top of the model''s own steering, stronger when the lane lines are clear; yields
-      around obstacles, works down to about 1 mph (0.3 m/s), off during turns and lane changes; draws its blue center
-      line. Needs a custom (non-Default) model (from sunnypilot).'
-    details: |-
-      Lane Centering's corrections are deliberately small and are smoothed in over about half a second, so this should
-      read as the car sitting straighter rather than as active steering. Whenever the lane lines become unreliable, a
-      lane change starts or a turn signal comes on, the correction fades away rather than being dropped in one go.
-      Only one of the three can be on at a time.
+    widget: multiple_button
+    title: Blendful
+    description: 'A gentle nudge toward the lane center on top of the model''s own steering, stronger when the lane
+      lines are clear; yields around obstacles, works down to about 1 mph (0.3 m/s), off during turns and lane changes,
+      and draws its blue center line (from sunnypilot). On by default. Off leaves lane position to the driving model.
+      Needs a custom (non-Default) model.'
     options:
     - value: 0
       label: 'Off'
-    - value: 1
-      label: Lane Centering
-    - value: 2
-      label: Lane Guard
     - value: 3
-      label: Blendful
-  sub_panels:
-  - id: lane_centering_settings
-    label: Lane Centering Settings
-    trigger_key: FM_LaneKeepMode
-    trigger_condition:
-      type: param
-      key: FM_LaneKeepMode
-      equals: 1
-    items:
-    - key: LaneCenteringOffset
-      widget: option
-      title: Position in Lane
-      description: Sit deliberately off the middle of the lane. Positive values sit to the right, negative to the left.
-        The car is never aimed closer than 1.1 m/3.6 ft to either line, so a large offset in a narrow lane is trimmed back.
-      min: -0.3
-      max: 0.3
-      step: 0.01
-      unit: meters
-      enablement:
-      - type: param
-        key: FM_LaneKeepMode
-        equals: 1
-    # Permanent. What suits one car, model and road does not suit the next, and comparing values needs
-    # them changeable between legs of a single drive rather than a rebuild per value.
-    - key: LaneCenteringGain
-      widget: option
-      title: Centering Strength
-      description: Sets how hard the car is pulled back toward the middle of the lane. Higher means it sits closer to the
-        middle but works harder to get there. 0.6 suits the cars and roads tested so far. Lower feels smoother than it really
-        is, and 0.3 is too weak to hold against a road crown, leaving the car sitting off center all day.
-      min: 0.0
-      max: 1.0
-      step: 0.1
-      enablement:
-      - type: param
-        key: FM_LaneKeepMode
-        equals: 1
-    # Permanent, same reason as the strength above.
-    - key: LaneCenteringDeadband
-      widget: option
-      title: Close Enough To Center
-      description: How far off the middle of the lane the car is allowed to sit before lane centering does anything about
-        it. Smaller sits closer to the middle. It does not make the car calmer. A wide tolerance lets the car drift to the
-        edge and get kicked back, which reverses more often, not less. Road testing settled on 0.02. The car's own screen
-        shows this in cm/in.
-      min: 0.0
-      max: 0.15
-      step: 0.01
-      unit: meters
-      enablement:
-      - type: param
-        key: FM_LaneKeepMode
-        equals: 1
-    - key: LaneCenteringE2EAuthority
-      widget: option
-      title: Let the Model Sit Off Center
-      description: How much freedom the driving model keeps to sit well off the middle of the lane when it is sure of itself,
-        which usually means it is avoiding something. 1.0 always lets it have its way, 0 centers the car regardless. This
-        only applies to large departures; small ones are always corrected.
-      min: 0.0
-      max: 1.0
-      step: 0.1
-      enablement:
-      - type: param
-        key: FM_LaneKeepMode
-        equals: 1
-    - key: LaneCenteringSingleLine
-      widget: toggle
-      title: One-Line Mode
-      description: When only one lane line is clearly visible, such as on an on-ramp with a faded edge line or a town street
-        with a center line and a bare curb, keep the car from sitting too close to that line. It only ever moves the car away
-        from the visible line, never past the middle of the lane, and not at all when it cannot see anything on the other side.
-      details: |-
-        Experimental. It never aims at a lane middle it cannot see. Anything the driving model is unsure of on the far side,
-        such as a faint line or the edge of the tarmac, can only make the move smaller. It does not follow a line that
-        bends away from the car's path, such as the line at a highway exit. Position in Lane and Let the Model Sit Off Center
-        do not apply in this mode.
-      enablement:
-      - type: param
-        key: FM_LaneKeepMode
-        equals: 1
-    - key: LaneCenteringSingleLineEdgeDist
-      widget: option
-      title: One-Line Mode, Distance From an Edge Line
-      description: How far One-Line Mode keeps the car from a visible line at the edge of the road. 1.5 is the car's normal
-        position in a lane. Smaller sits closer to the line, larger moves further away from it. These are the driving model's
-        own distances, not a measured gap between tire and paint.
-      min: 1.2
-      max: 1.8
-      step: 0.05
-      unit: meters
-      enablement:
-      - type: param
-        key: LaneCenteringSingleLine
-        equals: true
-    - key: LaneCenteringSingleLineLaneDist
-      widget: option
-      title: One-Line Mode, Distance From a Center or Lane Line
-      description: How far One-Line Mode keeps the car from a visible center line or line between lanes. 1.5 is the car's normal
-        position in a lane. Smaller sits closer to the line, larger moves further away from it. When it cannot tell which kind
-        of line it is, the smaller of the two distances is used.
-      min: 1.2
-      max: 1.8
-      step: 0.05
-      unit: meters
-      enablement:
-      - type: param
-        key: LaneCenteringSingleLine
-        equals: true
-    - key: LaneCenteringDisplay
-      widget: toggle
-      title: Show Correction On Screen
-      description: Draws a small bar while driving showing which way lane centering is nudging the car and how hard. The
-        bar fills to the side the car is being pulled, stays dim while the car is already close enough to the middle, and
-        turns gray when the lane lines cannot be trusted. While One-Line Mode is keeping the car clear of a single
-        line the bar turns light blue, a mark at its end shows which side that line is on, and the screen says "one
-        line".
-      enablement:
-      - type: param
-        key: FM_LaneKeepMode
-        equals: 1
+      label: 'On'
 - id: blinker
   title: Blinker Control
   description: Lateral pause behavior during turn signals
@@ -454,12 +320,12 @@ sections:
 # FM Pilot sections (fm-dev-sync), after sunnypilot's own, in the order of the build plan. Each feature PR fills its own.
 - id: fm_torque
   title: FM Custom Torque Settings
-  description: FM Pilot - how much steering torque openpilot may use on the Rivian and how it backs off when you steer
+  description: FM Pilot - how much steering torque openpilot may use on the Rivian
   items:
   - key: FM_CustomMaxTorque
     widget: option
     title: Max Torque
-    description: '385 = stock AP. The most steering torque openpilot may use under about 20 mph, tapering back to the
+    description: '580 by default; 385 = stock AP. The most steering torque openpilot may use under about 20 mph, tapering back to the
       usual limits by about 38 mph; highway limits are unchanged. The panda''s limit follows this number. Above 385
       openpilot also lets torque build faster under 25 mph and uses the full limit past 90° of steering wheel, and it
       only reaches for the extra torque when the usual limit runs out. Overriding takes a firmer hand as the number
@@ -473,27 +339,6 @@ sections:
     enablement:
     - $ref: '#/macros/offroad'
     - {type: capability, field: brand, equals: rivian}
-  - key: FM_ReleaseGuardLimit
-    widget: multiple_button
-    title: Release Guard
-    description: 'When you hold the wheel tighter than openpilot wants in a slow turn, openpilot''s correction pushes
-      back against your hands, and that push is still there when you let go, so the wheel can swing past center.
-      Release Guard limits that push against you while you steer into the turn under 15 mph (fading out by 20 mph),
-      and fades out over 0.5 s after you let go. Stock = off. 150 = at most 150 counts against you, 75 = at most 75.
-      Never touches feedforward or any torque limit; off with Lateral Jerk or NNLC.'
-    options:
-    - value: 0
-      label: Stock
-    - value: 75
-      label: '75'
-    - value: 150
-      label: '150'
-    enablement:
-    - {type: capability, field: brand, equals: rivian}
-    - type: not
-      condition: {type: param, key: LateralJerkTorqueController, equals: true}
-    - type: not
-      condition: {type: param, key: NeuralNetworkLateralControl, equals: true}
 - id: fm_feedforward
   title: Feedforward Settings
   description: FM Pilot - extra steering torque for the wheel angle a slow turn needs, per side
@@ -503,25 +348,21 @@ sections:
     title: Low-Speed Feedforward, Left Turns
     description: 'Under about 10 mph openpilot''s feedforward asks for almost nothing even in a tight turn, so the
       correction supplies all the torque, late. This adds torque for the wheel angle the turn needs, full under 10 mph
-      and gone by 16 mph. Gentle 40 %, Medium 60 %, Firm 80 %, Full 100 % of a table fitted on your Nov 11 drives (Full
-      never adds more than the gap measured). Off = stock. Not with Lateral Jerk or NNLC.'
+      and gone by 16 mph. Low 40 % (the default), Medium 60 %, High 80 % of a table fitted on Frankie''s R1S drives.
+      Off = stock. Off while Lateral Jerk is on.'
     options:
     - value: 0
       label: 'Off'
     - value: 1
-      label: Gentle
+      label: Low
     - value: 2
       label: Medium
     - value: 3
-      label: Firm
-    - value: 4
-      label: Full
+      label: High
     enablement:
     - {type: capability, field: brand, equals: rivian}
     - type: not
       condition: {type: param, key: LateralJerkTorqueController, equals: true}
-    - type: not
-      condition: {type: param, key: NeuralNetworkLateralControl, equals: true}
   - key: FM_LowSpeedFFRight
     widget: multiple_button
     title: Low-Speed Feedforward, Right Turns
@@ -530,19 +371,15 @@ sections:
     - value: 0
       label: 'Off'
     - value: 1
-      label: Gentle
+      label: Low
     - value: 2
       label: Medium
     - value: 3
-      label: Firm
-    - value: 4
-      label: Full
+      label: High
     enablement:
     - {type: capability, field: brand, equals: rivian}
     - type: not
       condition: {type: param, key: LateralJerkTorqueController, equals: true}
-    - type: not
-      condition: {type: param, key: NeuralNetworkLateralControl, equals: true}
 - id: fm_smoothing
   title: FM Smoothing Settings
   description: FM Pilot - calmer steering at low speed and when turns start
@@ -581,28 +418,6 @@ sections:
     description: 'Reduces steering requests from action-head models when pulling away straight below 5.6 mph.
       A turn signal, turn request, or sustained steering input brings back the usual steering over half a second.
       Calmer Crawl-Speed Steering already applies this reduction whenever you are crawling.'
-- id: fm_model_smoothing
-  title: Model Lateral Smoothing
-  description: FM Pilot - how much the model's steering request is smoothed, for small and big models
-  items:
-  - key: FM_SmallModelSmoothingMode
-    widget: multiple_button
-    title: Small Models
-    description: 'Model Default uses the model bundle. Higher smoothing makes steering calmer and reads slightly
-      farther ahead in the model plan, so it can steer a little earlier.'
-    options:
-    - {value: 0, label: Model Default}
-    - {value: 1, label: '0.00 s'}
-    - {value: 2, label: '0.10 s'}
-  - key: FM_BigModelSmoothingMode
-    widget: multiple_button
-    title: Big Models
-    description: 'Model Default uses the model’s own behavior. 0.10 s smooths the steering request and can make
-      it respond about 0.1 s later. Prediction timing stays the same.'
-    options:
-    - {value: 0, label: Model Default}
-    - {value: 1, label: '0.00 s'}
-    - {value: 2, label: '0.10 s'}
 - id: fm_turns
   title: Turns
   description: FM Pilot - help through slow blinker turns, before and after them

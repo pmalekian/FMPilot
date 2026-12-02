@@ -291,172 +291,22 @@
         },
         {
           "id": "lane_centering",
-          "title": "Lane Centering",
-          "description": "Keep the car in its lane. One of Lane Centering, Lane Guard or Blendful (FM Pilot)",
+          "title": "Lane Keeping",
+          "description": "Blendful lane keeping (FM Pilot)",
           "items": [
             {
               "key": "FM_LaneKeepMode",
-              "widget": "option",
-              "title": "Lane Keeping",
-              "description": "FM Pilot - pick one way of keeping the car in its lane, or Off for the driving model alone. Lane Centering (AdventurePilot): keeps the car in the middle of the painted lane instead of wherever the driving model chooses to sit; only acts when both lane lines are clearly visible (unless One-Line Mode is on), and steps aside for lane changes and turn signals. Lane Guard: a gentle correction only when the planned path brings the body too close to a lane line or road edge; pauses while you steer or signal (from gerrylum's rx-wb). Blendful (alpha): a gentle nudge toward the lane center on top of the model's own steering, stronger when the lane lines are clear; yields around obstacles, works down to about 1 mph (0.3 m/s), off during turns and lane changes; draws its blue center line. Needs a custom (non-Default) model (from sunnypilot).",
-              "details": "Lane Centering's corrections are deliberately small and are smoothed in over about half a second, so this should\nread as the car sitting straighter rather than as active steering. Whenever the lane lines become unreliable, a\nlane change starts or a turn signal comes on, the correction fades away rather than being dropped in one go.\nOnly one of the three can be on at a time.",
+              "widget": "multiple_button",
+              "title": "Blendful",
+              "description": "A gentle nudge toward the lane center on top of the model's own steering, stronger when the lane lines are clear; yields around obstacles, works down to about 1 mph (0.3 m/s), off during turns and lane changes, and draws its blue center line (from sunnypilot). On by default. Off leaves lane position to the driving model. Needs a custom (non-Default) model.",
               "options": [
                 {
                   "value": 0,
                   "label": "Off"
                 },
                 {
-                  "value": 1,
-                  "label": "Lane Centering"
-                },
-                {
-                  "value": 2,
-                  "label": "Lane Guard"
-                },
-                {
                   "value": 3,
-                  "label": "Blendful"
-                }
-              ]
-            }
-          ],
-          "sub_panels": [
-            {
-              "id": "lane_centering_settings",
-              "label": "Lane Centering Settings",
-              "trigger_key": "FM_LaneKeepMode",
-              "trigger_condition": {
-                "type": "param",
-                "key": "FM_LaneKeepMode",
-                "equals": 1
-              },
-              "items": [
-                {
-                  "key": "LaneCenteringOffset",
-                  "widget": "option",
-                  "title": "Position in Lane",
-                  "description": "Sit deliberately off the middle of the lane. Positive values sit to the right, negative to the left. The car is never aimed closer than 1.1 m/3.6 ft to either line, so a large offset in a narrow lane is trimmed back.",
-                  "min": -0.3,
-                  "max": 0.3,
-                  "step": 0.01,
-                  "unit": "meters",
-                  "enablement": [
-                    {
-                      "type": "param",
-                      "key": "FM_LaneKeepMode",
-                      "equals": 1
-                    }
-                  ]
-                },
-                {
-                  "key": "LaneCenteringGain",
-                  "widget": "option",
-                  "title": "Centering Strength",
-                  "description": "Sets how hard the car is pulled back toward the middle of the lane. Higher means it sits closer to the middle but works harder to get there. 0.6 suits the cars and roads tested so far. Lower feels smoother than it really is, and 0.3 is too weak to hold against a road crown, leaving the car sitting off center all day.",
-                  "min": 0.0,
-                  "max": 1.0,
-                  "step": 0.1,
-                  "enablement": [
-                    {
-                      "type": "param",
-                      "key": "FM_LaneKeepMode",
-                      "equals": 1
-                    }
-                  ]
-                },
-                {
-                  "key": "LaneCenteringDeadband",
-                  "widget": "option",
-                  "title": "Close Enough To Center",
-                  "description": "How far off the middle of the lane the car is allowed to sit before lane centering does anything about it. Smaller sits closer to the middle. It does not make the car calmer. A wide tolerance lets the car drift to the edge and get kicked back, which reverses more often, not less. Road testing settled on 0.02. The car's own screen shows this in cm/in.",
-                  "min": 0.0,
-                  "max": 0.15,
-                  "step": 0.01,
-                  "unit": "meters",
-                  "enablement": [
-                    {
-                      "type": "param",
-                      "key": "FM_LaneKeepMode",
-                      "equals": 1
-                    }
-                  ]
-                },
-                {
-                  "key": "LaneCenteringE2EAuthority",
-                  "widget": "option",
-                  "title": "Let the Model Sit Off Center",
-                  "description": "How much freedom the driving model keeps to sit well off the middle of the lane when it is sure of itself, which usually means it is avoiding something. 1.0 always lets it have its way, 0 centers the car regardless. This only applies to large departures; small ones are always corrected.",
-                  "min": 0.0,
-                  "max": 1.0,
-                  "step": 0.1,
-                  "enablement": [
-                    {
-                      "type": "param",
-                      "key": "FM_LaneKeepMode",
-                      "equals": 1
-                    }
-                  ]
-                },
-                {
-                  "key": "LaneCenteringSingleLine",
-                  "widget": "toggle",
-                  "title": "One-Line Mode",
-                  "description": "When only one lane line is clearly visible, such as on an on-ramp with a faded edge line or a town street with a center line and a bare curb, keep the car from sitting too close to that line. It only ever moves the car away from the visible line, never past the middle of the lane, and not at all when it cannot see anything on the other side.",
-                  "details": "Experimental. It never aims at a lane middle it cannot see. Anything the driving model is unsure of on the far side,\nsuch as a faint line or the edge of the tarmac, can only make the move smaller. It does not follow a line that\nbends away from the car's path, such as the line at a highway exit. Position in Lane and Let the Model Sit Off Center\ndo not apply in this mode.",
-                  "enablement": [
-                    {
-                      "type": "param",
-                      "key": "FM_LaneKeepMode",
-                      "equals": 1
-                    }
-                  ]
-                },
-                {
-                  "key": "LaneCenteringSingleLineEdgeDist",
-                  "widget": "option",
-                  "title": "One-Line Mode, Distance From an Edge Line",
-                  "description": "How far One-Line Mode keeps the car from a visible line at the edge of the road. 1.5 is the car's normal position in a lane. Smaller sits closer to the line, larger moves further away from it. These are the driving model's own distances, not a measured gap between tire and paint.",
-                  "min": 1.2,
-                  "max": 1.8,
-                  "step": 0.05,
-                  "unit": "meters",
-                  "enablement": [
-                    {
-                      "type": "param",
-                      "key": "LaneCenteringSingleLine",
-                      "equals": true
-                    }
-                  ]
-                },
-                {
-                  "key": "LaneCenteringSingleLineLaneDist",
-                  "widget": "option",
-                  "title": "One-Line Mode, Distance From a Center or Lane Line",
-                  "description": "How far One-Line Mode keeps the car from a visible center line or line between lanes. 1.5 is the car's normal position in a lane. Smaller sits closer to the line, larger moves further away from it. When it cannot tell which kind of line it is, the smaller of the two distances is used.",
-                  "min": 1.2,
-                  "max": 1.8,
-                  "step": 0.05,
-                  "unit": "meters",
-                  "enablement": [
-                    {
-                      "type": "param",
-                      "key": "LaneCenteringSingleLine",
-                      "equals": true
-                    }
-                  ]
-                },
-                {
-                  "key": "LaneCenteringDisplay",
-                  "widget": "toggle",
-                  "title": "Show Correction On Screen",
-                  "description": "Draws a small bar while driving showing which way lane centering is nudging the car and how hard. The bar fills to the side the car is being pulled, stays dim while the car is already close enough to the middle, and turns gray when the lane lines cannot be trusted. While One-Line Mode is keeping the car clear of a single line the bar turns light blue, a mark at its end shows which side that line is on, and the screen says \"one line\".",
-                  "enablement": [
-                    {
-                      "type": "param",
-                      "key": "FM_LaneKeepMode",
-                      "equals": 1
-                    }
-                  ]
+                  "label": "On"
                 }
               ]
             }
@@ -820,14 +670,14 @@
         {
           "id": "fm_torque",
           "title": "FM Custom Torque Settings",
-          "description": "FM Pilot - how much steering torque openpilot may use on the Rivian and how it backs off when you steer",
+          "description": "FM Pilot - how much steering torque openpilot may use on the Rivian",
           "items": [
             {
               "key": "FM_CustomMaxTorque",
               "widget": "option",
               "needs_onroad_cycle": true,
               "title": "Max Torque",
-              "description": "385 = stock AP. The most steering torque openpilot may use under about 20 mph, tapering back to the usual limits by about 38 mph; highway limits are unchanged. The panda's limit follows this number. Above 385 openpilot also lets torque build faster under 25 mph and uses the full limit past 90\u00b0 of steering wheel, and it only reaches for the extra torque when the usual limit runs out. Overriding takes a firmer hand as the number rises: under about 22 mph your steering fully cancels openpilot's torque at about 2.9 Nm at 385, 3.4 Nm at 475 and 3.9 Nm at 580 (the driver-torque rule is unchanged; it scales with the limit). Only changes in off-road mode and applies from the next drive.",
+              "description": "580 by default; 385 = stock AP. The most steering torque openpilot may use under about 20 mph, tapering back to the usual limits by about 38 mph; highway limits are unchanged. The panda's limit follows this number. Above 385 openpilot also lets torque build faster under 25 mph and uses the full limit past 90\u00b0 of steering wheel, and it only reaches for the extra torque when the usual limit runs out. Overriding takes a firmer hand as the number rises: under about 22 mph your steering fully cancels openpilot's torque at about 2.9 Nm at 385, 3.4 Nm at 475 and 3.9 Nm at 580 (the driver-torque rule is unchanged; it scales with the limit). Only changes in off-road mode and applies from the next drive.",
               "min": 385,
               "max": 580,
               "step": 15,
@@ -839,49 +689,6 @@
                   "type": "capability",
                   "field": "brand",
                   "equals": "rivian"
-                }
-              ]
-            },
-            {
-              "key": "FM_ReleaseGuardLimit",
-              "widget": "multiple_button",
-              "title": "Release Guard",
-              "description": "When you hold the wheel tighter than openpilot wants in a slow turn, openpilot's correction pushes back against your hands, and that push is still there when you let go, so the wheel can swing past center. Release Guard limits that push against you while you steer into the turn under 15 mph (fading out by 20 mph), and fades out over 0.5 s after you let go. Stock = off. 150 = at most 150 counts against you, 75 = at most 75. Never touches feedforward or any torque limit; off with Lateral Jerk or NNLC.",
-              "options": [
-                {
-                  "value": 0,
-                  "label": "Stock"
-                },
-                {
-                  "value": 75,
-                  "label": "75"
-                },
-                {
-                  "value": 150,
-                  "label": "150"
-                }
-              ],
-              "enablement": [
-                {
-                  "type": "capability",
-                  "field": "brand",
-                  "equals": "rivian"
-                },
-                {
-                  "type": "not",
-                  "condition": {
-                    "type": "param",
-                    "key": "LateralJerkTorqueController",
-                    "equals": true
-                  }
-                },
-                {
-                  "type": "not",
-                  "condition": {
-                    "type": "param",
-                    "key": "NeuralNetworkLateralControl",
-                    "equals": true
-                  }
                 }
               ]
             }
@@ -896,7 +703,7 @@
               "key": "FM_LowSpeedFFLeft",
               "widget": "multiple_button",
               "title": "Low-Speed Feedforward, Left Turns",
-              "description": "Under about 10 mph openpilot's feedforward asks for almost nothing even in a tight turn, so the correction supplies all the torque, late. This adds torque for the wheel angle the turn needs, full under 10 mph and gone by 16 mph. Gentle 40 %, Medium 60 %, Firm 80 %, Full 100 % of a table fitted on your Nov 11 drives (Full never adds more than the gap measured). Off = stock. Not with Lateral Jerk or NNLC.",
+              "description": "Under about 10 mph openpilot's feedforward asks for almost nothing even in a tight turn, so the correction supplies all the torque, late. This adds torque for the wheel angle the turn needs, full under 10 mph and gone by 16 mph. Low 40 % (the default), Medium 60 %, High 80 % of a table fitted on Frankie's R1S drives. Off = stock. Off while Lateral Jerk is on.",
               "options": [
                 {
                   "value": 0,
@@ -904,7 +711,7 @@
                 },
                 {
                   "value": 1,
-                  "label": "Gentle"
+                  "label": "Low"
                 },
                 {
                   "value": 2,
@@ -912,11 +719,7 @@
                 },
                 {
                   "value": 3,
-                  "label": "Firm"
-                },
-                {
-                  "value": 4,
-                  "label": "Full"
+                  "label": "High"
                 }
               ],
               "enablement": [
@@ -930,14 +733,6 @@
                   "condition": {
                     "type": "param",
                     "key": "LateralJerkTorqueController",
-                    "equals": true
-                  }
-                },
-                {
-                  "type": "not",
-                  "condition": {
-                    "type": "param",
-                    "key": "NeuralNetworkLateralControl",
                     "equals": true
                   }
                 }
@@ -955,7 +750,7 @@
                 },
                 {
                   "value": 1,
-                  "label": "Gentle"
+                  "label": "Low"
                 },
                 {
                   "value": 2,
@@ -963,11 +758,7 @@
                 },
                 {
                   "value": 3,
-                  "label": "Firm"
-                },
-                {
-                  "value": 4,
-                  "label": "Full"
+                  "label": "High"
                 }
               ],
               "enablement": [
@@ -981,14 +772,6 @@
                   "condition": {
                     "type": "param",
                     "key": "LateralJerkTorqueController",
-                    "equals": true
-                  }
-                },
-                {
-                  "type": "not",
-                  "condition": {
-                    "type": "param",
-                    "key": "NeuralNetworkLateralControl",
                     "equals": true
                   }
                 }
@@ -1052,53 +835,6 @@
               "widget": "toggle",
               "title": "Calmer Straight Pull-Away",
               "description": "Reduces steering requests from action-head models when pulling away straight below 5.6 mph. A turn signal, turn request, or sustained steering input brings back the usual steering over half a second. Calmer Crawl-Speed Steering already applies this reduction whenever you are crawling."
-            }
-          ]
-        },
-        {
-          "id": "fm_model_smoothing",
-          "title": "Model Lateral Smoothing",
-          "description": "FM Pilot - how much the model's steering request is smoothed, for small and big models",
-          "items": [
-            {
-              "key": "FM_SmallModelSmoothingMode",
-              "widget": "multiple_button",
-              "title": "Small Models",
-              "description": "Model Default uses the model bundle. Higher smoothing makes steering calmer and reads slightly farther ahead in the model plan, so it can steer a little earlier.",
-              "options": [
-                {
-                  "value": 0,
-                  "label": "Model Default"
-                },
-                {
-                  "value": 1,
-                  "label": "0.00 s"
-                },
-                {
-                  "value": 2,
-                  "label": "0.10 s"
-                }
-              ]
-            },
-            {
-              "key": "FM_BigModelSmoothingMode",
-              "widget": "multiple_button",
-              "title": "Big Models",
-              "description": "Model Default uses the model\u2019s own behavior. 0.10 s smooths the steering request and can make it respond about 0.1 s later. Prediction timing stays the same.",
-              "options": [
-                {
-                  "value": 0,
-                  "label": "Model Default"
-                },
-                {
-                  "value": 1,
-                  "label": "0.00 s"
-                },
-                {
-                  "value": 2,
-                  "label": "0.10 s"
-                }
-              ]
             }
           ]
         },
@@ -1417,7 +1153,7 @@
               "key": "FM_AccelBoostMode",
               "widget": "multiple_button",
               "title": "Accel Boost",
-              "description": "Adds a little acceleration on top of the model's, one kind at a time (FM Pilot). Sunny Boost: adds acceleration whenever the model predicts no reason to slow, up to +0.4 / 0.25 / 0.1 m/s\u00b2 for aggressive / standard / relaxed; fades in tight curves and when the model slows or stops (sunnypilot). EVP Set Speed: above 20 mph, helps the car reach your set speed when only the model holds it back, up to +0.7 / 0.5 / 0.3 m/s\u00b2; shrinks as the model slows or the road turns (EVPilot). AP Accel Control: +0.3 / 0.2 / 0.1 m/s\u00b2 on any model request above 0.1 m/s\u00b2, from 10 mph, full by 20 mph (AdventurePilot). OP Personality: +0.3 / 0.15 / 0 m/s\u00b2 plus 20 / 10 / 0% of the model's acceleration, only while the model plans to keep speeding up; drops at once when it plans to slow (openpilot). The boosts lift only the model's target: the lead and the set speed still limit it. sunnypilot's Acceleration Boost and AP's Acceleration Control toggles are these options now.",
+              "description": "Boost adds a little acceleration on top of what the driving model asks for, so the car gets up to speed more briskly; the lead car and your set speed still limit it. Off: the model's own acceleration, unchanged. The other options are the boosts of other openpilot forks: sunnypilot, EVPilot, AdventurePilot and openpilot (the default).",
               "options": [
                 {
                   "value": 0,
@@ -1425,19 +1161,19 @@
                 },
                 {
                   "value": 2,
-                  "label": "Sunny Boost"
+                  "label": "Sunnypilot"
                 },
                 {
                   "value": 3,
-                  "label": "EVP Set Speed"
+                  "label": "EVPilot"
                 },
                 {
                   "value": 4,
-                  "label": "AP Accel Control"
+                  "label": "AdventurePilot"
                 },
                 {
                   "value": 5,
-                  "label": "OP Personality"
+                  "label": "OpenPilot"
                 }
               ],
               "enablement": [
@@ -1445,231 +1181,6 @@
                   "type": "capability",
                   "field": "has_longitudinal_control",
                   "equals": true
-                }
-              ]
-            },
-            {
-              "key": "FM_OpBoostCurveHold",
-              "widget": "toggle",
-              "title": "Hold Boost in Curves",
-              "description": "OP Personality only. On (the default, as openpilot): no boost while openpilot's curve check sees the plan reach 2.8 m/s\u00b2 of lateral acceleration within 6 s; it comes back over about a second after the curve. Off: the boost also runs in curves. This only changes when the boost runs; curve slowing stays with Smart Cruise Control.",
-              "visibility": [
-                {
-                  "type": "param_compare",
-                  "key": "FM_AccelBoostMode",
-                  "op": ">=",
-                  "value": 5
-                }
-              ],
-              "enablement": [
-                {
-                  "type": "capability",
-                  "field": "has_longitudinal_control",
-                  "equals": true
-                }
-              ]
-            },
-            {
-              "key": "FM_AccelBoostIndicator",
-              "widget": "toggle",
-              "title": "Show Accel Boost On Screen",
-              "description": "Draws a green bar in the side panel of the comma 4 while Accel Boost is on, in place of the confidence ball. It fills with what the boost adds while the boosted model target sets the speed, up to the most the selected boost can add for your driving personality.",
-              "visibility": [
-                {
-                  "type": "param_compare",
-                  "key": "FM_AccelBoostMode",
-                  "op": ">",
-                  "value": 0
-                }
-              ],
-              "enablement": [
-                {
-                  "type": "capability",
-                  "field": "has_longitudinal_control",
-                  "equals": true
-                }
-              ]
-            },
-            {
-              "key": "FM_LongMpcMode",
-              "widget": "multiple_button",
-              "title": "MPC",
-              "description": "How the lead planner predicts the car ahead (FM Pilot). Default MPC: from the radar's speed and acceleration now, as before. OP MPC: openpilot's retune, which follows the model's prediction of how the car ahead will speed up or slow over the next few seconds (used only while the camera is over 50% sure of it), and falls back to the radar's more cautious estimate when that one calls for hard braking. Each MPC has its own stop distance and following offset settings below; only the selected MPC's can be changed. OP MPC's stop distance can't go under 5.5 m and its offset can't follow closer than stock, because OP MPC gets much closer when the model wrongly expects the car ahead to speed up. Can be changed while driving: OP MPC's settings apply at once, and after switching back to Default MPC they stay until the next drive.",
-              "options": [
-                {
-                  "value": 0,
-                  "label": "Default MPC"
-                },
-                {
-                  "value": 1,
-                  "label": "OP MPC"
-                }
-              ],
-              "enablement": [
-                {
-                  "type": "capability",
-                  "field": "has_longitudinal_control",
-                  "equals": true
-                }
-              ]
-            },
-            {
-              "key": "SPStopDistance",
-              "widget": "option",
-              "title": "Default MPC: Minimum Stop Distance",
-              "description": "Used with Default MPC only. Gap behind a stopped lead car, in tenths of a metre (45 = 4.5 m, 60 = 6.0 m). Default is 60 (6.0 m). Only active when cruise set speed is 50 kph / 31 mph or below; reverts to 6.0 m above that speed. Takes effect after changing from OffRoad to OnRoad. Locked while OP MPC is selected.",
-              "min": 45,
-              "max": 60,
-              "step": 5,
-              "enablement": [
-                {
-                  "type": "offroad_only"
-                },
-                {
-                  "type": "capability",
-                  "field": "has_longitudinal_control",
-                  "equals": true
-                },
-                {
-                  "type": "param_compare",
-                  "key": "FM_LongMpcMode",
-                  "op": "<",
-                  "value": 1
-                }
-              ]
-            },
-            {
-              "key": "SPStopDistancePersonality",
-              "widget": "toggle",
-              "title": "Default MPC: Link Stop Distance to Personality",
-              "description": "Used with Default MPC only. When enabled, and while the reduced stop distance is active: Aggressive uses the minimum stop distance; Standard uses the midpoint; Relaxed always uses 6.0 m. Locked while OP MPC is selected.",
-              "visibility": [
-                {
-                  "type": "param_compare",
-                  "key": "SPStopDistance",
-                  "op": "<",
-                  "value": 60
-                }
-              ],
-              "enablement": [
-                {
-                  "type": "offroad_only"
-                },
-                {
-                  "type": "capability",
-                  "field": "has_longitudinal_control",
-                  "equals": true
-                },
-                {
-                  "type": "param_compare",
-                  "key": "FM_LongMpcMode",
-                  "op": "<",
-                  "value": 1
-                }
-              ]
-            },
-            {
-              "key": "SPFollowingTimeOffset",
-              "widget": "option",
-              "title": "Default MPC: Following Distance Offset",
-              "description": "Used with Default MPC only. Scales the time-gap to the lead car across all personality modes (-20% to +20%). Negative values follow closer; positive values follow further. Default is 0 (no change). Takes effect after changing from OffRoad to OnRoad. Locked while OP MPC is selected.",
-              "min": -20,
-              "max": 20,
-              "step": 5,
-              "enablement": [
-                {
-                  "type": "offroad_only"
-                },
-                {
-                  "type": "capability",
-                  "field": "has_longitudinal_control",
-                  "equals": true
-                },
-                {
-                  "type": "param_compare",
-                  "key": "FM_LongMpcMode",
-                  "op": "<",
-                  "value": 1
-                }
-              ]
-            },
-            {
-              "key": "FM_OpMpcStopDistance",
-              "widget": "option",
-              "title": "OP MPC: Minimum Stop Distance",
-              "description": "Used with OP MPC only. Gap behind a stopped lead car, in tenths of a metre: 55 = 5.5 m (the closest allowed with OP MPC) or 60 = 6.0 m (stock, the default). Only active when cruise set speed is 50 kph / 31 mph or below; reverts to 6.0 m above that speed. Takes effect after changing from OffRoad to OnRoad. Locked while Default MPC is selected.",
-              "min": 55,
-              "max": 60,
-              "step": 5,
-              "enablement": [
-                {
-                  "type": "offroad_only"
-                },
-                {
-                  "type": "capability",
-                  "field": "has_longitudinal_control",
-                  "equals": true
-                },
-                {
-                  "type": "param_compare",
-                  "key": "FM_LongMpcMode",
-                  "op": ">=",
-                  "value": 1
-                }
-              ]
-            },
-            {
-              "key": "FM_OpMpcStopDistancePersonality",
-              "widget": "toggle",
-              "title": "OP MPC: Link Stop Distance to Personality",
-              "description": "Used with OP MPC only. When enabled, and while the reduced stop distance is active: Aggressive uses the minimum stop distance; Standard uses the midpoint; Relaxed always uses 6.0 m. Locked while Default MPC is selected.",
-              "visibility": [
-                {
-                  "type": "param_compare",
-                  "key": "FM_OpMpcStopDistance",
-                  "op": "<",
-                  "value": 60
-                }
-              ],
-              "enablement": [
-                {
-                  "type": "offroad_only"
-                },
-                {
-                  "type": "capability",
-                  "field": "has_longitudinal_control",
-                  "equals": true
-                },
-                {
-                  "type": "param_compare",
-                  "key": "FM_LongMpcMode",
-                  "op": ">=",
-                  "value": 1
-                }
-              ]
-            },
-            {
-              "key": "FM_OpMpcFollowingTimeOffset",
-              "widget": "option",
-              "title": "OP MPC: Following Distance Offset",
-              "description": "Used with OP MPC only. Lengthens the time-gap to the lead car across all personality modes (0% to +20%); it can't follow closer than stock with OP MPC. Default is 0 (no change). Takes effect after changing from OffRoad to OnRoad. Locked while Default MPC is selected.",
-              "min": 0,
-              "max": 20,
-              "step": 5,
-              "enablement": [
-                {
-                  "type": "offroad_only"
-                },
-                {
-                  "type": "capability",
-                  "field": "has_longitudinal_control",
-                  "equals": true
-                },
-                {
-                  "type": "param_compare",
-                  "key": "FM_LongMpcMode",
-                  "op": ">=",
-                  "value": 1
                 }
               ]
             },
@@ -2168,6 +1679,27 @@
                   ]
                 }
               ]
+            },
+            {
+              "key": "FM_OpBoostCurveHold",
+              "widget": "toggle",
+              "title": "Stop Boost in Curves",
+              "description": "For the OpenPilot Accel Boost (shown when it is selected). On (the default, as openpilot): no boost while the car is in or about to enter a curve; it comes back over about a second after the curve. Off: the boost keeps adding acceleration in curves too. Slowing for the curve itself is up to the curve settings above.",
+              "visibility": [
+                {
+                  "type": "param_compare",
+                  "key": "FM_AccelBoostMode",
+                  "op": ">=",
+                  "value": 5
+                }
+              ],
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "has_longitudinal_control",
+                  "equals": true
+                }
+              ]
             }
           ]
         }
@@ -2624,30 +2156,23 @@
               ]
             },
             {
-              "key": "FM_TopReadout",
-              "widget": "option",
-              "title": "Top Readout",
-              "description": "Show a line at the top center of the comma 4 road view. Torque shows the sent torque, current limit, Max Torque and whether the steering rack accepts the request. CPU shows core 4 usage, the average or busiest other core, and the hottest CPU temperature. Lead shows live confidence, the source (R for radar, C for camera, X for an ignored radar ghost), early radar matches (E) and ghost drops (G).",
-              "options": [
+              "key": "FM_AccelBoostIndicator",
+              "widget": "toggle",
+              "title": "Show Accel Boost On Screen",
+              "description": "Draws a green bar in the side panel of the comma 4 while Accel Boost is on, in place of the confidence ball. It fills with what the boost adds while the boosted model target sets the speed, up to the most the selected boost can add for your driving personality.",
+              "visibility": [
                 {
-                  "value": 0,
-                  "label": "Off"
-                },
+                  "type": "param_compare",
+                  "key": "FM_AccelBoostMode",
+                  "op": ">",
+                  "value": 0
+                }
+              ],
+              "enablement": [
                 {
-                  "value": 1,
-                  "label": "Torque"
-                },
-                {
-                  "value": 2,
-                  "label": "CPU (Avg)"
-                },
-                {
-                  "value": 3,
-                  "label": "CPU (Busiest)"
-                },
-                {
-                  "value": 4,
-                  "label": "Lead"
+                  "type": "capability",
+                  "field": "has_longitudinal_control",
+                  "equals": true
                 }
               ]
             },
@@ -3292,7 +2817,7 @@
         {
           "id": "model_behavior",
           "title": "Model Behavior",
-          "description": "Lane desire and lead-vehicle awareness tuning (FM Pilot - Blendful is picked under Steering > Lane Centering)",
+          "description": "Lane desire and lead-vehicle awareness tuning (FM Pilot - Blendful is under Steering > Lane Keeping)",
           "items": [
             {
               "key": "LaneTurnDesire",
@@ -3358,43 +2883,47 @@
           ]
         },
         {
-          "id": "lateral_control",
-          "title": "Lateral Control",
-          "description": "Neural network lateral control for supported models",
+          "id": "fm_model_smoothing",
+          "title": "Model Lateral Smoothing",
+          "description": "FM Pilot - how much the model's steering request is smoothed, for small and big models",
           "items": [
             {
-              "key": "NeuralNetworkLateralControl",
-              "widget": "toggle",
-              "title": "Neural Network Lateral Control (NNLC)",
-              "description": "Use a neural network for lateral control instead of the default torque controller.",
-              "visibility": [
+              "key": "FM_SmallModelSmoothingMode",
+              "widget": "multiple_button",
+              "title": "Small Models",
+              "description": "Model Default uses the model bundle. Higher smoothing makes steering calmer and reads slightly farther ahead in the model plan, so it can steer a little earlier.",
+              "options": [
                 {
-                  "type": "not",
-                  "condition": {
-                    "type": "capability",
-                    "field": "steer_control_type",
-                    "equals": "angle"
-                  }
+                  "value": 0,
+                  "label": "Model Default"
+                },
+                {
+                  "value": 1,
+                  "label": "0.00 s"
+                },
+                {
+                  "value": 2,
+                  "label": "0.10 s"
                 }
-              ],
-              "enablement": [
+              ]
+            },
+            {
+              "key": "FM_BigModelSmoothingMode",
+              "widget": "multiple_button",
+              "title": "Big Models",
+              "description": "Model Default uses the model\u2019s own behavior. 0.10 s smooths the steering request and can make it respond about 0.1 s later. Prediction timing stays the same.",
+              "options": [
                 {
-                  "type": "offroad_only"
+                  "value": 0,
+                  "label": "Model Default"
                 },
                 {
-                  "type": "capability",
-                  "field": "torque_allowed",
-                  "equals": true
+                  "value": 1,
+                  "label": "0.00 s"
                 },
                 {
-                  "type": "param",
-                  "key": "EnforceTorqueControl",
-                  "equals": false
-                },
-                {
-                  "type": "param",
-                  "key": "LateralJerkTorqueController",
-                  "equals": false
+                  "value": 2,
+                  "label": "0.10 s"
                 }
               ]
             }

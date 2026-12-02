@@ -9,7 +9,8 @@ from openpilot.selfdrive.ui.mici.layouts.settings.initial_cruise_speed import In
 
 PERSONALITY_TO_INT = log.LongitudinalPersonality.schema.enumerants
 # FM_AccelBoostMode values 0 and 2-5 (1 was Gas, removed; a stored 1 shows and reads as off)
-ACCEL_BOOST_OPTIONS = (("off", 0), ("sunny boost", 2), ("evp set speed", 3), ("ap accel control", 4), ("op personality", 5))
+# fm-dev-tq: named after the fork each boost comes from
+ACCEL_BOOST_OPTIONS = (("off", 0), ("sunnypilot", 2), ("evpilot", 3), ("adventurepilot", 4), ("openpilot", 5))
 
 
 class FmAccelBoostPicker(BigMultiParamToggle):
@@ -43,7 +44,8 @@ class DrivingLayoutMici(NavScroller):
     # FM Pilot: AP's Acceleration Control is one option of the Accel Boost picker (FM_AccelBoostMode, fm_accel_boost_mode.py)
     self._accel_boost_picker = FmAccelBoostPicker("accel boost", "FM_AccelBoostMode", [o for o, _ in ACCEL_BOOST_OPTIONS],
                                                   values=[v for _, v in ACCEL_BOOST_OPTIONS],
-                                                  description="One boost on top of the model's acceleration, or off.\n" +
+                                                  description="A little extra acceleration on top of the model's.\n" +
+                                                              "Off follows the model. The others are each fork's boost.\n" +
                                                               "Details in sunnylink: Cruise > Accel Boost.")
     ldw_toggle = BigParamControl("lane departure warnings", "IsLdwEnabled",
                                  description="Warn when you drift across a detected lane line.\n" +
