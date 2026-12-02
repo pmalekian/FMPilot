@@ -14,6 +14,7 @@ starts with the values below. They come from every Nov 30, 2026 drive on `fm-dev
 
 | Setting | `fm-dev-tq` default | `fm-dev-sync` default |
 |---|---|---|
+| Max Torque `FM_CustomMaxTorque` (the panda follows it) | 580 | 385 (stock) |
 | Lane Keeping `FM_LaneKeepMode` | Blendful (3) | Off |
 | Release Guard `FM_ReleaseGuardLimit` | 150 | Stock (0) |
 | Low-Speed Feedforward `FM_LowSpeedFFLeft` / `Right` | Gentle / Gentle | Off / Off |
@@ -33,8 +34,8 @@ starts with the values below. They come from every Nov 30, 2026 drive on `fm-dev
 
 Unchanged (his values equal the stock defaults): Calmer Crawl-Speed Steering off, Big Model smoothing Model Default,
 Finish Turn After Signal Cancels off, Hold Boost in Curves on, Top Readout Off, OP MPC gaps 6.0 m / unlinked / 0 %.
-Max Torque stays 385 (stock) for now: he drives 580, and the torque cap default is his call. sunnypilot and AP settings
-keep their own defaults. The one-time migration still runs first, so a device's old FM keys win over these defaults.
+Max Torque 580 by default is Frankie's decision (Dec 1). sunnypilot and AP settings keep their own defaults (Torque
+Control Tune stays 0.0, his decision Dec 1). The one-time migration still runs first, so a device's old FM keys win over these defaults.
 
 ## Branch `fm-dev-sync`
 
