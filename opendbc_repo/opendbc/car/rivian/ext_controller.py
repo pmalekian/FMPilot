@@ -82,6 +82,17 @@ OVERRIDE_FRAMES = 5
 # (After the snap the path was 25+ deg away and the torque ramped up to 240 against him.)
 YIELD_OPPOSE_MAX = 30
 YIELD_RAMP_FRAMES = 50
+YIELD_DIR_TORQUE_NM = 1.0   # the yield follows the driver's push direction above this
+# FM Pilot: a quick yank hands over at once (the 50 ms count let it reach 5-7 Nm first, route 00000113--a4a67f3938)
+RAPID_TORQUE_NM = 3.0
+RAPID_FRAMES = 2
+# FM Pilot "give": on angle, a push above a resting hand moves the angle command toward it, so the wheel follows the
+# hand like a soft spring instead of holding rigidly until the handover (which then sprang it loose). The panda's and
+# the EPAS's angle limits apply after it. When the hand eases off, the command goes back to the path.
+GIVE_DEADBAND_NM = 0.8
+GIVE_RATE = 40.0           # deg/s per Nm above the deadband
+GIVE_RETURN_RATE = 15.0    # deg/s back to the path once the push is under the deadband
+GIVE_MAX_DEG = 45.0
 
 # From EVPilot (evpilotgo/openpilot adbd5d2b "Rivian: angle control", Lukas Lotkolben, Oct 2026, MIT):
 # - a torsion-bar observer: the angle servo moving the column twists the torsion bar through the wheel's own inertia,
@@ -227,6 +238,8 @@ class ExternalController:
     self.presence_hold = 0
     self.hands_off_frames = 0
     self.override_frames = 0
+    self.rapid_frames = 0
+    self.give_offset = 0.0
     self.firm_push = False
     self.yielding = False
     self.yield_dir = 0
@@ -277,7 +290,8 @@ class ExternalController:
     self.driver_torque = self._update_driver_torque(CS)
     torsion = self._update_torsion(self.driver_torque, 4.0, 9)
     self.override_frames = self.override_frames + 1 if abs(self.driver_torque) >= OVERRIDE_TORQUE_NM else 0
-    self.firm_push = self.override_frames >= OVERRIDE_FRAMES
+    self.rapid_frames = self.rapid_frames + 1 if abs(self.driver_torque) >= RAPID_TORQUE_NM else 0
+    self.firm_push = self.override_frames >= OVERRIDE_FRAMES or self.rapid_frames >= RAPID_FRAMES
     presence = self._update_presence(self.driver_torque)
     self.hands_on = wheel_touch or torsion or CS.hands_on_level > 1
     self.hands_off_frames = 0 if (self.hands_on or presence or self.firm_push) else self.hands_off_frames + 1
@@ -319,7 +333,7 @@ class ExternalController:
       return new_torque
     if CS.out.steeringPressed:
       self.yield_scale = 0.0
-      if abs(self.driver_torque) >= OVERRIDE_TORQUE_NM:
+      if abs(self.driver_torque) >= YIELD_DIR_TORQUE_NM:
         self.yield_dir = int(np.sign(self.driver_torque))
     else:
       self.yield_scale = min(self.yield_scale + 1.0 / YIELD_RAMP_FRAMES, 1.0)
@@ -463,7 +477,18 @@ class ExternalController:
   def _update_angle(self, CS, lat_active: bool, desired_angle: float, desired_lat_accel: float):
     self.angle_active = lat_active and not self.torque_active
 
-    apply_angle = desired_angle
+    # FM Pilot "give": follow a push (angle and hand torque are both positive left), ease back to the path after it
+    if self.angle_active:
+      excess = abs(self.driver_torque) - GIVE_DEADBAND_NM
+      if excess > 0.0:
+        self.give_offset += float(np.sign(self.driver_torque)) * GIVE_RATE * excess * 0.01
+      else:
+        self.give_offset -= float(np.clip(self.give_offset, -GIVE_RETURN_RATE * 0.01, GIVE_RETURN_RATE * 0.01))
+      self.give_offset = float(np.clip(self.give_offset, -GIVE_MAX_DEG, GIVE_MAX_DEG))
+    else:
+      self.give_offset = 0.0
+
+    apply_angle = desired_angle + self.give_offset
     saturated = False
 
     # use future v_ego so the jerk limit ramps the angle down before the lat-accel envelope shrinks
@@ -496,6 +521,9 @@ class ExternalController:
     self.angle_sat_frames = self.angle_sat_frames + 1 if saturated else 0
     self.angle_saturated = self.angle_sat_frames >= ANGLE_SAT_FRAMES
 
+    # no wind-up: the give can't run ahead of what the limits let the command do
+    if self.angle_active and self.give_offset != 0.0:
+      self.give_offset = float(np.clip(apply_angle - desired_angle, min(0.0, self.give_offset), max(0.0, self.give_offset)))
     self.apply_angle_last = apply_angle
     self.rate_budget.push(apply_angle)
 

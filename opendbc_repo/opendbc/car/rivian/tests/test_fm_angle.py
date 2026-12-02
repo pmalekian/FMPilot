@@ -284,6 +284,31 @@ class TestFrontObjectStatus(unittest.TestCase):
     self.assertIsNone(outs[-1][0])
 
 
+class HandsFreeWheel:
+  """the steering wheel on the torsion bar, hands off: what the bar reads when the servo moves the column (the same
+  physics as the controller's observer, from EVPilot), so the controller sees what a real truck reports"""
+
+  def __init__(self):
+    self.wheel = None
+    self.rate = 0.0
+    self.col_last = 0.0
+
+  def torque(self, column_deg):
+    from opendbc.car.rivian import ext_controller as ec
+    col = math.radians(column_deg)
+    if self.wheel is None:
+      self.wheel = self.col_last = col
+    h = 0.01 / ec.OBS_SUBSTEPS
+    for i in range(ec.OBS_SUBSTEPS):
+      c = self.col_last + (col - self.col_last) * (i + 1) / ec.OBS_SUBSTEPS
+      bar = ec.OBS_STIFFNESS * (self.wheel - c)
+      acc = (-bar - ec.OBS_DAMPING * self.rate - ec.OBS_FRICTION * math.tanh(self.rate / 0.0066)) / ec.OBS_INERTIA
+      self.rate += acc * h
+      self.wheel += self.rate * h
+    self.col_last = col
+    return ec.OBS_STIFFNESS * (self.wheel - col)
+
+
 class TestAgainstPandaSafety(unittest.TestCase):
   """The real controller, with the wheel following its command, through the internal panda's angle checks: no 0x110 is
   ever refused (a refused frame is a counter gap on the bus, which faults the EPAS), across speeds, curves, steps in the
@@ -312,12 +337,15 @@ class TestAgainstPandaSafety(unittest.TestCase):
     refused = []
     on_angle = 0
     eac_status = 1  # EPAS model: ready, steering on angle (2) the frame after EacEnabled is sent
+    bar = HandsFreeWheel()
     for i in range(frames):
       self.safety.set_timer(int(1e6) + i * 10000)
       lat = engage[0] <= i < engage[1]
       self.safety.set_controls_allowed(lat)
       self._rx_state(v, angle)
-      _, sends = cc.update(_cc(lat, curvature=curvature_at(i)), structs.CarControlSP(), _cs(v=v, angle=angle, eac_status=eac_status), 0)
+      cs = _cs(v=v, angle=angle, eac_status=eac_status)
+      cs.out.steeringTorque = bar.torque(angle)
+      _, sends = cc.update(_cc(lat, curvature=curvature_at(i)), structs.CarControlSP(), cs, 0)
       for addr, dat, bus in sends:
         if addr == 0x110 and bus == 0:
           eac_status = 2 if (dat[1] >> 4) & 1 else 1
@@ -487,3 +515,45 @@ class TestObserverAndHandback(TestDriverOverride):
   def test_no_handback_mid_turn(self):
     self.assertIsNone(self._push_then_release(40.0))
     self.assertIsNotNone(self._push_then_release(20.0))
+
+
+class TestGiveAndYank(TestDriverOverride):
+  """FM Pilot: the angle command gives toward a push instead of holding rigidly; a quick yank hands over at once."""
+
+  def test_wheel_follows_a_push_and_returns(self):
+    from opendbc.car.rivian.ext_controller import GIVE_RETURN_RATE
+    erc = self._erc()
+    act = SimpleNamespace(curvature=0.0, torque=0.0)
+    for _ in range(100):  # 1 s of a 1.5 Nm push left: under the override, over a resting hand
+      erc.update(self._cs(1.5), True, act)
+    self.assertTrue(erc.angle_active)
+    self.assertGreater(erc.apply_angle_last, 10.0)  # the command went with the hand
+    given = erc.apply_angle_last
+    for _ in range(100):  # let go: back toward the path, gently
+      erc.update(self._cs(0.0), True, act)
+    self.assertTrue(erc.angle_active)
+    self.assertAlmostEqual(given - erc.apply_angle_last, min(given, GIVE_RETURN_RATE), delta=1.0)
+
+  def test_resting_hand_doesnt_move_it(self):
+    erc = self._erc()
+    act = SimpleNamespace(curvature=0.0, torque=0.0)
+    for _ in range(200):
+      erc.update(self._cs(0.6), True, act)
+    self.assertAlmostEqual(erc.apply_angle_last, 0.0, delta=0.05)
+
+  def test_quick_yank_hands_over_at_once(self):
+    erc = self._erc()
+    act = SimpleNamespace(curvature=0.0, torque=0.0)
+    erc.update(self._cs(-3.5), True, act)
+    erc.update(self._cs(-5.0), True, act)
+    self.assertTrue(erc.torque_active)
+
+  def test_yield_follows_the_push_direction(self):
+    erc = self._erc()
+    pull = SimpleNamespace(curvature=0.0, torque=1.0)
+    for _ in range(10):
+      erc.update(self._cs(-3.0), True, pull)  # take over pushing right: torque left is held back
+    self.assertTrue(erc.torque_active)
+    for _ in range(60):
+      erc.update(self._cs(1.2), True, SimpleNamespace(curvature=0.0, torque=-1.0))  # now pushing left: torque right held back
+    self.assertGreaterEqual(erc.torque_cmd, -30)
