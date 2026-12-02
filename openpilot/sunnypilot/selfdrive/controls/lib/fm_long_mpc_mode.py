@@ -1,5 +1,9 @@
 """FM Pilot MPC picker (FM_LongMpcMode, Cruise > MPC, Default MPC by default).
 
+fm-dev-tq (Frankie, Dec 1 2026): no picker and no gap settings in the UI. With LOCKED on, OP MPC always runs with stock
+gaps (6.0 m, unlinked, 0 %), whatever FM_LongMpcMode, SPStopDistance* / SPFollowingTimeOffset or FM_OpMpc* hold. Tests
+turn LOCKED off to check fm-dev-sync's picker, which the rest of this note describes.
+
 Default MPC (0): the lead MPC FM always ran: the radar lead extrapolated from its current acceleration, 10 QP iterations.
 OP MPC (1): openpilot #39445 (7837414, Nov 28, 2026, Armand du Parc Locmaria, MIT): the model's predicted lead acceleration
 over the next 10 s, with the radar's measured acceleration as a residual that fades over ~2 s, a smooth fall-back to the
@@ -36,6 +40,7 @@ DEFAULT_STOP_LIMITS, DEFAULT_OFFSET_LIMITS = (30, 60), (-20, 20)  # sunnypilot's
 OP_STOP_LIMITS, OP_OFFSET_LIMITS = (55, 60), (0, 20)
 MODES = (MPC_MODE_DEFAULT, MPC_MODE_OP)
 READ_PERIOD = 0.5  # s
+LOCKED = True  # fm-dev-tq: OP MPC with LOCKED_GAPS, no settings read
 
 
 @dataclass(frozen=True)
@@ -43,6 +48,9 @@ class GapSettings:
   stop_distance: float  # m, the reduced stop distance (applies at cruise <= 50 kph; 6.0 = stock)
   personality_linked: bool
   t_follow_offset_pct: int
+
+
+LOCKED_GAPS = GapSettings(6.0, False, 0)  # fm-dev-tq: stock
 
 
 def _clamp(value, limits):
@@ -75,8 +83,11 @@ class FmLongMpcMode:
     self.mode = MPC_MODE_DEFAULT
     self.read()
     # both sets are read once, at the start of the drive (as sunnypilot's planner always read them)
-    self.default_gaps = read_gap_settings(self.params, MPC_MODE_DEFAULT)
-    self.op_gaps = read_gap_settings(self.params, MPC_MODE_OP)
+    if LOCKED:
+      self.default_gaps = self.op_gaps = LOCKED_GAPS
+    else:
+      self.default_gaps = read_gap_settings(self.params, MPC_MODE_DEFAULT)
+      self.op_gaps = read_gap_settings(self.params, MPC_MODE_OP)
     self.op_used = self.mode == MPC_MODE_OP
 
   @property
@@ -85,6 +96,9 @@ class FmLongMpcMode:
     return self.op_gaps if self.op_used else self.default_gaps
 
   def read(self):
+    if LOCKED:
+      self.mode = MPC_MODE_OP
+      return
     try:
       mode = self.params.get(PARAM_MODE, return_default=True)
     except Exception:

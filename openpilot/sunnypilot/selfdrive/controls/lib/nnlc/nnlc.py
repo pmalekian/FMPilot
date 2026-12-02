@@ -16,6 +16,7 @@ from openpilot.common.params import Params
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.sunnypilot.selfdrive.controls.lib.latcontrol_torque_ext_base import sign
 from openpilot.sunnypilot.selfdrive.controls.lib.latcontrol_torque_jerk_aware import LatControlTorqueJerkAware
+from openpilot.sunnypilot.selfdrive.controls.lib.nnlc import helpers as nnlc_helpers
 from openpilot.sunnypilot.selfdrive.controls.lib.nnlc.helpers import MOCK_MODEL_PATH
 from openpilot.sunnypilot.selfdrive.controls.lib.nnlc.model import NNTorqueModel
 
@@ -36,7 +37,8 @@ class NeuralNetworkLateralControl(LatControlTorqueJerkAware):
   def __init__(self, lac_torque, CP, CP_SP, CI):
     super().__init__(lac_torque, CP, CP_SP, CI)
     self.params = Params()
-    self.enabled = self.params.get_bool("NeuralNetworkLateralControl")
+    # FM Pilot fm-dev-tq: NNLC is removed (Frankie, Dec 1 2026)
+    self.enabled = nnlc_helpers.NNLC_AVAILABLE and self.params.get_bool("NeuralNetworkLateralControl")
     model_path = CP_SP.neuralNetworkLateralControl.model.path
     self.has_nn_model = model_path not in (MOCK_MODEL_PATH, '')
 

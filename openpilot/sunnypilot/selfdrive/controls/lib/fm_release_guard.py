@@ -39,6 +39,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.fm_math import step_toward
 PARAM_LIMIT = "FM_ReleaseGuardLimit"  # drop-down: 0 = Stock (off), 75, 150 counts against you at most
 MAX_CHOICES = (75, 150)
 STOCK = 0
+LOCKED_LIMIT: int | None = 150  # fm-dev-tq (Frankie, Dec 1 2026): no setting, always 150; None = read the setting
 REPLACES_OUTPUT = ("LateralJerkTorqueController", "NeuralNetworkLateralControl")  # sunnypilot settings
 SPEEDS = (15 * CV.MPH_TO_MS, 20 * CV.MPH_TO_MS)  # full below, gone above
 MIN_CURVATURE = 0.003  # 1/m: the truck must already be turning that way (as Hold Adds Your Steering)
@@ -74,7 +75,11 @@ class FmReleaseGuard:
     self.limit = 0.0      # lateral accel P may push against you this frame
 
   def read_params(self) -> None:
-    """Stock (0), 75 or 150. Anything else is Stock: the guard is off unless a valid level is chosen."""
+    """Stock (0), 75 or 150. Anything else is Stock: the guard is off unless a valid level is chosen.
+    fm-dev-tq: LOCKED_LIMIT instead of the setting."""
+    if LOCKED_LIMIT is not None:
+      self.target, self.max_counts = 1.0, float(LOCKED_LIMIT)
+      return
     try:
       value = self.params.get(PARAM_LIMIT, return_default=True)
       counts = float(STOCK if value is None else value)

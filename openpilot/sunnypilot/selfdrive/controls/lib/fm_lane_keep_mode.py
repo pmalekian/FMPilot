@@ -7,6 +7,10 @@ FM_LaneKeepMode holds the choice (default Off). Before it is first set, the mode
 and the one-time migration (sunnypilot/system/fm_migration.py) writes that value before the default is, so a device
 with lane centering (or sunnypilot's Blendful) on comes out on it. AP's Lane Centering and sunnypilot's Blendful read
 this mode instead of their own toggles.
+
+fm-dev-tq (Frankie, Dec 1 2026): Blendful is the only lane keeping (Off or Blendful, Blendful by default). With
+BLENDFUL_ONLY on, any stored or migrated Lane Centering / Lane Guard choice reads as Blendful. Tests turn it off to check
+fm-dev-sync's four modes.
 """
 
 PARAM_MODE = "FM_LaneKeepMode"
@@ -16,6 +20,7 @@ LEGACY_BLENDFUL = "Blendful"  # sunnypilot's own toggle (hidden from the Models 
 
 MODE_OFF, MODE_CENTERING, MODE_GUARD, MODE_BLENDFUL = 0, 1, 2, 3
 MODES = (MODE_OFF, MODE_CENTERING, MODE_GUARD, MODE_BLENDFUL)
+BLENDFUL_ONLY = True  # fm-dev-tq
 
 
 def legacy_mode(params) -> int:
@@ -39,7 +44,10 @@ def parse_mode(value) -> int | None:
 
 def get_lane_keep_mode(params) -> int:
   mode = parse_mode(params.get(PARAM_MODE))
-  return legacy_mode(params) if mode is None else mode
+  mode = legacy_mode(params) if mode is None else mode
+  if BLENDFUL_ONLY and mode != MODE_OFF:
+    return MODE_BLENDFUL  # fm-dev-tq: Lane Centering and Lane Guard are gone
+  return mode
 
 
 def migrate_lane_keep_mode(params) -> bool:

@@ -10,6 +10,7 @@ from opendbc.car import structs
 from opendbc.car.interfaces import CarInterfaceBase
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
+from openpilot.sunnypilot.selfdrive.controls.lib.nnlc import helpers as nnlc_helpers
 from openpilot.sunnypilot.selfdrive.controls.lib.nnlc.helpers import get_nn_model_path
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.helpers import set_speed_limit_assist_availability
 
@@ -36,7 +37,8 @@ def _initialize_neural_network_lateral_control(CP: structs.CarParams, CP_SP: str
   if nnlc_model_name == "MOCK":
     cloudlog.error({"nnlc event": "car doesn't match any Neural Network model"})
 
-  if nnlc_model_name != "MOCK" and CP.steerControlType != structs.CarParams.SteerControlType.angle:
+  # FM Pilot fm-dev-tq (Frankie, Dec 1 2026): NNLC is removed, never enabled from the setting
+  if nnlc_helpers.NNLC_AVAILABLE and nnlc_model_name != "MOCK" and CP.steerControlType != structs.CarParams.SteerControlType.angle:
     enabled = params.get_bool("NeuralNetworkLateralControl")
 
   CP_SP.neuralNetworkLateralControl.model.path = nnlc_model_path
@@ -63,6 +65,9 @@ def _initialize_torque_lateral_control(CI: CarInterfaceBase, CP: structs.CarPara
 def _cleanup_unsupported_params(CP: structs.CarParams, CP_SP: structs.CarParamsSP, params: Params | None = None) -> None:
   if params is None:
     params = Params()
+
+  if not nnlc_helpers.NNLC_AVAILABLE:  # FM Pilot fm-dev-tq: NNLC is removed; clear a stored setting
+    params.remove("NeuralNetworkLateralControl")
 
   if params.get_bool("LateralJerkTorqueController") and params.get_bool("NeuralNetworkLateralControl"):
     cloudlog.warning("LateralJerkTorqueController and NeuralNetworkLateralControl both enabled, disabling both")

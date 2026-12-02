@@ -14,6 +14,7 @@ from openpilot.common.basedir import BASEDIR
 TORQUE_NN_MODEL_PATH = os.path.join(BASEDIR, "openpilot", "sunnypilot", "neural_network_data", "neural_network_lateral_control")
 TORQUE_NN_MODEL_SUBSTITUTE_PATH = os.path.join(BASEDIR, "opendbc_repo", "opendbc", "car", "torque_data/substitute.toml")
 MOCK_MODEL_PATH = os.path.join(TORQUE_NN_MODEL_PATH, "MOCK.json")
+NNLC_AVAILABLE = False  # FM Pilot fm-dev-tq (Frankie, Dec 1 2026): NNLC removed; tests can turn it back on
 
 
 def similarity(s1: str, s2: str) -> float:
