@@ -42,6 +42,9 @@ SPEED_SMOOTHING = 0.7  # weight of the previous speed sample in the published sp
 SPEED_FLOOR = 0.05 * 1024 ** 2  # bytes/s; anything slower would only display as 0.0 MB/s, so it reads as no rate
 
 
+FM_AUTO_MODEL_DONE = "FM_AutoDefaultModel"  # FM Pilot fm-dev-tq: the first-boot default model download is settled
+FM_AUTO_MODEL_RETRY_S = 600.0
+
 class DownloadCancelled(Exception):
   pass
 
@@ -180,6 +183,7 @@ class ModelManagerSP:
 
   def __init__(self):
     self.params = Params()
+    self._fm_auto_model_last = -FM_AUTO_MODEL_RETRY_S
     self.model_fetcher = ModelFetcher(self.params)
     self.pm = messaging.PubMaster(["modelManagerSP"])
     self.sm = messaging.SubMaster(["deviceState"])
@@ -475,6 +479,7 @@ class ModelManagerSP:
             from openpilot.sunnypilot.models.model_name import DEFAULT_MODEL_REF
             self.params.put("ModelManager_DownloadRef", DEFAULT_MODEL_REF)
 
+        self._fm_auto_default_model()
         self._process_download_requests()
 
         if self.params.get("ModelManager_ClearCache"):
@@ -487,6 +492,24 @@ class ModelManagerSP:
       except Exception as e:
         cloudlog.exception(f"Error in main thread: {str(e)}")
         rk.keep_time()
+
+  def _fm_auto_default_model(self) -> None:
+    """FM Pilot fm-dev-tq (Frankie, Dec 1 2026): FM's model-side features (Blendful, Settle After Turn) run only in
+    modeld_v2, which needs a downloaded bundle; the hardware default runs stock modeld. So until a small-model bundle has
+    been selected once, ask (offroad, at most every FM_AUTO_MODEL_RETRY_S) for the default model's bundle, Crumbly
+    Cheddar (DEFAULT_MODEL_REF), the same model the build ships. Once any bundle is selected, FM_AutoDefaultModel is set
+    and this never asks again, so choosing the hardware default later sticks."""
+    if self.params.get_bool(FM_AUTO_MODEL_DONE):
+      return
+    if get_selected_bundle(self.params, "qcom") is not None:
+      self.params.put_bool(FM_AUTO_MODEL_DONE, True)
+      return
+    now = time.monotonic()
+    if (self.params.get_bool("IsOffroad") and self.params.get("ModelManager_DownloadRef") is None and
+        now - self._fm_auto_model_last >= FM_AUTO_MODEL_RETRY_S):
+      from openpilot.sunnypilot.models.model_name import DEFAULT_MODEL_REF
+      self._fm_auto_model_last = now
+      self.params.put("ModelManager_DownloadRef", DEFAULT_MODEL_REF)
 
   def clear_model_cache(self) -> None:
     """ Clears the model cache directory of all files except those in the active model bundle."""

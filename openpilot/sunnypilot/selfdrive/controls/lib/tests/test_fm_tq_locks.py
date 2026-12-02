@@ -11,6 +11,7 @@ from openpilot.common.params import Params
 from openpilot.common.prefix import OpenpilotPrefix
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import MPC_MODE_OP
 from openpilot.sunnypilot.selfdrive.controls.lib import fm_lane_keep_mode as lkm
+from openpilot.sunnypilot.selfdrive.controls.lib import fm_turn_assist
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_long_mpc_mode import LOCKED_GAPS, FmLongMpcMode, GapSettings
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_release_guard import PARAM_LIMIT, FmReleaseGuard
 from openpilot.sunnypilot.selfdrive.controls.lib.nnlc import helpers as nnlc_helpers
@@ -26,18 +27,20 @@ TQ_DEFAULTS = {
   "FM_LowSpeedFFRight": 1, "FM_LowSpeedCorrectionStrength": 80, "FM_LowSpeedCurvatureFloor": False,
   "FM_StraightPullAwayFloor": True, "FM_SmallModelSmoothingMode": 2, "FM_BigModelSmoothingMode": 0,
   "FM_TurnHoldEnabled": True, "FM_TurnHoldPathSource": True, "FM_TurnHoldDriverAdds": True,
-  "FM_TurnHoldFollowExit": True, "FM_TurnRestartAfterStop": True, "FM_TurnPathMinRadius": 10.0, "FM_TurnPhaseIn": True,
+  "FM_TurnHoldFollowExit": True, "FM_TurnRestartAfterStop": True, "FM_TurnPathMinRadius": 12.0, "FM_TurnPhaseIn": True,
   "FM_TurnLeadEnabled": True, "FM_TurnLeadMinSpeed": 3.0, "FM_TurnLeadAdaptive": True, "FM_TurnLeadGate": True,
   "FM_TurnLeadGateDist": 3.0, "FM_TurnLeadYield": True, "FM_TurnCarryThrough": False, "FM_TurnQueueGuard": True,
-  "FM_TurnPulseOnPullAway": True, "FM_TurnSettle": True, "FM_TurnSettleEarlyPush": True, "FM_AccelBoostMode": 5,
+  "FM_TurnPulseOnPullAway": True, "FM_TurnSettle": True, "FM_TurnSettleEarlyPush": False, "FM_AccelBoostMode": 5,
   "FM_AccelBoostIndicator": True, "FM_OpBoostCurveHold": True, "FM_TopReadout": 0, "FM_RadarStationaryGuard": True,
   "FM_RadarLeadConfidence": 35, "FM_CameraLeadConfidence": 45, "FM_SmoothLeadHandoffs": True, "FM_LongMpcMode": 1,
-  "TorqueControlTune": 0.0, "TorqueBar": True,
+  "TorqueControlTune": 0.0, "TorqueBar": True, "EnforceTorqueControl": True, "LiveTorqueParamsToggle": True,
+  "LiveTorqueParamsRelaxedToggle": True, "LagdToggle": False, "LagdToggleDelay": 0.1, "LaneTurnDesire": True,
+  "LaneTurnValue": 20.0, "RoadEdgeLaneChangeEnabled": True, "CurveSpeedControl": True,
 }
 REMOVED_FROM_SUNNYLINK = ("FM_LongMpcMode", "SPStopDistance", "SPStopDistancePersonality", "SPFollowingTimeOffset",
                           "FM_OpMpcStopDistance", "FM_OpMpcStopDistancePersonality", "FM_OpMpcFollowingTimeOffset",
                           "FM_ReleaseGuardLimit", "FM_TopReadout", "NeuralNetworkLateralControl", "LaneCenteringDisplay",
-                          "LaneCenteringOffset", "LaneCenteringSingleLine")
+                          "LaneCenteringOffset", "LaneCenteringSingleLine", "FM_TurnCarryThrough")
 
 
 class DictParams:
@@ -146,3 +149,46 @@ def test_sunnylink_layout():
     assert [o["label"] for o in _item(panels["steering"], key)["options"]] == ["Off", "Low", "Medium", "High"]
   lane = _item(panels["steering"], "FM_LaneKeepMode")
   assert [o["value"] for o in lane["options"]] == [lkm.MODE_OFF, lkm.MODE_BLENDFUL]
+
+
+def test_finish_turn_after_signal_cancels_is_removed():
+  a = fm_turn_assist.FmTurnAssist(DictParams(FM_TurnHoldEnabled=True, FM_TurnLeadEnabled=True, FM_TurnCarryThrough=True))
+  a.read_params()
+  assert fm_turn_assist.CARRY_AVAILABLE is False and not a.carry_enabled
+
+
+class TestAutoDefaultModel:
+  """models/manager.py: until a small-model bundle has been selected once, ask for Crumbly Cheddar's bundle."""
+
+  def manager(self):
+    from openpilot.sunnypilot.models import manager as mm
+    m = object.__new__(mm.ModelManagerSP)
+    m.params = Params()
+    m._fm_auto_model_last = -mm.FM_AUTO_MODEL_RETRY_S
+    return m, mm
+
+  def test_fresh_install_asks_once_offroad(self):
+    from openpilot.sunnypilot.models.model_name import DEFAULT_MODEL_REF
+    with OpenpilotPrefix():
+      m, mm = self.manager()
+      m.params.put_bool("IsOffroad", True)
+      m._fm_auto_default_model()
+      assert m.params.get("ModelManager_DownloadRef") == DEFAULT_MODEL_REF
+      m.params.remove("ModelManager_DownloadRef")
+      m._fm_auto_default_model()  # within the retry period: no second request
+      assert m.params.get("ModelManager_DownloadRef") is None
+
+  def test_not_onroad(self):
+    with OpenpilotPrefix():
+      m, _ = self.manager()
+      m.params.put_bool("IsOffroad", False)
+      m._fm_auto_default_model()
+      assert m.params.get("ModelManager_DownloadRef") is None
+
+  def test_done_once_a_bundle_is_selected(self):
+    with OpenpilotPrefix():
+      m, mm = self.manager()
+      m.params.put_bool(mm.FM_AUTO_MODEL_DONE, True)
+      m.params.put_bool("IsOffroad", True)
+      m._fm_auto_default_model()
+      assert m.params.get("ModelManager_DownloadRef") is None
