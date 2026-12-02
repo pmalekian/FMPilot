@@ -24,6 +24,20 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+
+## fm-dev-tq (shareable branch, Dec 1)
+
+`fm-dev-tq` = `fm-dev-sync` `d61fc0a5` preset and trimmed for other Gen 1 R1 torque-harness owners (install string
+`pmalekian/fm-dev-tq`). Defaults are Frankie's settings from every Nov 30 drive plus his Dec 1 decisions (Max Torque 580,
+Torque Control Tune 0.0, his sunnypilot settings); some settings are removed with their behavior locked by a flag
+(OP MPC with stock gaps, Release Guard 150, Blendful only, no NNLC, no Finish Turn After Signal Cancels; the root
+`conftest.py` turns the flags off for the `fm-dev-sync` tests). It downloads Crumbly Cheddar on first boot so
+Blendful / Settle After Turn run, and the comma 4 Jetlink button shows the setting plus a short status. Full list:
+`FM_PILOT.md` on that branch. Checks Dec 1 (WSL): scons OK; full suite 2975 passed, 244 skipped, 0 failed; `tools/fm`
+102; Sunnylink 10/10; ruff clean. Not verified on a device: the first-boot model download, the Jetlink button look,
+the reorganized Sunnylink pages. To update it, merge `fm-dev-sync` into `fm-dev-tq`; params_keys.h, the Sunnylink YAMLs
+and the locked modules are where conflicts will land.
+
 ## Nov 28 sunnypilot sync (PR #35, merged `5332fc67`)
 
 PR #34 merged at `4ea3a1c23`. The sync branch `fm-sync/sunnypilot-nov28` merges sunnypilot `6b3ac1276`, including
