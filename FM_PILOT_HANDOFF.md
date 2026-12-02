@@ -165,7 +165,11 @@ new CAN errors, onroad and engageable. That wrong-box state also showed: M2 is p
 on the cut pair, park-assist on the tap), front-object CAN FD reads with no errors at the panda's default 500k/2M, and the
 ACM's front-object 0x100/0x110 exist as 8-byte frames at 100 Hz. **USB:** the Janka hub's "Long" port has no USB data
 path to the comma (forcing the external controller a600000.ssusb to host mode brought up its one port, the side USB-C,
-and nothing connected; restored to "none"). Never plug USB devices into the Janka OBD-C port (12 V). **Decision
+and nothing connected; restored to "none"). **Caveat (Frankie, Dec 2): the long box's USB cable has a USB data blocker
+at the long box's end.** So that test can't tell whether the Long port carries data: the long box could never enumerate
+behind it, and the comma has never seen the long box over USB here (pandad.py's long-box flashing doesn't reach it; its
+firmware version is unknown, it runs standalone as gateway mode allows). Re-test with an unblocked USB device on the Long
+port before calling it data-less. Never plug USB devices into the Janka OBD-C port (12 V). **Decision
 (Frankie):** the red panda (through a hub, optionally with the long box) goes on the comma 4's side USB-C port; Jetlink is
 on hold (its USB modes make the comma a USB gadget on that same port, and Wi-Fi mode was too slow and unstable). Later
 options: Jetlink over wired Ethernet through the hub (the comma has r8152/ax88179/cdc drivers; Jetlink's network mode
