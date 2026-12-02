@@ -11,7 +11,7 @@ import raylib_nb as rl
 from openpilot.cereal import custom
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigConfirmationDialog, BigDialog
 from openpilot.sunnypilot.models.helpers import ACTIVE_BUNDLE_KEYS, get_selected_bundle
-from openpilot.selfdrive.ui.mici.widgets.button import BigButton
+from openpilot.selfdrive.ui.mici.widgets.button import COMPLICATION_GREY, COMPLICATION_SIZE, BigButton
 from openpilot.selfdrive.ui.ui_state import ui_state, device
 from openpilot.selfdrive.ui.sunnypilot.model_info import (active_source, big_model_state, bundles_for_source, carrying_model,
                                                            default_model_name, model_cache_size_mb, model_info, queued_name,
@@ -21,8 +21,24 @@ from openpilot.selfdrive.ui.sunnypilot.jetlink_link import (LINK_MODE_TITLES, cy
 from openpilot.system.ui.lib.application import FontWeight, gui_app
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.widgets import Widget
-from openpilot.system.ui.widgets.label import UnifiedLabel
+from openpilot.system.ui.widgets.label import TextAlignmentVertical, UnifiedLabel
 from openpilot.system.ui.widgets.scroller import NavScroller
+
+class FmJetlinkButton(BigButton):
+  """FM Pilot fm-dev-tq: the Jetlink button keeps its title, shows the setting (off / usb / ios / wi-fi) on the first
+  line under it and Jetlink's note on a second line, each cut to one line with an ellipsis. Before, the note went into
+  the title, which then wrapped over the setting."""
+  def __init__(self, *args, **kwargs):
+    super().__init__(*args, **kwargs)
+    self._sub_label = UnifiedLabel(self.value, font_size=COMPLICATION_SIZE, font_weight=FontWeight.ROMAN,
+                                   text_color=COMPLICATION_GREY, alignment_vertical=TextAlignmentVertical.BOTTOM,
+                                   wrap_text=False)
+
+  def set_jetlink(self, mode: str, note: str) -> None:
+    value = f"{mode}\n{note}" if note else mode
+    if value != self.value:
+      self.set_value(value)
+
 
 def _model_info() -> tuple[str, str, str]:
   """(active model, info header, info text) for the panel. Runner-matched: the
@@ -83,7 +99,7 @@ class ModelsLayoutMici(NavScroller):
     self._was_downloading = False
     self._selection_source: str | None = None
 
-    self.jetlink_btn = BigButton(tr("jetlink"), value=LINK_MODE_TITLES[link_mode()].lower())
+    self.jetlink_btn = FmJetlinkButton(tr("jetlink"), value=LINK_MODE_TITLES[link_mode()].lower())
     self.jetlink_btn.set_click_callback(lambda: ui_state.is_offroad() and cycle_link_mode())
 
     self.select_model_btn = BigButton(tr("select model"))
@@ -218,9 +234,7 @@ class ModelsLayoutMici(NavScroller):
     self.jetlink_btn.set_visible(link_toggle_meaningful())
     if link_toggle_meaningful():
       self.jetlink_btn.set_enabled(ui_state.is_offroad())
-      self.jetlink_btn.set_value(LINK_MODE_TITLES[link_mode()].lower())
-      note = jetlink_note()
-      self.jetlink_btn.set_text(f"{tr('jetlink')}  ·  {note}" if note else tr("jetlink"))
+      self.jetlink_btn.set_jetlink(LINK_MODE_TITLES[link_mode()].lower(), jetlink_note())
     self.cancel_download_btn.set_visible(False)
     self.current_model_info.current_model_header._shimmer = False
     self.current_model_info.info_header._shimmer = False
