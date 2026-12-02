@@ -22,6 +22,17 @@ class MadsSteeringModeOnBrake:
   DISENGAGE = 2
 
 
+def is_mirror_panda(CP: structs.CarParams, index: int) -> bool:
+  """FM Pilot (fm-dev-sync-a): the Rivian dual-intercept harness's red panda (second safety config, SECONDARY_TX) only
+  mirrors the angle/status copies and never grants controls: its safety mode keeps no engagement state on purpose, so
+  both its streams match the internal panda's. The controls-allowed agreement checks are for pandas that gate
+  actuation, so they skip it. Its safety mode and param are still checked against CarParams."""
+  if CP.brand != "rivian" or index < 1 or index >= len(CP.safetyConfigs):
+    return False
+  from opendbc.car.rivian.values import RivianSafetyFlags
+  return bool(CP.safetyConfigs[index].safetyParam & RivianSafetyFlags.SECONDARY_TX)
+
+
 def get_mads_limited_brands(CP: structs.CarParams, CP_SP: structs.CarParamsSP, params: Params) -> bool:
   # Rivian is limited (Disengage only) unless "Use enhanced Rivian MADS" is on. That setting brings
   # the MADS stalk and its consistent engage/disengage signals, so the full steering-mode choice applies.
