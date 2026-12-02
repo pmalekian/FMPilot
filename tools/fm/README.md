@@ -225,3 +225,12 @@ model wanted. `carControlSP.fmLowSpeed` has Low-Speed Steering Feedforward's add
 Events are read in the order they were sent (`logMonoTime`): rlogs sometimes store a message after later ones.
 
 Tests: `python -m pytest tests` (small synthetic logs; no device or real logs needed).
+
+### Unknown CAN messages (`canmap.py`)
+
+Maps messages on the red panda's buses (front-object 4/6, park-assist 5) to what the truck was doing. `extract` caches
+each segment's frames and reference signals (speed, steering, gear, openpilot's lane lines, road edges and leads, the
+radar lead, distance to the next stop) beside the rlog; `survey` lists rates, lengths, changing bytes and counters;
+`correlate` ranks byte fields against the references; `bitsearch --only 4:0x240,...` tries every bit field (widths
+4-16, Intel and Motorola order, signed and unsigned); `window --at HH:MM:SS --addr 5:0x636` prints a message's changing
+bytes around a local time (`--utc-offset`, default -6).
