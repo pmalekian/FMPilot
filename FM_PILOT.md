@@ -20,6 +20,18 @@ the flags off so the `fm-dev-sync` feature tests still run; `test_fm_tq_locks.py
   migrated choice of either reads as Blendful (`fm_lane_keep_mode.BLENDFUL_ONLY`).
 - NNLC: never enabled, and a stored setting is cleared at car start (`nnlc/helpers.NNLC_AVAILABLE`).
 - Top Readout: no setting (Off by default; a stored value still shows).
+- Finish Turn After Signal Cancels: removed, always off (`fm_turn_assist.CARRY_AVAILABLE`).
+
+The MPC still follows the Driving Personality as openpilot does: following time (Aggressive 1.25 s, Standard and Relaxed
+1.45 s), how firmly it brakes and accelerates (Aggressive's jerk cost is half), and the OpenPilot boost. Only
+sunnypilot's add-ons (reduced stop distance, its link to personality, the following-time offset) are gone.
+
+**Default model download** (`models/manager.py` `_fm_auto_default_model`): Blendful and Settle After Turn run only in
+sunnypilot's modeld_v2, which needs a downloaded model bundle; with no bundle selected the device runs the built-in model
+in stock modeld, where they don't exist. Until a small-model bundle has been selected once, the model manager asks
+(offroad, at most every 10 minutes) for the default model's bundle, Crumbly Cheddar (`DEFAULT_MODEL_REF`, the same
+model the build ships), which selects it when the download finishes. `FM_AutoDefaultModel` then stays set, so choosing
+the built-in default later sticks.
 
 **Sunnylink:** Accel Boost options are Off / Sunnypilot / EVPilot / AdventurePilot / OpenPilot (same values as
 `fm-dev-sync`, also on the comma 4's accel boost button) with a short description. Hold Boost in Curves is now Stop Boost
@@ -37,18 +49,21 @@ Model Lateral Smoothing moved to Models. The comma 3/3X's own settings pages are
 | Small Model Lateral Smoothing `FM_SmallModelSmoothingMode` | 0.10 s | Model Default |
 | Turn Hold, Hold Path Source, Hold Adds Your Steering, Hold Follows the Model's Exit, Stop Before Turning Starts Over | on | off |
 | Smooth Turn Start `FM_TurnPhaseIn` | on | off |
-| Turn Path Tightest Radius `FM_TurnPathMinRadius` | 10 m | 12 m |
 | Turn Lead, Adaptive Look-Ahead, Wait for the Corner, Turn Lead Yields to Your Hands | on | off |
 | Turn Lead Min Speed / Start Distance | 3 mph / 3 m | 7 mph / 5 m |
-| Queue Guard, Turn Pulse on Pull-Away, Settle After Turn, Settle After Turn: Early Right Push | on | off |
+| Queue Guard, Turn Pulse on Pull-Away, Settle After Turn | on | off |
 | Accel Boost `FM_AccelBoostMode` / Show Accel Boost On Screen | OpenPilot (5) / on | Off / off |
 | Ignore Stationary Radar Ghosts, Smooth Lead Handoffs | on | off |
 | Radar-matched / Camera-only Lead Confidence | 35 % / 45 % | 50 % / 50 % |
 | Steering Arc `TorqueBar` (comma 3/3X; the comma 4 always shows it) | on | off |
+| Enforce Torque Lateral Control, Self-Tune, Less Restrict Settings for Self-Tune | on | off |
+| Live Learning Steer Delay / Adjust Software Delay | off / 0.1 s | on / 0.2 s |
+| Use Lane Turn Desires / Adjust Lane Turn Speed | on / 20 | off / 19 |
+| Block Lane Change: Road Edge Detection, Curve (Smart Cruise Control) | on | off |
 | Release Guard `FM_ReleaseGuardLimit`, MPC `FM_LongMpcMode` | 150, OP MPC (locked, no setting) | Stock, Default MPC |
 
 Unchanged (his values equal the stock defaults or he chose stock): Calmer Crawl-Speed Steering off, Big Model smoothing
-Model Default, Finish Turn After Signal Cancels off, Stop Boost in Curves on, Torque Control Tune 0.0, Enhanced Rivian
+Model Default, Turn Path Tightest Radius 12 m, Early Right Push off, Stop Boost in Curves on, Torque Control Tune 0.0, Enhanced Rivian
 MADS off, MADS with main cruise / minimum speed stock, off-tracking compensation off, sunnypilot longitudinal (alpha) off
 (on the comma 4: Settings > Developer > alpha longitudinal, shown once the truck has been seen with the longitudinal
 harness), Driving Personality Standard, Rivian Resume off, blind spot / green light / lead departure alerts off.
