@@ -28,7 +28,7 @@ from unittest import mock
 from openpilot.cereal import custom
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.sunnypilot.models import manager as manager_module
-from openpilot.sunnypilot.models.fetcher import ModelFetcher, get_cached_bundles
+from openpilot.sunnypilot.models.fetcher import ModelFetcher, get_cached_bundles, merge_manifests
 from openpilot.sunnypilot.models import helpers
 from openpilot.sunnypilot.models.helpers import (ACTIVE_BUNDLE_KEYS, get_active_bundle, get_active_source, get_selected_bundle,
                                                   resolve_bundle_by_ref, validate_active_bundles)
@@ -639,6 +639,47 @@ class TestModelFetcher(OpenpilotTestCase):
       second = fetcher.get_bundles_for_source("qcom")
     fetch.assert_called_once_with("qcom")
     assert [bundle.ref for bundle in first] == [bundle.ref for bundle in second] == ["bbb"]
+
+  def test_merge_adds_only_new_refs_after_primary(self):
+    primary = {"tinygrad_ref": "x", "bundles": [manifest_bundle("a", "aaa", index=0), manifest_bundle("b", "bbb", index=5)]}
+    extra = {"bundles": [manifest_bundle("b2", "bbb", index=0), manifest_bundle("c", "ccc", index=1),
+                         manifest_bundle("big", "zzz", index=2, is_big=True), manifest_bundle("d", "ddd", index=3)]}
+    merged = merge_manifests(primary, extra)
+    assert [(b["ref"], b["index"]) for b in merged["bundles"]] == [("aaa", 0), ("bbb", 5), ("ccc", 6), ("ddd", 7)]
+    assert merged["bundles"][1]["short_name"] == "b", "a model in both lists keeps the main list's entry"
+    assert merged["tinygrad_ref"] == "x"
+    assert [b["ref"] for b in primary["bundles"]] == ["aaa", "bbb"], "the main list is not modified"
+
+  def test_merge_ignores_empty_or_broken_extra(self):
+    primary = {"bundles": [manifest_bundle("a", "aaa")]}
+    for extra in ({}, {"bundles": None}, {"bundles": ["junk", {"short_name": "no ref"}]}):
+      assert merge_manifests(primary, extra) is primary
+
+  def test_fetch_adds_extra_list_models_to_qcom_only(self):
+    lists = {ModelFetcher.MODEL_URL: {"bundles": [manifest_bundle("a", "aaa")]},
+             ModelFetcher.MODEL_URL_V26: {"bundles": [manifest_bundle("a", "aaa"), manifest_bundle("new", "nnn")]},
+             ModelFetcher.MODEL_URL_CHESTNUT: {"bundles": [manifest_bundle("big", "bbb", is_big=True)]}}
+
+    def get(url, timeout):
+      response = mock.MagicMock(status_code=200)
+      response.json.return_value = lists[url]
+      return response
+    fetcher = ModelFetcher(mock.MagicMock())
+    with mock.patch("openpilot.sunnypilot.models.fetcher.requests.get", side_effect=get) as requests_get:
+      assert [b.ref for b in fetcher._fetch_and_cache_models("qcom")] == ["aaa", "nnn"]
+      assert [b.ref for b in fetcher._fetch_and_cache_models("chestnut")] == ["bbb"]
+    assert ModelFetcher.MODEL_URL_V26 not in [c.args[0] for c in requests_get.call_args_list[2:]]
+
+  def test_fetch_uses_main_list_when_extra_list_fails(self):
+    def get(url, timeout):
+      if url == ModelFetcher.MODEL_URL_V26:
+        raise requests.ConnectionError("offline")
+      response = mock.MagicMock(status_code=200)
+      response.json.return_value = {"bundles": [manifest_bundle("a", "aaa")]}
+      return response
+    fetcher = ModelFetcher(mock.MagicMock())
+    with mock.patch("openpilot.sunnypilot.models.fetcher.requests.get", side_effect=get):
+      assert [b.ref for b in fetcher._fetch_and_cache_models("qcom")] == ["aaa"]
 
 
 def ref_of(bundle) -> str | None:

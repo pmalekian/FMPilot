@@ -24,6 +24,24 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## v26 small models / Chronos (Dec 2, 2026, `fm-dev-sync-a`)
+
+**Why:** sunnyhaibin (Discord, Dec 1): big model "probably FT1" (= Fairy Tale Model v1.1, chestnut v28 list); small,
+"our small model ... excellent stop lights ... not on sunnylink yet". Best match: **Chronos (December 02, 2026)**, the only
+model in sunnypilot's new "Custom sunnypilot Models" folder, published to the v26 list Dec 2 16:22 UTC (sunnypilot PR
+#2138, Discountchubbs, ref `89881bd`; only the ONNX changes). Runner-up: speedy lights (Nov 25). Not confirmed with sunny.
+**Built:** the qcom list also merges v26's extra models (`fetcher.py`, see FM_PILOT.md). sunnypilot master/dev still read v25.
+**Findings:** v26 = same selector 21, tinygrad ref `5d186bd` and plain `SPTGPLN1` format as v25. Chronos parses with FM's
+`read_parts`; same 2580 outputs and slices as Crumbly Cheddar, but **extra inputs**: `light_img` (1,6,128,256, the light
+warp FM already builds), recurrent `state_light` (1,8), `state_curve` (1,1), `state_calm` (1,17), `state_turn` (1,64);
+FM's modeld_v2 (#2097 custom model handling, `frame_fusion.py`, `light_frame.py`) feeds these generically. sunnypilot
+master's modeld_v2 differs from FM's runtime only in typing. Four v26 extras say generation 5 (No Dynamo, no floor, fix
+stuff..., fast greens): modeld_v2 runs those on the pre-action (non-mlsim) path, as sunnypilot would.
+**Tested:** `TestModelFetcher` (11 passed, incl. 4 new merge tests), ruff. **Not run (Frankie asked for lean tests):**
+the QCOM mock check (`DEV=MOCKQCOM mock_parity.py check`, needs `tinymesa`, now in the venv), any on-device load, and
+any offline comparison of Chronos against his current model on his logs. Unverified: Chronos loading/running on the comma,
+its stop-light behavior, its steering vs his current model, comma 4 timing (115 MB, 420 kernels vs CCM's 84 MB, 257).
+
 ## Angle branch `fm-dev-sync-a` (started Dec 1, 2026)
 
 **Goal:** an angle-steering sibling of `fm-dev-sync` for Frankie's dual-intercept harness, like AP's `dev-a` next to `dev`.

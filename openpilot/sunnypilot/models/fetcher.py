@@ -121,6 +121,14 @@ class ModelFetcher:
     "chestnut": (MODEL_URL_CHESTNUT, "_Chestnut"),
   }
 
+  # FM Pilot: sunnypilot also publishes newer small models (e.g. Chronos, speedy lights) only in its v26 list, which
+  # uses the same selector version and plain model format as v25 but drops some v25 models. Its extra models are added
+  # after v25's, best effort: if the v26 list can't be fetched, the v25 list is used alone.
+  MODEL_URL_V26 = "https://raw.githubusercontent.com/sunnypilot/sunnypilot-models/refs/heads/gh-pages/docs/driving_models_v26.json"
+  EXTRA_MODEL_URLS = {
+    "qcom": (MODEL_URL_V26,),
+  }
+
   def __init__(self, params: Params):
     self.params = params
     self.model_parser = ModelParser()
@@ -159,6 +167,8 @@ class ModelFetcher:
       response.raise_for_status()
 
       json_data = response.json()
+      for extra_url in self.EXTRA_MODEL_URLS.get(source, ()):
+        json_data = merge_manifests(json_data, self._fetch_extra_manifest(extra_url))
       parsed = self.model_parser.parse_models(json_data)
       if parsed:
         self.model_caches[source].set(json_data)
@@ -175,6 +185,17 @@ class ModelFetcher:
       cloudlog.exception(f"Unexpected error fetching models: {e}")
 
     return None
+
+  @staticmethod
+  def _fetch_extra_manifest(url: str) -> dict:
+    try:
+      response = requests.get(url, timeout=10)
+      response.raise_for_status()
+      data = response.json()
+      return data if isinstance(data, dict) else {}
+    except Exception as e:
+      cloudlog.warning(f"Extra models list not fetched, using the main list alone: {url}: {e}")
+      return {}
 
   @staticmethod
   def _cache_matches_source(source: str, cached_data: dict) -> bool:
@@ -221,6 +242,27 @@ class ModelFetcher:
       return self.model_parser.parse_models(cached_data)
     except Exception:
       return []
+
+
+def merge_manifests(primary: dict, extra: dict) -> dict:
+  """FM Pilot: primary's bundles unchanged, then extra's bundles whose ref (commit) primary doesn't have, in extra's
+  order, numbered after primary's highest index so they list as the newest. Model selections are matched by ref, so
+  a model in both lists stays the same model."""
+  try:
+    bundles = list(primary.get("bundles", []))
+    refs = {bundle.get("ref") for bundle in bundles}
+    is_big = any(bundle.get("is_big") is True for bundle in bundles)
+    next_index = max((int(bundle["index"]) for bundle in bundles), default=-1) + 1
+    added = []
+    for bundle in extra.get("bundles", []) or []:
+      if not isinstance(bundle, dict) or not bundle.get("ref") or bundle["ref"] in refs or (bundle.get("is_big") is True) != is_big:
+        continue
+      refs.add(bundle["ref"])
+      added.append(bundle | {"index": next_index + len(added)})
+  except Exception as e:
+    cloudlog.warning(f"Extra models list not merged: {e}")
+    return primary
+  return primary | {"bundles": bundles + added} if added else primary
 
 
 def get_cached_bundles(params: Params, source: str) -> list[custom.ModelManagerSP.ModelBundle]:
