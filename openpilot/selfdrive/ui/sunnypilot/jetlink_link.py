@@ -85,3 +85,32 @@ def cycle_link_mode() -> None:
   mode = link_mode()
   index = (PANEL_MODES.index(mode) + 1) % len(PANEL_MODES) if mode in PANEL_MODES else 0
   ui_state.params.put(KEYS.link, MODES.index(PANEL_MODES[index]), block=True)
+
+
+# FM Pilot fm-dev-tq: the comma 4 button's short status (Frankie, Dec 1 2026), a few words that fit on one line
+_FM_STAGE_WORDS = {'download': 'downloading', 'upload': 'uploading', 'build': 'building', 'compile': 'building',
+                   'convert': 'building', 'parse': 'building', 'patch': 'building', 'load': 'loading', 'warm': 'loading',
+                   'connect': 'connecting', 'waiting': 'waiting for device', 'failed': 'failed, retrying'}
+_FM_PORT_WORDS = {'connected': 'connected', 'empty': 'no device', 'device': 'unrecognized device'}
+
+
+def fm_short_status() -> str:
+  """Connected / no device / unrecognized device, or while Jetlink works: connecting, downloading 40%, building 60%,
+  loading, waiting for device, failed, retrying; ', N drops' when the link dropped frames. '' when there is nothing to
+  say. The long form (jetlink_note) stays on the comma 3/3X panel."""
+  if not link_toggle_meaningful():
+    return ""
+  jetlink = ui_state.jetlink
+  if (progress := big_model_progress()) is not None:
+    stage, frac, _ = progress
+    word = _FM_STAGE_WORDS.get(stage, 'working')
+    if stage in ('download', 'upload', 'build', 'compile', 'convert') and 0.0 < frac < 1.0:
+      word = f"{word} {int(frac * 100)}%"
+  elif link_mode() == "wifi":
+    word = "connected" if jetlink is not None and jetlink.port_state == "connected" else "over wi-fi"
+  else:
+    word = _FM_PORT_WORDS.get(jetlink.port_state if jetlink is not None else None, "")
+  drops = (jetlink.progress or {}).get('drops') if jetlink is not None else None
+  if word and drops:
+    word = f"{word}, {drops} drops"
+  return tr(word) if word else ""

@@ -16,7 +16,7 @@ from openpilot.selfdrive.ui.ui_state import ui_state, device
 from openpilot.selfdrive.ui.sunnypilot.model_info import (active_source, big_model_state, bundles_for_source, carrying_model,
                                                            default_model_name, model_cache_size_mb, model_info, queued_name,
                                                            refresh_in_progress, refresh_model_list)
-from openpilot.selfdrive.ui.sunnypilot.jetlink_link import (LINK_MODE_TITLES, cycle_link_mode, jetlink_note, link_mode,
+from openpilot.selfdrive.ui.sunnypilot.jetlink_link import (LINK_MODE_TITLES, cycle_link_mode, fm_short_status, link_mode,
                                                             link_toggle_meaningful)
 from openpilot.system.ui.lib.application import FontWeight, gui_app
 from openpilot.system.ui.lib.multilang import tr
@@ -26,7 +26,7 @@ from openpilot.system.ui.widgets.scroller import NavScroller
 
 class FmJetlinkButton(BigButton):
   """FM Pilot fm-dev-tq: the Jetlink button keeps its title, shows the setting (off / usb / ios / wi-fi) on the first
-  line under it and Jetlink's note on a second line, each cut to one line with an ellipsis. Before, the note went into
+  line under it and a short status on a second line (jetlink_link.fm_short_status), each cut to one line with an ellipsis. Before, the note went into
   the title, which then wrapped over the setting."""
   def __init__(self, *args, **kwargs):
     super().__init__(*args, **kwargs)
@@ -234,7 +234,7 @@ class ModelsLayoutMici(NavScroller):
     self.jetlink_btn.set_visible(link_toggle_meaningful())
     if link_toggle_meaningful():
       self.jetlink_btn.set_enabled(ui_state.is_offroad())
-      self.jetlink_btn.set_jetlink(LINK_MODE_TITLES[link_mode()].lower(), jetlink_note())
+      self.jetlink_btn.set_jetlink(LINK_MODE_TITLES[link_mode()].lower(), fm_short_status())
     self.cancel_download_btn.set_visible(False)
     self.current_model_info.current_model_header._shimmer = False
     self.current_model_info.info_header._shimmer = False
