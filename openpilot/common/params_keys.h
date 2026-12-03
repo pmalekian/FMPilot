@@ -374,7 +374,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_TurnPulseOnPullAway", {PERSISTENT | BACKUP, BOOL, "0"}},  // Turn Pulse on Pull-Away
     {"FM_TurnSettle", {PERSISTENT | BACKUP, BOOL, "0"}},  // Settle After Turn
     {"FM_TurnSettleEarlyPush", {PERSISTENT | BACKUP, BOOL, "0"}},  // Settle After Turn: Early Right Push
-    {"FM_TurnLanding", {PERSISTENT | BACKUP, BOOL, "0"}},  // Turn Landing (OpenStreetMap lanes; fm_mapd)
+    {"FM_TurnLaneLog", {PERSISTENT | BACKUP, BOOL, "0"}},  // Turn Lane Log (logging only; OpenStreetMap lanes; fm_mapd)
     {"FM_KeepRight", {PERSISTENT | BACKUP, BOOL, "0"}},  // Keep Right on unmarked two-way streets (OpenStreetMap; fm_mapd)
     // old (fm-dev-nav-settle) Turn Hold options, folded (always on with Turn Hold): never read, never written
     {"FM_TurnNudgeEnabled", {PERSISTENT | BACKUP, BOOL}},

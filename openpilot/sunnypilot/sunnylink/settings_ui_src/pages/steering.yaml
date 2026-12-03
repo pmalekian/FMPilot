@@ -923,17 +923,13 @@ sections:
         strength values are provisional, not yet checked on a recorded drive.
       enablement:
       - {type: param, key: FM_TurnSettle, equals: true}
-    - key: FM_TurnLanding
+    - key: FM_TurnLaneLog
       widget: toggle
-      title: Turn Landing
-      description: FM Pilot. Turning onto a road with two or more lanes your way, ends the turn in the right lane - a
-        right turn in the right lane, a left turn in the leftmost lane going your way (never an oncoming lane). The lane
-        count comes from the OpenStreetMap road file on the comma; where the truck is comes from the curb the camera sees
-        and Rivian's own camera lines (a yellow line on the left = the leftmost lane). If the truck is heading for the
-        wrong lane as the turn finishes, it steers for the right one, gently (at most 1.2 m/s^2 more than the model),
-        and hands back once there. Does nothing on one-lane roads, roads the map has no lane count for, or with two
-        turn lanes. Your steering cancels it at once. A car in the blind spot on the side it would move to keeps it
-        from starting, and makes it let go quickly if it already started; a car further ahead in that lane is on you.
-        Needs the road file (fm-roads.npz in /data/media/0/fmnav) and the red panda.
+      title: Turn Lane Log
+      description: FM Pilot. Logging only, never steers. For each turn onto a road with two or more lanes your way, records
+        whether the truck ended in the lane it should (a right turn in the right lane, a left turn in the leftmost lane
+        going your way), from the OpenStreetMap road file on the comma, the curb the camera sees and Rivian's own camera
+        lines. For finding the corners openpilot gets wrong, and later for remembering how to take them. Needs the road
+        file (fm-roads.npz in /data/media/0/fmnav) and the red panda.
       enablement:
       - {type: capability, field: brand, equals: rivian}

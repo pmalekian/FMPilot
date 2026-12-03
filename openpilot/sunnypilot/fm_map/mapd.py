@@ -3,8 +3,8 @@
 FM Pilot map process (fm_mapd): publishes fmMap at 5 Hz, the road the truck is on and the next road leaving it toward
 each side, from the OpenStreetMap road file in MAP_DIR (fm-roads.npz, built by tools/fm/fm_map_build.py).
 
-Runs only while driving with Turn Landing or Keep Right on. It reads GPS, speed and yaw rate; it sends nothing to the car
-and nothing to the model: Turn Landing and Keep Right (modeld_v2) decide what to do with its message. Small cores,
+Runs only while driving with Turn Lane Log or Keep Right on. It reads GPS, speed and yaw rate; it sends nothing to the car
+and nothing to the model: Turn Lane Log and Keep Right (modeld_v2) decide what to do with its message. Small cores,
 normal priority. No map file: it keeps publishing status noMap, so the log says why nothing was found.
 """
 import os

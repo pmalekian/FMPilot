@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""FM Pilot: build the road file Turn Landing and Keep Right read on the comma (fm_mapd), from OpenStreetMap.
+"""FM Pilot: build the road file Turn Lane Log and Keep Right read on the comma (fm_mapd), from OpenStreetMap.
 
 Input: a Geofabrik .osm.pbf (e.g. https://download.geofabrik.de/north-america/us/illinois-latest.osm.pbf). Output: one
 .npz with every drivable road within --radius-km of --center: node coordinates (1e-7 deg, densified so no piece is

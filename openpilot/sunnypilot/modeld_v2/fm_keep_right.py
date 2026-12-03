@@ -9,7 +9,7 @@ a turn.
 When: fmMap (fm_mapd, OpenStreetMap) says the road is two-way, a residential / unclassified / living street / tertiary
 road / unknown road with at most 2 lanes in all (or not mapped); no lane line on either side (the model's near lines
 under 30%, and Rivian's camera sees none when it reports); both road edges sure (std 0.6 m or less), 4.5-11 m apart;
-7-36 mph; openpilot steering, no turn desire or carry, no lane change, Turn Landing and Settle After Turn not
+7-36 mph; openpilot steering, no turn desire or carry, no lane change, Settle After Turn not
 working; no car in the right blind spot (carState.rightBlindspot); all of that for 1 s.
 
 Where: the middle of the right half of the road between the edges, 6 m ahead (0.75 of the width), but never closer to
@@ -123,7 +123,7 @@ def keep_right_from_model(kr: KeepRight, enabled: bool, desire, lane_change_stat
   import math
   from openpilot.cereal import log
   from openpilot.sunnypilot.modeld_v2.constants import ModelConstants, Plan
-  from openpilot.sunnypilot.modeld_v2.fm_turn_landing import map_from_sm, rivian_from_sm
+  from openpilot.sunnypilot.modeld_v2.fm_turn_lane_log import map_from_sm, rivian_from_sm
   if not enabled:
     return kr.update(False, v_ego, False, False, False, False, False, False, None, False, None, None, None, None, None, None)
   fresh, m = map_from_sm(sm)

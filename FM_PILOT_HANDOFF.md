@@ -30,8 +30,9 @@ The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36
 diagrams): left turn onto a multi-lane road -> the nearest lane *going the new direction* (just past the median / yellow
 line), never oncoming, never wide into the middle/right lanes; right turn -> the right lane; unmarked two-way road ->
 the map's two-way flag + visible road edges, right half of the usable road with clearance from parked cars and curbs,
-**all the time on those roads**. He chose (Dec 3) aiming into the right lane during the turn (B) over a lane change
-after it (A), and to skip shadow mode and try it on the road ("I'd intervene").
+**all the time on those roads**. He chose aiming into the right lane during the turn (B) over a lane change after it
+(A); the build could only aim at the very end (see Turn Lane Log's history), so he dropped steering for it altogether:
+**no lane-change option at all** (Dec 3). Keep Right stays (he chose to skip shadow mode and try it on the road).
 **Paid maps: set aside.** Lane-level HD maps are carmaker-only; HERE Map Attributes API is self-serve but its platform
 terms (2020 text) bar use with systems that control steering/speed (offline research only) and its curvature mostly
 helps highway curves; Google's terms bar vehicle control. OpenStreetMap has the tags needed.
@@ -52,40 +53,44 @@ left lane), left from North County Farm onto Army Trail westbound (12-02 12:45:2
   nearest drivable road toward each side within 80 m with its lanes our way. Nav Assist's GPS + yaw heading and junction
   finding (`fm-dev-nav-settle`), now direction-aware (one-way halves only when legal). Yaw from `deviceMotion`
   angularVelocityDevice z (checked: + right, r 0.95, slope 0.97 vs v x curvature on `00000116--10`).
-- **Turn Landing** (`FM_TurnLanding`, Steering > Turns > Pre/Post Turn Behavior; `modeld_v2/fm_turn_landing.py`):
-  arms on a turn desire toward a mapped road with 2+ lanes our way (not service, not 2+ turn lanes), watches from 30 deg
-  turned for 8 s; cue = openpilot's right road edge once along the truck (std <= 1.1, |e(6.75)-e(0)| <= 1 m; right lane
-  ~1.9 m, next ~4.3 m) and Rivian's near lines (yellow/double left = leftmost; dashed white = a lane that side); wrong
-  lane 0.3 s -> aims (pure pursuit to the target lane from the edge, 15-40 m ahead) in place of model + Blendful + Settle
-  + Keep Right, blended 0.5 s in / 1 s out, within 1.2 m/s^2 of the model's request; ends on reaching it, steering while
-  aiming (a press while watching only blocks the start: he pushes into most turns), lane change, not steering, 45 mph,
-  lost edge, close median / past target / double yellow on the right (left turns), 6 s. Blind spot on the side it
-  moves to (`carState.left/rightBlindspot`, filled by sunnypilot's Rivian `carstate_ext` from `BSM_BlindSpotIndicator_Fwd`;
-  on in Dec 2-3 logs, e.g. left 9.5% of `00000128--3`): it waits, and lets go over 0.25 s if aiming. (A first write-up
-  said the port had no blind-spot signal: wrong, only the stock `carstate.py` lines are commented out.)
+- **Turn Lane Log** (`FM_TurnLaneLog`, Steering > Turns > Pre/Post Turn Behavior; `modeld_v2/fm_turn_lane_log.py`;
+  **logging only**): per turn onto a mapped road with 2+ lanes our way, right lane / wrong lane against his rules, from
+  the map (before 30 deg turned), openpilot's right road edge once along the truck and Rivian's near lines; armed by the
+  turn desire, carry or blinker (turns he steers are logged too, `turnLaneOpenpilot` false). Results: noMap / lanes /
+  dualTurn / rightLane / wrongLane / timeout / speed / other.
+  **History:** the first build was Turn Landing, which steered (pure pursuit from the edge, in place of the model) for the
+  right lane once the wrong one showed. The cue only exists in the last 10-20 deg of a turn (lines/edges are y(x) and
+  can't represent a crossing road; Rivian's lines come after; GPS + OSM line error 2-3 m, e.g. the same County Farm left
+  lane at +3.3 / +5.4 m on two days; the model's plan vs the curb mid-turn separated left turns ~1 s earlier on 4 turns,
+  right turns not at all), so it was a forced lane change after the turn. **Frankie dropped it (Dec 3): once in the
+  wrong lane, a forced lane change isn't necessarily safer; he does it himself. He wants no lane-change option at all.**
+  **Next idea he likes (quality of life, not started): corner memory** - record each turn's path shape (relative to the
+  turn start, so GPS bias doesn't matter) and its lane result; at a corner with a good pass, follow that path from
+  turn-in, blended with the model (like Turn Hold's path source). Only corners already driven (Dec 1-3: ~4 in 5 turns
+  were onto a road taken the same way 2+ times). Processing: ~1 KB per pass, a lookup at the blinker, one
+  interpolation per model frame; fm_mapd (~50 MB RAM for the road file; old Nav Assist 22 ms per tick on the comma at
+  5 Hz, small cores) is the heavier part, unmeasured on the comma.
 - **Keep Right** (`FM_KeepRight`, Steering > Lane Centering; `modeld_v2/fm_keep_right.py`): two-way residential /
   unclassified / living street / tertiary (map, <= 2 lanes or unmapped), no lines (model < 30%, Rivian none), both edges
   sure, 4.5-11 m wide, 7-36 mph, for 1 s: aims at 0.75 of the width (<= 1.6 m from the right edge, >= the middle), only
   rightward of the model's path; yields when the path is 0.9 m left of the aim (going around a parked car) until 0.6 m;
   right side ultrasonic < 1 m -> no further right than the model; right blind spot -> off; Settle's strength (0.004
-  cap), Blendful's rates.
-- Logs: `fmModel.landing*` (state, lanes, target, lane, edge, error, curvature, weight, reason), `fmModel.keepRight*`.
+  cap), Blendful's rates. Blind spot = `carState.rightBlindspot`, filled by sunnypilot's Rivian `carstate_ext` from
+  `BSM_BlindSpotIndicator_Fwd` (on in Dec 2-3 logs; a first write-up wrongly said the port had none).
+- Logs: `fmModel.turnLane*` (state, lanes, wanted, seen, edge, result, openpilot), `fmModel.keepRight*`.
 **Replay (open loop, `map_research/replay_landing.py`, real classes + MapAssist on the road file, Rivian lines from the
-canmap caches, all Dec 1-3):** no aim on any of the 8 good landings (all "inLane"); aims on all 3 confirmed wrong ones
-(County Farm x2 right, Army Trail left; the last ended at once by his own steering) and on the 2 extra Army Trail lefts;
-biggest change 5-6 e-3 1/m, ~0.8 m/s^2 at 26-27 mph. Two fixes from the replay: presses while watching no longer cancel
-(10:25 County Farm), the speed limit went 35 -> 45 mph (the truck is at 35 mph 3 s after those turns), and only a
-*double* yellow on the right stops a left aim (Rivian read the right curb line as solid yellow at 12:19:58 / 12:45:29).
-Keep Right: active 0.8 min over Dec 1-3, pulling 33% of that (cap reached at most).
-**Checks:** new tests 54 (Turn Landing 25 incl. modeld wiring, fm_mapd gating and the blind spot, Keep Right 20, map 9); modeld_v2 /
-fm_map / manager / cereal / sunnylink suites pass except pre-existing `test_action_curvature_floor.py::test_angle_pull_away`
-and `test_services.py::test_generated_header` (no clang++ in WSL; fails on the base too); tools/fm 119; ruff on the
-touched areas clean (`validate_sp_cereal_upstream.py`'s 2 hits are pre-existing); Sunnylink compile + validate 10/10;
-scons builds. Full suites not run (another session may be running them).
-**Unverified:** closed loop (how the truck actually moves while aiming; whether the edge stays sure while it shifts),
-CPU and memory of `fm_mapd` on the comma (31 MB file, ~150 MB while loading?), map load time, turns at other corners.
-**To try:** road file on the comma, branch on the comma, Turn Landing on (Keep Right separately), drive County Farm
-southbound from Schick and Army Trail westbound from County Farm; send rlogs (`fmModel.landing*`, `fmMap`).
+canmap caches, all Dec 1-3):** Turn Lane Log: 8 rightLane (7 openpilot, 1 Frankie steering), 5 wrongLane (the 3
+confirmed + Army Trail westbound lefts Dec 1 18:51 and Dec 2 12:19, not yet shown to Frankie), 52 "lanes" (residential,
+no lane count), 33 noMap. Keep Right: active 0.8 min over Dec 1-3, pulling 33% of that (cap reached at most).
+**Checks:** new tests 51 (Turn Lane Log 22 incl. modeld wiring and fm_mapd gating, Keep Right 20 incl. the blind spot,
+map 9); modeld_v2 / fm_map / manager / cereal / sunnylink suites pass except pre-existing
+`test_action_curvature_floor.py::test_angle_pull_away` and `test_services.py::test_generated_header` (no clang++ in
+WSL; fails on the base too); tools/fm 119; ruff on the touched areas clean (`validate_sp_cereal_upstream.py`'s 2 hits
+are pre-existing); Sunnylink compile + validate 10/10; scons builds. Full suites not run (another session may be running
+them).
+**Unverified:** Keep Right closed loop; CPU and memory of `fm_mapd` on the comma (31 MB file), map load time.
+**To try:** road file on the comma, branch on the comma, Turn Lane Log on (no steering) and, separately, Keep Right on
+unmarked residential streets; send rlogs (`fmModel.turnLane*`, `keepRight*`, `fmMap`).
 
 ## Rivian sensor features: branch `fm-sync/rivian-sensors` (Dec 3, from `fm-sync/turns-dec2` `13802c20`)
 

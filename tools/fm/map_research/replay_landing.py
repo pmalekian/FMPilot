@@ -1,7 +1,7 @@
-"""Replay Turn Landing and Keep Right (the real classes) and the map (MapAssist on fm-roads.npz) over logged drives.
+"""Replay Turn Lane Log and Keep Right (the real classes) and the map (MapAssist on fm-roads.npz) over logged drives.
 
-Open loop: the truck's path is the logged one, so this shows when each would have started, what it would have decided
-and how hard it would have pulled, not where the truck would have gone. Rivian's near lines come from canmap.npz caches
+Open loop: the truck's path is the logged one. Turn Lane Log only logs (which lane each turn ended in); for Keep Right this
+shows when it would have pulled and how hard, not where the truck would have gone. Rivian's near lines come from canmap.npz caches
 (0x2a3, the research decoder; fmCarState wasn't logged before Dec 3 afternoon).
 Usage (from tools/fm, the map-lanes worktree on PYTHONPATH):
   python map_research/replay_landing.py <fm-roads.npz> [route prefixes ...]   (default: every route with a drive.npz)
@@ -20,14 +20,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from openpilot.tools.lib.logreader import LogReader
 from openpilot.sunnypilot.fm_map.core import MapAssist
 from openpilot.sunnypilot.fm_map.roadfile import RoadFile, RoadMap
-from openpilot.sunnypilot.modeld_v2 import fm_turn_landing as TL
+from openpilot.sunnypilot.modeld_v2 import fm_turn_lane_log as TL
 from openpilot.sunnypilot.modeld_v2.fm_keep_right import KeepRight
 
 LOGS = os.path.expanduser("~/fm-logs")
 X_IDXS = None
-STATE = ("idle", "armed", "watching", "aiming", "done")
-REASON = ("none", "noMap", "lanes", "dualTurn", "inLane", "reached", "hands", "timeout", "speed", "yellow", "edge", "other",
-          "blindSpot")
+STATE = ("idle", "armed", "watching", "done")
+REASON = ("none", "noMap", "lanes", "dualTurn", "rightLane", "wrongLane", "timeout", "speed", "other")
 
 
 def routes(prefixes):
@@ -79,13 +78,13 @@ def run(args):
   from openpilot.cereal import log
   rf = RoadFile(roads_path)
   nav = MapAssist(RoadMap(rf))
-  landing, kr = TL.TurnLanding(), KeepRight()
+  landing, kr = TL.TurnLaneLog(), KeepRight()
   riv = rivian_frames(route)
   wall = riv[7] if riv is not None else np.nan
-  car = {"bsm": (False, False), "v": 0.0, "pressed": False, "lat": False, "curv": 0.0, "turn": 0, "carry": 0, "lc": False, "park": None}
+  car = {"blink": (False, False), "bsm": (False, False), "v": 0.0, "pressed": False, "lat": False, "curv": 0.0, "turn": 0, "carry": 0, "lc": False, "park": None}
   st = None
   last_tick = -1.0
-  events, kr_log, prev, aims = [], [], (0, 0), []
+  events, kr_log, prev = [], [], 0
   x_idxs = None
   for p in paths:
     try:
@@ -104,6 +103,7 @@ def run(args):
       elif w == "carState":
         car["v"], car["pressed"] = m.carState.vEgo, m.carState.steeringPressed
         car["bsm"] = (bool(m.carState.leftBlindspot), bool(m.carState.rightBlindspot))
+        car["blink"] = (bool(m.carState.leftBlinker), bool(m.carState.rightBlinker))
         nav.on_car(m.carState.vEgo)
       elif w == "carControl":
         car["lat"] = m.carControl.latActive
@@ -133,7 +133,7 @@ def run(args):
           if 0 < k < len(riv[0]) and t - riv[0][k - 1] < 0.2:
             k -= 1
             r = TL.Rivian(True, riv[1][k], riv[2][k], riv[3][k], riv[4][k], riv[5][k], riv[6][k])
-        sign = car["turn"] or car["carry"]
+        sign = car["turn"] or car["carry"] or (1 if car["blink"] == (False, True) else -1 if car["blink"] == (True, False) else 0)
         fresh = st is not None and st.status == "ok"
         side, turn_here = (False, 0.0, 0, True, False), TL.UNKNOWN
         if fresh and sign != 0:
@@ -142,24 +142,19 @@ def run(args):
             j = picks.streets[0]
             side = (True, j.distance, j.lanes_our_way, j.two_way, j.service)
           turn_here = picks.turn_right if sign > 0 else picks.turn_left
-        model_k = float(md.action.desiredCurvature)
-        aim, wt = landing.update(True, sign, car["lc"], car["v"], car["curv"], car["lat"], car["pressed"], fresh, side,
-                                 turn_here, x_idxs, edges, estd, r, model_k, car["bsm"])
+        landing.update(True, sign, car["lc"], car["v"], car["curv"], car["lat"], fresh, side, turn_here, x_idxs, edges, estd, r)
         road_ok = fresh and kr.road_ok(True, st.left.two_way, st.left.road_class, st.left.lanes_total, st.left.service)
-        kr.update(True, car["v"], sign != 0, car["lc"], car["lat"], car["pressed"],
-                  wt > 0 or landing.state == TL.AIMING or car["bsm"][1],
+        kr.update(True, car["v"], sign != 0, car["lc"], car["lat"], car["pressed"], car["bsm"][1],
                   road_ok, probs, r.any_line, x_idxs, edges, estd, plan_x, plan_y, None)
-        if landing.weight > 0:
-          aims.append((t, landing.delta, landing.delta * car["v"] ** 2, landing.weight, car["v"], model_k, landing.aim))
-        cur = (landing.state, landing.reason)
+        cur = landing.result  # a new result (it stays until the next turn resets it to none)
         if cur != prev:
           name = st.left.name if st is not None else ""
-          events.append((t, STATE[landing.state], REASON[landing.reason], landing.lanes, landing.target, landing.edge,
-                         landing.lane, car["v"] * 2.237, sign, name, round(math.degrees(landing.turned))))
+          events.append((t, STATE[landing.state], REASON[landing.result], landing.lanes, landing.wanted, landing.edge,
+                         landing.lane, car["v"] * 2.237, sign, name, round(math.degrees(landing.turned)), landing.openpilot))
           prev = cur
         if kr.active:
           kr_log.append((t, kr.curvature, kr.offset, kr.position, car["lat"], car["v"]))
-  return route, wall, events, kr_log, aims
+  return route, wall, events, kr_log
 
 
 def main():
@@ -168,25 +163,20 @@ def main():
   with ProcessPoolExecutor(max_workers=min(len(rs), os.cpu_count() or 4)) as pool:
     results = list(pool.map(run, [(r, p, roads) for r, p in rs.items()]))
   tot_kr, kr_all = 0.0, []
-  for route, wall, events, kr_log, aims in results:
-    shown = [e for e in events if e[1] in ("watching", "aiming") or e[2] in ("inLane", "reached", "dualTurn", "lanes", "noMap",
-                                                                             "hands", "timeout", "edge", "yellow", "speed", "other")]
+  tally = defaultdict(int)
+  for route, wall, events, kr_log in results:
+    shown = [e for e in events if e[2] != "none"]
     if shown:
       print(f"\n{route}")
-      for t, s, rsn, n, tgt, e, lane, mph, sign, name, turned in shown:
-        print(f"  {clock(wall, t)}  {'R' if sign > 0 else 'L' if sign < 0 else '-'} {s:<9} {rsn:<9} lanes {n} want {tgt} "
-              f"edge {e:4.1f} lane {lane:2d} {mph:4.0f} mph turned {turned:4d}  on {name}")
-    if aims:
-      a = np.array([x[1:] for x in aims])
-      ep = np.split(np.arange(len(aims)), np.flatnonzero(np.diff([x[0] for x in aims]) > 0.2) + 1)
-      for e in ep:
-        i = e[np.argmax(np.abs(a[e, 0]))]
-        print(f"    aim {clock(wall, aims[e[0]][0])}: {len(e) * 0.05:.1f} s, biggest change {a[i, 0] * 1e3:+.1f} e-3 1/m "
-              f"({a[i, 1]:+.2f} m/s^2 at {a[i, 3] * 2.237:.0f} mph; model {a[i, 4] * 1e3:+.1f}, aim {a[i, 5] * 1e3:+.1f})")
+      for t, s, rsn, n, tgt, e, lane, mph, sign, name, turned, op in shown:
+        tally[rsn] += 1
+        print(f"  {clock(wall, t)}  {'R' if sign > 0 else 'L' if sign < 0 else '-'} {rsn:<9} lanes {n} want {tgt} "
+              f"seen {lane:2d} edge {e:4.1f} {mph:4.0f} mph {'openpilot' if op else 'you'}  on {name}")
     if kr_log:
       a = np.array([(c, o, pos, la, v) for _, c, o, pos, la, v in kr_log])
       tot_kr += len(a) * 0.05
       kr_all.append(a)
+  print("\nturn results: " + ", ".join(f"{k} {v}" for k, v in sorted(tally.items())))
   if kr_all:
     a = np.concatenate(kr_all)
     pull = a[:, 0] > 1e-5

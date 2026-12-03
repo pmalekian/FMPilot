@@ -681,45 +681,38 @@ struct FmModel @0xc86a3d38d13eb3ef {
   turnSettleLimit @4 :SettleLimit;
   turnSettlePhase @5 :SettlePhase;
   turnSettleGuard @6 :Float32;
-  # Turn Landing (FM_TurnLanding): aims the end of a turn at the lane the rules want (right turn: the right lane; left
-  # turn: the leftmost lane going the truck's way), from the map's lane count and the road edge / Rivian's lines.
-  landingState @7 :LandingState;
-  landingLanes @8 :UInt8;         # lanes going the truck's way on the road turned onto (map); 0 = not mapped
-  landingTarget @9 :UInt8;        # lane wanted, counted from the right (0 = rightmost)
-  landingLane @10 :Int8;          # where the truck is, counted from the right; -1 = can't tell
-  landingEdge @11 :Float32;       # m from the truck to the right road edge (the cue); 0 = not sure
-  landingError @12 :Float32;      # m the target is to the right (+) or left (-)
-  landingCurvature @13 :Float32;  # 1/m it changed the request by (positive right)
-  landingWeight @14 :Float32;     # 0..1, how much of the request is its aim
-  landingReason @15 :LandingReason;
+  # Turn Lane Log (FM_TurnLaneLog, logging only): for a turn onto a road with 2+ lanes going our way (map), which lane
+  # the truck ended in against the rules (right turn: the right lane; left turn: the leftmost lane going our way)
+  turnLaneState @7 :TurnLaneState;
+  turnLaneLanes @8 :UInt8;        # lanes going the truck's way on the road turned onto (map); 0 = not mapped
+  turnLaneWanted @9 :UInt8;       # the lane the rules want, counted from the right (0 = rightmost)
+  turnLaneSeen @10 :Int8;         # where the truck is, counted from the right, from the road edge; -1 = can't tell
+  turnLaneEdge @11 :Float32;      # m from the truck to the right road edge (the cue); 0 = not sure
+  turnLaneResult @12 :TurnLaneResult;
+  turnLaneOpenpilot @13 :Bool;    # openpilot was steering when the lane was read
   # Keep Right (FM_KeepRight): on unmarked two-way streets, the right half of the road the edges show
-  keepRightActive @16 :Bool;
-  keepRightOffset @17 :Float32;     # m: where it aims minus the plan 6 m ahead (+ right)
-  keepRightCurvature @18 :Float32;  # 1/m added (positive right)
-  keepRightPosition @19 :Float32;   # where the truck is across the road: 0 left edge, 0.5 middle, 1 right edge
+  keepRightActive @14 :Bool;
+  keepRightOffset @15 :Float32;     # m: where it aims minus the plan 6 m ahead (+ right)
+  keepRightCurvature @16 :Float32;  # 1/m added (positive right)
+  keepRightPosition @17 :Float32;   # where the truck is across the road: 0 left edge, 0.5 middle, 1 right edge
 
-  enum LandingState {
+  enum TurnLaneState {
     idle @0;
-    armed @1;      # a turn desire toward a mapped road
-    watching @2;   # the truck has turned 30 deg: waiting for the road edge / Rivian's lines to show the lane
-    aiming @3;     # in the wrong lane: steering for the right one
-    done @4;
+    armed @1;      # turning toward a road (turn desire, Turn Assist's carry, or the blinker)
+    watching @2;   # turned 30 deg toward a mapped road with 2+ lanes our way: reading the lane
+    done @3;       # the result is logged until the next turn
   }
 
-  enum LandingReason {
+  enum TurnLaneResult {
     none @0;
-    noMap @1;      # no map, or no mapped road on that side
+    noMap @1;      # no map, no mapped road on that side, or a service road
     lanes @2;      # one lane our way (nothing to choose) or not mapped
-    dualTurn @3;   # two or more turn lanes for this turn: which lane is right depends on the one you are in
-    inLane @4;     # already in the right lane
-    reached @5;
-    hands @6;      # you steered
-    timeout @7;
-    speed @8;      # over 35 mph
-    yellow @9;     # Rivian's camera: a yellow line is on the wrong side (stopped)
-    edge @10;      # the road edge was lost or too close
-    other @11;     # lane change, openpilot not steering, a new turn
-    blindSpot @12; # a car in the blind spot on the side it would move to (it waits, or lets go quickly while aiming)
+    dualTurn @3;   # two or more turn lanes for this turn: the right lane depends on the one you turned from
+    rightLane @4;
+    wrongLane @5;
+    timeout @6;    # the lane couldn't be read within 8 s
+    speed @7;      # over 45 mph
+    other @8;      # a lane change
   }
 
   enum SettleLimit {

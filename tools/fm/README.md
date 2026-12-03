@@ -254,9 +254,9 @@ radar lead, distance to the next stop) beside the rlog; `survey` lists rates, le
 4-16, Intel and Motorola order, signed and unsigned); `window --at HH:MM:SS --addr 5:0x636` prints a message's changing
 bytes around a local time (`--utc-offset`, default -6).
 
-### Road map for Turn Landing and Keep Right (`fm_map_build.py`)
+### Road map for Turn Lane Log and Keep Right (`fm_map_build.py`)
 
-Turn Landing and Keep Right read an OpenStreetMap road file on the comma, `/data/media/0/fmnav/fm-roads.npz`, built
+Turn Lane Log and Keep Right read an OpenStreetMap road file on the comma, `/data/media/0/fmnav/fm-roads.npz`, built
 here (Ubuntu (WSL), about a minute; map data (c) OpenStreetMap contributors, ODbL 1.0):
 ```
 mkdir -p ~/fm-maps/osm && cd ~/fm-maps/osm && curl -L -O https://download.geofabrik.de/north-america/us/illinois-latest.osm.pbf
@@ -265,4 +265,4 @@ ssh comma mkdir -p /data/media/0/fmnav && scp -O ~/fm-maps/fm-roads.npz comma:/d
 ```
 `--center` is the middle of where you drive (two decimals is plenty). Rebuild every few months for road changes.
 `map_research/` has the checks behind the features (OSM tag coverage, landing lanes, and `replay_landing.py`, which runs
-the real Turn Landing / Keep Right / map code over logged drives); see its README.
+the real Turn Lane Log / Keep Right / map code over logged drives); see its README.
