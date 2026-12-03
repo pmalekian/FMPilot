@@ -115,11 +115,21 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
 - **Front-object camera:** `0x240` signed 16-bit Motorola field from bit 146 is **yaw rate** (positive right, ~3.2e-5
   rad/s per step; r 0.90 vs v x curvature from the steering angle). It first looked like lane offset (r -0.79) only
   because offset and yaw move together in lane changes; a right turn into the far lane (10:24:55, route `00000116`)
-  showed it. Rivian's lane geometry itself is not found yet; `0x2a3` lane-line confidence (left u4 Motorola bit 191 r 0.80, right bit 391 r -0.78); `0x225` lead
+  showed it. Rivian's lane geometry itself is not found yet. **`0x2a3` is a lane-line slot:** Motorola bits 191-194 =
+  line detected (0 none, 8-9 a line; matches Frankie's marked/unmarked stretches on route `00000114` exactly), bits
+  107-117 steady per line (an ID or the line type); with the flag set, s8 Motorola from bit 298 follows both lines' bend
+  37 m ahead (r 0.70: heading/curvature?) and u7 from bit 122 the near left line (r 0.60: offset?). `0x2a4` looks like a
+  second slot (weaker), `0x2a2` never flagged on Dec 2. Next: references as per-line offset/heading/curvature from
+  openpilot's lane-line points, slots masked by their flag. Float32 decoding tested and ruled out. `0x2a3` lane-line confidence (left u4 Motorola bit 191 r 0.80, right bit 391 r -0.78); `0x225` lead
   distance (u7 Motorola bit 102, r 0.93; likely the top of a wider field); `0x220`-`0x22f` look like the object list,
   `0x2d0`-`0x2d7` an object list that fills in order. Road edges and lane width: nothing above r 0.56 yet.
 - Also: park-assist `0x246` byte 2 = left blinker; `0x350` byte 3 = right blind spot; front-object carries copies of
   `0x390` (angle), `0x208`/`0x150` (speed). xnor's extreme-box marker `0x1310` = park-assist `0x310` relayed to HS.
+- Object list / cross traffic (Dec 1 18:20, route `00000110`, stopped at a stop sign with crossing cars): not separable
+  with a crude filled-slot count; decode the object list against openpilot's radar tracks (`liveTracks`) next.
+- Frankie's Nov 17 stock Highway Assist research (old harness, primary bus only; decodes 0x110/0x100/0x390/0x321 and
+  their CRCs) and its rlogs `00000099--2cf568eb98--0..4` are in `~/fm-logs/research/highway-assist-nov17/` and
+  `~/fm-logs/`.
 - Dec 2 bus 6 has about 1/8 of bus 4's frames: the red panda's front-object relay was closed (intercepting), so bus 6
   is the ACM side only. The ACM's lane request (`0x110`) needs a stock Highway+ drive (Frankie, Dec 3 commute).
 

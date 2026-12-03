@@ -39,7 +39,10 @@ APPROACH_V = 3.0       # m/s: distance-to-stop is only defined below this
 REFS = ("vEgo", "aEgo", "steer", "steerRate", "leftBlinker", "rightBlinker", "gear", "leftBlindspot", "rightBlindspot",
         "laneLeft", "laneRight", "laneLeftProb", "laneRightProb", "edgeLeft", "edgeRight",
         "modelLeadX", "modelLeadY", "modelLeadProb", "radarLeadD", "radarLeadY", "radarLeadV",
-        "distToStopFwd", "distToStopRev")
+        "distToStopFwd", "distToStopRev",
+        "laneLeft7", "laneRight7", "laneLeft19", "laneRight19", "laneLeft37", "laneRight37")
+# openpilot's lane-line points at these indices of its X grid: about 7, 19 and 37 m ahead
+FAR_IDX = {"7": 6, "19": 10, "37": 14}
 # references that only mean something some of the time: correlated only where they're finite
 MASKED = {"radarLeadD", "radarLeadY", "radarLeadV", "distToStopFwd", "distToStopRev", "modelLeadX", "modelLeadY"}
 
@@ -88,6 +91,13 @@ def _refs(evs):
                    ld[0].x[0] if len(ld) and ld[0].prob > 0.5 else np.nan,
                    ld[0].y[0] if len(ld) and ld[0].prob > 0.5 else np.nan, ld[0].prob if len(ld) else np.nan))
     rows = np.array(rows, dtype=float)
+    far = []
+    for e in md:
+      ll = e.modelV2.laneLines
+      far.append([ll[k].y[i] if len(ll) > 2 and len(ll[k].y) > i else np.nan for i in FAR_IDX.values() for k in (1, 2)])
+    far = np.array(far, dtype=float)
+    for j, name in enumerate(f"{side}{d}" for d in FAR_IDX for side in ("laneLeft", "laneRight")):
+      fill(t, far[:, j], name)
     for i, key in enumerate(("laneLeft", "laneRight", "laneLeftProb", "laneRightProb", "edgeLeft", "edgeRight",
                              "modelLeadX", "modelLeadY", "modelLeadProb")):
       fill(t, rows[:, i], key)
@@ -313,7 +323,7 @@ def correlate(segs, top, only=None):
 
 # -- bitsearch -----------------------------------------------------------------------------------------------------
 
-DERIVED = ("laneCenter", "laneWidth")
+DERIVED = ("laneCenter", "laneWidth", "laneCenter7", "laneCenter19", "laneCenter37")
 WIDTHS = range(4, 17)
 
 
@@ -321,6 +331,8 @@ def _derived(refs):
   refs = dict(refs)
   refs["laneCenter"] = (refs["laneLeft"] + refs["laneRight"]) / 2
   refs["laneWidth"] = refs["laneRight"] - refs["laneLeft"]
+  for d in FAR_IDX:   # lane-center offset and its bend ahead (heading and curvature show up here)
+    refs[f"laneCenter{d}"] = (refs[f"laneLeft{d}"] + refs[f"laneRight{d}"]) / 2
   return refs
 
 
