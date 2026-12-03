@@ -89,8 +89,12 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
   | view range? | u7 from 217 | u7 from 409 | m? (median 48, p10-p90 27-76) | 0.72 vs speed |
   | quality? | u6 from 194 | u5 from 403 | | 0.59 / 0.46 vs line prob |
   Bits 144/296 are a separate flag (not the curvature's sign); bits 168-183/344-359 unknown (r 0.3 vs openpilot's
-  c3, which is noisy). The scales rest on openpilot's fit: the offset scale is 0.0088-0.010 m (with 0.01, Rivian's
-  lane is 3.41 m wide vs openpilot's 3.04 m; a measured lane width or a lane change would settle it). Rivian's lane
+  c3, which is noisy). Offset scale: **0.01 m** best fits (highway route `00000128` above 20 m/s: Rivian lane 3.57 m
+  median, p90 3.70, i.e. standard 12 ft lanes; openpilot says 3.20 m). In 4 lane changes (route `00000128` 08:43:42,
+  08:44:20, 08:45:52; route `00000123` 08:15:12, Frankie's times) the crossed line moves ~11% more in Rivian's
+  units than in openpilot's (e.g. 08:15: +1.45 -> -2.11 vs +1.55 -> -1.66), so either Rivian's scale is ~0.009 or
+  openpilot's lines sit ~10% too close together; the lane widths favor the latter. A gyro-integration check of the
+  truck's own sideways travel was too bias-sensitive to decide (dropped). Rivian's lane
   center sits 0.26 m left of openpilot's (camera reference or bias, not resolved); after removing that, the two
   centers agree within 0.03 m median (p90 0.08) and Rivian's **lags openpilot's by ~0.25 s** (r 0.85 -> 0.945).
   `0x2a4` has the same layout (both flags set 59% of the time; offsets ~+4.2 and +2.0 m: next lines out or edges?
