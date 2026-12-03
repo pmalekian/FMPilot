@@ -42,19 +42,25 @@ the QCOM mock check (`DEV=MOCKQCOM mock_parity.py check`, needs `tinymesa`, now 
 any offline comparison of Chronos against his current model on his logs. Unverified: Chronos loading/running on the comma,
 its stop-light behavior, its steering vs his current model, comma 4 timing (115 MB, 420 kernels vs CCM's 84 MB, 257).
 
-## Straight Pull-Away Strength (Dec 2, 2026, `fm-dev-sync-a`)
+## Angle Pull-Away (Dec 2, 2026, `fm-dev-sync-a`)
 
 **Why:** angle-steering users still see the pull-away wheel turn with the 2.5 m/s floor (EVPilot runs 2.5 always). Cheddar's
 standstill bias (-0.014 to -0.026 m/s^2) at 2.5 m/s still asks for 5-11 deg of wheel (R1S 3.08 m, 15.2); angle steering
-turns the wheel to it, while torque mostly doesn't get there at a crawl. **Built:** `FM_StraightPullAwayStrength` (INT, 0
-Standard 2.5 m/s = as before, 1 Strong 3.5, 2 Strongest 4.5), shown under Calmer Straight Pull-Away; taken at the stop;
-handover at the chosen floor's speed; above Standard it also applies on top of Calmer Crawl-Speed Steering.
-**Offline (open loop, torque logs, `00000110` --0..--12, 5 calm pull-aways under Strongest; others 0):** below 5.6 mph the
-wheel asked drops to about a third (7.0 -> 2.2, 19.8 -> 6.1, 5.6 -> 1.7 deg). Cost: 5.6-10 mph during a straight pull-away the
-model's real request is cut too (`--7 +55.4s`: 13.4 -> 10.3 deg). **Tested:** `test_fm_pull_away.py` 26 passed, ruff, Sunnylink
-compiled + validated 10/10, `params.cc` syntax check. **Not run:** scons, `test_action_curvature_floor.py` and the settings-order test
-(need a build with the new key), the full suites. **Unverified:** any angle drive; closed-loop wheel response at Strong/Strongest;
-a no-blinker turn pulled out from a straight stop is softened up to 10 mph until steered 0.3 s.
+turns the wheel to it, while torque mostly doesn't get there at a crawl. Frankie: torque stays at 2.5, angle gets its own
+choice, Calmer Crawl-Speed Steering stays off. **Built:** card publishes `fmCarState.angleActive` (= the Rivian controller's
+`erc.angle_active`, angle harness only); both modelds subscribe (not polled) and pick the calm floor per frame: angle ->
+`FM_AnglePullAwayFloor` (INT 0 Off, 1 2.5, 2 3.5, 3 4.5 m/s; Sunnylink "Angle Pull-Away", shown with RivianEnableAngleSteering),
+torque or no/stale fmCarState -> 2.5 if `FM_StraightPullAwayFloor`. Mid-pull-away mode switch moves the floor's gain (1/f^2)
+over 0.5 s; to a mode set Off blends to the usual floor for the rest of the pull-away; handover at the floor in use. Replaces
+the earlier same-day `FM_StraightPullAwayStrength` (`c8f65ad46`, never released; key removed, no migration).
+**Offline (open loop, torque logs, `00000110` --0..--12, 5 calm pull-aways at 4.5; others 0):** below 5.6 mph the wheel asked
+drops to about a third of 2.5's (7.0 -> 2.2, 19.8 -> 6.1, 5.6 -> 1.7 deg). Cost: 5.6-10 mph during a straight pull-away the
+model's real request is cut too (`--7 +55.4s`: 13.4 -> 10.3 deg). **Tested:** `test_fm_pull_away.py` 34, `test_fm_car_state.py` 7,
+modeld_v2 wiring + FM Smoothing order tests, ruff, Sunnylink compiled + validated 10/10, schema load, `params.cc` syntax.
+**Not run:** scons, `test_action_curvature_floor.py` (needs a build with the new key), the full suites. **Unverified:** any angle
+drive; that `angleActive` is true at the stop in angle mode (steerAtStandstill is on with the harness; if the stop reads torque,
+the pull-away starts at 2.5 and moves to the angle floor); closed-loop wheel response at 3.5/4.5; a no-blinker turn pulled out
+from a straight stop is softened up to 10 mph until steered 0.3 s.
 
 ## Angle branch `fm-dev-sync-a` (started Dec 1, 2026)
 

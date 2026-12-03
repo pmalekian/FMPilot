@@ -288,6 +288,8 @@ class Car:
       if not self.CP.passive:
         fm_send.fmCarState.steerCap = self.CI.CC.fm_steer_cap
         fm_send.fmCarState.maxTorque = self.CI.CC.fm_max_torque
+        erc = getattr(self.CI.CC, 'erc', None)
+        fm_send.fmCarState.angleActive = bool(getattr(self.CI.CC, 'angle_harness', False) and erc is not None and erc.angle_active)
     self.pm.send('fmCarState', fm_send)
 
   def controls_update(self, CS: car.CarState, CC: car.CarControl, CC_SP: custom.CarControlSP):

@@ -12,7 +12,7 @@ from openpilot.cereal import log
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.modeld import modeld as stock_modeld
-from openpilot.sunnypilot.modeld_v2.fm_pull_away import (PARAM_CRAWL_SPEED, PARAM_PULL_AWAY_STRENGTH,
+from openpilot.sunnypilot.modeld_v2.fm_pull_away import (PARAM_ANGLE_PULL_AWAY, PARAM_CRAWL_SPEED,
                                                          PARAM_STRAIGHT_PULL_AWAY, StraightPullAway)
 from openpilot.sunnypilot.modeld_v2.modeld import ModelState
 
@@ -62,14 +62,15 @@ class TestFloorSettings(OpenpilotTestCase):
     assert floor.speed_floor(0.0, state, True) == 2.5
     assert floor.speed_floor(0.8, state, True) == 2.5
 
-  def test_pull_away_strength(self):
+  def test_angle_pull_away(self):
     params = Params()
     state = car.CarState.new_message()
     floor = StraightPullAway()
-    assert params.get(PARAM_PULL_AWAY_STRENGTH, return_default=True) == 0
-    params.put_bool(PARAM_STRAIGHT_PULL_AWAY, True, block=True)
-    params.put(PARAM_PULL_AWAY_STRENGTH, 2, block=True)
+    assert params.get(PARAM_ANGLE_PULL_AWAY, return_default=True) == 0
+    params.put(PARAM_ANGLE_PULL_AWAY, 3, block=True)
     floor.read_params(Params())
-    assert floor.speed_floor(0.0, state, False) == pytest.approx(4.5)
-    assert floor.speed_floor(3.0, state, False) == pytest.approx(4.5)
-    assert floor.speed_floor(4.6, state, False) == 1.0
+    assert floor.speed_floor(0.0, state, False, True) == 1.0  # Calmer Straight Pull-Away (torque) still off
+    assert floor.speed_floor(3.0, state, False, True) == pytest.approx(4.5)
+    assert floor.speed_floor(4.6, state, False, True) == 1.0
+    assert floor.speed_floor(0.0, state, False, False) == 1.0  # on torque: the toggle, off
+    assert floor.speed_floor(1.0, state, False, False) == 1.0

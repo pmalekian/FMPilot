@@ -44,7 +44,7 @@ from openpilot.sunnypilot.modeld_v2.blendful import Blendful
 from openpilot.sunnypilot.modeld_v2.fm_lateral_smoothing import (
   PARAM_BIG_MODEL, PARAM_SMALL_MODEL, smooth_big_model_action, smoothing_override,
 )
-from openpilot.sunnypilot.modeld_v2.fm_pull_away import ACTION_SPEED_FLOOR, StraightPullAway
+from openpilot.sunnypilot.modeld_v2.fm_pull_away import ACTION_SPEED_FLOOR, StraightPullAway, angle_steering
 from openpilot.sunnypilot.modeld_v2.fm_turn_settle import PARAM as PARAM_TURN_SETTLE, PARAM_EARLY as PARAM_TURN_SETTLE_EARLY, \
   TurnSettle, settle_from_model
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_lane_keep_mode import MODE_BLENDFUL, get_lane_keep_mode
@@ -455,10 +455,10 @@ def main(demo=False):
   pub_socks = ["modelV2", "drivingModelData", "cameraOdometry", "modelDataV2SP", "fmModel"] + (["chestnutGpuState"] if CHESTNUT else [])
   pm = PubMaster(pub_socks)
   sm = SubMaster(["deviceState", "carState", "narrowRoadCameraState", "extrinsicsCalibration", "driverMonitoringState",
-                  "carControl", "controlsState", "lateralDelay", "radarState", "fmControls"],
-                 ignore_alive=["radarState", "fmControls"], ignore_avg_freq=["radarState", "fmControls"],
-                 ignore_valid=["radarState", "fmControls"])  # FM Pilot: radarState for Queue Guard, fmControls'
-  # Turn Assist carry for Blendful and Settle After Turn
+                  "carControl", "controlsState", "lateralDelay", "radarState", "fmControls", "fmCarState"],
+                 ignore_alive=["radarState", "fmControls", "fmCarState"], ignore_avg_freq=["radarState", "fmControls", "fmCarState"],
+                 ignore_valid=["radarState", "fmControls", "fmCarState"])  # FM Pilot: radarState for Queue Guard, fmControls'
+  # Turn Assist carry for Blendful and Settle After Turn, fmCarState for Straight Pull-Away's angle/torque floor
 
   publish_state = PublishState()
   chestnut_state = ChestnutGpuState(pm, model.chestnut) if CHESTNUT else None
@@ -559,7 +559,7 @@ def main(demo=False):
         small_model.apply_lateral_smoothing(params)
       if isinstance(model, ModelState) and model.chestnut:
         model.big_model_smoothing = big_model_smoothing
-    action_speed_floor = pull_away.speed_floor(v_ego, car_state, desire != log.Desire.none)
+    action_speed_floor = pull_away.speed_floor(v_ego, car_state, desire != log.Desire.none, angle_steering(sm))
     lat_delay = model.lat_delay + model.LAT_SMOOTH_SECONDS
     if sm.updated["extrinsicsCalibration"] and sm.seen['narrowRoadCameraState'] and sm.seen['deviceState']:
       device_from_calib_euler = np.array(sm["extrinsicsCalibration"].rpyCalib, dtype=np.float32)

@@ -692,11 +692,13 @@ struct FmPlan @0xa30662f84033036c {
   }
 }
 
-# fmCarState (card, 100 Hz): the Rivian torque readout. 0/false on other cars.
+# fmCarState (card, 100 Hz): the Rivian torque readout and steering mode. 0/false on other cars.
 struct FmCarState @0xfc6241ed8877b611 {
   epasToiActive @0 :Bool;   # EPAS_SystemStatus.H_CAN_EPSS_ToiActive: the EPAS is taking our torque overlay
   steerCap @1 :Int16;       # CAN units: most torque that may be sent right now (speed curve, incl. any high-angle cap)
   maxTorque @2 :Int16;      # CAN units: the low-speed limit in force this drive (Max Torque; 385 = stock AP)
+  angleActive @3 :Bool;     # angle harness: openpilot is steering on the angle channel now (false on torque, a
+                            # driver takeover, or no angle harness); Straight Pull-Away picks its floor from it
 }
 
 # fmRadarLead (radard, 20 Hz): what radard did with the leads each frame (sunnypilot/selfdrive/controls/lib/fm_radar.py),

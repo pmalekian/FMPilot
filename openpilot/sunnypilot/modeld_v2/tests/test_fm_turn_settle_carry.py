@@ -164,7 +164,7 @@ def test_modeld_v2_wiring():
   logs it in fmModel."""
   from pathlib import Path
   src = (Path(fts.__file__).parent / "modeld.py").read_text()
-  assert '"fmControls"' in src and 'ignore_alive=["radarState", "fmControls"]' in src
+  assert '"fmControls"' in src and 'ignore_alive=["radarState", "fmControls", "fmCarState"]' in src
   assert "settle_from_model(settle, turn_settle, desire, DH.lane_change_state, v_ego, sm," in src
   for field in ("turnSettle", "turnSettleOffset", "turnSettlePush", "turnSettleLimit", "turnSettlePhase", "turnSettleGuard"):
     assert f"fm_send.fmModel.{field} = " in src

@@ -49,7 +49,7 @@ from openpilot.sunnypilot import jetlink_adapter
 from openpilot.sunnypilot.modeld_v2.fm_lateral_smoothing import (
   PARAM_BIG_MODEL, PARAM_SMALL_MODEL, smooth_big_model_action, smoothing_override,
 )
-from openpilot.sunnypilot.modeld_v2.fm_pull_away import ACTION_SPEED_FLOOR, StraightPullAway
+from openpilot.sunnypilot.modeld_v2.fm_pull_away import ACTION_SPEED_FLOOR, StraightPullAway, angle_steering
 
 SEND_RAW_PRED = os.getenv('SEND_RAW_PRED')
 
@@ -337,9 +337,10 @@ def main(demo=False):
   pub_socks = ["modelV2", "drivingModelData", "cameraOdometry", "modelDataV2SP", "fmModel"] + (["chestnutGpuState"] if CHESTNUT else [])
   pm = PubMaster(pub_socks)
   sm = SubMaster(["deviceState", "carState", "narrowRoadCameraState", "extrinsicsCalibration", "driverMonitoringState",
-                  "carControl", "controlsState", "lateralDelay", "radarState"],
-                 ignore_alive=["radarState"], ignore_avg_freq=["radarState"],
-                 ignore_valid=["radarState"])  # FM Pilot: radarState for Queue Guard
+                  "carControl", "controlsState", "lateralDelay", "radarState", "fmCarState"],
+                 ignore_alive=["radarState", "fmCarState"], ignore_avg_freq=["radarState", "fmCarState"],
+                 ignore_valid=["radarState", "fmCarState"])  # FM Pilot: radarState for Queue Guard, fmCarState for
+                                                              # Straight Pull-Away's angle/torque floor
 
   publish_state = PublishState()
   params = Params()
@@ -421,7 +422,7 @@ def main(demo=False):
       big_model_smoothing = smoothing_override(params, PARAM_BIG_MODEL)
       small_model_smoothing = smoothing_override(params, PARAM_SMALL_MODEL, LAT_SMOOTH_SECONDS)
       pull_away.read_params(params)
-    action_speed_floor = pull_away.speed_floor(v_ego, car_state, desire != log.Desire.none)
+    action_speed_floor = pull_away.speed_floor(v_ego, car_state, desire != log.Desire.none, angle_steering(sm))
     lat_delay = sm["lateralDelay"].lateralDelay + (LAT_SMOOTH_SECONDS if model.chestnut else small_model_smoothing)
     if sm.updated["extrinsicsCalibration"] and sm.seen['narrowRoadCameraState'] and sm.seen['deviceState']:
       device_from_calib_euler = np.array(sm["extrinsicsCalibration"].rpyCalib, dtype=np.float32)

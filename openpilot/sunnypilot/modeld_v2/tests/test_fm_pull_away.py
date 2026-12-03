@@ -3,14 +3,14 @@ import math
 
 import pytest
 
-from openpilot.sunnypilot.modeld_v2.fm_pull_away import (BLEND_S, DT, PRESS_HOLD_S, PULL_AWAY_FLOORS, STRAIGHT_FLOOR,
-                                                         StraightPullAway, strength_floor)
+from openpilot.sunnypilot.modeld_v2.fm_pull_away import (ANGLE_FLOORS, BLEND_S, DT, PRESS_HOLD_S, STRAIGHT_FLOOR,
+                                                         StraightPullAway, angle_floor, angle_steering)
 
 USUAL = 1.0
 
 
 def step(p, v, enabled=True, base=USUAL, blinker=False, desire=False, angle=0.0, pressed=False, calm=STRAIGHT_FLOOR):
-  return p.update(enabled, base, v, blinker, desire, angle, pressed, calm)
+  return p.update(calm if enabled else None, base, v, blinker, desire, angle, pressed)
 
 
 def curvature(lat_accel, v_ego, floor):
@@ -146,18 +146,18 @@ def test_nan_inputs_do_not_raise_or_return_nan():
     assert f >= USUAL
 
 
-# Straight Pull-Away Strength (FM_StraightPullAwayStrength)
-STRONGEST = PULL_AWAY_FLOORS[2]
+# Angle Pull-Away (FM_AnglePullAwayFloor) and the angle/torque switch
+STRONGEST = ANGLE_FLOORS[-1]
 
 
-def test_strength_steps_and_bad_values():
-  assert [strength_floor(i) for i in (0, 1, 2)] == [2.5, 3.5, 4.5]
-  for bad in (None, -1, 3, "x", float("nan")):
-    assert strength_floor(bad) == STRAIGHT_FLOOR
+def test_angle_setting_steps_and_bad_values():
+  assert [angle_floor(i) for i in (0, 1, 2, 3)] == [None, 2.5, 3.5, 4.5]
+  for bad in (None, -1, 4, "x", float("nan")):
+    assert angle_floor(bad) is None
 
 
-@pytest.mark.parametrize("calm", PULL_AWAY_FLOORS)
-def test_stronger_floor_holds_until_its_own_speed(calm):
+@pytest.mark.parametrize("calm", ANGLE_FLOORS[1:])
+def test_calm_floor_holds_until_its_own_speed(calm):
   p = stopped(calm=calm)
   for v in (0.31, 1.0, 2.4, 3.4, 4.4):
     if v < calm:
@@ -168,7 +168,7 @@ def test_stronger_floor_holds_until_its_own_speed(calm):
 
 
 def test_strongest_cuts_cheddars_bias_to_a_few_degrees_of_wheel():
-  """Angle steering: -0.026 m/s^2 at R1S 3.08 m wheelbase, 15.2 ratio: about 11 deg at Standard, under 3.5 at Strongest."""
+  """Angle steering: -0.026 m/s^2 at R1S 3.08 m wheelbase, 15.2 ratio: about 11 deg at 2.5 m/s, under 3.5 at 4.5."""
   def wheel_deg(k):
     return math.degrees(math.atan(k * 3.08)) * 15.2
   bias = -0.026
@@ -177,15 +177,51 @@ def test_strongest_cuts_cheddars_bias_to_a_few_degrees_of_wheel():
     k_std = curvature(bias, v, step(standard, v))
     k_str = curvature(bias, v, step(strongest, v, calm=STRONGEST))
     assert abs(wheel_deg(k_str)) < 3.5 < abs(wheel_deg(k_std))
-    assert abs(k_str) <= abs(k_std)
 
 
-def test_strength_is_taken_at_the_stop():
-  p = stopped()  # Standard at the stop
-  assert step(p, 1.0, calm=STRONGEST) == pytest.approx(STRAIGHT_FLOOR)  # changed mid-pull-away: not yet
-  assert step(p, 3.0, calm=STRONGEST) == USUAL
-  step(p, 0.0, calm=STRONGEST)  # next stop
-  assert step(p, 3.0, calm=STRONGEST) == pytest.approx(STRONGEST)
+def floors(p, v, calms):
+  return [step(p, v, calm=c) for c in calms]
+
+
+def test_takeover_to_torque_moves_to_the_torque_floor_without_a_jump():
+  """Angle at 4.5 m/s; a takeover hands openpilot to torque (2.5): the floor moves over BLEND_S, gain steps even."""
+  p = stopped(calm=STRONGEST)
+  v, a = 1.5, 0.3
+  assert step(p, v, calm=STRONGEST) == pytest.approx(STRONGEST)
+  frames = round(BLEND_S / DT)
+  ks = [curvature(a, v, f) for f in floors(p, v, [STRAIGHT_FLOOR] * (frames + 2))]
+  assert ks[-1] == pytest.approx(curvature(a, v, STRAIGHT_FLOOR))
+  jumps = [b - c for b, c in zip(ks, [curvature(a, v, STRONGEST)] + ks[:-1], strict=True)]
+  assert max(jumps) == pytest.approx((curvature(a, v, STRAIGHT_FLOOR) - curvature(a, v, STRONGEST)) / frames)
+  assert min(jumps) >= 0.0
+
+
+def test_back_to_angle_moves_up_again():
+  p = stopped()  # torque at the stop
+  for _ in range(round(BLEND_S / DT) + 1):
+    f = step(p, 1.5, calm=STRONGEST)
+  assert f == pytest.approx(STRONGEST)
+
+
+def test_switch_to_a_mode_set_off_blends_to_the_usual_floor_for_the_rest():
+  p = stopped(calm=STRONGEST)  # angle at the stop
+  fs = [step(p, 1.2, enabled=False) for _ in range(round(BLEND_S / DT) + 1)]  # torque, Calmer Straight Pull-Away off
+  assert fs[0] < STRONGEST and fs[-1] == USUAL
+  assert all(x >= y for x, y in zip(fs, fs[1:], strict=False))
+  assert step(p, 1.3, calm=STRONGEST) == USUAL  # angle again: not until the next stop
+
+
+def test_off_at_the_stop_never_calms_the_pull_away():
+  p = stopped(enabled=False)  # angle set Off
+  for v in (0.4, 1.0, 2.0):
+    assert step(p, v, calm=STRONGEST) == USUAL  # even if a takeover then puts it on torque with the toggle on
+
+
+def test_torque_handover_speed_follows_the_floor_in_use():
+  p = stopped(calm=STRONGEST)
+  for _ in range(round(BLEND_S / DT) + 1):
+    step(p, 2.0, calm=STRAIGHT_FLOOR)  # on torque now: 2.5
+  assert step(p, 2.6, calm=STRAIGHT_FLOOR) == USUAL
 
 
 def test_stronger_floor_adds_to_calmer_crawl_speed_steering():
@@ -196,16 +232,27 @@ def test_stronger_floor_adds_to_calmer_crawl_speed_steering():
   assert step(p, 1.0, base=STRAIGHT_FLOOR, calm=STRONGEST) == STRAIGHT_FLOOR
 
 
-def test_strongest_blinker_blend_has_no_jump():
-  p = stopped(calm=STRONGEST)
-  v, lat_accel = 3.0, 0.3
-  prev = curvature(lat_accel, v, step(p, v, calm=STRONGEST))
-  frames = round(BLEND_S / DT)
-  steps = []
-  for _ in range(frames + 2):
-    k = curvature(lat_accel, v, step(p, v, blinker=True, calm=STRONGEST))
-    steps.append(k - prev)
-    prev = k
-  full = curvature(lat_accel, v, USUAL)
-  assert prev == pytest.approx(full)
-  assert max(steps) == pytest.approx((full - curvature(lat_accel, v, STRONGEST)) / frames)
+def test_speed_floor_picks_the_floor_for_the_steering_mode():
+  class CS:
+    leftBlinker = rightBlinker = steeringPressed = False
+    steeringAngleDeg = 0.0
+  p = StraightPullAway()
+  p.torque_floor, p.angle_floor = STRAIGHT_FLOOR, STRONGEST
+  p.speed_floor(0.0, CS, False, angle_active=True)
+  assert p.speed_floor(1.0, CS, False, angle_active=True) == pytest.approx(STRONGEST)
+  q = StraightPullAway()
+  q.torque_floor, q.angle_floor = STRAIGHT_FLOOR, STRONGEST
+  q.speed_floor(0.0, CS, False)
+  assert q.speed_floor(1.0, CS, False) == pytest.approx(STRAIGHT_FLOOR)
+
+
+@pytest.mark.parametrize("seen, alive, active, want", [(True, True, True, True), (True, True, False, False),
+                                                       (False, True, True, False), (True, False, True, False)])
+def test_angle_steering_reads_a_fresh_fm_car_state(seen, alive, active, want):
+  class Msg:
+    angleActive = active
+  class SM(dict):
+    pass
+  sm = SM(fmCarState=Msg)
+  sm.seen, sm.alive = {"fmCarState": seen}, {"fmCarState": alive}
+  assert angle_steering(sm) is want
