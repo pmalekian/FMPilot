@@ -3,7 +3,8 @@
 Decoded (Dec 3 drives, see FM_PILOT_HANDOFF.md), Motorola bit numbers within the 26-byte record (MSB-first stream):
   distance  u11 from bit 7   x 0.0519 - 0.29 m   (vs openpilot's radar lead, slot 0)
   lateral   s9  from bit 25  x 0.05 m, positive right   (r -0.96 vs radar yRel)
-  speed     u10 from bit 48  x 0.05 + 2.55 m/s over ground  (r 0.999 vs radar vRel + vEgo; the offset is constant)
+  speed     s10 from bit 48  x 0.05 + 2.55 m/s over ground  (r 0.999 vs radar vRel + vEgo; signed: stopped leads read
+            raw -48 = 0.15 m/s; found by the Angle Turn Features session, checked here)
   bits 88-99, 102-113, 166-177 track the object's bearing (r -0.84 to -0.88), maybe its edge angles
   s9 from bit 59 follows lateral velocity loosely (r -0.51)
 
@@ -26,7 +27,7 @@ DIST_OFFSET = 0.29
 
 def decode(r):
   """distance m, lateral m (positive right), speed over ground m/s for records r (N x 26)."""
-  return (field(r, 7, 11) * DIST_SCALE - DIST_OFFSET, field(r, 25, 9, True) * 0.05, field(r, 48, 10) * 0.05 + 2.55)
+  return (field(r, 7, 11) * DIST_SCALE - DIST_OFFSET, field(r, 25, 9, True) * 0.05, field(r, 48, 10, True) * 0.05 + 2.55)
 MOVING = 3.0     # m/s over ground: radar tracks slower than this are roadside clutter for pairing purposes
 MIN_RUN = 10     # grid samples (~0.5 s)
 

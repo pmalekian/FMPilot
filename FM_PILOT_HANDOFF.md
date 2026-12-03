@@ -186,7 +186,7 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
   |---|---|---|---|
   | distance | u11 from bit 7 | 0.0519 m - 0.29 m | slot 0 vs openpilot's radar lead: 88% of 32k samples within 10%, residual 1.2 m |
   | lateral | s9 from bit 25 | 0.05 m, **positive right** | r -0.96 vs radar yRel on 17.6k clean pairs; bins match to ~0.1-0.2 m out to +-4.5 m |
-  | speed over ground | u10 from bit 48 | 0.05 m/s + 2.55 m/s | r 0.999 vs radar vRel + vEgo; the 2.55 offset is constant 4-36 m/s (cause unknown) |
+  | speed over ground | **s10** from bit 48 | 0.05 m/s + 2.55 m/s | r 0.999 vs radar vRel + vEgo; signed: stopped leads read raw -48 (0.15 m/s), oncoming negative; read unsigned it is ~51 m/s below 3 m/s (corrected Dec 3 from the Angle Turn Features session, checked vs `radarState.leadOne` on Dec 2-3) |
   Relative speed = record speed - vEgo. Bits 88-99, 102-113 and 166-177 (signed) follow the object's bearing (r -0.84
   to -0.88; edge angles?); s9 from bit 59 loosely follows lateral velocity (r -0.51). Fields are separated by
   always-zero bits; byte 25 is a counter shared by all records. **Correction:** the Dec 3 morning scale (0.045 m) was
