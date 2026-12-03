@@ -56,8 +56,10 @@ The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36
   lane** (12-02 12:45:29: Rivian and openpilot both show a lane to the left, right edge 1.5 m; Rivian's right line
   reads solid with yellow/no color flickering, i.e. the curb line, not a center line). None looked oncoming.
   (A first pass also flagged 12-02 09:33:26; that was Leeward Lane -> Bayside Drive, then a right onto Army Trail into
-  the right lane: `landing.py` now skips a turn with another inside its landing window.) **Unconfirmed with Frankie:**
-  whether a turn-only, ending or parking lane at those two spots changes the verdict.
+  the right lane: `landing.py` now skips a turn with another inside its landing window.) **Frankie confirmed (Dec 3): all three
+  are wrong** (County Farm southbound after the right from Schick should be the right lane; Army Trail westbound after
+  the left from North County Farm should be the left lane). So 8 of 11 openpilot landings on 2+ lane roads were right,
+  3 wrong, and OSM had both roads' lane counts (2 each way).
 - **Next:** Frankie confirms those four turns; then design (not built): Nav Assist's road matching back from
   `fm-dev-nav-settle` with a full-tag OSM file, a landing target from the turned-onto road's lanes (Settle After Turn's
   aim, closed-loop on Rivian's line colors), and a keep-right offset on unmarked two-way roads. Everything off by default.
