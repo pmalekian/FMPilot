@@ -135,8 +135,9 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
   solid white with a Rivian road edge 1.5-4.5 m beyond: 4.5 min, relc already blocks 90%, so little to add. relc's
   possible false blocks (Rivian: dashed white with a lane beyond): 0.0 min left, 0.4 of 30.6 min right. **Right near
   line read yellow 4 min (6%)**, unexplained (expected ~never in the US): longest Dec 3 08:18:19 (route
-  `00000123`--21, 13 s, 46 mph), Dec 2 10:23:20 (`00000116`--1, 8 s); Frankie to check on video. Candidate feature
-  (not built, discuss first, off by default): block a left lane change (and guard like an edge in Lane Guard) at a
+  `00000123`--21, 13 s, 46 mph): Frankie on video: a dashed white line with a dark crack-sealer strip along it, read
+  as solid yellow; so right-side color is unreliable. **Parked (Frankie, Dec 3)** candidate feature (not built, off by
+  default; use only a left double yellow or one held a few seconds, never right-side color): block a left lane change (and guard like an edge in Lane Guard) at a
   left solid/double yellow; needs FM Pilot to read front-object `0x2a3` on the comma.
 - **Rivian's lanes as a fallback (Dec 3, `rivian_research/fallback.py`, Dec 2-3 drives, 70 min of calm driving: > 5 m/s,
   no blinker, |steer| < 30 deg):** where openpilot is confident in a line, Rivian flags it 97-99% of the time (the
