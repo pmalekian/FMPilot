@@ -6,7 +6,7 @@ Decoded (Dec 3 drives, see FM_PILOT_HANDOFF.md), Motorola bit numbers within the
   speed     s10 from bit 48  x 0.05 + 2.55 m/s over ground  (r 0.999 vs radar vRel + vEgo; signed: stopped leads read
             raw -48 = 0.15 m/s; found by the Angle Turn Features session, checked here)
   bits 88-99, 102-113, 166-177 track the object's bearing (r -0.84 to -0.88), maybe its edge angles
-  s9 from bit 59 follows lateral velocity loosely (r -0.51)
+  lateral velocity s9 from bit 59, ~0.05 m/s per step, zero at raw ~-12, positive right (r 0.80); no heading field
 
 Record distance = u11 Motorola from record bit 7, 0.0519 m/step - 0.29 m (the Dec 3 0.045 was wrong). Each record is paired with the one valid radar track
 (LRR or SRR+LRR, as openpilot uses, moving >= 3 m/s over ground) within 1.5 m with no other moving track within

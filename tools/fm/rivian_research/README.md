@@ -26,6 +26,7 @@ written in; edit them for other drives.
 | `mapref.py <rlogs>`, `mapsearch.py [--all]` | sunnypilot's OSM map data per segment (`map.npz`); bit search of HS for map content (limit, road class, curvature ahead) |
 | `dark.py` | Lane-line confidence, openpilot vs Rivian, Dec 1 night vs Dec 2-3 daytime, by speed band |
 | `yellow_edge.py` | Rivian's yellow lines / road edges vs sunnypilot's Road Edge Lane Change detector replayed on the logs |
+| `objheading.py` | Object heading search: candidate record fields vs bearing and vs the object's lateral velocity at lags |
 | `fallback.py` | Does Rivian's camera see a lane line where openpilot's model is unsure? Coverage, plausibility, examples |
 | `objrec.py` | The 14 object records paired with moving radar tracks; `decode()` gives distance, lateral, speed |
 | `slots_at_video.py` | Cars on the driver screen (`~/fm-logs/video-dec3/cluster_annotations.csv`) next to decoded records, per second |
