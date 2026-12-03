@@ -76,6 +76,26 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
   curvature (quadratic through its lane points at 0/7/19/37 m), and in `00000125` it beats ego curvature (0.97 vs 0.80),
   so it is road, not ego. City routes: r 0.0-0.67, with values near +-1600 (3.7% of flagged samples): the field's range
   ends around a 220 m radius, so tight town curves saturate or read invalid. Scale rests on openpilot's lane fit (~10%).
+- **Lane lines decoded (Dec 3 afternoon, Dec 2-3 drives, `rivian_research/lanes.py`):** front-object `0x2a3` (33 Hz,
+  64 bytes) carries the **left line** (record A) and the **right line** (record B) from the windshield camera. Motorola
+  bit numbers in the 64-byte frame; checked against openpilot's near lines (cubic through its points at 0/7/19/37 m,
+  y positive right) where the model is confident (prob > 0.5) and above 5 m/s, ~48k samples:
+  | Field | Left | Right | Scale | r vs openpilot |
+  |---|---|---|---|---|
+  | detected | bits 190-191 | bits 390-391 | 1 = line seen | 0.78 / 0.80 vs line prob |
+  | offset (c0) | s10 from 121 | s10 from 273 | ~0.01 m, positive right | 0.76 / 0.87 |
+  | heading (c1) | s7 from 137 | s7 from 289 | ~1e-3 rad | 0.62 / 0.71 |
+  | curvature | s15 from 145 | s15 from 297 | ~2.1-2.3e-6 1/m, positive right | 0.94 / 0.94 |
+  | view range? | u7 from 217 | u7 from 409 | m? (median 48, p10-p90 27-76) | 0.72 vs speed |
+  | quality? | u6 from 194 | u5 from 403 | | 0.59 / 0.46 vs line prob |
+  Bits 144/296 are a separate flag (not the curvature's sign); bits 168-183/344-359 unknown (r 0.3 vs openpilot's
+  c3, which is noisy). The scales rest on openpilot's fit: the offset scale is 0.0088-0.010 m (with 0.01, Rivian's
+  lane is 3.41 m wide vs openpilot's 3.04 m; a measured lane width or a lane change would settle it). Rivian's lane
+  center sits 0.26 m left of openpilot's (camera reference or bias, not resolved); after removing that, the two
+  centers agree within 0.03 m median (p90 0.08) and Rivian's **lags openpilot's by ~0.25 s** (r 0.85 -> 0.945).
+  `0x2a4` has the same layout (both flags set 59% of the time; offsets ~+4.2 and +2.0 m: next lines out or edges?
+  not matched yet); `0x2a2` never flags. This supersedes the "`0x2a3` lane-line slot" bullet above (its "u7 from
+  bit 122" is the left offset; "s8 from bit 298" the right curvature).
 - **Object list decoded (Dec 3 afternoon, all Dec 3 drives `00000123`-`00000129`, `rivian_research/objrec.py`):**
   the Mando radar's 32 tracks are on HS `0x500`-`0x51f` (opendbc `rivian_mando_front_radar_generated.dbc`; liveTracks
   isn't logged, so decode bus 1). Front-object **`0x225`-`0x22b` carry 14 object records** of 26 bytes, 2 per message
@@ -119,9 +139,9 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
   show intermittently at ~1-3 m at low speed; a low curb (09:21 narrow left) didn't.
 - **Plan for Dec 3 (done, see above for Highway Assist):** openpilot disengaged during stock Highway Assist; 3-5 engagements with rough
   times; 5+ min steady stretches with curves; a couple of blinker lane changes (Highway Assist pauses for the change and
-  re-engages itself once centered in the new lane); note any refusal/fault. The ultrasonic map is done (above). Object records and `0x210`-`0x217` are
-  decoded (above). Next: what the bearing fields are (check on a lane change), the screen lanes vs record lateral; per-line lane references (Mobileye-style
-  offset/heading/curvature in `0x2a3`); 0x110 and the front-object handshake in Highway Assist.
+  re-engages itself once centered in the new lane); note any refusal/fault. The ultrasonic map, object records, `0x210`-`0x217` and the
+  `0x2a3` lane lines are done (above). Next: settle the lane offset scale (a lane change), what `0x2a4` carries, the
+  object bearing fields, screen lanes vs record lateral; 0x110 and the front-object handshake in Highway Assist.
 - Object list / cross traffic (Dec 1 18:20, route `00000110`, stopped at a stop sign with crossing cars): not separable
   with a crude filled-slot count; decode the object list against openpilot's radar tracks (`liveTracks`) next.
 - Frankie's Nov 17 stock Highway Assist research (old harness, primary bus only; decodes 0x110/0x100/0x390/0x321 and
