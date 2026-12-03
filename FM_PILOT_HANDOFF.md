@@ -62,6 +62,15 @@ both angle options on: angle share in turns 31% -> 64%, largest command step unc
 planned paths: reaches 30% of the driven curve 0.34 s before turn-in (gate 3 m), 0.53 s (gate 5 m), model alone 0.11 s and late
 or never in 37%. **Unverified:** any of it on the truck; closed-loop feel of the push give, the mid-turn return and Follow the
 Path; Curb Guard never triggered on Dec 2 (closest 0.82 m).
+**First road drive, Dec 3 (route `00000123--3f6a43346e`, all new options on, Chronos):** found by another session and
+confirmed here: (1) Smooth Return's make-before-break never worked: the EPAS only enters angle with the TOI request low
+(96/97 rises with TOI high refused, 37/37 with it low accepted, Dec 2-3); it retried every ~0.65 s for a minute, wheel
+freezing 0.15 s each time, turns on torque (jitter, tight turns, S-wobbles). (2) Follows the Path stayed 0.9-1.5 s past
+the model's apex and flickered on/off while slowing. With Frankie's OK that session set `FM_AngleSmoothReturn` and
+`FM_TurnLeadFollowPath` to 0 on his comma (Turn Lead stays on). **Fixed in `33acd754`** (torque released at the handback
+as stock, back-off after refused returns; Follows the Path leaves at the apex, drop-rate limited); the test EPAS model
+now refuses angle under TOI. Open-loop replay of that drive: 8 returns all taken; Turn Lead 0.41/0.62 s past the apex
+(was 0.87/1.50). **Before he turns them back on:** install the fixed build; nothing else from that drive is analyzed here.
 **Suggested first drive (Frankie decides):** Chronos, Small Model Smoothing 0.10 s; Turn Lead on (min 2 mph, adaptive, Wait
 for the Corner at 5 m, yields on) with Follows the Path on; Smooth Return to Angle on; off-tracking compensation off; then add
 Push Into the Turn on a second drive. Compare with `turns.py` (angle line).
