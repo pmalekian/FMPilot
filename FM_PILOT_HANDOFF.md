@@ -76,20 +76,32 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
   curvature (quadratic through its lane points at 0/7/19/37 m), and in `00000125` it beats ego curvature (0.97 vs 0.80),
   so it is road, not ego. City routes: r 0.0-0.67, with values near +-1600 (3.7% of flagged samples): the field's range
   ends around a 220 m radius, so tight town curves saturate or read invalid. Scale rests on openpilot's lane fit (~10%).
-- **Object list structure (Dec 3):** the Mando radar's 32 tracks are on HS `0x500`-`0x51f` (opendbc
-  `rivian_mando_front_radar_generated.dbc`; liveTracks isn't logged, so decode bus 1). Front-object **`0x225`-`0x22b`
-  carry 26-byte object records, 2 per message (bytes 12-37, 38-63): 14 slots**; record field u9+ Motorola from record
-  bit 7 = object distance (r 1.0 vs the paired radar track on unambiguous pairs; 0x225's first record is the in-path
-  lead). Lateral position and relative speed not found in the record yet (r <= 0.2). **`0x210`-`0x217` carry 12-byte
-  records, 4 per message (bytes 12-59): 32 slots** (raw detections or the motion data?). Scripts: `tools/fm/rivian_research/`
-  (`records.py`, `objlist.py`). Frankie's driver-screen videos (Dec 3, 08:04-08:21, cars by
-  lane) are in `~/fm-logs/video-dec3/`; comma clock = video clock - 1.0 s (+-0.5), pinned by the hands-on notice.
+- **Object list decoded (Dec 3 afternoon, all Dec 3 drives `00000123`-`00000129`, `rivian_research/objrec.py`):**
+  the Mando radar's 32 tracks are on HS `0x500`-`0x51f` (opendbc `rivian_mando_front_radar_generated.dbc`; liveTracks
+  isn't logged, so decode bus 1). Front-object **`0x225`-`0x22b` carry 14 object records** of 26 bytes, 2 per message
+  (bytes 12-37, 38-63), from the windshield camera (Mobileye). Motorola bit numbers within the record:
+  | Field | Bits | Scale | Check |
+  |---|---|---|---|
+  | distance | u11 from bit 7 | 0.0519 m - 0.29 m | slot 0 vs openpilot's radar lead: 88% of 32k samples within 10%, residual 1.2 m |
+  | lateral | s9 from bit 25 | 0.05 m, **positive right** | r -0.96 vs radar yRel on 17.6k clean pairs; bins match to ~0.1-0.2 m out to +-4.5 m |
+  | speed over ground | u10 from bit 48 | 0.05 m/s + 2.55 m/s | r 0.999 vs radar vRel + vEgo; the 2.55 offset is constant 4-36 m/s (cause unknown) |
+  Relative speed = record speed - vEgo. Bits 88-99, 102-113 and 166-177 (signed) follow the object's bearing (r -0.84
+  to -0.88; edge angles?); s9 from bit 59 loosely follows lateral velocity (r -0.51). Fields are separated by
+  always-zero bits; byte 25 is a counter shared by all records. **Correction:** the Dec 3 morning scale (0.045 m) was
+  wrong; its r 1.0 came from pairing by distance itself (a time-shifted radar control matched as often). Slot 0 is
+  usually the in-path lead.
+- **`0x210`-`0x217` = the 32 Mando radar tracks relayed** onto front-object, 4 x 12-byte records per message (bytes
+  12-59), record k = track `0x500`+k: record bytes 2-5 = radar bytes 2-5, record bytes 8-9 = radar bytes 6-7 (so
+  distance, azimuth, state, mode and rel. speed decode as in the DBC, shifted). Added: record byte 0 high nibble
+  (0-15, mostly 0, decays like an age or count), byte 6-7 a signed ~10-bit value, bytes 10-11 unknown; none matched
+  lateral velocity, acceleration or the camera slots. The radar's own checksum/counter (bytes 0-1) are dropped.
+- Frankie's driver-screen videos (Dec 3, 08:04-08:21, cars by lane) are in `~/fm-logs/video-dec3/`; comma clock =
+  video clock - 1.0 s (+-0.5), pinned by the hands-on notice.
 - **Object records vs the driver screen (Dec 3, route `00000125`):** cluster annotations for 91 frames (1/s, videos
   `1000088019-21`, Highway Assist) in `~/fm-logs/video-dec3/cluster_annotations.csv` (per car: lane E/L1/R1, order,
   blue/gray, pixel x,y). Screen draws at most 8 cars, only lanes E, L1, R1; blue = closest in ego lane. Records hold an
-  object in 4-7 of 14 slots (more than drawn; some 50-85 m out). Record distance (11 bits from record bit 7) ~0.045 m
-  per step. Slot 0 is not always the lead (it held a car being passed at 5 -> 2.7 m). Lane/lateral: still unfound; next
-  match drawn cars to records by distance (screen y) and search the record for the lane label.
+  object in 4-7 of 14 slots (more than drawn; some 50-85 m out). Record distance: 11 bits from record bit 7 (scale corrected above). Slot 0 is not always the lead (it held a car being passed at 5 -> 2.7 m). Lateral is now decoded from
+  radar pairs (above); the screen lanes have not been checked against it yet.
   `tools/fm/rivian_research/slots_at_video.py` prints screen cars next to records per second.
 - **Driver notices on HS (comma bus 1), Dec 3:** "Keep hands on the wheel" = `0x23c` byte 6 bits 1-2 (on once for
   1.0 s at 08:19:58.8 during a Highway Assist lane change, route `00000125`; Frankie's phone clock ~1.07 s ahead; never
@@ -107,8 +119,8 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
   show intermittently at ~1-3 m at low speed; a low curb (09:21 narrow left) didn't.
 - **Plan for Dec 3 (done, see above for Highway Assist):** openpilot disengaged during stock Highway Assist; 3-5 engagements with rough
   times; 5+ min steady stretches with curves; a couple of blinker lane changes (Highway Assist pauses for the change and
-  re-engages itself once centered in the new lane); note any refusal/fault. The ultrasonic map is done (above). Next: lateral position and
-  relative speed in the 14 object records, then what `0x210`-`0x217` carry; per-line lane references (Mobileye-style
+  re-engages itself once centered in the new lane); note any refusal/fault. The ultrasonic map is done (above). Object records and `0x210`-`0x217` are
+  decoded (above). Next: what the bearing fields are (check on a lane change), the screen lanes vs record lateral; per-line lane references (Mobileye-style
   offset/heading/curvature in `0x2a3`); 0x110 and the front-object handshake in Highway Assist.
 - Object list / cross traffic (Dec 1 18:20, route `00000110`, stopped at a stop sign with crossing cars): not separable
   with a crude filled-slot count; decode the object list against openpilot's radar tracks (`liveTracks`) next.
