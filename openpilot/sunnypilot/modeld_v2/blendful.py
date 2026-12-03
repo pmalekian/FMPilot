@@ -6,8 +6,8 @@ See the LICENSE.md file in the root directory for more details.
 
 FM Pilot: turned on through the Lane Keeping selector (FM_LaneKeepMode, sunnypilot/selfdrive/controls/lib/
 fm_lane_keep_mode.py) instead of sunnypilot's Blendful toggle, so it never runs with Lane Centering or Lane Guard. One
-FM change: MIN_SPEED 0.3 m/s instead of 5.0 (Nov 24 2026, the value Blendful's author James Vecellio-Grant /
-Discountchubbs runs himself, per his Discord note in the sunnypilot Fairy Tale thread), so it centers in slow traffic.
+FM change: MIN_SPEED 0.3 m/s instead of 5.0 (Nov 24 2026, the value Blendful's author Discountchubbs runs himself,
+per his Discord note in the sunnypilot Fairy Tale thread), so it centers in slow traffic.
 """
 import numpy as np
 

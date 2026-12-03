@@ -69,7 +69,7 @@ against the current Settle is still owed before driving it).
 FM Pilot's own (Settle After Turn from 35908da, Early Right Push from Build C on that branch), ported from fm-dev-nav-settle
 ca08aac9 unchanged except for the carry above and the log moving to fmModel. Borrowed: the curb guard is Lane Guard's
 road-edge math (get_lane_guard_curvature, gerrylum rx-wb 17ea338, MIT) and the yield uses Blendful's going-around
-thresholds and hysteresis (sunnypilot #2073, James Vecellio-Grant / Discountchubbs, MIT); Blendful's build and release
+thresholds and hysteresis (sunnypilot #2073, Discountchubbs, MIT); Blendful's build and release
 rates are used throughout.
 """
 import math

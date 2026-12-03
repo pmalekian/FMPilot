@@ -5,7 +5,7 @@ speed squared, with the speed floored at ACTION_SPEED_FLOOR (1.0 m/s). A model t
 (Cheddar: about -0.014 to -0.026 m/s^2, i.e. left) is therefore read as a tight curve the moment openpilot starts steering
 at 0.3 m/s: the wheel is pulled to 15-63 deg and then straightened as the speed passes 1 m/s.
 
-Calmer Crawl-Speed Steering (FM_LowSpeedCurvatureFloor) uses James Vecellio-Grant's 2.5 m/s floor from sunnypilot #2091
+Calmer Crawl-Speed Steering (FM_LowSpeedCurvatureFloor) uses Discountchubbs's 2.5 m/s floor from sunnypilot #2091
 (MIT) throughout driving, which also softens turns from a stop and at crawl speed. Calmer Straight Pull-Away uses that
 floor when pulling away straight from a stop:
 

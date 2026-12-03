@@ -213,10 +213,10 @@ Sunnylink Developer page: Tailscale Remote SSH (`FM_Tailscale`) and, while it's 
   here, the tests are FM Pilot's.
 - **Lane Guard**: gerrylum's rx-wb fork, commit `17ea338` (Gerry / gerrylum, MIT), with its Rivian tune, used as is
   (`selfdrive/controls/lib/lane_guard.py` and its tests). The selector and its wiring are FM Pilot's.
-- **Blendful**: sunnypilot #2073 (James Vecellio-Grant / Discountchubbs, MIT); FM changes only its minimum speed
+- **Blendful**: sunnypilot #2073 (Discountchubbs, MIT); FM changes only its minimum speed
   (0.3 m/s, the value its author runs) and what the comma 4 draws.
 - **Big-model lateral smoothing**: zoompilot's BigModelSmoothing, Zeph Leggett, `zoompilot/zoompilot` `6cb59d3` (MIT).
-- **Crawl-speed curvature floor**: sunnypilot #2091, James Vecellio-Grant (MIT). Straight pull-away comes from `fm-dev-nav-settle` `ca08aac9`.
+- **Crawl-speed curvature floor**: sunnypilot #2091, Discountchubbs (MIT). Straight pull-away comes from `fm-dev-nav-settle` `ca08aac9`.
 - **Hold Path Source** and **Hold Adds Your Steering** (Turn Hold): StarPilot's Model Turn Assist curvature hold (plan
   source, driver-confirmed wind), `openpilot/starpilot/lateral/model_turn_assist.py`, Dom branch, Nov 2026, firestar5683
   and StarPilot contributors (MIT); same thresholds, ported from `fm-dev-nav-settle` `ca08aac9`. The rest of Turn Hold
@@ -229,7 +229,7 @@ Sunnylink Developer page: Tailscale Remote SSH (`FM_Tailscale`) and, while it's 
 - **Finish Turn After Signal Cancels** (with Carry Only at Turn-In): FM Pilot's own, ported from `fm-dev-nav-settle`
   `ca08aac9` (`5a5ab9e`, `812b394` there).
 - **Accel Boost picker** (FM Pilot's own selector and wiring): **Sunny Boost** is sunnypilot #2089 Acceleration Boost (`AccelBoostSP`,
-  James Vecellio-Grant / Discountchubbs, MIT), upstream's code in the base (FM's old copy dropped); **EVP Set Speed** is
+  Discountchubbs, MIT), upstream's code in the base (FM's old copy dropped); **EVP Set Speed** is
   EVPilot's Set Speed Assist (evpilotgo/openpilot dev `c5943813`, Gerry / gerrylum, MIT) with FM's fixes, ported from
   `fm-dev-nav-settle` `ca08aac9`; **AP Accel Control** is AdventurePilot's Acceleration Control (AdventurePilotDev, MIT),
   AP's code in the base; **OP Personality** is openpilot #39248 (`8ca7fef6`, Nov 26, 2026, Jimmy / Quantizr, MIT),
@@ -254,7 +254,7 @@ Sunnylink Developer page: Tailscale Remote SSH (`FM_Tailscale`) and, while it's 
 - **Queue Guard**, **Turn Pulse on Pull-Away** and **Settle After Turn** (with Early Right Push): FM Pilot's own, ported
   from `fm-dev-nav-settle` `ca08aac9` (`5a112cd`, `792475a`, `35908da` and Build C there). Early Right Push's curb guard
   uses Lane Guard's road-edge math (`get_lane_guard_curvature`, gerrylum rx-wb `17ea338`, MIT) and its yield uses
-  Blendful's going-around thresholds and hysteresis (sunnypilot #2073, James Vecellio-Grant / Discountchubbs, MIT);
+  Blendful's going-around thresholds and hysteresis (sunnypilot #2073, Discountchubbs, MIT);
   Settle uses Blendful's build and release rates.
 - **Jetlink**: `zoompilot/jetlink` v0.10.4 (`214c31c`, Zeph Leggett and contributors, MIT; v0.9.0 `9cfde98` before),
   through AdventurePilot PR #12 (Nimijneb, MIT). The API 4 adapter delta, action wrapper and icon mapping come from
