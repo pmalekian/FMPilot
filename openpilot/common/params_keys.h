@@ -331,6 +331,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_LowSpeedCorrectionStrength", {PERSISTENT | BACKUP, INT, "100"}},  // 40-100 %, 100 = stock
     {"FM_LowSpeedCurvatureFloor", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"FM_StraightPullAwayFloor", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"FM_StraightPullAwayStrength", {PERSISTENT | BACKUP, INT, "0"}},  // calm floor: 0 Standard 2.5 m/s, 1 Strong 3.5, 2 Strongest 4.5
     // old (fm-dev-nav-settle) feedforward toggle + steps and Calmer Low-Speed Correction: read once by the migration
     {"FM_LowSpeedFFEnabled", {PERSISTENT | BACKUP, BOOL}},
     {"FM_LowSpeedFFStepLeft", {PERSISTENT | BACKUP, INT}},

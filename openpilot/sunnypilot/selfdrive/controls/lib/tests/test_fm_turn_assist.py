@@ -1295,7 +1295,8 @@ class TestSettings:
 
   def test_smooth_turn_start_goes_first_in_fm_smoothing(self):
     keys = [item["key"] for item in self._sections()["fm_smoothing"]["items"]]
-    assert keys == [PARAM_PHASE_IN, "FM_LowSpeedCorrectionStrength", "FM_LowSpeedCurvatureFloor", "FM_StraightPullAwayFloor"]
+    assert keys == [PARAM_PHASE_IN, "FM_LowSpeedCorrectionStrength", "FM_LowSpeedCurvatureFloor", "FM_StraightPullAwayFloor",
+                    "FM_StraightPullAwayStrength"]
 
   def test_turn_hold_settings_sub_page(self):
     turns = self._sections()["fm_turns"]

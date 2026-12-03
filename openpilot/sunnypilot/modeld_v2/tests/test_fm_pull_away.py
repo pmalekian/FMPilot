@@ -3,13 +3,14 @@ import math
 
 import pytest
 
-from openpilot.sunnypilot.modeld_v2.fm_pull_away import BLEND_S, DT, PRESS_HOLD_S, STRAIGHT_FLOOR, StraightPullAway
+from openpilot.sunnypilot.modeld_v2.fm_pull_away import (BLEND_S, DT, PRESS_HOLD_S, PULL_AWAY_FLOORS, STRAIGHT_FLOOR,
+                                                         StraightPullAway, strength_floor)
 
 USUAL = 1.0
 
 
-def step(p, v, enabled=True, base=USUAL, blinker=False, desire=False, angle=0.0, pressed=False):
-  return p.update(enabled, base, v, blinker, desire, angle, pressed)
+def step(p, v, enabled=True, base=USUAL, blinker=False, desire=False, angle=0.0, pressed=False, calm=STRAIGHT_FLOOR):
+  return p.update(enabled, base, v, blinker, desire, angle, pressed, calm)
 
 
 def curvature(lat_accel, v_ego, floor):
@@ -143,3 +144,68 @@ def test_nan_inputs_do_not_raise_or_return_nan():
     f = step(p, v)
     assert math.isfinite(f)
     assert f >= USUAL
+
+
+# Straight Pull-Away Strength (FM_StraightPullAwayStrength)
+STRONGEST = PULL_AWAY_FLOORS[2]
+
+
+def test_strength_steps_and_bad_values():
+  assert [strength_floor(i) for i in (0, 1, 2)] == [2.5, 3.5, 4.5]
+  for bad in (None, -1, 3, "x", float("nan")):
+    assert strength_floor(bad) == STRAIGHT_FLOOR
+
+
+@pytest.mark.parametrize("calm", PULL_AWAY_FLOORS)
+def test_stronger_floor_holds_until_its_own_speed(calm):
+  p = stopped(calm=calm)
+  for v in (0.31, 1.0, 2.4, 3.4, 4.4):
+    if v < calm:
+      assert step(p, v, calm=calm) == pytest.approx(calm)
+  assert step(p, calm + 0.01, calm=calm) == USUAL  # both floors agree from here
+  assert curvature(0.5, calm + 0.01, calm) == curvature(0.5, calm + 0.01, USUAL)
+  assert step(p, 1.0, calm=calm) == USUAL  # slowing again without a stop keeps the usual floor
+
+
+def test_strongest_cuts_cheddars_bias_to_a_few_degrees_of_wheel():
+  """Angle steering: -0.026 m/s^2 at R1S 3.08 m wheelbase, 15.2 ratio: about 11 deg at Standard, under 3.5 at Strongest."""
+  def wheel_deg(k):
+    return math.degrees(math.atan(k * 3.08)) * 15.2
+  bias = -0.026
+  standard, strongest = stopped(), stopped(calm=STRONGEST)
+  for v in (0.35, 0.6, 1.0, 2.0):
+    k_std = curvature(bias, v, step(standard, v))
+    k_str = curvature(bias, v, step(strongest, v, calm=STRONGEST))
+    assert abs(wheel_deg(k_str)) < 3.5 < abs(wheel_deg(k_std))
+    assert abs(k_str) <= abs(k_std)
+
+
+def test_strength_is_taken_at_the_stop():
+  p = stopped()  # Standard at the stop
+  assert step(p, 1.0, calm=STRONGEST) == pytest.approx(STRAIGHT_FLOOR)  # changed mid-pull-away: not yet
+  assert step(p, 3.0, calm=STRONGEST) == USUAL
+  step(p, 0.0, calm=STRONGEST)  # next stop
+  assert step(p, 3.0, calm=STRONGEST) == pytest.approx(STRONGEST)
+
+
+def test_stronger_floor_adds_to_calmer_crawl_speed_steering():
+  p = stopped(base=STRAIGHT_FLOOR, calm=STRONGEST)
+  assert step(p, 1.0, base=STRAIGHT_FLOOR, calm=STRONGEST) == pytest.approx(STRONGEST)
+  assert step(p, 3.0, base=STRAIGHT_FLOOR, calm=STRONGEST) == pytest.approx(STRONGEST)
+  p = stopped(base=STRAIGHT_FLOOR, calm=STRONGEST, blinker=True)
+  assert step(p, 1.0, base=STRAIGHT_FLOOR, calm=STRONGEST) == STRAIGHT_FLOOR
+
+
+def test_strongest_blinker_blend_has_no_jump():
+  p = stopped(calm=STRONGEST)
+  v, lat_accel = 3.0, 0.3
+  prev = curvature(lat_accel, v, step(p, v, calm=STRONGEST))
+  frames = round(BLEND_S / DT)
+  steps = []
+  for _ in range(frames + 2):
+    k = curvature(lat_accel, v, step(p, v, blinker=True, calm=STRONGEST))
+    steps.append(k - prev)
+    prev = k
+  full = curvature(lat_accel, v, USUAL)
+  assert prev == pytest.approx(full)
+  assert max(steps) == pytest.approx((full - curvature(lat_accel, v, STRONGEST)) / frames)

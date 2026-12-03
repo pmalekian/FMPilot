@@ -612,6 +612,19 @@ sections:
     description: 'Reduces steering requests from action-head models when pulling away straight below 5.6 mph.
       A turn signal, turn request, or sustained steering input brings back the usual steering over half a second.
       Calmer Crawl-Speed Steering already applies this reduction whenever you are crawling.'
+  - key: FM_StraightPullAwayStrength
+    widget: multiple_button
+    title: Straight Pull-Away Strength
+    description: 'How far Calmer Straight Pull-Away reduces the request, and up to what speed. Standard (5.6 mph)
+      suits torque steering. Strong (8 mph) and Strongest (10 mph) are for angle steering, where the wheel still
+      turns noticeably at Standard. Higher also softens a turn pulled out from a straight stop without a signal
+      until you steer it. Applies from the next stop.'
+    options:
+    - {value: 0, label: Standard}
+    - {value: 1, label: Strong}
+    - {value: 2, label: Strongest}
+    enablement:
+    - {type: param, key: FM_StraightPullAwayFloor, equals: true}
 - id: fm_model_smoothing
   title: Model Lateral Smoothing
   description: FM Pilot - how much the model's steering request is smoothed, for small and big models
