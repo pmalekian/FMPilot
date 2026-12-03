@@ -57,9 +57,13 @@ the earlier same-day `FM_StraightPullAwayStrength` (`c8f65ad46`, never released;
 drops to about a third of 2.5's (7.0 -> 2.2, 19.8 -> 6.1, 5.6 -> 1.7 deg). Cost: 5.6-10 mph during a straight pull-away the
 model's real request is cut too (`--7 +55.4s`: 13.4 -> 10.3 deg). **Tested:** `test_fm_pull_away.py` 34, `test_fm_car_state.py` 7,
 modeld_v2 wiring + FM Smoothing order tests, ruff, Sunnylink compiled + validated 10/10, schema load, `params.cc` syntax.
-**Not run:** scons, `test_action_curvature_floor.py` (needs a build with the new key), the full suites. **Unverified:** any angle
-drive; that `angleActive` is true at the stop in angle mode (steerAtStandstill is on with the harness; if the stop reads torque,
-the pull-away starts at 2.5 and moves to the angle floor); closed-loop wheel response at 3.5/4.5; a no-blinker turn pulled out
+**Not run:** scons, `test_action_curvature_floor.py` (needs a build with the new key), the full suites.
+**Dec 2 angle logs (`00000114`-`0000011b`, 96 segments; Crawl-Speed + Straight Pull-Away on, so 2.5 m/s throughout; mode read
+from carOutput torqueOutputCan == 0 for 0.1 s, the UI's rule, as `angleActive` wasn't logged yet):** 19 engaged pull-aways, 16 in
+angle at the stop. 9 straight with no blinker or press (`00000116` --7 +18.0, --10 +7.9; `00000117` --2 +56.6, --4 +22.9, --4 +39.7,
+--6 +50.0, --9 +30.3; `00000118` --4 +44.0, --6 +15.7): the wheel moved 4-21 deg below 5.6 mph (median 12). Peak wheel asked
+below 5.6 mph, open loop: 2.5 m/s 8.5-21.4 deg (median 15.3), 3.5 4.3-10.9 (7.8), 4.5 2.6-6.6 (4.7). Asks above the 5-11 deg the
+standstill bias alone explains, so part may be real lane following. **Unverified:** an angle drive on this build; closed-loop wheel response at 3.5/4.5; a no-blinker turn pulled out
 from a straight stop is softened up to 10 mph until steered 0.3 s.
 
 ## Angle branch `fm-dev-sync-a` (started Dec 1, 2026)
