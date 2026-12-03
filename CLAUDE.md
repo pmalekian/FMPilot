@@ -6,8 +6,9 @@ Remote Control). It mirrors the rules of the claude.ai "FM Pilot" Project, which
 
 ## Start here
 
-1. Work on the branch Frankie names; otherwise `git fetch` and use the most recently updated active branch
-   (currently `fm-dev-sync`; feature/PR branches are `fm-sync/...`). State branch and commit you start from.
+1. Work on the branch Frankie names; otherwise `git fetch` and use the main working branch `fm-dev-sync-a`
+   (active feature branch: `fm-sync/turns-dec2`; feature/PR branches are `fm-sync/...`). State branch and commit you
+   start from. Jetlink work (`dev-a-jet`, `jetlink_repo`, `jetlink.py`) is parked; don't resume it unless he asks.
 2. Read `FM_PILOT_HANDOFF.md` (current state, findings, next steps) and `FM_PILOT.md` (features, settings, credits).
    GitHub is the source of truth for both. History is in `FM_PILOT_FINDINGS.md`; read it only when needed.
 3. Log tools and how to use them: `tools/fm/README.md`.
