@@ -313,7 +313,10 @@ class TestPrePostTurnPage:
     (sub,) = [s for s in turns["sub_panels"] if s["id"] == "pre_post_turn"]
     assert sub["label"] == "Pre/Post Turn Behavior" and sub["trigger_key"] == "FM_TurnQueueGuard"
     assert "trigger_condition" not in sub
-    items = {i["key"]: i for i in sub["items"]}
+    items = {i["key"]: i for i in sub["items"] if i["key"] != "FM_TurnQueueGuardPullAway"}
+    assert [i["key"] for i in sub["items"]][:2] == ["FM_TurnQueueGuard", "FM_TurnQueueGuardPullAway"]
+    pull = sub["items"][1]
+    assert pull["widget"] == "toggle" and pull["enablement"] == [{"type": "param", "key": "FM_TurnQueueGuard", "equals": True}]
     assert tuple(items) == PRE_POST_KEYS
     assert [items[k]["title"] for k in PRE_POST_KEYS] == ["Queue Guard", "Turn Pulse on Pull-Away", "Settle After Turn",
                                                           "Settle After Turn: Early Right Push"]
@@ -328,10 +331,71 @@ class TestPrePostTurnPage:
     data = json.loads((REPO / "openpilot/sunnypilot/sunnylink/settings_ui.json").read_text())
     found = [sp for panel in data["panels"] for sec in panel.get("sections", []) for sp in sec.get("sub_panels", [])
              if sp["id"] == "pre_post_turn"]
-    assert len(found) == 1 and [i["key"] for i in found[0]["items"]] == list(PRE_POST_KEYS)
+    keys = [i["key"] for i in found[0]["items"]]
+    assert len(found) == 1 and keys == [PRE_POST_KEYS[0], "FM_TurnQueueGuardPullAway", *PRE_POST_KEYS[1:]]
 
   def test_defaults_off(self):
     from openpilot.common.params import Params
     params = Params()
-    for key in PRE_POST_KEYS:
+    for key in (*PRE_POST_KEYS, "FM_TurnQueueGuardPullAway"):
       assert params.get_default_value(key) is False, key
+
+
+class TestPullAway:
+  """Option FM_TurnQueueGuardPullAway: the hold ends once the car ahead pulls away while the truck rolls."""
+
+  def guard(self, on=True):
+    from openpilot.sunnypilot.selfdrive.controls.lib.fm_queue_guard import PARAM_PULL_AWAY
+    p = FakeParams()
+    p.values[PARAM_PULL_AWAY] = on
+    return FmQueueGuard(p)
+
+  @staticmethod
+  def go(g, v, lead, vl, n=1):
+    out = None
+    for _ in range(n):
+      out = g.update(-1, v, 0.0, DT_MDL, True, lead, vl)
+    return out
+
+  def test_off_by_default(self):
+    from openpilot.sunnypilot.selfdrive.controls.lib.fm_queue_guard import PARAM_PULL_AWAY
+    keys = REPO / "openpilot" / "common" / "params_keys.h"
+    assert re.search(rf'"{PARAM_PULL_AWAY}", {{PERSISTENT \| BACKUP, BOOL, "0"}}', keys.read_text())
+    g = self.guard(False)
+    assert self.go(g, 0.0, 3.0, 0.0)
+    assert self.go(g, 1.0, 7.0, 3.0, n=40)  # without the option: still waits for 10 m
+
+  def test_lets_go_when_the_car_pulls_away(self):
+    """16:08:23 Dec 2: truck rolling at 1-3 mph, the car ahead at 6-9 m doing 3-9 mph and pulling away."""
+    g = self.guard()
+    assert self.go(g, 0.0, 6.0, 0.0, n=20)
+    assert self.go(g, 1.0, 7.0, 2.8, n=9)  # 0.45 s: not yet
+    assert not self.go(g, 1.0, 7.4, 2.8)  # 0.5 s
+    assert not self.go(g, 1.5, 8.0, 3.5, n=20)
+
+  def test_keeps_holding_a_matched_creep(self):
+    """000000af--3: a 5.5 mph creep at the car ahead's speed (6-7 m), which slowed again: still waits."""
+    g = self.guard()
+    assert self.go(g, 0.0, 3.0, 0.0, n=20)
+    assert self.go(g, 2.4, 6.5, 2.6, n=40)  # not pulling away (0.2 m/s faster)
+    assert self.go(g, 0.0, 3.5, 0.0, n=20)
+
+  def test_needs_the_truck_rolling_and_a_moving_car(self):
+    g = self.guard()
+    assert self.go(g, 0.0, 6.0, 0.0, n=5)
+    assert self.go(g, 0.0, 7.0, 2.5, n=40)  # truck still stopped
+    assert self.go(g, 1.0, 7.0, 1.6, n=40)  # car ahead under 4.5 mph
+    assert self.go(g, 1.0, 7.0, 2.5, n=5)
+    assert self.go(g, 1.0, 7.0, 1.0)  # a dip restarts the count
+    assert self.go(g, 1.0, 7.0, 2.5, n=9)
+    assert not self.go(g, 1.0, 7.0, 2.5)
+
+  def test_holds_again_at_the_next_stop(self):
+    g = self.guard()
+    assert self.go(g, 0.0, 6.0, 0.0, n=5)
+    assert not self.go(g, 1.0, 7.0, 3.0, n=11)
+    assert self.go(g, 0.0, 4.0, 0.0)  # stopped close behind it again before turning: waits again
+
+  def test_desire_helper_passes_the_lead_speed(self):
+    src = (REPO / "openpilot" / "selfdrive" / "controls" / "lib" / "desire_helper.py").read_text()
+    assert "vLead" in src

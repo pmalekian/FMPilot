@@ -367,6 +367,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_TurnCarryThrough", {PERSISTENT | BACKUP, BOOL, "0"}},
     // Pre/Post Turn Behavior: same keys and meaning as on fm-dev-nav-settle (off there too), so existing values carry
     {"FM_TurnQueueGuard", {PERSISTENT | BACKUP, BOOL, "0"}},  // Queue Guard
+    {"FM_TurnQueueGuardPullAway", {PERSISTENT | BACKUP, BOOL, "0"}},  // Queue Guard: Let Go When the Car Ahead Pulls Away
     {"FM_TurnPulseOnPullAway", {PERSISTENT | BACKUP, BOOL, "0"}},  // Turn Pulse on Pull-Away
     {"FM_TurnSettle", {PERSISTENT | BACKUP, BOOL, "0"}},  // Settle After Turn
     {"FM_TurnSettleEarlyPush", {PERSISTENT | BACKUP, BOOL, "0"}},  // Settle After Turn: Early Right Push

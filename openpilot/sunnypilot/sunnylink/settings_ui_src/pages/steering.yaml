@@ -817,6 +817,15 @@ sections:
         (no steering toward it, and the Turning alert goes away) until that car is more than 10 m ahead or gone, or you
         reach 10 mph; then the turn starts fresh. A turn the truck has already started (10 degrees or more) is never
         held, and a wait is never taken for the blinker cancelling (Finish Turn After Signal Cancels doesn't carry it).
+    - key: FM_TurnQueueGuardPullAway
+      widget: toggle
+      title: 'Queue Guard: Let Go When the Car Ahead Pulls Away'
+      description: Pulling away from the line, Queue Guard normally keeps the turn waiting until the car ahead is 10 m
+        away or you reach 10 mph, so a corner right after the stop line can start late. With this on, it also lets go
+        once you are rolling and the car ahead is doing at least 4.5 mph and pulling away from you (for half a second).
+        A creep at the same speed as the car ahead still waits.
+      enablement:
+      - {type: param, key: FM_TurnQueueGuard, equals: true}
     - key: FM_TurnPulseOnPullAway
       widget: toggle
       title: Turn Pulse on Pull-Away
