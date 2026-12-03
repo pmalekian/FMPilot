@@ -1,11 +1,12 @@
 import copy
 from opendbc.can import CANParser
-from opendbc.car import Bus, structs
+from opendbc.car import Bus, DT_CTRL, structs
 from opendbc.car.interfaces import CarStateBase, V_CRUISE_MAX
 from opendbc.car.rivian.torque_rt import refused_torque_parser
 from opendbc.car.rivian.values import DBC, GEAR_MAP, RivianFlags
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.sunnypilot.car.rivian.carstate_ext import CarStateExt
+from opendbc.car.rivian.fm_merge_watch import MergeWatch
 
 GearShifter = structs.CarState.GearShifter
 
@@ -21,7 +22,8 @@ FRONT_CAMERA_BUS = 4
 FRONT_CAMERA_PARSER = Bus.party
 FRONT_CAMERA_DBC = "rivian_front_object"
 FRONT_CAMERA_STALE_NS = 150_000_000  # 33 Hz
-FRONT_CAMERA_MSGS = {"FO_LaneLines": "FO_LaneLeftDetected", "FO_LaneOuter": "FO_OuterLeftDetected"}
+FRONT_CAMERA_MSGS = {"FO_LaneLines": "FO_LaneLeftDetected", "FO_LaneOuter": "FO_OuterLeftDetected",
+                     **{f"FO_Objects{i}": f"FO_Obj{2 * i}Dist" for i in range(7)}}
 # FM Pilot Curb Guard: the front park-assist ultrasonics on the red panda's park-assist tap (bus 5)
 PARK_ASSIST_TAP_BUS = 5
 PARK_ASSIST_PARSER = Bus.body
@@ -81,6 +83,8 @@ class CarState(CarStateBase, CarStateExt):
     self.park_sensors: dict | None = None
     # FM Pilot: Rivian's camera lane lines, {message: {signal: value}} for the fresh ones (FRONT_CAMERA_MSGS)
     self.front_camera: dict = {}
+    # FM Pilot Merge Watch: a car close ahead drifting into the lane, from the camera's object list
+    self.merge_watch = MergeWatch()
 
   def update(self, can_parsers) -> tuple[structs.CarState, structs.CarStateSP]:
     cp = can_parsers[Bus.pt]
@@ -193,6 +197,16 @@ class CarState(CarStateBase, CarStateExt):
         seen = cp_fc.ts_nanos[msg][sig]
         if seen > 0 and cp_fc._last_update_nanos - seen < FRONT_CAMERA_STALE_NS:
           self.front_camera[msg] = copy.copy(cp_fc.vl[msg])
+      objs = []
+      for i in range(7):
+        m = self.front_camera.get(f"FO_Objects{i}")
+        if m is None:
+          continue
+        for k in (2 * i, 2 * i + 1):
+          d = m[f"FO_Obj{k}Dist"]
+          if d > 0.5:
+            objs.append((d, m[f"FO_Obj{k}Lat"], m[f"FO_Obj{k}Speed"], m[f"FO_Obj{k}LatSpeed"]))
+      self.merge_watch.update(objs, ret.vEgo, ret.steeringAngleDeg, DT_CTRL)
     cp_pa = can_parsers.get(PARK_ASSIST_PARSER)
     self.park_sensors = None
     if cp_pa is not None:

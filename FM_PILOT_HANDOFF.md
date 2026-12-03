@@ -41,6 +41,9 @@ cut-ins: 16 stops behind a car (4 drives): camera saw the stopped car 0.3 s afte
 slowing in 14; a track-based cut-in detector (drift toward our lane, slower car): 5 alarms, 1 real, 4 false. Needs the
 object lateral-velocity field and lane placement from 0x2a3 offsets. (5) Past the lead: the MPC already uses leadTwo;
 5 drives had 5 "beyond-lead braking" events, all far/mild or a radar glitch: nothing to validate against.
+**Merge Watch** (Frankie's request, `FM_MergeWatch`, **on by default**): built on this branch, see FM_PILOT.md. Object
+lateral speed is the decoding session's s9 from record bit 59 (fm-dev-sync-a e823716c0, no heading field exists).
+Unverified on the truck: the chime and the acceleration hold in real traffic; false triggers beyond 0.7 h of replay.
 **Dashed Line Lane Change** (Frankie's request, `FM_DashedLaneChange`, off): built on this branch, see FM_PILOT.md;
 replay Dec 1-3 under 20 mph: 0 of 36 turns would have become a lane change, 1 of 3 lane changes caught (the other 2 had
 no line seen). Unverified on the truck: the model's lane change desire at 5-20 mph.

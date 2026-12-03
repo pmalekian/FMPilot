@@ -98,6 +98,16 @@ Rivian R1S Launch Edition (Gen 1) with a comma 4 on the torque harness. Every FM
     e.g. on a nudge). Decided when the blinker comes on and kept; back to a turn once the truck has turned 15 deg that way
     or under 5 mph. DesireHelper in both modelds (`fm_dashed_lane_change.py`). Replay Dec 1-3, blinker uses 3-20 mph: 36
     turns, none would have become a lane change; 3 lane changes, 1 caught (the other 2 had no line seen).
+  - **Merge Watch** (`FM_MergeWatch`, Sunnylink Cruise, **on by default** at Frankie's request; Dec 2026): Rivian's
+    camera object list (front-object `0x225`-`0x22b`, 14 records: distance, lateral, speed, lateral speed; new in
+    `rivian_front_object.dbc`) is watched in `carstate.py` (`fm_merge_watch.py`) for a moving car 0.5-12 m ahead, 1.4-3.8 m
+    from the lane center, drifting toward the lane at 0.2 m/s or more for 1 s, under 20 mph and not turning (|wheel| < 30
+    deg); card publishes it (`fmCarState.rivianMerge*`); the planner then caps acceleration, easing to 0 at 2 m/s^2/s and
+    back at 1 (`fm_merge_caution.py`, never brakes), and selfdrived plays one soft prompt "Car Merging / Holding speed"
+    while openpilot controls speed. Why: route `00000138` --34 (Dec 3 17:01), a car beside the bumper merged in; openpilot
+    kept its lead on the car ahead and took the merging car only 6 s after the camera had it drifting. Replay with
+    longitudinal engaged (0.7 h incl. Dec 3 evening traffic, parking lots/garage excluded by that): 4 triggers, 3 real
+    merges (17:01 at 17:01:05.7, 2.3 s before Frankie braked), 1 that drifted but didn't come in.
   - **Curb Guard** (`FM_AngleCurbGuard`, same page, off; Dec 2026): in a turn under 10 mph on angle, once the front
     park-assist sensors on the inside of the turn (side and corner; `0x638`/`0x639` on the red panda's park-assist tap,
     bus 5, in `rivian_park_assist_can.dbc` with the rear `0x636`/`0x637` as `PAM_FrontLeft`/`FrontRight`/`RearLeft`/

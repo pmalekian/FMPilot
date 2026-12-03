@@ -331,6 +331,15 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       Priority.LOW, VisualAlert.none, AudibleAlert.none, 0.1),
   },
 
+  # FM Pilot Merge Watch: a car merging close ahead, acceleration held; one soft chime
+  EventNameSP.fmMergeCaution: {
+    ET.WARNING: Alert(
+      "Car Merging",
+      "Holding speed",
+      AlertStatus.normal, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlert.prompt, 1.0),
+  },
+
   EventNameSP.bigModelReady: {
     ET.PERMANENT: Alert(
       "Big Model Ready",

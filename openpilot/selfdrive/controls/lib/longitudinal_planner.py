@@ -16,6 +16,7 @@ from openpilot.common.swaglog import cloudlog
 
 from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerSP
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_accel_boost_mode import FmAccelBoostMode
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_merge_caution import FmMergeCaution
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_long_mpc_mode import FmLongMpcMode, apply_gap_settings, lead_bridge
 
 J_CRUISE_VALS = [1.6, 1.2, 0.8, 0.6]
@@ -43,6 +44,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     # FM Pilot: the Accel Boost picker (FM_AccelBoostMode, fm_accel_boost_mode.py) owns sunnypilot's
     # Acceleration Boost, EVP Set Speed, AP's Acceleration Control and OP Personality, and runs at most one of them
     self.accel_boost = FmAccelBoostMode(CP)
+    self.merge_caution = FmMergeCaution()  # FM Pilot: Merge Watch holds acceleration
     # FM Pilot MPC picker (FM_LongMpcMode): Default MPC or OP MPC (openpilot #39445), read while driving
     self.mpc_mode = FmLongMpcMode()
     # each MPC has its own stop distance / following offset set (fm_long_mpc_mode.py); this replaces the one
@@ -138,6 +140,16 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     output_a_target, self.mpc.source, _ = min(candidates, key=lambda c: c[0])
     self.output_should_stop = any(should_stop for _, _, should_stop in candidates)
     self.output_a_target = np.clip(output_a_target, ACCEL_MIN, ACCEL_MAX)
+    # FM Pilot: Merge Watch: a car merging close ahead holds acceleration (never brakes)
+    mc = getattr(self, 'merge_caution', None)  # absent on planners built without __init__ (tests)
+    try:
+      fm_fresh = bool(sm.seen['fmCarState'] and sm.alive['fmCarState'])
+    except (KeyError, AttributeError, TypeError):
+      fm_fresh = False  # a SubMaster without fmCarState (tests, other tools)
+    if mc is not None and fm_fresh:
+      self.output_a_target = float(mc.update(sm['fmCarState'], True, float(self.output_a_target), float(prev_output_a_target)))
+    elif mc is not None:
+      mc.active = False
 
     self.v_desired_filter.x = self.v_desired_filter.x + self.dt * (self.output_a_target + a_prev) / 2.0
 
@@ -174,6 +186,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     fm_plan_send.fmPlan.accelBoostMode = int(self.accel_boost.mode)
     fm_plan_send.fmPlan.longMpcMode = int(self.mpc.mode)
     fm_plan_send.fmPlan.gapStopDistance = float(self.mpc.stop_distance)
+    fm_plan_send.fmPlan.mergeCaution = bool(getattr(getattr(self, 'merge_caution', None), 'active', False))
     fm_plan_send.fmPlan.gapStopDistanceLinked = bool(self.mpc.personality_linked)
     fm_plan_send.fmPlan.gapFollowingOffsetPct = int(self.mpc.t_follow_offset_pct)
     fm_plan_send.fmPlan.gapFromOpMpc = bool(self.mpc_mode.op_used)

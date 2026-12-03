@@ -35,6 +35,76 @@ BS_:
 
 BU_: ACM CGM EPAS_P ESP IBM OCS RCM SAS TestTool VDM Vector_XXX
 
+BO_ 549 FO_Objects0: 64 XXX
+ SG_ FO_Obj0Dist : 96|11@0+ (0.0519,-0.29) [-0.29|106] "m" XXX
+ SG_ FO_Obj0Lat : 126|9@0- (0.05,0) [-12.8|12.75] "m" XXX
+ SG_ FO_Obj0Speed : 151|10@0- (0.05,2.55) [-23|28] "m/s" XXX
+ SG_ FO_Obj0LatSpeed : 156|9@0- (0.05,0.6) [-12.2|13.4] "m/s" XXX
+ SG_ FO_Obj1Dist : 304|11@0+ (0.0519,-0.29) [-0.29|106] "m" XXX
+ SG_ FO_Obj1Lat : 334|9@0- (0.05,0) [-12.8|12.75] "m" XXX
+ SG_ FO_Obj1Speed : 359|10@0- (0.05,2.55) [-23|28] "m/s" XXX
+ SG_ FO_Obj1LatSpeed : 364|9@0- (0.05,0.6) [-12.2|13.4] "m/s" XXX
+
+BO_ 550 FO_Objects1: 64 XXX
+ SG_ FO_Obj2Dist : 96|11@0+ (0.0519,-0.29) [-0.29|106] "m" XXX
+ SG_ FO_Obj2Lat : 126|9@0- (0.05,0) [-12.8|12.75] "m" XXX
+ SG_ FO_Obj2Speed : 151|10@0- (0.05,2.55) [-23|28] "m/s" XXX
+ SG_ FO_Obj2LatSpeed : 156|9@0- (0.05,0.6) [-12.2|13.4] "m/s" XXX
+ SG_ FO_Obj3Dist : 304|11@0+ (0.0519,-0.29) [-0.29|106] "m" XXX
+ SG_ FO_Obj3Lat : 334|9@0- (0.05,0) [-12.8|12.75] "m" XXX
+ SG_ FO_Obj3Speed : 359|10@0- (0.05,2.55) [-23|28] "m/s" XXX
+ SG_ FO_Obj3LatSpeed : 364|9@0- (0.05,0.6) [-12.2|13.4] "m/s" XXX
+
+BO_ 551 FO_Objects2: 64 XXX
+ SG_ FO_Obj4Dist : 96|11@0+ (0.0519,-0.29) [-0.29|106] "m" XXX
+ SG_ FO_Obj4Lat : 126|9@0- (0.05,0) [-12.8|12.75] "m" XXX
+ SG_ FO_Obj4Speed : 151|10@0- (0.05,2.55) [-23|28] "m/s" XXX
+ SG_ FO_Obj4LatSpeed : 156|9@0- (0.05,0.6) [-12.2|13.4] "m/s" XXX
+ SG_ FO_Obj5Dist : 304|11@0+ (0.0519,-0.29) [-0.29|106] "m" XXX
+ SG_ FO_Obj5Lat : 334|9@0- (0.05,0) [-12.8|12.75] "m" XXX
+ SG_ FO_Obj5Speed : 359|10@0- (0.05,2.55) [-23|28] "m/s" XXX
+ SG_ FO_Obj5LatSpeed : 364|9@0- (0.05,0.6) [-12.2|13.4] "m/s" XXX
+
+BO_ 552 FO_Objects3: 64 XXX
+ SG_ FO_Obj6Dist : 96|11@0+ (0.0519,-0.29) [-0.29|106] "m" XXX
+ SG_ FO_Obj6Lat : 126|9@0- (0.05,0) [-12.8|12.75] "m" XXX
+ SG_ FO_Obj6Speed : 151|10@0- (0.05,2.55) [-23|28] "m/s" XXX
+ SG_ FO_Obj6LatSpeed : 156|9@0- (0.05,0.6) [-12.2|13.4] "m/s" XXX
+ SG_ FO_Obj7Dist : 304|11@0+ (0.0519,-0.29) [-0.29|106] "m" XXX
+ SG_ FO_Obj7Lat : 334|9@0- (0.05,0) [-12.8|12.75] "m" XXX
+ SG_ FO_Obj7Speed : 359|10@0- (0.05,2.55) [-23|28] "m/s" XXX
+ SG_ FO_Obj7LatSpeed : 364|9@0- (0.05,0.6) [-12.2|13.4] "m/s" XXX
+
+BO_ 553 FO_Objects4: 64 XXX
+ SG_ FO_Obj8Dist : 96|11@0+ (0.0519,-0.29) [-0.29|106] "m" XXX
+ SG_ FO_Obj8Lat : 126|9@0- (0.05,0) [-12.8|12.75] "m" XXX
+ SG_ FO_Obj8Speed : 151|10@0- (0.05,2.55) [-23|28] "m/s" XXX
+ SG_ FO_Obj8LatSpeed : 156|9@0- (0.05,0.6) [-12.2|13.4] "m/s" XXX
+ SG_ FO_Obj9Dist : 304|11@0+ (0.0519,-0.29) [-0.29|106] "m" XXX
+ SG_ FO_Obj9Lat : 334|9@0- (0.05,0) [-12.8|12.75] "m" XXX
+ SG_ FO_Obj9Speed : 359|10@0- (0.05,2.55) [-23|28] "m/s" XXX
+ SG_ FO_Obj9LatSpeed : 364|9@0- (0.05,0.6) [-12.2|13.4] "m/s" XXX
+
+BO_ 554 FO_Objects5: 64 XXX
+ SG_ FO_Obj10Dist : 96|11@0+ (0.0519,-0.29) [-0.29|106] "m" XXX
+ SG_ FO_Obj10Lat : 126|9@0- (0.05,0) [-12.8|12.75] "m" XXX
+ SG_ FO_Obj10Speed : 151|10@0- (0.05,2.55) [-23|28] "m/s" XXX
+ SG_ FO_Obj10LatSpeed : 156|9@0- (0.05,0.6) [-12.2|13.4] "m/s" XXX
+ SG_ FO_Obj11Dist : 304|11@0+ (0.0519,-0.29) [-0.29|106] "m" XXX
+ SG_ FO_Obj11Lat : 334|9@0- (0.05,0) [-12.8|12.75] "m" XXX
+ SG_ FO_Obj11Speed : 359|10@0- (0.05,2.55) [-23|28] "m/s" XXX
+ SG_ FO_Obj11LatSpeed : 364|9@0- (0.05,0.6) [-12.2|13.4] "m/s" XXX
+
+BO_ 555 FO_Objects6: 64 XXX
+ SG_ FO_Obj12Dist : 96|11@0+ (0.0519,-0.29) [-0.29|106] "m" XXX
+ SG_ FO_Obj12Lat : 126|9@0- (0.05,0) [-12.8|12.75] "m" XXX
+ SG_ FO_Obj12Speed : 151|10@0- (0.05,2.55) [-23|28] "m/s" XXX
+ SG_ FO_Obj12LatSpeed : 156|9@0- (0.05,0.6) [-12.2|13.4] "m/s" XXX
+ SG_ FO_Obj13Dist : 304|11@0+ (0.0519,-0.29) [-0.29|106] "m" XXX
+ SG_ FO_Obj13Lat : 334|9@0- (0.05,0) [-12.8|12.75] "m" XXX
+ SG_ FO_Obj13Speed : 359|10@0- (0.05,2.55) [-23|28] "m/s" XXX
+ SG_ FO_Obj13LatSpeed : 364|9@0- (0.05,0.6) [-12.2|13.4] "m/s" XXX
+
 BO_ 675 FO_LaneLines: 64 XXX
  SG_ FO_LaneLeftType : 114|3@0+ (1,0) [0|7] "" XXX
  SG_ FO_LaneLeftColor : 161|2@0+ (1,0) [0|3] "" XXX
@@ -57,3 +127,4 @@ BO_ 676 FO_LaneOuter: 64 XXX
 
 CM_ BO_ 675 "FM Pilot: the windshield camera's near lane lines (front-object, bus 4 on the red panda, 33 Hz, CAN FD). Left line = record A, right = record B. Type 0 dashed, 1 solid, 4 double; color 1 white, 2 yellow, 0 none. Decoded Dec 2-3, 2026 against openpilot's lines and Frankie's video (FM_PILOT_HANDOFF.md). Near-line types matched the video 7 of 8.";
 CM_ BO_ 676 "FM Pilot: the next boundary out on each side (front-object, bus 4). Color 0 = a road edge. Range: how far ahead the boundary is seen (meaning inferred from 0x2a3, Dec 3).";
+CM_ BO_ 549 "FM Pilot: the windshield camera's object list, 14 records of 26 bytes, 2 per message (bytes 12-37, 38-63) in 0x225-0x22b (front-object, bus 4). Per record: distance, lateral (positive right), speed over ground (signed), lateral speed (positive right). Decoded Dec 3, 2026 against the Mando radar tracks and openpilot's leads (FM_PILOT_HANDOFF.md, tools/fm/rivian_research/objrec.py, objheading.py).";

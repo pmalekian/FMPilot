@@ -398,6 +398,7 @@ struct OnroadEventSP @0xda96579883444c35 {
     jetlinkChime @37;
     # FM Pilot (after AP's last event, @37): the road-edge lane change block as a small gray message, no sound
     fmLaneChangeRoadEdgeQuiet @38;
+    fmMergeCaution @39;  # FM Pilot Merge Watch: a car merging close ahead, acceleration held (one soft chime)
   }
 }
 
@@ -676,6 +677,7 @@ struct FmPlan @0xa30662f84033036c {
   gapStopDistanceLinked @3 :Bool;
   gapFollowingOffsetPct @4 :Int8;
   gapFromOpMpc @5 :Bool;         # OP MPC's set (OP MPC has run this drive), else Default MPC's
+  mergeCaution @6 :Bool;         # Merge Watch is holding acceleration (fm_merge_caution.py)
 
   enum LongMpcMode {
     defaultMpc @0;        # radar-only lead extrapolation, 10 QP iterations (FM's MPC before the picker)
@@ -724,6 +726,10 @@ struct FmCarState @0xfc6241ed8877b611 {
   parkFrontRight @22 :Float32;
   parkRearLeft @23 :Float32;
   parkRearRight @24 :Float32;
+  # Merge Watch (opendbc/car/rivian/fm_merge_watch.py): a car close ahead drifting into the lane (camera object list)
+  rivianMergeCaution @25 :Bool;
+  rivianMergeDist @26 :Float32;   # m ahead
+  rivianMergeSide @27 :Int8;      # +1 right, -1 left
 }
 
 # fmRadarLead (radard, 20 Hz): what radard did with the leads each frame (sunnypilot/selfdrive/controls/lib/fm_radar.py),

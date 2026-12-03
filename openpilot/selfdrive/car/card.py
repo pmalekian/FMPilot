@@ -326,6 +326,11 @@ class Car:
         fm_send.fmCarState.angleActive = bool(getattr(self.CI.CC, 'angle_harness', False) and erc is not None and erc.angle_active)
       fill_rivian_lanes(fm_send.fmCarState, getattr(self.CI.CS, 'front_camera', None) or {})
       fill_park(fm_send.fmCarState, getattr(self.CI.CS, 'park_sensors', None) or {})
+      mw = getattr(self.CI.CS, 'merge_watch', None)
+      if mw is not None and mw.active:
+        fm_send.fmCarState.rivianMergeCaution = True
+        fm_send.fmCarState.rivianMergeDist = float(mw.dist)
+        fm_send.fmCarState.rivianMergeSide = int(mw.side)
     self.pm.send('fmCarState', fm_send)
 
   def controls_update(self, CS: car.CarState, CC: car.CarControl, CC_SP: custom.CarControlSP):

@@ -2219,6 +2219,19 @@
               ]
             },
             {
+              "key": "FM_MergeWatch",
+              "widget": "toggle",
+              "title": "Merge Watch (Rivian camera)",
+              "description": "FM Pilot. In slow traffic (under 20 mph), when the truck's own camera sees a car just ahead in the next lane drifting into yours, openpilot stops accelerating and plays one soft chime (\"Car Merging\"). It never brakes for it; take over if you need to slow down. Ignores parked cars and posts, and turns. Needs the red panda (front-object network). On by default.",
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "has_longitudinal_control",
+                  "equals": true
+                }
+              ]
+            },
+            {
               "key": "FM_SmoothLeadHandoffs",
               "widget": "toggle",
               "title": "Smooth Lead Handoffs",
