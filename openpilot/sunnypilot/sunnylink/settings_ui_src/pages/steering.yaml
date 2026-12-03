@@ -121,7 +121,8 @@ sections:
       file on the comma), keeps the truck in the right half of the road between the curbs the camera sees, about the
       middle of the right half, never closer than about 1.6 m (5 ft) from the curb to the truck's center and never left
       of the middle. Gentle (like Settle After Turn), only ever pulls right of where the model drives, lets go when the
-      model steers around a parked car, when a right-side parking sensor reads under 1 m, when you steer, signal, turn
+      model steers around a parked car, when a right-side parking sensor reads under 1 m or something is in the right
+      blind spot, when you steer, signal, turn
       or change lanes, and outside 7-36 mph. Needs the road file (fm-roads.npz in /data/media/0/fmnav) and the red
       panda for Rivian's camera.
     enablement:
@@ -931,7 +932,8 @@ sections:
         and Rivian's own camera lines (a yellow line on the left = the leftmost lane). If the truck is heading for the
         wrong lane as the turn finishes, it steers for the right one, gently (at most 1.2 m/s^2 more than the model),
         and hands back once there. Does nothing on one-lane roads, roads the map has no lane count for, or with two
-        turn lanes. Your steering cancels it at once. It does not check for a car in the lane it moves to - you do.
+        turn lanes. Your steering cancels it at once. A car in the blind spot on the side it would move to keeps it
+        from starting, and makes it let go quickly if it already started; a car further ahead in that lane is on you.
         Needs the road file (fm-roads.npz in /data/media/0/fmnav) and the red panda.
       enablement:
       - {type: capability, field: brand, equals: rivian}

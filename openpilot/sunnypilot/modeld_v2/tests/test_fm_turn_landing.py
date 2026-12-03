@@ -18,9 +18,9 @@ def edges(right=2.0, left=-6.0, bend=0.0):
 
 def step(tl, sign=0, v=V, curvature=0.0, pressed=False, lat=True, lane_change=False, fresh=True,
          junction=(True, 30.0, 2, True, False), turn_here=TL.UNKNOWN, e=None, stds=(0.5, 0.5), riv=None, model=0.0,
-         enabled=True):
+         enabled=True, bsm=(False, False)):
   return tl.update(enabled, sign, lane_change, v, curvature, lat, pressed, fresh, junction, turn_here, X,
-                   e if e is not None else edges(bend=0.5), np.array(stds), riv or Rivian(), model)
+                   e if e is not None else edges(bend=0.5), np.array(stds), riv or Rivian(), model, bsm)
 
 
 def turn(tl, sign=1, degrees=40.0, v=4.0, **kw):
@@ -206,7 +206,7 @@ class _SM(dict):
 def _model_output(right_edge):
   out = {'lane_lines': np.zeros((1, 4, 33, 2)), 'lane_lines_prob': np.zeros((1, 8)),
          'road_edges': np.zeros((1, 2, 33, 2)), 'road_edges_stds': np.full((1, 2, 33, 2), 0.4),
-         'plan': np.zeros((1, 33, 15, 2))}
+         'plan': np.zeros((1, 33, 15))}
   out['road_edges'][0, 0, :, 0], out['road_edges'][0, 1, :, 0] = -6.0, right_edge
   return out
 
@@ -274,3 +274,25 @@ def test_fm_mapd_runs_only_with_a_setting_on():
   assert not fm_map.should_run(True, params, None)
   on["FM_KeepRight"] = True
   assert fm_map.should_run(True, params, None) and not fm_map.should_run(False, params, None)
+
+
+def test_blind_spot_on_the_side_it_moves_to_waits_then_lets_go_fast():
+  tl = TurnLanding()
+  turn(tl, 1)
+  run(tl, 20, e=edges(4.2), bsm=(False, True))  # right turn, left lane, a car alongside on the right
+  assert tl.state == TL.WATCHING and tl.reason == TL.R_BLINDSPOT and tl.weight == 0.0
+  run(tl, 10, e=edges(4.2))  # it passed
+  assert tl.state == TL.AIMING and tl.weight > 0.0
+  run(tl, 10, e=edges(4.2))
+  assert tl.weight == 1.0
+  run(tl, int(TL.RAMP_OUT_FAST / TL.DT) + 1, e=edges(4.2), bsm=(False, True))
+  assert tl.reason == TL.R_BLINDSPOT and tl.weight == 0.0
+  # the other side's blind spot doesn't matter
+  tl = TurnLanding()
+  turn(tl, 1)
+  run(tl, 20, e=edges(4.2), bsm=(True, False))
+  assert tl.state == TL.AIMING
+  tl = TurnLanding()
+  turn(tl, -1)
+  run(tl, 20, e=edges(2.5), bsm=(True, False))  # left turn, right lane, a car on the left
+  assert tl.state == TL.WATCHING and tl.reason == TL.R_BLINDSPOT

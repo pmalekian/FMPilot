@@ -163,8 +163,9 @@ Built PR by PR (plan PRs 1-18, all merged); each row names its settings (Sunnyli
     aims at the right lane (a point 2.5 s / 15-40 m ahead that far in from the edge), blended in over 0.5 s in place of
     the model and the other lane keeping, at most 1.2 m/s^2 from the model's request; hands back over 1 s when there.
     Stops on your steering (a press during the turn itself only keeps it from starting), lane change, over 45 mph,
-    lost edge, a close median or past the target (left), a double yellow on the right (left), 6 s. No blind-spot check
-    (none on this port). Why: Dec 1-3, 3 of 11 openpilot landings on 2-lane roads were wrong (Frankie confirmed).
+    lost edge, a close median or past the target (left), a double yellow on the right (left), 6 s. A car in the blind
+    spot on the side it moves to (`carState.left/rightBlindspot`, sunnypilot's Rivian `carstate_ext`) keeps it from
+    starting and lets go over 0.25 s while aiming. Why: Dec 1-3, 3 of 11 openpilot landings on 2-lane roads were wrong (Frankie confirmed).
     Replay Dec 1-3: no aim on the 8 good ones, aims on the 3 wrong ones and 2 more left turns onto Army Trail westbound;
     at most ~0.8 m/s^2 more than the model. Logged in `fmModel.landing*`. Open-loop only; closed-loop unverified.
   - **Keep Right** (`FM_KeepRight`, Sunnylink Steering > Lane Centering, off; Dec 2026): on two-way residential /
@@ -172,6 +173,7 @@ Built PR by PR (plan PRs 1-18, all merged); each row names its settings (Sunnyli
     30%, Rivian none) and both road edges sure (4.5-11 m apart), 7-36 mph: aims at the middle of the right half between
     the edges, no closer than 1.6 m from the right edge, never left of the middle, only ever pulling right of the model's
     path; lets go when the model goes around something (path 0.9 m left of the aim), a right side ultrasonic under 1 m,
+    a car in the right blind spot,
     turns, lane changes, Turn Landing or Settle working, your steering. Settle After Turn's strength (0.004 1/m cap) and
     Blendful's rates. Why: Dec 1-3 the truck sat at 0.65 of the width on unmarked streets (Frankie: right half). Replay
     Dec 1-3: active 0.8 min, pulling 33% of that. Logged in `fmModel.keepRight*`. Open-loop only.

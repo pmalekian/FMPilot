@@ -10,7 +10,7 @@ When: fmMap (fm_mapd, OpenStreetMap) says the road is two-way, a residential / u
 road / unknown road with at most 2 lanes in all (or not mapped); no lane line on either side (the model's near lines
 under 30%, and Rivian's camera sees none when it reports); both road edges sure (std 0.6 m or less), 4.5-11 m apart;
 7-36 mph; openpilot steering, no turn desire or carry, no lane change, Turn Landing and Settle After Turn not
-working; all of that for 1 s.
+working; no car in the right blind spot (carState.rightBlindspot); all of that for 1 s.
 
 Where: the middle of the right half of the road between the edges, 6 m ahead (0.75 of the width), but never closer to
 the right edge than half the truck plus 0.5 m (1.6 m) and never left of the middle. A side ultrasonic on the right
@@ -129,6 +129,7 @@ def keep_right_from_model(kr: KeepRight, enabled: bool, desire, lane_change_stat
   fresh, m = map_from_sm(sm)
   road_ok = fresh and kr.road_ok(True, bool(m.twoWay), str(m.roadClass), int(m.lanesTotal), bool(m.service))
   turning = desire in (log.Desire.turnLeft, log.Desire.turnRight) or carry_sign != 0
+  others_busy = others_busy or bool(getattr(sm['carState'], 'rightBlindspot', False))  # a car alongside on the right
   riv = rivian_from_sm(sm)
   park = None
   seen = getattr(sm, 'seen', None)

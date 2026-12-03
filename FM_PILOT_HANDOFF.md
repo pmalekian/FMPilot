@@ -59,12 +59,16 @@ left lane), left from North County Farm onto Army Trail westbound (12-02 12:45:2
   lane 0.3 s -> aims (pure pursuit to the target lane from the edge, 15-40 m ahead) in place of model + Blendful + Settle
   + Keep Right, blended 0.5 s in / 1 s out, within 1.2 m/s^2 of the model's request; ends on reaching it, steering while
   aiming (a press while watching only blocks the start: he pushes into most turns), lane change, not steering, 45 mph,
-  lost edge, close median / past target / double yellow on the right (left turns), 6 s. **No blind-spot check.**
+  lost edge, close median / past target / double yellow on the right (left turns), 6 s. Blind spot on the side it
+  moves to (`carState.left/rightBlindspot`, filled by sunnypilot's Rivian `carstate_ext` from `BSM_BlindSpotIndicator_Fwd`;
+  on in Dec 2-3 logs, e.g. left 9.5% of `00000128--3`): it waits, and lets go over 0.25 s if aiming. (A first write-up
+  said the port had no blind-spot signal: wrong, only the stock `carstate.py` lines are commented out.)
 - **Keep Right** (`FM_KeepRight`, Steering > Lane Centering; `modeld_v2/fm_keep_right.py`): two-way residential /
   unclassified / living street / tertiary (map, <= 2 lanes or unmapped), no lines (model < 30%, Rivian none), both edges
   sure, 4.5-11 m wide, 7-36 mph, for 1 s: aims at 0.75 of the width (<= 1.6 m from the right edge, >= the middle), only
   rightward of the model's path; yields when the path is 0.9 m left of the aim (going around a parked car) until 0.6 m;
-  right side ultrasonic < 1 m -> no further right than the model; Settle's strength (0.004 cap), Blendful's rates.
+  right side ultrasonic < 1 m -> no further right than the model; right blind spot -> off; Settle's strength (0.004
+  cap), Blendful's rates.
 - Logs: `fmModel.landing*` (state, lanes, target, lane, edge, error, curvature, weight, reason), `fmModel.keepRight*`.
 **Replay (open loop, `map_research/replay_landing.py`, real classes + MapAssist on the road file, Rivian lines from the
 canmap caches, all Dec 1-3):** no aim on any of the 8 good landings (all "inLane"); aims on all 3 confirmed wrong ones
@@ -73,7 +77,7 @@ biggest change 5-6 e-3 1/m, ~0.8 m/s^2 at 26-27 mph. Two fixes from the replay: 
 (10:25 County Farm), the speed limit went 35 -> 45 mph (the truck is at 35 mph 3 s after those turns), and only a
 *double* yellow on the right stops a left aim (Rivian read the right curb line as solid yellow at 12:19:58 / 12:45:29).
 Keep Right: active 0.8 min over Dec 1-3, pulling 33% of that (cap reached at most).
-**Checks:** new tests 52 (Turn Landing 24 incl. modeld wiring and fm_mapd gating, Keep Right 19, map 9); modeld_v2 /
+**Checks:** new tests 54 (Turn Landing 25 incl. modeld wiring, fm_mapd gating and the blind spot, Keep Right 20, map 9); modeld_v2 /
 fm_map / manager / cereal / sunnylink suites pass except pre-existing `test_action_curvature_floor.py::test_angle_pull_away`
 and `test_services.py::test_generated_header` (no clang++ in WSL; fails on the base too); tools/fm 119; ruff on the
 touched areas clean (`validate_sp_cereal_upstream.py`'s 2 hits are pre-existing); Sunnylink compile + validate 10/10;

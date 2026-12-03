@@ -719,6 +719,7 @@ struct FmModel @0xc86a3d38d13eb3ef {
     yellow @9;     # Rivian's camera: a yellow line is on the wrong side (stopped)
     edge @10;      # the road edge was lost or too close
     other @11;     # lane change, openpilot not steering, a new turn
+    blindSpot @12; # a car in the blind spot on the side it would move to (it waits, or lets go quickly while aiming)
   }
 
   enum SettleLimit {

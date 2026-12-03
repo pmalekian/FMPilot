@@ -76,3 +76,28 @@ def test_road_ok():
   assert not kr.road_ok(True, True, "tertiary", 4, False)
   assert not kr.road_ok(True, True, "service", 0, True)
   assert not kr.road_ok(False, True, "residential", 0, False)
+
+
+def test_right_blind_spot_stops_keep_right_through_the_modeld_glue():
+  from types import SimpleNamespace
+  import openpilot.cereal.messaging as messaging
+  from openpilot.cereal import log
+  from openpilot.sunnypilot.modeld_v2.fm_keep_right import keep_right_from_model
+  fm = messaging.new_message('fmMap').fmMap
+  fm.status, fm.twoWay, fm.roadClass, fm.lanesTotal = 'ok', True, 'residential', 0
+
+  class SM(dict):
+    seen = {'fmMap': True}
+    alive = {'fmMap': True}
+
+  out = {'lane_lines': np.zeros((1, 4, 33, 2)), 'lane_lines_prob': np.zeros((1, 8)), 'road_edges': np.zeros((1, 2, 33, 2)),
+         'road_edges_stds': np.full((1, 2, 33, 2), 0.4), 'plan': np.zeros((1, 33, 15))}
+  out['road_edges'][0, 0, :, 0], out['road_edges'][0, 1, :, 0] = -3.9, 2.1
+  for bsm, pulls in ((False, True), (True, False)):
+    sm = SM({'fmMap': fm, 'carControl': SimpleNamespace(latActive=True),
+             'carState': SimpleNamespace(steeringPressed=False, rightBlindspot=bsm)})
+    kr = KeepRight()
+    k = 0.0
+    for _ in range(80):
+      k = keep_right_from_model(kr, True, log.Desire.none, log.LaneChangeState.off, V, sm, out, False)
+    assert (k > 0.0) == pulls

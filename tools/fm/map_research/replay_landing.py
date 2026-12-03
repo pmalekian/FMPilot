@@ -26,7 +26,8 @@ from openpilot.sunnypilot.modeld_v2.fm_keep_right import KeepRight
 LOGS = os.path.expanduser("~/fm-logs")
 X_IDXS = None
 STATE = ("idle", "armed", "watching", "aiming", "done")
-REASON = ("none", "noMap", "lanes", "dualTurn", "inLane", "reached", "hands", "timeout", "speed", "yellow", "edge", "other")
+REASON = ("none", "noMap", "lanes", "dualTurn", "inLane", "reached", "hands", "timeout", "speed", "yellow", "edge", "other",
+          "blindSpot")
 
 
 def routes(prefixes):
@@ -81,7 +82,7 @@ def run(args):
   landing, kr = TL.TurnLanding(), KeepRight()
   riv = rivian_frames(route)
   wall = riv[7] if riv is not None else np.nan
-  car = {"v": 0.0, "pressed": False, "lat": False, "curv": 0.0, "turn": 0, "carry": 0, "lc": False, "park": None}
+  car = {"bsm": (False, False), "v": 0.0, "pressed": False, "lat": False, "curv": 0.0, "turn": 0, "carry": 0, "lc": False, "park": None}
   st = None
   last_tick = -1.0
   events, kr_log, prev, aims = [], [], (0, 0), []
@@ -102,6 +103,7 @@ def run(args):
           nav.on_gps(t, g.longitude, g.latitude, g.speed, g.bearingDeg, g.horizontalAccuracy)
       elif w == "carState":
         car["v"], car["pressed"] = m.carState.vEgo, m.carState.steeringPressed
+        car["bsm"] = (bool(m.carState.leftBlindspot), bool(m.carState.rightBlindspot))
         nav.on_car(m.carState.vEgo)
       elif w == "carControl":
         car["lat"] = m.carControl.latActive
@@ -142,9 +144,10 @@ def run(args):
           turn_here = picks.turn_right if sign > 0 else picks.turn_left
         model_k = float(md.action.desiredCurvature)
         aim, wt = landing.update(True, sign, car["lc"], car["v"], car["curv"], car["lat"], car["pressed"], fresh, side,
-                                 turn_here, x_idxs, edges, estd, r, model_k)
+                                 turn_here, x_idxs, edges, estd, r, model_k, car["bsm"])
         road_ok = fresh and kr.road_ok(True, st.left.two_way, st.left.road_class, st.left.lanes_total, st.left.service)
-        kr.update(True, car["v"], sign != 0, car["lc"], car["lat"], car["pressed"], wt > 0 or landing.state == TL.AIMING,
+        kr.update(True, car["v"], sign != 0, car["lc"], car["lat"], car["pressed"],
+                  wt > 0 or landing.state == TL.AIMING or car["bsm"][1],
                   road_ok, probs, r.any_line, x_idxs, edges, estd, plan_x, plan_y, None)
         if landing.weight > 0:
           aims.append((t, landing.delta, landing.delta * car["v"] ** 2, landing.weight, car["v"], model_k, landing.aim))

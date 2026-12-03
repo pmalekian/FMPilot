@@ -32,7 +32,9 @@ Replayed open loop on Dec 1-3 (tools/fm/map_research/replay_landing.py): no aim 
 3 confirmed wrong ones (the Army Trail one ended at once by Frankie's own steering) and on 2 more left turns onto Army
 Trail westbound landing in the right lane (Dec 1 18:51, Dec 2 12:19), at most ~0.8 m/s^2 more than the model.
 
-Not checked: a car in the lane it aims for (the Rivian port has no blind-spot signal here); you are the check.
+Blind spot (carState.left/rightBlindspot, Rivian's BSM_BlindSpotIndicator via sunnypilot's carstate_ext): a car in the
+blind spot on the side it would move to keeps it from starting (it keeps watching), and while aiming lets go over 0.25 s.
+It does not see a car further ahead in that lane; you are the check for that.
 
 FM Pilot's own (Dec 3, 2026). Logged in fmModel.landing*.
 """
@@ -63,6 +65,7 @@ LOOK = (15.0, 40.0)  # m
 MAX_LAT_ACCEL = 1.2  # m/s^2 between the aim and the model's request
 AIM_TAU = 0.2  # s, smoothing of the aim
 RAMP_IN, RAMP_OUT = 0.5, 1.0  # s
+RAMP_OUT_FAST = 0.25  # s: letting go for a car in the blind spot
 EDGE_LOST = 0.5  # s
 LEFT_EDGE_MIN = 1.6  # m
 LEFT_EDGE_MAX_STD = 0.6  # m
@@ -73,7 +76,8 @@ WHITE, YELLOW = 1, 2
 
 # fmModel.LandingState / LandingReason
 IDLE, ARMED, WATCHING, AIMING, DONE = range(5)
-R_NONE, R_NOMAP, R_LANES, R_DUAL, R_INLANE, R_REACHED, R_HANDS, R_TIMEOUT, R_SPEED, R_YELLOW, R_EDGE, R_OTHER = range(12)
+R_NONE, R_NOMAP, R_LANES, R_DUAL, R_INLANE, R_REACHED, R_HANDS, R_TIMEOUT, R_SPEED, R_YELLOW, R_EDGE, R_OTHER, \
+  R_BLINDSPOT = range(13)
 UNKNOWN = 255
 
 
@@ -146,15 +150,19 @@ class TurnLanding:
 
   def update(self, enabled: bool, turn_sign: int, lane_changing: bool, v_ego: float, truck_curvature: float,
              lat_active: bool, steering_pressed: bool, map_fresh: bool, side_junction, turn_lanes_here: int,
-             x_idxs, edges_y, edge_stds, rivian: Rivian, model_curvature: float) -> tuple[float, float]:
+             x_idxs, edges_y, edge_stds, rivian: Rivian, model_curvature: float,
+             blindspot: tuple[bool, bool] = (False, False)) -> tuple[float, float]:
     """Once per model frame. side_junction: fmMap's junction toward the turn sign (valid, distance, lanesOurWay, twoWay,
     service); turn_lanes_here: fmMap's turnLanesLeft/Right for that side (255 = not mapped). edges_y: the 2 road edges'
-    y at x_idxs (y positive right). Returns (aimed curvature, weight): the request becomes
+    y at x_idxs (y positive right). blindspot: (left, right) from carState. Returns (aimed curvature, weight): the request becomes
     (1 - weight) * (model + other lane keeping) + weight * aimed."""
     if not enabled:
       self.__init__()
       return 0.0, 0.0
     v = max(v_ego, 0.0)
+    # the side it moves to: right after a right turn (from a left lane), left after a left turn
+    car_there = bool(blindspot[1] if self.sign > 0 else blindspot[0]) if self.sign != 0 else False
+    fast_out = False
 
     # a new turn desire (or the other way) arms it
     if turn_sign != 0 and (self.state in (IDLE, DONE) and self.weight == 0.0 or turn_sign != self.sign) \
@@ -206,11 +214,17 @@ class TurnLanding:
       if self.ok_t >= CONFIRM - 1e-9:
         self._done(R_INLANE)
       elif self.wrong_t >= CONFIRM - 1e-9 and not steering_pressed:
-        self.state, self.timer = AIMING, 0.0
+        if car_there:
+          self.reason = R_BLINDSPOT  # waits: still watching
+        else:
+          self.state, self.timer, self.reason = AIMING, 0.0, R_NONE
 
     if self.state == AIMING:
       left_sure = edge_stds[0] <= LEFT_EDGE_MAX_STD
-      if self.sign < 0 and rivian.yellow_right:
+      if car_there:
+        self._done(R_BLINDSPOT)
+        fast_out = True
+      elif self.sign < 0 and rivian.yellow_right:
         self._done(R_YELLOW)
       elif self.sign < 0 and rivian.leftmost:
         self._done(R_REACHED)
@@ -243,7 +257,7 @@ class TurnLanding:
     elif self.state == AIMING:
       self.weight = min(1.0, self.weight + DT / RAMP_IN)
     else:
-      self.weight = max(0.0, self.weight - DT / RAMP_OUT)
+      self.weight = max(0.0, self.weight - DT / (RAMP_OUT_FAST if fast_out or (car_there and self.weight > 0.0) else RAMP_OUT))
     if self.state == DONE and self.weight == 0.0 and turn_sign == 0:
       self.state, self.sign = IDLE, 0
     self.delta = self.weight * (self.aim - model_curvature)
@@ -309,6 +323,8 @@ def landing_from_model(landing: TurnLanding, enabled: bool, desire, lane_change_
   lines = model_output['lane_lines'][0, :, :, 0]
   edges = model_output['road_edges'][0, :, :, 0] if 'road_edges' in model_output else np.zeros((2, lines.shape[1]))
   edge_stds = model_output['road_edges_stds'][0, :, 0, 0] if 'road_edges_stds' in model_output else (math.inf, math.inf)
+  cs = sm['carState']
   return landing.update(True, sign, lane_change_state != log.LaneChangeState.off, v_ego, float(sm['controlsState'].curvature),
-                        bool(sm['carControl'].latActive), bool(sm['carState'].steeringPressed), fresh, side, turn_here,
-                        np.asarray(ModelConstants.X_IDXS), edges, edge_stds, rivian_from_sm(sm), float(model_curvature))
+                        bool(sm['carControl'].latActive), bool(cs.steeringPressed), fresh, side, turn_here,
+                        np.asarray(ModelConstants.X_IDXS), edges, edge_stds, rivian_from_sm(sm), float(model_curvature),
+                        (bool(getattr(cs, 'leftBlindspot', False)), bool(getattr(cs, 'rightBlindspot', False))))
