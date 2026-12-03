@@ -71,6 +71,12 @@ the model's apex and flickered on/off while slowing. With Frankie's OK that sess
 as stock, back-off after refused returns; Follows the Path leaves at the apex, drop-rate limited); the test EPAS model
 now refuses angle under TOI. Open-loop replay of that drive: 8 returns all taken; Turn Lead 0.41/0.62 s past the apex
 (was 0.87/1.50). **Before he turns them back on:** install the fixed build; nothing else from that drive is analyzed here.
+**Dec 3 later:** Curb Guard fixed to the Dec 3 ultrasonic map (`36c24999`: its "corner" had been the middle sensor),
+made gradual from 1.0 m with a squeeze exception (`ddb33ad7`, from the `00000129` garage entrance: posts 0.62-0.78 m on
+both sides of a right turn openpilot took cleanly); `turns.py` shows the closest inside/outside front sensor readings
+per turn. No curb near-miss logged yet: a slow tight right past a tall curb, stopping to laser tire-to-curb, would
+map sensor readings to real clearance before lowering Turn Path Tightest Radius. Frankie's lane changes under 20 mph
+show as turns because of sunnypilot's Lane Turn Desire (20 mph), not this branch; he's handling that himself.
 **Suggested first drive (Frankie decides):** Chronos, Small Model Smoothing 0.10 s; Turn Lead on (min 2 mph, adaptive, Wait
 for the Corner at 5 m, yields on) with Follows the Path on; Smooth Return to Angle on; off-tracking compensation off; then add
 Push Into the Turn on a second drive. Compare with `turns.py` (angle line).
