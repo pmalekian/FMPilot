@@ -14,7 +14,8 @@ from openpilot.sunnypilot.selfdrive.controls.lib.rivian_offtrack import RivianOf
 
 class FakeParams:
   def __init__(self, enabled, gain):
-    self.values = {"RivianOfftrackCompensationEnabled": bool(enabled), "RivianOfftrackCompensationGain": float(gain)}
+    self.values = {"RivianOfftrackCompensationEnabled": bool(enabled), "RivianOfftrackCompensationGain": float(gain),
+                   "FM_OfftrackNearCurbOnly": False}  # FM Pilot: Off-Tracking Only Near a Curb, off
 
   def get_bool(self, key):
     return bool(self.values[key])

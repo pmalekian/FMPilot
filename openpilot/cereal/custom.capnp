@@ -718,6 +718,12 @@ struct FmCarState @0xfc6241ed8877b611 {
   rivianOuterRightColor @17 :UInt8;
   rivianOuterRightOffset @18 :Float32;
   rivianOuterRightRange @19 :Float32;
+  # the park-assist ultrasonics (bus 5 via the red panda), the closer of side and corner per bumper corner, m; 5.1 = nothing
+  parkFresh @20 :Bool;
+  parkFrontLeft @21 :Float32;
+  parkFrontRight @22 :Float32;
+  parkRearLeft @23 :Float32;
+  parkRearRight @24 :Float32;
 }
 
 # fmRadarLead (radard, 20 Hz): what radard did with the leads each frame (sunnypilot/selfdrive/controls/lib/fm_radar.py),

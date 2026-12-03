@@ -3671,6 +3671,19 @@
                   "equals": true
                 }
               ]
+            },
+            {
+              "key": "FM_OfftrackNearCurbOnly",
+              "widget": "toggle",
+              "title": "Only Near a Curb (rear sensors)",
+              "description": "FM Pilot. Widens only when the rear parking sensors on the inside of the turn see something close (all of the gain at 0.6 m or closer, none from 1.2 m out), so turns away from curbs aren't widened. Without the sensors (no red panda) it widens as set. Low curbs often don't show on these sensors.",
+              "enablement": [
+                {
+                  "type": "param",
+                  "key": "RivianOfftrackCompensationEnabled",
+                  "equals": true
+                }
+              ]
             }
           ]
         }

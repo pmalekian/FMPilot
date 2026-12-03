@@ -78,6 +78,24 @@ def fill_rivian_lanes(fm, cam: dict) -> None:
     fm.rivianOuterLeftRange, fm.rivianOuterRightRange = float(outer["FO_OuterLeftRange"]), float(outer["FO_OuterRightRange"])
 
 
+PARK_CORNERS = {"parkFrontLeft": ("PAM_FrontLeftSide", "PAM_FrontLeftCorner"),
+                "parkFrontRight": ("PAM_FrontRightSide", "PAM_FrontRightCorner"),
+                "parkRearLeft": ("PAM_RearLeftSide", "PAM_RearLeftCorner"),
+                "parkRearRight": ("PAM_RearRightSide", "PAM_RearRightCorner")}
+PARK_NONE_M = 5.1
+PARK_MIN_VALID_M = 0.1  # a raw 0 (blocked or faulted sensor) is not a reading
+
+
+def fill_park(fm, sensors: dict) -> None:
+  """FM Pilot: the closer of side and corner per bumper corner (carstate.park_sensors) into fmCarState."""
+  if not sensors:
+    return
+  fm.parkFresh = True
+  for field, keys in PARK_CORNERS.items():
+    vals = [sensors[k] for k in keys if k in sensors and sensors[k] >= PARK_MIN_VALID_M]
+    setattr(fm, field, float(min(vals, default=PARK_NONE_M)))
+
+
 class Car:
   CI: CarInterfaceBase
   RI: RadarInterfaceBase
@@ -307,6 +325,7 @@ class Car:
         erc = getattr(self.CI.CC, 'erc', None)
         fm_send.fmCarState.angleActive = bool(getattr(self.CI.CC, 'angle_harness', False) and erc is not None and erc.angle_active)
       fill_rivian_lanes(fm_send.fmCarState, getattr(self.CI.CS, 'front_camera', None) or {})
+      fill_park(fm_send.fmCarState, getattr(self.CI.CS, 'park_sensors', None) or {})
     self.pm.send('fmCarState', fm_send)
 
   def controls_update(self, CS: car.CarState, CC: car.CarControl, CC_SP: custom.CarControlSP):

@@ -47,7 +47,8 @@ class Controls(ControlsExt):
     self.sm = messaging.SubMaster(['lateralDelay', 'vehicleParameters', 'lateralTorqueParameters', 'modelV2', 'selfdriveState',
                                    'extrinsicsCalibration', 'deviceMotion', 'longitudinalPlan', 'lateralManeuverPlan', 'carState', 'carOutput',
                                    'driverMonitoringState', 'onroadEvents', 'driverAssistance'] + self.sm_services_ext +
-                                  ['modelDataV2SP', 'fmModel'],  # FM Pilot: the turn desire and Queue Guard, for Turn Assist
+                                  ['modelDataV2SP', 'fmModel', 'fmCarState'],  # FM Pilot: the turn desire and Queue Guard, for Turn
+                                  # Assist; fmCarState for Off-Tracking Only Near a Curb
                                   poll='selfdriveState')
     self.pm = messaging.PubMaster(['carControl', 'controlsState'] + self.pm_services_ext)
 
@@ -154,7 +155,8 @@ class Controls(ControlsExt):
     # FM Pilot: Turn Assist and Lane Guard (fm_lateral.py), before AP's off-tracking as on fm-dev-nav-settle
     new_desired_curvature = self.fm_lateral.update(new_desired_curvature, model_v2, CS, CC.latActive, self.lane_centering.enabled,
                                                    self.curvature, self.sm)
-    new_desired_curvature = self.rivian_offtrack.update(new_desired_curvature, CC.latActive)
+    new_desired_curvature = self.rivian_offtrack.update(new_desired_curvature, CC.latActive, self.sm['fmCarState'],
+                                                        bool(self.sm.seen['fmCarState'] and self.sm.alive['fmCarState']))
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
     lat_delay = self.sm["lateralDelay"].lateralDelay + LAT_SMOOTH_SECONDS
 

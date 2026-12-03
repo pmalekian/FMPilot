@@ -12,6 +12,21 @@ import math
 
 import numpy as np
 
+from openpilot.common.realtime import DT_CTRL
+
+# FM Pilot "Off-Tracking Only Near a Curb" (FM_OfftrackNearCurbOnly, off by default, Dec 2026): the compensation widens
+# every turn 3-8% (Dec 2), curb or not. With this on (and the compensation on), the widening is scaled by how close the
+# inside rear park-assist sensors (side and corner, red panda bus 5, fmCarState.parkRear*) read: all of the gain at
+# NEAR_FULL_M or closer, none from NEAR_NONE_M; the weight rises at WEIGHT_UP and falls at WEIGHT_DOWN per second, so the
+# request never steps. Without fresh sensor data the compensation runs as set. Dec 2: the inside rear sensors saw
+# something in 23 of 35 openpilot-steered turns, the closest 1.02 m, so it would hardly have widened (low curbs often
+# don't show on them).
+NEAR_PARAM = "FM_OfftrackNearCurbOnly"
+NEAR_FULL_M = 0.6
+NEAR_NONE_M = 1.2
+WEIGHT_UP = 4.0    # 1/s
+WEIGHT_DOWN = 1.0  # 1/s
+
 
 def offtrack_curvature(curvature: float, wheelbase: float, gain: float) -> float:
   # FM Pilot: worked in curvature (k = 1/r) so a near-zero curvature can't blow up: r - sqrt(r^2 - L^2) = r * c with
@@ -33,15 +48,29 @@ class RivianOfftrack:
     self.wheelbase = CP.wheelbase  # the VIN-aware figure: 3.45 m on an R1T, 3.08 m otherwise
     self.is_rivian = CP.brand == 'rivian'
     self.gain = 0.0
+    self.near_curb_only = False
+    self.weight = 0.0  # Off-Tracking Only Near a Curb: share of the gain in use
 
   def get_params(self) -> None:
+    self.near_curb_only = bool(self.params.get_bool(NEAR_PARAM)) if self.is_rivian else False
     if not self.is_rivian or not self.params.get_bool("RivianOfftrackCompensationEnabled"):
       self.gain = 0.0
       return
     gain = self.params.get("RivianOfftrackCompensationGain", return_default=True)
     self.gain = float(np.clip(gain, 0.0, 1.0))
 
-  def update(self, desired_curvature: float, lat_active: bool) -> float:
+  def update(self, desired_curvature: float, lat_active: bool, fm=None, fresh: bool = False) -> float:
     if not lat_active:
+      self.weight = 0.0
       return desired_curvature
-    return offtrack_curvature(desired_curvature, self.wheelbase, self.gain)
+    gain = self.gain
+    if self.near_curb_only and fm is not None and fresh and fm.parkFresh:
+      # the inside of the turn: curvature is positive to the right
+      inside = fm.parkRearRight if desired_curvature > 0.0 else fm.parkRearLeft
+      target = float(np.interp(inside, [NEAR_FULL_M, NEAR_NONE_M], [1.0, 0.0]))
+      rate = WEIGHT_UP if target > self.weight else WEIGHT_DOWN
+      self.weight += float(np.clip(target - self.weight, -rate * DT_CTRL, rate * DT_CTRL))
+      gain *= self.weight
+    else:
+      self.weight = 1.0
+    return offtrack_curvature(desired_curvature, self.wheelbase, gain)
