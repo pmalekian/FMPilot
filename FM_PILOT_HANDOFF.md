@@ -24,6 +24,47 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Rivian data on the red panda's buses (Dec 2, `tools/fm/canmap.py`)
+
+From Dec 2's 102 segments (routes `00000114`-`0000011d`, red panda on USB; `~/fm-logs/dec2-notes.md` has Frankie's
+moments; comma clock UTC, CST = -6 h). Frankie wants these for steering (Dec 2): camera data, the ACM's lane request,
+park-assist ultrasonics. Found so far (correlation, not yet scaled):
+- **Ultrasonics:** park-assist `0x636`-`0x639`, 50 Hz, bytes 2/4/6 each a distance (255 = none). Front `638[2]`,
+  `638[4]`, `639[4]`, `639[6]`; rear `636[2]`, `636[4]`, `637[4]`, `637[6]`; corners `636[6]`, `637[2]`, `638[6]`,
+  `639[2]` (by distance rate vs signed speed). **Units: 2 cm per step, 255 = nothing (range ~5 m)**, calibrated Dec 2
+  against Frankie's laser readings to the garage door (routes `0000011e`-`00000122`, `~/fm-logs/dec2-notes.md`): 1.22 m
+  -> 61, 0.35 m -> 17, 3.52 m -> 176, 12.2 m -> 255. **`639[6]` = front-left corner, `638[2]` = front-right corner**;
+  the inner fronts `638[4]`/`639[4]` read ~0.1 m more against a flat door (bumper curve).
+- **Front-object camera:** `0x240` signed 16-bit Motorola field from bit 146 is **yaw rate** (positive right, ~3.2e-5
+  rad/s per step; r 0.90 vs v x curvature from the steering angle). It first looked like lane offset (r -0.79) only
+  because offset and yaw move together in lane changes; a right turn into the far lane (10:24:55, route `00000116`)
+  showed it. Rivian's lane geometry itself is not found yet. **`0x2a3` is a lane-line slot:** Motorola bits 191-194 =
+  line detected (0 none, 8-9 a line; matches Frankie's marked/unmarked stretches on route `00000114` exactly), bits
+  107-117 steady per line (an ID or the line type); with the flag set, s8 Motorola from bit 298 follows both lines' bend
+  37 m ahead (r 0.70: heading/curvature?) and u7 from bit 122 the near left line (r 0.60: offset?). `0x2a4` looks like a
+  second slot (weaker), `0x2a2` never flagged on Dec 2. Next: references as per-line offset/heading/curvature from
+  openpilot's lane-line points, slots masked by their flag. Float32 decoding tested and ruled out.
+- **Lead / objects:** front-object `0x225` u7 Motorola from bit 102 = lead distance (rank r 0.93 vs radar and model
+  lead; likely the top of a wider field); `0x220`-`0x22f` look like the object list, `0x2d0`-`0x2d7` an object list
+  that fills in order. Road edges and lane width: nothing above r 0.56 yet.
+- Also: park-assist `0x246` byte 2 = left blinker; `0x350` byte 3 = right blind spot; front-object carries copies of
+  `0x390` (angle), `0x208`/`0x150` (speed). xnor's extreme-box marker `0x1310` = park-assist `0x310` relayed to HS.
+- Side ultrasonics (Dec 1-2 curb turns, `~/fm-logs/dec2-notes.md`): `638[6]` = front-right side, `639[2]` = front-left
+  side (so 638/639 = the 6 front sensors, 636/637 = the 6 rear). Taller curbs/medians show intermittently at ~1-3 m at
+  low speed; a low curb (09:21 narrow left) didn't.
+- **Plan for Dec 3 (Frankie's commute):** openpilot disengaged during stock Highway Assist; 3-5 engagements with rough
+  times; 5+ min steady stretches with curves; a couple of blinker lane changes (Highway Assist pauses for the change and
+  re-engages itself once centered in the new lane); note any refusal/fault. Later: reverse ultrasonic test (laser from
+  each rear corner sensor to the garage door, 3-4 distances, times). Then: 0x110 and the front-object handshake in
+  Highway Assist, per-line lane references, object list vs `liveTracks`, rear/side sensor map.
+- Object list / cross traffic (Dec 1 18:20, route `00000110`, stopped at a stop sign with crossing cars): not separable
+  with a crude filled-slot count; decode the object list against openpilot's radar tracks (`liveTracks`) next.
+- Frankie's Nov 17 stock Highway Assist research (old harness, primary bus only; decodes 0x110/0x100/0x390/0x321 and
+  their CRCs) and its rlogs `00000099--2cf568eb98--0..4` are in `~/fm-logs/research/highway-assist-nov17/` and
+  `~/fm-logs/`.
+- Dec 2 bus 6 has about 1/8 of bus 4's frames: the red panda's front-object relay was closed (intercepting), so bus 6
+  is the ACM side only. The ACM's lane request (`0x110`) needs a stock Highway+ drive (Frankie, Dec 3 commute).
+
 ## v26 small models / Chronos (Dec 2, 2026, `fm-dev-sync-a`)
 
 **Why:** sunnyhaibin (Discord, Dec 1): big model "probably FT1" (= Fairy Tale Model v1.1, chestnut v28 list); small,
@@ -65,24 +106,6 @@ angle at the stop. 9 straight with no blinker or press (`00000116` --7 +18.0, --
 below 5.6 mph, open loop: 2.5 m/s 8.5-21.4 deg (median 15.3), 3.5 4.3-10.9 (7.8), 4.5 2.6-6.6 (4.7). Asks above the 5-11 deg the
 standstill bias alone explains, so part may be real lane following. **Unverified:** an angle drive on this build; closed-loop wheel response at 3.5/4.5; a no-blinker turn pulled out
 from a straight stop is softened up to 10 mph until steered 0.3 s.
-
-## Jetlink over Ethernet (Dec 2, parked)
-
-Built on branch `dev-a-jet` (not on this branch): Jetlink over a USB Ethernet adapter on the side port's hub, so
-the red panda keeps the port. Parked by Frankie, tests not run. Details are in `dev-a-jet`'s handoff.
-
-## Red panda over CAN (research, parked Dec 2)
-
-xnor's (Lukas Loetkolben's) Rivian long kit is a black panda (F4) with his private gateway firmware
-(`rivian_long_fw.bin.signed`, `DEV-d86a1d40-DEBUG`, one version ever published: sunnypilot #1712 Feb 25; AP's Jul 16
-commit only moved it). It reads a 3-pin strap at boot: 7 = `RIVIAN_LONGITUDINAL` (copies park-assist 0x31a/0x350 onto
-HS as extended 0x131a/0x1350), 6 = `RIVIAN_ULTRA_STEERING` (intercepts a 0x100/0x110 network and copies the comma's
-0x100/0x110 from primary onto it, gated by a debounced input pin), 5 = unnamed. In gateway mode it skips the USB
-heartbeat; a USB host setting a safety mode ends it. The extreme harness's newer firmware (announces 0x1310 on bus 1)
-is in no public repo. Options for a CAN-only red panda: rewire its third CAN channel to primary (harness), or an OBD-C
-splice adapter by the comma (pinout from Lukas's open HarnessBox: CAN0 A2/A3, CAN2 B2/B3, CAN1 A10/A11, 4th pair
-B10/B11, 12 V A4/A9/B4/B9; cable flips swap CAN0/CAN2, standard cables cross pins: confirm by continuity). Parked by
-Frankie for the Ethernet route.
 
 ## Angle branch `fm-dev-sync-a` (started Dec 1, 2026)
 
