@@ -1,0 +1,5 @@
+# one-off reverse-engineering scripts: tools/fm's rules, minus compact-style checks
+extend = "../ruff.toml"
+
+[lint]
+extend-ignore = ["E501", "E701", "E702", "E731", "E741", "E402", "B007", "B905", "F841", "RUF005", "C408", "SIM108", "UP031", "PLW0602", "PLW0603", "TID251"]
