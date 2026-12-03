@@ -103,6 +103,14 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
   `0x2d0`-`0x2d7` an object list that fills in order. Road edges and lane width: nothing above r 0.56 yet.
 - Also: park-assist `0x246` byte 2 = left blinker; `0x350` byte 3 = right blind spot; front-object carries copies of
   `0x390` (angle), `0x208`/`0x150` (speed). xnor's extreme-box marker `0x1310` = park-assist `0x310` relayed to HS.
+- Side ultrasonics (Dec 1-2 curb turns, `~/fm-logs/dec2-notes.md`): `638[6]` = front-right side, `639[2]` = front-left
+  side (so 638/639 = the 6 front sensors, 636/637 = the 6 rear). Taller curbs/medians show intermittently at ~1-3 m at
+  low speed; a low curb (09:21 narrow left) didn't.
+- **Plan for Dec 3 (Frankie's commute):** openpilot disengaged during stock Highway Assist; 3-5 engagements with rough
+  times; 5+ min steady stretches with curves; a couple of blinker lane changes (Highway Assist pauses for the change and
+  re-engages itself once centered in the new lane); note any refusal/fault. Later: reverse ultrasonic test (laser from
+  each rear corner sensor to the garage door, 3-4 distances, times). Then: 0x110 and the front-object handshake in
+  Highway Assist, per-line lane references, object list vs `liveTracks`, rear/side sensor map.
 - Object list / cross traffic (Dec 1 18:20, route `00000110`, stopped at a stop sign with crossing cars): not separable
   with a crude filled-slot count; decode the object list against openpilot's radar tracks (`liveTracks`) next.
 - Frankie's Nov 17 stock Highway Assist research (old harness, primary bus only; decodes 0x110/0x100/0x390/0x321 and
