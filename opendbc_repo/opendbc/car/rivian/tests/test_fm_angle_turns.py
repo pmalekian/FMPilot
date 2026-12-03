@@ -11,7 +11,7 @@ from opendbc.car import Bus, structs
 from opendbc.car.rivian import ext_controller as ec
 from opendbc.car.rivian.ext_controller import ExternalController
 from opendbc.car.rivian.tests.test_fm_angle import HandsFreeWheel, _cc, _cp, _cs, CarController, libsafety_py, \
-  CANPackerSafety, SafetyModel, RivianSafetyFlags
+  CANPackerSafety, SafetyModel, RivianSafetyFlags, epas_status
 
 GearShifter = structs.CarState.GearShifter
 
@@ -117,36 +117,47 @@ class TestSmoothReturn(unittest.TestCase):
     self.assertLessEqual(max(abs(x) for x in steps), 0.5 + ec.RETURN_RATE * 0.01 + 1e-6)
     self.assertAlmostEqual(cmds[-1], 200.0, delta=1.0)
 
-  def test_torque_holds_until_the_rack_takes_angle(self):
+  def _handback(self, erc, act, wheel=120.0):
+    for _ in range(300):
+      erc.update(cs(angle=wheel, eac_status=1), True, act)
+      if not erc.torque_active:
+        return True
+    return False
+
+  def test_torque_released_in_the_handback_frame(self):
+    """the EPAS only enters angle with the TOI request low (Dec 3), so the return drops it in the same frame"""
     erc = engaged(smooth=True)
     act = self._to_torque_mid_turn(erc, 120.0, 100.0)
-    for _ in range(300):
-      erc.update(cs(angle=120.0, eac_status=1), True, act)
-      if not erc.torque_active:
-        break
-    self.assertFalse(erc.torque_active)
-    # the frame of the handback: angle requested, torque still sent (the rack hasn't reported angle yet)
+    self.assertTrue(self._handback(erc, act))
     self.assertTrue(erc.angle_active)
-    self.assertTrue(erc.toi_act_cmd)
-    self.assertNotEqual(erc.torque_cmd, 0)
-    erc.update(cs(angle=120.0, eac_status=1), True, act)
-    self.assertTrue(erc.toi_act_cmd)
-    erc.update(cs(angle=120.0, eac_status=2), True, act)  # the rack is on angle: torque lets go
     self.assertFalse(erc.toi_act_cmd)
     self.assertEqual(erc.torque_cmd, 0)
 
-  def test_overlap_is_bounded(self):
+  def test_refused_returns_back_off_then_stock_rule(self):
+    """an EPAS that never takes angle: a retry only after RETURN_RETRY_FRAMES, and after RETURN_MAX_FAILS none mid-turn
+    (on Dec 3 it retried every 0.65 s, 88 times in a minute)"""
     erc = engaged(smooth=True)
     act = self._to_torque_mid_turn(erc, 120.0, 100.0)
-    for _ in range(300):
+    tries, was_torque = 0, True
+    for _ in range(2000):  # 20 s, wheel at 120 deg, EPAS stuck at ready
       erc.update(cs(angle=120.0, eac_status=1), True, act)
-      if not erc.torque_active:
-        break
-    overlap = 1
-    while erc.toi_act_cmd and not erc.torque_active and overlap < 100:
+      tries += was_torque and not erc.torque_active
+      was_torque = erc.torque_active
+    self.assertEqual(tries, ec.RETURN_MAX_FAILS)
+    self.assertTrue(erc.torque_active)
+
+  def test_a_return_that_takes_clears_the_failures(self):
+    erc = engaged(smooth=True)
+    act = self._to_torque_mid_turn(erc, 120.0, 100.0)
+    self.assertTrue(self._handback(erc, act))
+    for _ in range(ec.EAC_RECOVER_FRAMES + 1):  # refused once
       erc.update(cs(angle=120.0, eac_status=1), True, act)
-      overlap += 1
-    self.assertLessEqual(overlap, ec.RETURN_OVERLAP_MAX_FRAMES + 2)
+    self.assertTrue(erc.torque_active)
+    self.assertEqual(erc.return_fails, 1)
+    for _ in range(ec.RETURN_RETRY_FRAMES + 200):  # the next try takes
+      erc.update(cs(angle=120.0, eac_status=2 if erc.angle_active else 1), True, act)
+    self.assertTrue(erc.angle_active)
+    self.assertEqual(erc.return_fails, 0)
 
   def test_big_gap_or_tight_for_the_speed_stays_on_torque(self):
     erc = engaged(smooth=True)
@@ -284,7 +295,7 @@ class TestAgainstPandaSafetyWithPushes(unittest.TestCase):
     cc._params = None  # no device params: the options are set directly
     cc.erc.smooth_return = cc.erc.push_into_turn = True
     angle, eac_status, bar = 0.0, 1, HandsFreeWheel()
-    refused, cmds, modes = [], [], []
+    refused, cmds, modes, racks = [], [], [], []
     for i in range(frames):
       self.safety.set_timer(int(1e6) + i * 10000)
       self.safety.set_controls_allowed(True)
@@ -296,9 +307,10 @@ class TestAgainstPandaSafetyWithPushes(unittest.TestCase):
       s.out.leftBlinker = 200 <= i < 1000
       curv = -cc.erc.VM_cmd.calc_curvature(math.radians(path_at(i)), v, 0.0)
       _, sends = cc.update(_cc(True, curvature=curv, torque=0.2 if path_at(i) > 0 else 0.0), structs.CarControlSP(), s, 0)
+      eac_status = epas_status(eac_status, sends)
+      racks.append(eac_status == 2)
       for addr, dat, bus in sends:
         if addr == 0x110 and bus == 0:
-          eac_status = 2 if (dat[1] >> 4) & 1 else 1
           if not self.safety.safety_tx_hook(libsafety_py.make_CANPacket(addr, bus, dat)):
             refused.append(i)
       modes.append(cc.erc.angle_active)
@@ -308,7 +320,7 @@ class TestAgainstPandaSafetyWithPushes(unittest.TestCase):
       else:
         angle += push * 4.0 * 0.01 * 10  # the driver turns the wheel ~40 deg/s per Nm while on torque
     self.assertEqual(refused, [], f"refused frames at {v} m/s")
-    return cmds, modes
+    return cmds, modes, racks
 
   def test_push_in_release_push_against_release(self):
     def push_at(i):
@@ -323,10 +335,11 @@ class TestAgainstPandaSafetyWithPushes(unittest.TestCase):
 
     for v in (2.0, 4.0, 6.0):
       with self.subTest(v=v):
-        cmds, modes = self._run(v, push_at, path_at)
+        cmds, modes, racks = self._run(v, push_at, path_at)
         self.assertTrue(all(modes[260:400]), "a push into the turn stays on angle")
         self.assertFalse(all(modes[700:900]), "a push against hands over")
         self.assertTrue(any(modes[800:1100]), "comes back to angle mid-turn")
+        self.assertGreater(sum(racks[800:1100]), 100, "and the EPAS takes it (it refuses angle under a TOI request)")
         steps = [abs(b - a) for (i0, a), (i1, b) in zip(cmds, cmds[1:], strict=False) if i1 == i0 + 1]
         self.assertLess(max(steps), 6.0)
 
@@ -500,39 +513,6 @@ class TestReviewFixes(unittest.TestCase):
       c = cs(angle=98.0, v=10.0, eac_status=1)
       c.out.aEgo = 1.5
       erc.update(c, True, act)
-    self.assertTrue(erc.torque_active)
-
-  def test_overlap_lasts_until_the_rack_takes_angle_even_for_a_small_gap(self):
-    erc = engaged(smooth=True)
-    act = SimpleNamespace(curvature=curvature_for(erc, 100.0, 4.0), torque=0.3)
-    for _ in range(20):
-      erc.update(cs(torque=3.0, angle=100.5), True, act)
-    for _ in range(300):
-      erc.update(cs(angle=100.5, eac_status=1), True, act)
-      if not erc.torque_active:
-        break
-    self.assertFalse(erc.torque_active)
-    for _ in range(5):  # the return finishes at once (0.5 deg gap); torque keeps holding until the rack is on angle
-      erc.update(cs(angle=100.5, eac_status=1), True, act)
-      self.assertTrue(erc.toi_act_cmd)
-    erc.update(cs(angle=100.5, eac_status=2), True, act)
-    self.assertFalse(erc.toi_act_cmd)
-
-  def test_overlap_hands_straight_to_the_torque_fallback(self):
-    """the rack never takes angle: the eac_dead fallback takes over before the overlap ends, no gap in torque"""
-    erc = engaged(smooth=True)
-    act = SimpleNamespace(curvature=curvature_for(erc, 100.0, 4.0), torque=0.3)
-    for _ in range(20):
-      erc.update(cs(torque=3.0, angle=100.5), True, act)
-    for _ in range(300):
-      erc.update(cs(angle=100.5, eac_status=1), True, act)
-      if not erc.torque_active:
-        break
-    gaps = 0
-    for _ in range(ec.EAC_RECOVER_FRAMES + 5):
-      erc.update(cs(angle=100.5, eac_status=1), True, act)
-      gaps += not erc.toi_act_cmd
-    self.assertEqual(gaps, 0)
     self.assertTrue(erc.torque_active)
 
 

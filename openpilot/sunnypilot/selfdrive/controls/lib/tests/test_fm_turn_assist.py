@@ -1905,3 +1905,51 @@ class TestLeadFollowsPath:
     a = self.lead(True)
     v = 8 * CV.MPH_TO_MS
     assert a.lead_curvature(path(radius=None), 1, v, 0.0, 0.1) == 0.0
+
+  def test_out_past_the_models_apex(self):
+    """route 00000123--3f6a43346e --2 +43: the model peaked and unwound while the path ahead still bent; Turn Lead must
+    fade out soon after the model drops under 90% of its peak (it stayed ~1 s on the road)"""
+    a = self.lead(True)
+    model, v = path(radius=12.0, start=0.0), 8 * CV.MPH_TO_MS
+    actual = 0.0
+    for k in range(150):  # turning in, the model rising to 0.06
+      req = min(0.0004 * k, 0.06)
+      out = a.update(req, RIGHT, v, actual, False, True, model_v2=model)
+      actual += (out - actual) * 0.1
+    assert a.log_lead > 0.005
+    added, outs = [], []
+    for k in range(100):  # the model unwinds, the path still bends
+      req = max(0.06 - 0.001 * k, 0.0)
+      out = a.update(req, RIGHT, v, actual, False, True, model_v2=model)
+      actual += (out - actual) * 0.1
+      added.append(a.log_lead)
+      outs.append(out)
+    first_low = next(i for i in range(100) if 0.06 - 0.001 * i < fm_turn_assist.LEAD_FOLLOW_EXIT_FRAC * 0.06)
+    gone = first_low + int((fm_turn_assist.LEAD_FOLLOW_EXIT_TIME + 0.3) / DT_CTRL)
+    assert max(added[gone:]) < 1e-6
+    # the request itself never drops faster than the model plus the drop rate
+    drops = [b - a_ for a_, b in zip(outs, outs[1:], strict=False)]
+    assert min(drops) >= -(0.001 + fm_turn_assist.LEAD_FOLLOW_DROP_RATE * DT_CTRL) - 1e-9
+
+  def test_no_flicker_when_the_path_read_drops_out(self):
+    """--2 +39.75..41.75: the stop gate switched Turn Lead on and off frame to frame; now it only eases down"""
+    a = self.lead(True)
+    model, v = path(radius=12.0, start=0.0), 8 * CV.MPH_TO_MS
+    run_ = lambda: a.update(0.0, RIGHT, v, 0.0, False, True, model_v2=model)  # noqa: E731
+    for _ in range(100):
+      run_()
+    high = a.log_lead
+    assert high > 0.03
+    a.update(0.0, RIGHT, v, 0.0, False, True, model_v2=path(radius=None))  # the path read drops out for a frame
+    assert a.log_lead == pytest.approx(high - fm_turn_assist.LEAD_FOLLOW_DROP_RATE * DT_CTRL, abs=1e-6)
+
+  def test_hands_end_it_at_once(self):
+    from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn_assist import PARAM_LEAD_YIELD
+    a = self.lead(True, **{PARAM_LEAD_YIELD: True})
+    model, v = path(radius=12.0, start=0.0), 8 * CV.MPH_TO_MS
+    for _ in range(100):
+      a.update(0.0, RIGHT, v, 0.0, False, True, model_v2=model)
+    assert a.log_lead > 0.03
+    for _ in range(30):  # pressing against the turn (left) firmly
+      a.update(0.0, RIGHT, v, 0.0, True, True, model_v2=model, steering_torque=2.0)
+    assert a.log_lead == 0.0

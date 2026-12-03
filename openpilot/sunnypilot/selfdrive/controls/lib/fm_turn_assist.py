@@ -210,6 +210,17 @@ LEAD_ENGAGED_FRAC = 0.5  # full until the truck turns half as tightly as the pat
 # whenever the model asks less than that. With it on the path itself ends Turn Lead: as it straightens out of the
 # corner its curve drops below the model's.
 LEAD_FOLLOW_SCALE = 1.0
+# Road fix (route 00000123--3f6a43346e, Dec 3): the path ahead still bends after the model has started unwinding, so
+# Follows the Path kept adding 0.03-0.065 1/m for ~1 s past the apex (Frankie pulled out at ~2.5 Nm, the truck
+# S-wobbled), and it switched on and off frame to frame while slowing into a turn (the stop gate). So with it: once the
+# truck has turned LEAD_FOLLOW_EXIT_TURNED and the model's request drops under LEAD_FOLLOW_EXIT_FRAC of its peak in this
+# turn, Turn Lead fades out over LEAD_FOLLOW_EXIT_TIME and stays out for the turn; and what it adds never drops faster than
+# LEAD_FOLLOW_DROP_RATE (the driver's hands and a lane change still end it at once).
+LEAD_FOLLOW_EXIT_TURNED = math.radians(10.0)
+LEAD_FOLLOW_EXIT_FRAC = 0.9
+LEAD_FOLLOW_EXIT_TIME = 0.25  # s: the fade once past the apex
+LEAD_FOLLOW_EXIT_MIN = 0.01   # 1/m: a model peak this tight before its unwinding counts
+LEAD_FOLLOW_DROP_RATE = 0.25  # 1/m per s
 LEAD_MODEL_OPPOSE = 0.003  # 1/m: no Lead while the model steers away from the turn by more than this; Turn Nudge needs
                            # more room than this between the path and the request
 LEAD_STOP_MARGIN = 1.5
@@ -458,6 +469,9 @@ class FmTurnAssist:
     self.lead_paused = False
     self.lead_resume = 0.0
     self.lead_off = False
+    self.follow_model_peak = 0.0  # Follows the Path: the model's tightest request toward this turn
+    self.follow_fade = 1.0        # 1 until past the model's apex, then down to 0 over FADE_TIME
+    self.follow_last = 0.0        # what Follows the Path added last frame
     self.settle_armed = False  # Settle After Turn / Early Right Push: must be seen idle during this turn first
 
   def _clear_log(self, desired_curvature: float) -> None:
@@ -609,8 +623,12 @@ class FmTurnAssist:
 
     # Turn Lead, before Turn Hold, so Turn Hold holds whatever it asked for
     lead_yields = self.lead_enabled and self.lead_yield and self._lead_yield(sign, steering_pressed, steering_torque)
+    if not (self.lead_enabled and not lane_changing and toward > -LEAD_MODEL_OPPOSE and not lead_yields):
+      self.follow_last = 0.0  # your hands, a lane change or the model steering away end it at once, nothing to carry
     if self.lead_enabled and not lane_changing and toward > -LEAD_MODEL_OPPOSE and not lead_yields:
       lead = self.lead_curvature(model_v2, sign, v_ego, a_ego, actual_curvature)
+      if self.lead_follow:
+        lead = self._follow_shape(lead, toward)
       if lead > max(toward, 0.0):
         out = sign * (toward + (lead - toward) * self.amount)
         self.log_lead = sign * out - toward
@@ -704,6 +722,19 @@ class FmTurnAssist:
     self.log_nudge = sign * (out - before_nudge)
     self.log_out = self._smooth_start(desired_curvature, out, sign)
     return self.log_out
+
+  def _follow_shape(self, lead: float, model_toward: float) -> float:
+    """Turn Lead Follows the Path: out once the model is past its apex (fading over LEAD_FOLLOW_EXIT_TIME), and never dropping faster
+    than LEAD_FOLLOW_DROP_RATE (see LEAD_FOLLOW_SCALE's notes)."""
+    self.follow_model_peak = max(self.follow_model_peak, model_toward)
+    if (self.follow_fade >= 1.0 and self.turned >= LEAD_FOLLOW_EXIT_TURNED and self.follow_model_peak >= LEAD_FOLLOW_EXIT_MIN
+        and model_toward < LEAD_FOLLOW_EXIT_FRAC * self.follow_model_peak):
+      self.follow_fade = 1.0 - DT_CTRL / LEAD_FOLLOW_EXIT_TIME
+    elif self.follow_fade < 1.0:
+      self.follow_fade = max(self.follow_fade - DT_CTRL / LEAD_FOLLOW_EXIT_TIME, 0.0)
+    shaped = max(lead * self.follow_fade, self.follow_last - LEAD_FOLLOW_DROP_RATE * DT_CTRL)
+    self.follow_last = max(shaped, 0.0)
+    return self.follow_last
 
   def _lead_yield(self, sign: int, steering_pressed: bool, steering_torque: float) -> bool:
     """Turn Lead Yields to Your Hands: True while Turn Lead must not add this frame. Only a press against the turn

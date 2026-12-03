@@ -489,9 +489,9 @@ sections:
     description: After you steer, openpilot normally stays on torque until the wheel is nearly straight, so a push in a
       turn leaves the rest of the turn on torque, which follows the curve less closely. With this on, once your hands
       have been off for about 3/4 of a second it goes back to angle mid-turn too, starting from where the wheel is and
-      easing onto openpilot's path at no more than 60 degrees of wheel per second, with torque holding the wheel until
-      the rack has taken over. Not if the wheel is more than 90 degrees off the path or the turn is too tight for the
-      speed.
+      easing onto openpilot's path at no more than 60 degrees of wheel per second. Not if the wheel is more than 90
+      degrees off the path or the turn is too tight for the speed. If the rack doesn't take angle, it waits 3 seconds
+      before trying again, and after two misses in a row waits for the wheel to come nearly straight, as normal.
     enablement:
     - {type: capability, field: brand, equals: rivian}
     - {type: param, key: RivianEnableAngleSteering, equals: true}
@@ -831,8 +831,9 @@ sections:
       description: Made for angle steering. Normally Turn Lead asks for 85% of the planned path's curve and backs off as
         the truck starts turning that tightly, leaving the rest to the model. On angle steering the truck follows the
         request almost exactly, so that back-off settles at about 2/3 of what Turn Lead asks and the turn runs wide
-        whenever the model asks less. With this on, Turn Lead asks for the path's whole curve and keeps asking until the
-        path itself straightens out of the corner. Turn Path Tightest Radius still limits it.
+        whenever the model asks less. With this on, Turn Lead asks for the path's whole curve until the model is past
+        the apex of the turn (its request easing off), then fades out within a quarter second and stays out for that
+        turn; it never drops away in one step. Turn Path Tightest Radius still limits it.
       enablement:
       - {type: param, key: FM_TurnLeadEnabled, equals: true}
     - key: FM_TurnPathMinRadius

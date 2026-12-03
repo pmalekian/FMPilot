@@ -284,6 +284,21 @@ class TestFrontObjectStatus(unittest.TestCase):
     self.assertIsNone(outs[-1][0])
 
 
+def epas_status(prev, sends):
+  """The EPAS's EacStatus after these frames: on angle (2) the frame after EacEnabled, but it only enters angle from
+  ready (1) with the TOI torque request low (route 00000123--3f6a43346e, Dec 3: 96 of 97 rises with TOI high refused,
+  37 of 37 with it low accepted); once on angle it stays while EacEnabled is sent."""
+  enabled = toi = False
+  for addr, dat, bus in sends:
+    if bus == 0 and addr == 0x110:
+      enabled = bool((dat[1] >> 4) & 1)
+    elif bus == 0 and addr == 0x120:
+      toi = bool((dat[3] >> 4) & 1)
+  if not enabled:
+    return 1
+  return 2 if prev == 2 or not toi else 1
+
+
 class HandsFreeWheel:
   """the steering wheel on the torsion bar, hands off: what the bar reads when the servo moves the column (the same
   physics as the controller's observer, from EVPilot), so the controller sees what a real truck reports"""
@@ -346,10 +361,10 @@ class TestAgainstPandaSafety(unittest.TestCase):
       cs = _cs(v=v, angle=angle, eac_status=eac_status)
       cs.out.steeringTorque = bar.torque(angle)
       _, sends = cc.update(_cc(lat, curvature=curvature_at(i)), structs.CarControlSP(), cs, 0)
+      eac_status = epas_status(eac_status, sends)
+      on_angle += eac_status == 2
       for addr, dat, bus in sends:
         if addr == 0x110 and bus == 0:
-          eac_status = 2 if (dat[1] >> 4) & 1 else 1
-          on_angle += eac_status == 2
           if not self.safety.safety_tx_hook(libsafety_py.make_CANPacket(addr, bus, dat)):
             refused.append(i)
         if addr in (0x110, 0x100) and bus == 4:

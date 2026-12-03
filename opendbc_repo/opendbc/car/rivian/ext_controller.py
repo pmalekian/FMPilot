@@ -116,14 +116,21 @@ HANDOFF_MAX_ANGLE_DEG = 25.0  # no handing back to angle mid-turn
 # turn left the rest of the turn on torque, where Dec 2's turns followed the request at 0.4-2.3x (1.00 +-0.05 on
 # angle). With it: back to angle mid-turn too (inside the EPAS and lateral-accel envelopes, wheel within
 # RETURN_MAX_GAP_DEG of the path), the command starting where the wheel is (as before), following the path's own motion
-# and closing the gap at RETURN_RATE at most, and torque keeps holding the wheel until the EPAS reports angle active
-# (make-before-break, as the prearm does the other way). Every limit below (panda jerk and lateral accel, EPAS rate
-# budget and envelope) still applies after it.
+# and closing the gap at RETURN_RATE at most. Every limit below (panda jerk and lateral accel, EPAS rate budget and
+# envelope) still applies after it. The torque request is released in the same frame as EacEnabled, as the stock
+# handback does: the EPAS only enters angle (EacStatus 1 -> 2) with the TOI request low. A make-before-break overlap
+# (torque held until the EPAS reported angle) was tried and refused on the road: route 00000123--3f6a43346e (Dec 3),
+# 96 of 97 EacEnabled rises with the TOI request still high never reached EacStatus 2, against 37 of 37 with it low
+# (Dec 2 and Dec 3); the eac_dead fallback then sent it back to torque and it retried every ~0.65 s. If returns still
+# fail (eac_dead within RETURN_CHECK_FRAMES of one), mid-turn returns wait RETURN_RETRY_FRAMES, and after
+# RETURN_MAX_FAILS in a row only the stock handback rule is used until a return takes.
 RETURN_MAX_GAP_DEG = 90.0
 RETURN_RATE = 60.0               # deg/s
 RETURN_DONE_DEG = 0.5            # caught up with the path (under one frame of RETURN_RATE, so no step at the end)
 RETURN_MAX_FRAMES = 400          # the gentle close ends after 4 s whatever happens (the normal limits stay)
-RETURN_OVERLAP_MAX_FRAMES = EAC_RECOVER_FRAMES + 2  # torque holds until the EPAS takes angle, or the angle fallback (eac_dead) takes over
+RETURN_CHECK_FRAMES = EAC_RECOVER_FRAMES + 10  # a fallback to torque this soon after a return counts as a failed return
+RETURN_RETRY_FRAMES = 300        # 3 s before the next mid-turn return after a failed one
+RETURN_MAX_FAILS = 2
 RETURN_ENVELOPE_MARGIN = 0.95    # mid-turn: the wheel inside this share of the lateral-accel limit at the look-ahead speed
 
 # FM Pilot "Push Into the Turn Stays on Angle" (FM_AnglePushIntoTurn, off by default, Dec 2026). On Dec 2 the driver
@@ -300,7 +307,9 @@ class ExternalController:
     self.push_into_turn = False
     self.returning = False
     self.return_frames = 0
-    self.return_overlap = 0
+    self.return_check = 0         # frames left to see whether the last mid-turn return took
+    self.return_fails = 0         # mid-turn returns in a row the EPAS didn't take
+    self.return_wait = 0          # frames until the next mid-turn return may be tried
     self.desired_angle_last = 0.0
     self.into_sign = 0           # +1 left, -1 right (angle sign): the side a push counts as into the turn
     self.into_push = False       # the driver is pushing into the turn, short of an escape
@@ -543,6 +552,9 @@ class ExternalController:
       self._end_return()
     # EPAS lost angle and won't recover, torque re-arms it
     elif self.eac_dead_frames >= EAC_RECOVER_FRAMES:
+      if self.return_check > 0:  # FM Pilot Smooth Return: the EPAS didn't take this return
+        self.return_fails += 1
+        self.return_wait, self.return_check = RETURN_RETRY_FRAMES, 0
       if self.push_into_turn and not self.torque_active and abs(self.driver_torque) >= YIELD_DIR_TORQUE_NM:
         self._start_yield(CS)  # FM Pilot: kept on angle under a push into the turn, the torque doesn't fight the hand
       self.torque_active = True
@@ -557,9 +569,11 @@ class ExternalController:
       fw_max = float(np.interp(CS.out.vEgoRaw, EPAS_FW_MAX_ANGLE_BP, EPAS_FW_MAX_ANGLE_V)) * EPAS_FW_ANGLE_MARGIN
       iso_max = get_max_angle_vm(max(CS.out.vEgoRaw, 1.0), self.VM, CCP)
       # FM Pilot Smooth Return to Angle: mid-turn too, inside the EPAS and lateral-accel envelopes, the latter at the
-      # speed the angle limiter looks ahead to (so the limiter won't unwind the wheel right after the handback)
-      center_max = fw_max if self.smooth_return else HANDOFF_MAX_ANGLE_DEG
-      if self.smooth_return:
+      # speed the angle limiter looks ahead to (so the limiter won't unwind the wheel right after the handback); after
+      # failed returns, the stock rule (RETURN_RETRY_FRAMES / RETURN_MAX_FAILS)
+      smooth = self.smooth_return and self.return_wait == 0 and self.return_fails < RETURN_MAX_FAILS
+      center_max = fw_max if smooth else HANDOFF_MAX_ANGLE_DEG
+      if smooth:
         v_ahead = max(CS.out.vEgoRaw + max(CS.out.aEgo, 0.0), 1.0)
         iso_max = min(iso_max, get_max_angle_vm(v_ahead, self.VM, CCP) * RETURN_ENVELOPE_MARGIN)
       in_envelope = abs(CS.out.steeringAngleDeg) < min(fw_max, center_max, iso_max)
@@ -567,11 +581,11 @@ class ExternalController:
       thr_dps = float(np.interp(CS.out.vEgoRaw, EPAS_FW_RATE_BP, EPAS_FW_RATE_V)) * 100.0
       lo, hi = self.rate_budget.bounds(thr_dps, EPAS_FW_RATE_MARGIN)
       rate_settled = lo <= CS.out.steeringAngleDeg <= hi and abs(CS.out.steeringRateDeg) < UNWIND_HANDOFF_RATE
-      max_gap = RETURN_MAX_GAP_DEG if self.smooth_return else HANDOFF_EXIT_DEG
+      max_gap = RETURN_MAX_GAP_DEG if smooth else HANDOFF_EXIT_DEG
       if in_envelope and rate_settled and gap < max_gap:
         self.torque_active = False
         if self.smooth_return:
-          self.returning, self.return_frames, self.return_overlap = True, 0, RETURN_OVERLAP_MAX_FRAMES
+          self.returning, self.return_frames, self.return_check = True, 0, RETURN_CHECK_FRAMES
 
     # count consecutive frames we are trying to steer on angle but the EPAS EAC is not active
     if lat_active and not self.torque_active and not eac_active:
@@ -579,19 +593,21 @@ class ExternalController:
     else:
       self.eac_dead_frames = 0
 
-    # FM Pilot Smooth Return to Angle: torque keeps holding until the EPAS steers on angle (or the overlap runs out)
-    if self.return_overlap > 0 and (eac_active or self.torque_active or not lat_active):
-      self.return_overlap = 0
-    elif self.return_overlap > 0:
-      self.return_overlap -= 1
+    # FM Pilot Smooth Return to Angle: a return the EPAS took clears the failures
+    if self.return_check > 0:
+      if eac_active and not self.torque_active:
+        self.return_check, self.return_fails = 0, 0
+      else:
+        self.return_check -= 1
+    self.return_wait = max(self.return_wait - 1, 0)
+    if not lat_active:
+      self.return_fails, self.return_wait, self.return_check = 0, 0, 0
 
     self.lat_active_last = lat_active
 
-  def _end_return(self, keep_overlap: bool = False):
+  def _end_return(self):
     self.returning = False
     self.return_frames = 0
-    if not keep_overlap:
-      self.return_overlap = 0
 
   def _update_angle(self, CS, lat_active: bool, desired_angle: float, desired_lat_accel: float):
     self.angle_active = lat_active and not self.torque_active
@@ -652,7 +668,7 @@ class ExternalController:
       follow = self.apply_angle_last + (desired_angle - self.desired_angle_last)
       apply_angle = follow + float(np.clip(apply_angle - follow, -RETURN_RATE * 0.01, RETURN_RATE * 0.01))
       if abs(desired_angle + self.give_offset - apply_angle) < RETURN_DONE_DEG or self.return_frames >= RETURN_MAX_FRAMES:
-        self._end_return(keep_overlap=True)  # caught up: the overlap still waits for the EPAS
+        self._end_return()
     elif self.returning:
       self._end_return()
 
@@ -773,7 +789,7 @@ class ExternalController:
     return False
 
   def _update_torque(self, CS, actuators):
-    if not (self.torque_active or self.torque_prearm or self.return_overlap > 0):
+    if not (self.torque_active or self.torque_prearm):
       self.yielding = False
       self.apply_torque_last = 0
       self.torque_cmd = 0
@@ -820,7 +836,7 @@ class ExternalController:
     # (no assist sawtooth); the panda holds last torque for its rate limit through a
     # tolerated steer_req cut, so the resume passes safety (dev-shipped behavior).
     self.toi_angle_limit_counter, toi_act = common_fault_avoidance(
-      abs(CS.out.steeringAngleDeg) >= TOI_MAX_ANGLE_DEG, self.torque_active or self.torque_prearm or self.return_overlap > 0,
+      abs(CS.out.steeringAngleDeg) >= TOI_MAX_ANGLE_DEG, self.torque_active or self.torque_prearm,
       self.toi_angle_limit_counter, TOI_MAX_ANGLE_FRAMES, TOI_BLIP_FRAMES)
     if self._toi_clear_release(CS, toi_act):
       toi_act = False
