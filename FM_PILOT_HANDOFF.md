@@ -128,6 +128,14 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
   solid yellow with a barrier, Rivian says yellow but dashed (one miss): over 08:42:30-49 that far line
   stays yellow but flips between dashed and solid every few seconds, so far-line type is unreliable (near lines held). So **type 3 color 0 = road edge (barrier,
   grass)**; type 2 color 0 is also an edge (curb?); type 5 seen on a right line at 08:18:01 (not described).
+- **Dark vs day (Dec 3, `rivian_research/dark.py`; dark = Dec 1 17:41-18:55, routes `0000010e`-`00000113`, 16 min calm;
+  day = Dec 2 before 16:00 + Dec 3 morning, 67 min):** the gap between the two cameras does not grow in the dark:
+  "only Rivian sees the line" 11-22% in both, "only openpilot" 0-3% in both. Left line about the same day and night
+  for both (27-45 mph: openpilot > 0.7 69% dark vs 71% day; Rivian 88% vs 87%). **Right line drops for both at night**
+  (27-45 mph: openpilot 27% vs 56%, Rivian 39% vs 71%), likely the roads (town streets with curbs) as much as the dark.
+  Where both see both lines, the centers sit 0.09 m further apart at night (-0.36 vs -0.27 m) and wander more (p90
+  0.11-0.14 vs 0.06-0.08 m). Different roads day vs night and only 1.9 min dark above 45 mph: a same-road night drive
+  (e.g. the Dec 3 commute) would separate darkness from road type.
 - **Yellow line as a road edge (Dec 3, `rivian_research/yellow_edge.py`, Dec 2-3, 67 min above 20 mph):** replayed
   sunnypilot's Road Edge Lane Change detector (`relc.py`) on the logged model vs Rivian's line color. Left near line
   yellow 25 min (37%): **double yellow 20.8 min, relc blocks a left lane change only 3% of it** (two-way town roads at
