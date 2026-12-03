@@ -23,7 +23,7 @@ Rivian R1S Launch Edition (Gen 1) with a comma 4 on the torque harness. Every FM
 - **Defaults:** every FM setting starts at stock/off on a fresh install. On the first boot of `fm-dev-sync` a one-time
   migration copies the values of the old FM settings into the new or reshaped ones (see Settings migration). Behavior
   that used to be a toggle and is now fixed is listed in `FM_FOLDED_DEFAULTS.md`.
-- **Dropped from earlier FM branches:** all map features (Nav Assist `fm_navassistd`, Download Nav Map, Map Turn Desire,
+- **Dropped from earlier FM branches** (map data came back in Dec 2026 as Turn Landing and Keep Right, `fm-sync/map-lanes`): all map features (Nav Assist `fm_navassistd`, Download Nav Map, Map Turn Desire,
   Nav Turn Speed, `sunnypilot/fm_nav/`, `fmNavTurn`, `tools/fm/nav.py`); Turn Boost; Road Edge Turn Desire; Lead Shadow
   Log; Radar Badge. FM's own copies of the v25 model list ports, Blendful's base file, Predictive Boost and gerrylum's
   off-tracking are replaced by the upstream ones already in the base.
@@ -146,6 +146,36 @@ Built PR by PR (plan PRs 1-18, all merged); each row names its settings (Sunnyli
 | Tailscale Remote SSH: keeps the comma on Frankie's tailnet so a PC session can `ssh comma-ts` / `scp -O comma-ts:...` from anywhere (phone hotspot included), without comma prime or comma's servers. `fm_tailscaled` (onroad and offroad, small cores, nice 15) installs Tailscale on first use (official static arm64 build, pinned version and sha256, from pkgs.tailscale.com into `/data/tailscale`, kept across updates), keeps `tailscaled` running in userspace networking (no tun, root, routes or firewall changes; Tailscale SSH off, so the comma's own sshd and keys; Tailscale log upload off), restarts it with backoff, and when not logged in runs `tailscale up` and publishes the login link in `fmTailscaleStatus` (1 Hz, not logged), read from the PC through athena's free `getMessage` (`connect.py tailscale`) and written to `FM_TailscaleStatus` (on a change only; cleared at manager start), which Sunnylink shows as Tailscale Status. The PC side (`tools/fm/tailscale.sh`) runs Tailscale as the user, no sudo, and reaches the comma through an ssh ProxyCommand. selfdrived ignores the process, so it can't raise an alert. Log `/data/tailscale/tailscaled.log` (512 KB, rotated). Needs Enable SSH | `FM_Tailscale` (Developer > Connectivity, Sunnylink only) | `sunnypilot/fm_tailscale/tailscaled.py`, `cereal/custom.capnp` (`FmTailscaleStatus`, was CustomReserved13), `system/manager/process_config.py`, `selfdrive/selfdrived/selfdrived.py`, `tools/fm/tailscale.sh`, `tools/fm/connect.py` | off |
 | More small models: the small-model list also reads sunnypilot's v26 list and adds the models v25 lacks (Dec 2, 2026: Chronos, speedy lights, fast greens, Shredded cheddar, sp chd v1/v2, fully e2e, lag derived, No Dynamo, no floor, fix stuff like that instagram video), numbered after v25's so they list as newest, each under its own folder. v25's models (incl. Crumbly/Smoked/Sharp Cheddar, which v26 drops) and the current pick are unchanged; selections are matched by the model's commit ref. v26 has the same selector version (21), tinygrad ref and plain model format as v25. If v26 can't be fetched, v25 is used alone. Nothing changes until a model is picked | none (Models list) | `sunnypilot/models/fetcher.py` (`MODEL_URL_V26`, `merge_manifests`) | on |
 
+  - **Road map on the comma** (`fm_mapd`, Dec 2026; runs only while driving with Turn Landing or Keep Right on): an
+    OpenStreetMap road file, `/data/media/0/fmnav/fm-roads.npz`, built on a PC by `tools/fm/fm_map_build.py` from a
+    Geofabrik extract (every drivable road within a radius: class, one-way, lanes total/forward/backward, lanes marked
+    for left and right turns per direction, name; Dec 3 build: 60 km, 608k roads, 31 MB). `fm_mapd` matches GPS + yaw rate
+    to it (FM's Nav Assist from `fm-dev-nav-settle`, now with each road's direction, so either half of a divided road
+    only counts as a turn when the truck may drive it that way) and publishes `fmMap` at 5 Hz: the road the truck is on
+    (two-way, lanes going its way, turn lanes) and the nearest road leaving it toward each side within 80 m (lanes that
+    would go the truck's way after turning onto it). No file: status noMap, nothing acts.
+  - **Turn Landing** (`FM_TurnLanding`, Sunnylink Steering > Turns > Pre/Post Turn Behavior, off; Dec 2026): Frankie's
+    rules - a right turn ends in the right lane, a left turn in the leftmost lane going your way, never oncoming. The map
+    gives the lanes going your way on the road the turn signal points at (read before 30 deg turned); one lane, not
+    mapped, a service road or two+ turn lanes: nothing. Where the truck is: openpilot's right road edge once it runs along
+    the truck (the last 10-20 deg of a turn; right lane ~1.9 m from it, next lane ~4.3 m in that measure) and Rivian's
+    camera (yellow/double on the left = leftmost lane; dashed white on a side = a lane there). Wrong lane for 0.3 s ->
+    aims at the right lane (a point 2.5 s / 15-40 m ahead that far in from the edge), blended in over 0.5 s in place of
+    the model and the other lane keeping, at most 1.2 m/s^2 from the model's request; hands back over 1 s when there.
+    Stops on your steering (a press during the turn itself only keeps it from starting), lane change, over 45 mph,
+    lost edge, a close median or past the target (left), a double yellow on the right (left), 6 s. No blind-spot check
+    (none on this port). Why: Dec 1-3, 3 of 11 openpilot landings on 2-lane roads were wrong (Frankie confirmed).
+    Replay Dec 1-3: no aim on the 8 good ones, aims on the 3 wrong ones and 2 more left turns onto Army Trail westbound;
+    at most ~0.8 m/s^2 more than the model. Logged in `fmModel.landing*`. Open-loop only; closed-loop unverified.
+  - **Keep Right** (`FM_KeepRight`, Sunnylink Steering > Lane Centering, off; Dec 2026): on two-way residential /
+    unclassified / living-street / tertiary streets (map, 2 lanes or fewer or not mapped) with no lane line (model under
+    30%, Rivian none) and both road edges sure (4.5-11 m apart), 7-36 mph: aims at the middle of the right half between
+    the edges, no closer than 1.6 m from the right edge, never left of the middle, only ever pulling right of the model's
+    path; lets go when the model goes around something (path 0.9 m left of the aim), a right side ultrasonic under 1 m,
+    turns, lane changes, Turn Landing or Settle working, your steering. Settle After Turn's strength (0.004 1/m cap) and
+    Blendful's rates. Why: Dec 1-3 the truck sat at 0.65 of the width on unmarked streets (Frankie: right half). Replay
+    Dec 1-3: active 0.8 min, pulling 33% of that. Logged in `fmModel.keepRight*`. Open-loop only.
+
 ## Log messages
 
 FM's log data is in FM's own messages (`cereal/custom.capnp`, the free `CustomReserved` slots taken from the top, each
@@ -154,10 +184,11 @@ keeping its struct ID), not in fields added to sunnypilot's structs.
 | Message (Event field) | From | What |
 |---|---|---|
 | `fmControls` @145 | controlsd, 100 Hz | Turn Assist, Release Guard, Low-Speed Feedforward / Correction Strength |
-| `fmModel` @144 | modeld / modeld_v2, 20 Hz | Queue Guard (`queueGuard`, both), Settle After Turn and Early Right Push (`turnSettle*`, modeld_v2) |
+| `fmModel` @144 | modeld / modeld_v2, 20 Hz | Queue Guard (`queueGuard`, both), Settle After Turn and Early Right Push (`turnSettle*`, modeld_v2), Turn Landing (`landing*`) and Keep Right (`keepRight*`, modeld_v2) |
 | `fmPlan` @143 | plannerd, 20 Hz | Accel Boost mode (0 Off, 1 unused (was Gas), 2 Sunny Boost, 3 EVP Set Speed, 4 AP Accel Control, 5 OP Personality); the amount is `longitudinalPlan.accelBoost`. `longMpcMode`: the MPC picker in use (Default MPC / OP MPC); `gapStopDistance`, `gapStopDistanceLinked`, `gapFollowingOffsetPct`, `gapFromOpMpc`: the gap settings the MPC is using |
 | `fmCarState` @142 | card, 100 Hz | Rivian `epasToiActive`, `steerCap`, `maxTorque` and `angleActive` (steering on the angle channel now; modeld's pull-away floor). The cap is for the actuator output logged in `carOutput` on that cycle |
 | `fmRadarLead` @141 | radard, 20 Hz | lead source, confidence, cutoffs, ghost drops, decisions for both lead slots |
+| `fmMap` @138 | fm_mapd, 5 Hz (only with Turn Landing or Keep Right on) | the road the truck is on and the next road toward each side from the OpenStreetMap road file: status, two-way, lanes going our way, turn lanes, junction distance/angle/name |
 | `fmJetlinkStatus` @140 | fm_jetlinkstatusd, 1 Hz and on changes | model driving, host pick, comma slot, built engine, link and progress, handovers, drops and lags |
 
 FM's one event, `fmLaneChangeRoadEdgeQuiet`, is `OnroadEventSP` @38, after AP's Jetlink events (@35-37). Slot 10
@@ -207,7 +238,9 @@ Before Turning Starts Over. Turn Lead Settings (shown when Turn Lead is on) hold
 Look-Ahead, Wait for the Corner, Turn Lead Start Distance, Turn Lead Yields to Your Hands and Turn Path Tightest Radius
 (shared with Hold Path Source, so with Turn Lead off it keeps its value but isn't shown). Pre/Post Turn Behavior (a plain
 sub-page, always shown: its trigger is its own first toggle, as sunnypilot's Speed Limit Settings) holds Queue Guard, Turn
-Pulse on Pull-Away, Settle After Turn and Settle After Turn: Early Right Push (enabled by Settle After Turn).
+Pulse on Pull-Away, Settle After Turn, Settle After Turn: Early Right Push (enabled by Settle After Turn) and Turn Landing.
+Keep Right on Unmarked Streets sits in Steering > Lane Centering under the Lane Keeping selector (it is not one of its
+choices: it only acts where none of them has lines to work with). Both are Rivian only and not on the device.
 
 Sunnylink Cruise page: Accel Boost (the picker) and, when a mode is picked, Show Accel Boost On Screen take the place of
 sunnypilot's Acceleration Boost and AP's Acceleration Control toggles (hidden there and on the device's Cruise page). On
@@ -294,6 +327,11 @@ Sunnylink Developer page: Tailscale Remote SSH (`FM_Tailscale`) and, while it's 
   (same-car prediction, asymmetric easing, radar-loss hold), **Ignore Stationary Radar Ghosts** and the **Radar Lead
   Status** log are FM Pilot's own (the handoff design from the ChatGPT and Claude Build B note). All ported from
   `fm-dev-nav-settle` `ca08aac9`.
+- **Road map, Turn Landing, Keep Right**: FM Pilot's own (Dec 2026). Map data (c) OpenStreetMap contributors, ODbL 1.0
+  (https://www.openstreetmap.org/copyright), via Geofabrik's extracts; the road file stays on the comma, not in the repo.
+  `fm_map/core.py` and the junction finding in `fm_map/roadfile.py` are FM's Nav Assist (`fm-dev-nav-settle`,
+  `sunnypilot/fm_nav/`), on the new file. Keep Right uses Settle After Turn's strength and Blendful's rates (sunnypilot
+  #2073, Discountchubbs, MIT).
 - **Queue Guard**, **Turn Pulse on Pull-Away** and **Settle After Turn** (with Early Right Push): FM Pilot's own, ported
   from `fm-dev-nav-settle` `ca08aac9` (`5a112cd`, `792475a`, `35908da` and Build C there). Early Right Push's curb guard
   uses Lane Guard's road-edge math (`get_lane_guard_curvature`, gerrylum rx-wb `17ea338`, MIT) and its yield uses
