@@ -188,6 +188,13 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
   limit field; `0x131a` "road class" r 0.58 is speed. **The `0x26d` byte 3 bits 6-7 "curve ahead" reading is
   doubtful:** value 2 occurs 8261 times on Dec 3, in town and even stopped (route `00000127` at 0 mph), so it is a
   general notice state; 08:43:43 matched one notice. The rest of `0x26d` is notice flags (byte 2 bits 0-1 counter).
+- **Phantom lane on the Rivian screen (Dec 3 17:15:43 bookmark, route `00000138`--48, Eisenhower Expressway):**
+  Frankie saw the screen draw a lane right of his solid right line where a construction barrier sits. From ~16 s
+  before the bookmark the camera reported the solid white right line at ~+1.2 m and a no-color edge (the barrier) at
+  ~+1.8 m in `0x2a4`, no line beyond; openpilot agreed (far-right line prob ~0.01, edge +1.7-1.9 m). A real lane
+  (solid white ~+4.6 m) ended ~19 s before. So the drawn lane didn't come from the camera's lane data: map/nav data
+  or screen memory. The ACM's screen messages `0x268` (byte 1 bits 5-6, byte 2 bits 1-3), `0x26e`, `0x26f` changed
+  when the barrier began; their meaning needs a screen video at a similar spot.
 - **Dark vs day (Dec 3, `rivian_research/dark.py`; dark = Dec 1 17:41-18:55, routes `0000010e`-`00000113`, 16 min calm;
   day = Dec 2 before 16:00 + Dec 3 morning, 67 min):** the gap between the two cameras does not grow in the dark:
   "only Rivian sees the line" 11-22% in both, "only openpilot" 0-3% in both. Left line about the same day and night
