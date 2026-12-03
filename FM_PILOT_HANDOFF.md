@@ -66,82 +66,10 @@ below 5.6 mph, open loop: 2.5 m/s 8.5-21.4 deg (median 15.3), 3.5 4.3-10.9 (7.8)
 standstill bias alone explains, so part may be real lane following. **Unverified:** an angle drive on this build; closed-loop wheel response at 3.5/4.5; a no-blinker turn pulled out
 from a straight stop is softened up to 10 mph until steered 0.3 s.
 
-## Jetlink over Ethernet: branch `dev-a-jet` (started Dec 2, 2026)
+## Jetlink over Ethernet (Dec 2, parked)
 
-**Parked by Frankie (Dec 2 evening):** built and committed locally, tests not run, not pushed. Resume from here.
-
-**Goal (Frankie, Dec 2):** free the side USB-C port so it carries the red panda *and* Jetlink. From `fm-dev-sync-a`
-`c9296d352`. Priority: Mac, then iPad, then Samsung. Research behind it (CAN-only red panda, xnor's long box firmware)
-is in "Red panda over CAN (research, parked)" below.
-
-**Found in Jetlink's code (not its guides, which Frankie calls experimental):** in every cable mode the comma is the USB
-device (Mac/Jetson: FunctionFS vendor interface, the Mac is host; Android: the phone is host through its USB host API;
-iOS: a CDC-NCM gadget at 192.168.60.1, the iPad dials it). So no hub lets the red panda share the port with them.
-Jetlink's Wi-Fi mode already does the rest: leaves the port alone, modeld dials the far end each drive
-(`joining.py` `Link(dial=WIFI_DIAL)`), the far end builds its own engine. The iPad app treats any `192.168.60.x` address
-as the comma's cable and dials 192.168.60.1 (`ios/Jetlink/Device/NetworkInterfaces.swift`); the Mac app listens on
-0.0.0.0:5599 with `developerTransport tcp` and never dials; Android listens only with developer settings on.
-
-**Phase 1 (Mac), built Dec 2, commit `43571b484`:** `JetlinkLink` 3 = Ethernet on this branch (panels and Sunnylink
-offer it). `jetlink_adapter/ethernet.py` + `fm_jetlink_eth.sh`: jetlinkd keeps a USB Ethernet adapter on the side port's
-controller at 192.168.61.1/24 (NetworkManager off it, receive work on core 6, no conntrack, dnsmasq handing out only
-192.168.61.2, lease forgotten when the cable comes out); the adapter points jetlink's `WIFI_DIAL` at
-192.168.61.2:5599 (no submodule change: the comma clones public zoompilot/jetlink, `jetlink-fm` is private). 192.168.61.x
-on purpose, so the iPad app doesn't take it for its USB cable. modeld/modeld_v2 don't take the adapter for a chestnut.
-**Decision (Frankie, Dec 2):** on `dev-a-jet` the Jetlink setting is Off / Ethernet only (USB, iOS would drop the red
-panda); a stored USB/iOS is set Off at every manager start (`drop_port_modes`, commit `4906aade1`).
-Checks (WSL): ruff clean, Sunnylink compiled 10/10; **tests written, not run yet** (`jetlink_adapter/tests/test_fm_ethernet.py`,
-updated `test_fm_link_modes.py`: waiting for Frankie's go-ahead). **Unverified on hardware:** the comma bringing the
-adapter up beside the red panda on one hub (handoff Dec 1 says r8152/ax88179 drivers are there), sudo for the script
-from jetlinkd, dnsmasq/iptables-legacy on AGNOS (jetlink's own script uses both), macOS taking the lease and letting
-Jetlink accept the comma's connection (firewall prompt), latency (estimate ~3 ms/frame on gigabit vs ~1 ms on USB 3).
-**Mac setup:** Jetlink quit, then in Terminal `defaults write io.zoompilot.jetlink developerTransport tcp` and
-`defaults write io.zoompilot.jetlink tcpPort -int 5599`; reopen; Mac's Ethernet adapter on DHCP (default). On the comma:
-Models > Jetlink > Ethernet. The Mac listens on every interface in this mode (home Wi-Fi too).
-**Phase 2 (iPad), next:** probably no app change: its developer "listening" setting serves on every interface; check in
-`ios/Jetlink/Server/PhoneServer.swift` that it does over Ethernet, and that iPadOS takes DHCP from a USB Ethernet dock.
-**Phase 3 (Samsung), later:** Android listens with developer settings on (`ServerController.kt`); or USB tethering into
-the hub (needs host RNDIS/NCM drivers on the comma, unchecked).
-
-## Rivian data on the red panda's buses (Dec 2, `tools/fm/canmap.py`)
-
-From Dec 2's 102 segments (routes `00000114`-`0000011d`, red panda on USB; `~/fm-logs/dec2-notes.md` has Frankie's
-moments; comma clock UTC, CST = -6 h). Frankie wants these for steering (Dec 2): camera data, the ACM's lane request,
-park-assist ultrasonics. Found so far (correlation, not yet scaled):
-- **Ultrasonics:** park-assist `0x636`-`0x639`, 50 Hz, bytes 2/4/6 each a distance (255 = none). Front `638[2]`,
-  `638[4]`, `639[4]`, `639[6]`; rear `636[2]`, `636[4]`, `637[4]`, `637[6]`; corners `636[6]`, `637[2]`, `638[6]`,
-  `639[2]` (by distance rate vs signed speed). **Units: 2 cm per step, 255 = nothing (range ~5 m)**, calibrated Dec 2
-  against Frankie's laser readings to the garage door (routes `0000011e`-`00000122`, `~/fm-logs/dec2-notes.md`): 1.22 m
-  -> 61, 0.35 m -> 17, 3.52 m -> 176, 12.2 m -> 255. **`639[6]` = front-left corner, `638[2]` = front-right corner**;
-  the inner fronts `638[4]`/`639[4]` read ~0.1 m more against a flat door (bumper curve).
-- **Front-object camera:** `0x240` signed 16-bit Motorola field from bit 146 is **yaw rate** (positive right, ~3.2e-5
-  rad/s per step; r 0.90 vs v x curvature from the steering angle). It first looked like lane offset (r -0.79) only
-  because offset and yaw move together in lane changes; a right turn into the far lane (10:24:55, route `00000116`)
-  showed it. Rivian's lane geometry itself is not found yet. **`0x2a3` is a lane-line slot:** Motorola bits 191-194 =
-  line detected (0 none, 8-9 a line; matches Frankie's marked/unmarked stretches on route `00000114` exactly), bits
-  107-117 steady per line (an ID or the line type); with the flag set, s8 Motorola from bit 298 follows both lines' bend
-  37 m ahead (r 0.70: heading/curvature?) and u7 from bit 122 the near left line (r 0.60: offset?). `0x2a4` looks like a
-  second slot (weaker), `0x2a2` never flagged on Dec 2. Next: references as per-line offset/heading/curvature from
-  openpilot's lane-line points, slots masked by their flag. Float32 decoding tested and ruled out. `0x2a3` lane-line confidence (left u4 Motorola bit 191 r 0.80, right bit 391 r -0.78); `0x225` lead
-  distance (u7 Motorola bit 102, r 0.93; likely the top of a wider field); `0x220`-`0x22f` look like the object list,
-  `0x2d0`-`0x2d7` an object list that fills in order. Road edges and lane width: nothing above r 0.56 yet.
-- Also: park-assist `0x246` byte 2 = left blinker; `0x350` byte 3 = right blind spot; front-object carries copies of
-  `0x390` (angle), `0x208`/`0x150` (speed). xnor's extreme-box marker `0x1310` = park-assist `0x310` relayed to HS.
-- Side ultrasonics (Dec 1-2 curb turns, `~/fm-logs/dec2-notes.md`): `638[6]` = front-right side, `639[2]` = front-left
-  side (so 638/639 = the 6 front sensors, 636/637 = the 6 rear). Taller curbs/medians show intermittently at ~1-3 m at
-  low speed; a low curb (09:21 narrow left) didn't.
-- **Plan for Dec 3 (Frankie's commute):** openpilot disengaged during stock Highway Assist; 3-5 engagements with rough
-  times; 5+ min steady stretches with curves; a couple of blinker lane changes (Highway Assist pauses for the change and
-  re-engages itself once centered in the new lane); note any refusal/fault. Later: reverse ultrasonic test (laser from
-  each rear corner sensor to the garage door, 3-4 distances, times). Then: 0x110 and the front-object handshake in
-  Highway Assist, per-line lane references, object list vs `liveTracks`, rear/side sensor map.
-- Object list / cross traffic (Dec 1 18:20, route `00000110`, stopped at a stop sign with crossing cars): not separable
-  with a crude filled-slot count; decode the object list against openpilot's radar tracks (`liveTracks`) next.
-- Frankie's Nov 17 stock Highway Assist research (old harness, primary bus only; decodes 0x110/0x100/0x390/0x321 and
-  their CRCs) and its rlogs `00000099--2cf568eb98--0..4` are in `~/fm-logs/research/highway-assist-nov17/` and
-  `~/fm-logs/`.
-- Dec 2 bus 6 has about 1/8 of bus 4's frames: the red panda's front-object relay was closed (intercepting), so bus 6
-  is the ACM side only. The ACM's lane request (`0x110`) needs a stock Highway+ drive (Frankie, Dec 3 commute).
+Built on branch `dev-a-jet` (not on this branch): Jetlink over a USB Ethernet adapter on the side port's hub, so
+the red panda keeps the port. Parked by Frankie, tests not run. Details are in `dev-a-jet`'s handoff.
 
 ## Red panda over CAN (research, parked Dec 2)
 
