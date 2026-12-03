@@ -358,7 +358,8 @@ def bitsearch_one(args):
           r[good] = ((vv[:, good] - vv[:, good].mean(axis=0)) * (yy - yy.mean())[:, None]).mean(axis=0) / (vs[good] * yy.std())
           best = np.argsort(-np.nan_to_num(np.abs(r)))[:3]
           found += [(abs(r[i]), r[i], name, order, sign, int(i), w, int(m.sum())) for i in best if np.isfinite(r[i])]
-  found.sort(reverse=True)
+  # equally good wider fields are the same field plus bits that never change: prefer the narrowest
+  found.sort(key=lambda f: (round(f[0], 6), -f[6]), reverse=True)
   return key, found
 
 
