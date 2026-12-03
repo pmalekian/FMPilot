@@ -3528,10 +3528,17 @@
               ]
             },
             {
-              "key": "LagdToggle",
+              "key": "FM_DashedLaneChange",
               "widget": "toggle",
               "title": "Live Learning Steer Delay",
-              "description": "Allow device to learn and adapt car's steering response time"
+              "description": "Allow device to learn and adapt car's steering response time",
+              "enablement": [
+                {
+                  "type": "param",
+                  "key": "LaneTurnDesire",
+                  "equals": true
+                }
+              ]
             },
             {
               "key": "LagdToggleDelay",

@@ -676,7 +676,9 @@ def main(demo=False):
         mdv2sp_send.modelDataV2SP.leftLaneChangeEdgeBlock = True
       queue_lead = sm['radarState'].leadOne if sm.alive['radarState'] else None  # FM Pilot: Queue Guard
       DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, left_edge, right_edge,
-                lead=queue_lead, curvature=sm['controlsState'].curvature)
+                lead=queue_lead, curvature=sm['controlsState'].curvature,
+                fm_car_state=sm['fmCarState'], fm_fresh=bool(sm.seen['fmCarState'] and sm.alive['fmCarState']),
+                lane_line_probs=list(modelv2_send.modelV2.laneLineProbs))
       modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
       mdv2sp_send.valid = modelv2_send.valid

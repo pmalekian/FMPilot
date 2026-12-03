@@ -90,6 +90,14 @@ Rivian R1S Launch Edition (Gen 1) with a comma 4 on the torque harness. Every FM
     left-blinker moments at 20+ mph none was a lane change it would have blocked (5 left turns started above 20 mph or
     a stop to turn, where blocking a lane change is harmless). Decoding (line type/color fields, checked on Frankie's
     video 7 of 8) by the Dec 2-3 Rivian decoding session (`tools/fm/rivian_research/linetype.py`, `yellow_edge.py`).
+  - **Dashed Line Lane Change** (`FM_DashedLaneChange`, Sunnylink Models > Model Behavior under Lane Turn Speed, off;
+    Dec 2026, Frankie's request): under Lane Turn Desire's speed a blinker plans a turn and openpilot's lane change logic
+    doesn't run; with this on, if Rivian's camera has seen a dashed white near line on the blinker side for 1 s before
+    the blinker (seen required: with no line its type/color read dashed white) and openpilot's model sees that line
+    (prob >= 0.5), the blinker is a lane change (no turn desire; lane change logic down to 5 mph, starting the usual way,
+    e.g. on a nudge). Decided when the blinker comes on and kept; back to a turn once the truck has turned 15 deg that way
+    or under 5 mph. DesireHelper in both modelds (`fm_dashed_lane_change.py`). Replay Dec 1-3, blinker uses 3-20 mph: 36
+    turns, none would have become a lane change; 3 lane changes, 1 caught (the other 2 had no line seen).
   - **Curb Guard** (`FM_AngleCurbGuard`, same page, off; Dec 2026): in a turn under 10 mph on angle, once the front
     park-assist sensors on the inside of the turn (side and corner; `0x638`/`0x639` on the red panda's park-assist tap,
     bus 5, in `rivian_park_assist_can.dbc` with the rear `0x636`/`0x637` as `PAM_FrontLeft`/`FrontRight`/`RearLeft`/

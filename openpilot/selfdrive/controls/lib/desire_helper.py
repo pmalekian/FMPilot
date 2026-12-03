@@ -4,6 +4,7 @@ from openpilot.common.realtime import DT_MDL
 from openpilot.sunnypilot.selfdrive.controls.lib.auto_lane_change import AutoLaneChangeController, AutoLaneChangeMode
 from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_desire import LaneTurnController
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_queue_guard import FmQueueGuard
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_dashed_lane_change import FmDashedLaneChange
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn_pulse import FmTurnPulse
 
 LaneChangeState = log.LaneChangeState
@@ -32,6 +33,8 @@ class DesireHelper:
     self.lane_turn_controller = LaneTurnController(self)
     self.lane_turn_direction = TurnDirection.none
     self.fm_queue_guard = FmQueueGuard()  # FM Pilot: a turn waits while stopped close behind a car
+    self.fm_dashed = FmDashedLaneChange()  # FM Pilot: Dashed Line Lane Change (Rivian's camera)
+    self.fm_dashed_side = 0
     self.fm_queue_hold = False
     self.fm_turn_pulse = FmTurnPulse()  # FM Pilot: fresh turn pulse to the model when pulling away from a stop
     self.turn_frames = 0
@@ -42,18 +45,26 @@ class DesireHelper:
     return LaneChangeDirection.left if CS.leftBlinker else LaneChangeDirection.right
 
   def update(self, carstate, lateral_active, lane_change_prob, left_edge_detected=False, right_edge_detected=False,
-             lead=None, curvature=0.0):
-    """lead: radarState.leadOne (or None); curvature: controlsState.curvature, both for FM Pilot's Queue Guard."""
+             lead=None, curvature=0.0, fm_car_state=None, fm_fresh=False, lane_line_probs=None):
+    """lead: radarState.leadOne (or None); curvature: controlsState.curvature, both for FM Pilot's Queue Guard.
+    fm_car_state / fm_fresh / lane_line_probs: Rivian's camera lane lines and the model's, for Dashed Line Lane Change."""
     self.alc.update_params()
     self.lane_turn_controller.update_params()
     v_ego = carstate.vEgo
     one_blinker = carstate.leftBlinker != carstate.rightBlinker
     below_lane_change_speed = v_ego < LANE_CHANGE_SPEED_MIN
+    # FM Pilot: Dashed Line Lane Change: a blinker toward a dashed white line is a lane change at any speed from 5 mph
+    self.fm_dashed_side = self.fm_dashed.update(fm_car_state, fm_fresh, carstate.leftBlinker, carstate.rightBlinker, v_ego,
+                                                float(curvature), lane_line_probs) if fm_car_state is not None else 0
+    if self.fm_dashed_side != 0:
+      below_lane_change_speed = False
 
     # Lane turn controller update
     self.lane_turn_controller.update_lane_turn(blindspot_left=carstate.leftBlindspot, blindspot_right=carstate.rightBlindspot,
                                                left_blinker=carstate.leftBlinker, right_blinker=carstate.rightBlinker, v_ego=v_ego)
     self.lane_turn_direction = self.lane_turn_controller.get_turn_direction()
+    if self.fm_dashed_side != 0:
+      self.lane_turn_direction = TurnDirection.none  # FM Pilot: a lane change, not a turn
 
     # FM Pilot: Queue Guard. Stopped close behind a car, the turn waits (withheld from the model, Turn Assist and the
     # alert) until that car pulls away; then it comes back as a fresh turn.

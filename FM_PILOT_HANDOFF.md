@@ -41,6 +41,9 @@ cut-ins: 16 stops behind a car (4 drives): camera saw the stopped car 0.3 s afte
 slowing in 14; a track-based cut-in detector (drift toward our lane, slower car): 5 alarms, 1 real, 4 false. Needs the
 object lateral-velocity field and lane placement from 0x2a3 offsets. (5) Past the lead: the MPC already uses leadTwo;
 5 drives had 5 "beyond-lead braking" events, all far/mild or a radar glitch: nothing to validate against.
+**Dashed Line Lane Change** (Frankie's request, `FM_DashedLaneChange`, off): built on this branch, see FM_PILOT.md;
+replay Dec 1-3 under 20 mph: 0 of 36 turns would have become a lane change, 1 of 3 lane changes caught (the other 2 had
+no line seen). Unverified on the truck: the model's lane change desire at 5-20 mph.
 **Dec 3 09:28:24 pull-out (route `00000129` --40 +23..+35 s), Frankie braked for a blue SUV pulling out from the
 right:** the camera record held it at y +3.2-3.5 m, 1.2-1.9 m/s, closing 20 -> 6.5 m, with no lateral motion until after
 he stopped; radar/model lead stayed on the in-lane car 20 m ahead. A "slow car alongside" trigger (camera objects

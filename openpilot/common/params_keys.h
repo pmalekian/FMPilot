@@ -368,6 +368,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_TurnCarryThrough", {PERSISTENT | BACKUP, BOOL, "0"}},
     // Pre/Post Turn Behavior: same keys and meaning as on fm-dev-nav-settle (off there too), so existing values carry
     {"FM_YellowLineLaneChangeBlock", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"FM_DashedLaneChange", {PERSISTENT | BACKUP, BOOL, "0"}},  // Dashed Line Lane Change (Rivian camera)
     {"FM_OfftrackNearCurbOnly", {PERSISTENT | BACKUP, BOOL, "0"}},  // Off-Tracking Only Near a Curb  // Yellow Line Lane Change Block (Rivian camera)
     {"FM_TurnQueueGuard", {PERSISTENT | BACKUP, BOOL, "0"}},  // Queue Guard
     {"FM_TurnQueueGuardPullAway", {PERSISTENT | BACKUP, BOOL, "0"}},  // Queue Guard: Let Go When the Car Ahead Pulls Away
