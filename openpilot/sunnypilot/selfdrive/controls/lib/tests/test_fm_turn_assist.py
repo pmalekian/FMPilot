@@ -1315,10 +1315,12 @@ class TestSettings:
     assert sub["trigger_condition"] == {"type": "param", "key": PARAM_LEAD, "equals": True}
     items = {item["key"]: item for item in sub["items"]}
     assert list(items) == [PARAM_LEAD_MIN_SPEED, PARAM_LEAD_ADAPTIVE, PARAM_LEAD_GATE, PARAM_LEAD_GATE_DIST, PARAM_LEAD_YIELD,
-                           PARAM_MIN_RADIUS]
+                           "FM_TurnLeadFollowPath", PARAM_MIN_RADIUS]
     assert [items[k]["title"] for k in items] == ["Turn Lead Min Speed", "Adaptive Look-Ahead", "Wait for the Corner",
                                                   "Turn Lead Start Distance", "Turn Lead Yields to Your Hands",
-                                                  "Turn Path Tightest Radius"]
+                                                  "Turn Lead Follows the Path", "Turn Path Tightest Radius"]
+    assert items["FM_TurnLeadFollowPath"]["widget"] == "toggle"
+    assert items["FM_TurnLeadFollowPath"]["enablement"] == [{"type": "param", "key": PARAM_LEAD, "equals": True}]
     for key, lo, hi in ((PARAM_LEAD_MIN_SPEED, 2, 7), (PARAM_LEAD_GATE_DIST, 3, 10), (PARAM_MIN_RADIUS, 8, 20)):
       assert items[key]["widget"] == "option" and (items[key]["min"], items[key]["max"], items[key]["step"]) == (lo, hi, 1)
     for key in (PARAM_LEAD_ADAPTIVE, PARAM_LEAD_GATE, PARAM_LEAD_YIELD):
@@ -1855,3 +1857,51 @@ class TestCarryLog:
       x = run(a, k, d, mph=5, actual=act, model=model)
       a.fill_log(turn_assist_msg())
       assert x == run(b, k, d, mph=5, actual=act, model=model)
+
+
+class TestLeadFollowsPath:
+  """Turn Lead Follows the Path (FM_TurnLeadFollowPath, Dec 2026): the path's whole curve, no hand-back as the truck
+  catches up (on angle the truck follows the request, and the hand-back settled at 2/3 of Turn Lead's ask)."""
+
+  @staticmethod
+  def lead(follow, **values):
+    from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn_assist import PARAM_LEAD_FOLLOW
+    return FmTurnAssist(FakeParams(**({PARAM_LEAD: True, PARAM_LEAD_MIN_SPEED: 2.0, PARAM_MIN_RADIUS: 8.0,
+                                        PARAM_LEAD_FOLLOW: follow} | values)))
+
+  def test_off_by_default(self):
+    from openpilot.common.params import Params
+    assert Params().get_default_value("FM_TurnLeadFollowPath") is False
+    assert not FmTurnAssist(FakeParams()).lead_follow
+
+  def test_asks_the_whole_curve_and_keeps_it(self):
+    model = path(radius=12.0, start=0.0)
+    v = 8 * CV.MPH_TO_MS
+    default, follow = self.lead(False), self.lead(True)
+    straight = default.lead_curvature(model, 1, v, 0.0, 0.0)
+    assert straight == pytest.approx(fm_turn_assist.LEAD_SCALE * follow.lead_curvature(model, 1, v, 0.0, 0.0), rel=1e-6)
+    whole = follow.lead_curvature(model, 1, v, 0.0, 0.0)
+    # the truck turning as tightly as the path asks: the default has handed back, follow keeps asking
+    assert default.lead_curvature(model, 1, v, 0.0, whole) == 0.0
+    assert follow.lead_curvature(model, 1, v, 0.0, whole) == pytest.approx(whole)
+
+  def test_closed_loop_on_angle(self):
+    """The truck follows the request with a 0.1 s lag (angle steering), the model asks nothing, the path a 12 m corner:
+    the default settles at ~2/3 of its 85%, follow at the path's curve."""
+    model = path(radius=12.0, start=0.0)
+    v = 8 * CV.MPH_TO_MS
+    for follow, expect in ((False, 2 / 3), (True, 1.0)):
+      a = self.lead(follow)
+      ask = a.lead_curvature(model, 1, v, 0.0, 0.0) / (1.0 if follow else fm_turn_assist.LEAD_SCALE)
+      actual = 0.0
+      for _ in range(600):
+        out = a.update(0.0, RIGHT, v, actual, False, True, model_v2=model)
+        actual += (out - actual) * DT_CTRL / 0.1
+      frac = actual / ask
+      want = expect * (1.0 if follow else fm_turn_assist.LEAD_SCALE)
+      assert frac == pytest.approx(want, abs=0.03), (follow, frac)
+
+  def test_ends_when_the_path_straightens(self):
+    a = self.lead(True)
+    v = 8 * CV.MPH_TO_MS
+    assert a.lead_curvature(path(radius=None), 1, v, 0.0, 0.1) == 0.0

@@ -1422,6 +1422,19 @@
                   ]
                 },
                 {
+                  "key": "FM_TurnLeadFollowPath",
+                  "widget": "toggle",
+                  "title": "Turn Lead Follows the Path",
+                  "description": "Made for angle steering. Normally Turn Lead asks for 85% of the planned path's curve and backs off as the truck starts turning that tightly, leaving the rest to the model. On angle steering the truck follows the request almost exactly, so that back-off settles at about 2/3 of what Turn Lead asks and the turn runs wide whenever the model asks less. With this on, Turn Lead asks for the path's whole curve and keeps asking until the path itself straightens out of the corner. Turn Path Tightest Radius still limits it.",
+                  "enablement": [
+                    {
+                      "type": "param",
+                      "key": "FM_TurnLeadEnabled",
+                      "equals": true
+                    }
+                  ]
+                },
+                {
                   "key": "FM_TurnPathMinRadius",
                   "widget": "option",
                   "title": "Turn Path Tightest Radius",

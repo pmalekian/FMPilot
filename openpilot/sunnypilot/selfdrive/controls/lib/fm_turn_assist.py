@@ -135,6 +135,7 @@ PARAM_LEAD_ADAPTIVE = "FM_TurnLeadAdaptive"  # Adaptive Look-Ahead
 PARAM_LEAD_GATE = "FM_TurnLeadGate"  # Wait for the Corner
 PARAM_LEAD_GATE_DIST = "FM_TurnLeadGateDist"  # Turn Lead Start Distance, m
 PARAM_LEAD_YIELD = "FM_TurnLeadYield"  # Turn Lead Yields to Your Hands
+PARAM_LEAD_FOLLOW = "FM_TurnLeadFollowPath"  # Turn Lead Follows the Path (made for angle steering)
 PARAM_CARRY = "FM_TurnCarryThrough"  # Finish Turn After Signal Cancels
 # Folded on fm-dev-sync (always on): six into Turn Hold, Carry Only at Turn-In into Finish Turn After Signal Cancels.
 # Their old keys stay declared and are never read.
@@ -201,6 +202,14 @@ LEAD_FADE_IN = 1.0  # m/s (about 2.2 mph) from the min speed to full strength
 LEAD_FULL_TO, LEAD_MAX_SPEED = 6.0, 7.0  # m/s, about 13.4 and 15.7 mph
 LEAD_SCALE = 0.85
 LEAD_ENGAGED_FRAC = 0.5  # full until the truck turns half as tightly as the path asks, gone when it turns as tightly
+# Turn Lead Follows the Path (FM_TurnLeadFollowPath, off by default, Dec 2026): Turn Lead asks for the path's whole curve
+# (no LEAD_SCALE) and keeps asking while the path bends harder than the model, instead of handing back as the truck's
+# own curve catches up. The hand-back suits torque, where the wheel lags the request; on angle steering the truck
+# follows the request within ~0.1 s (Dec 2), so the hand-back settles where engaged = (1 - engaged) / (1 -
+# LEAD_ENGAGED_FRAC), at 2/3 of what Turn Lead asks (57% of the path's curve with LEAD_SCALE), and the turn runs wide
+# whenever the model asks less than that. With it on the path itself ends Turn Lead: as it straightens out of the
+# corner its curve drops below the model's.
+LEAD_FOLLOW_SCALE = 1.0
 LEAD_MODEL_OPPOSE = 0.003  # 1/m: no Lead while the model steers away from the turn by more than this; Turn Nudge needs
                            # more room than this between the path and the request
 LEAD_STOP_MARGIN = 1.5
@@ -363,6 +372,7 @@ class FmTurnAssist:
     self.lead_gate = False
     self.lead_gate_dist = LEAD_GATE_DIST_DEFAULT
     self.lead_yield = False
+    self.lead_follow = False
     self.carry_enabled = False
     self.carry_sign = 0  # Finish Turn After Signal Cancels: the turn being carried, 0 when none
     self.carry_time = 0.0
@@ -395,6 +405,7 @@ class FmTurnAssist:
     self.lead_gate = self.params.get_bool(PARAM_LEAD_GATE)
     self.lead_gate_dist = self._read_float(PARAM_LEAD_GATE_DIST, LEAD_GATE_DIST_DEFAULT, LEAD_GATE_DIST_LIMITS)
     self.lead_yield = self.params.get_bool(PARAM_LEAD_YIELD)
+    self.lead_follow = self.params.get_bool(PARAM_LEAD_FOLLOW)
     self.carry_enabled = self.params.get_bool(PARAM_CARRY)
     if was_enabled and not self.enabled:
       self.reset()
@@ -470,12 +481,14 @@ class FmTurnAssist:
     d_near = self.lead_distance(model_v2, sign, v_ego)
     if a_ego < LEAD_DECEL_GATE and v_ego ** 2 / (2.0 * -a_ego) < LEAD_STOP_MARGIN * d_near:
       return 0.0  # stopping short of the point it reads
-    lead = sign * plan_dual_probe(model_v2, d_near, d_near + LEAD_PROBE_SPAN) * LEAD_SCALE
+    lead = sign * plan_dual_probe(model_v2, d_near, d_near + LEAD_PROBE_SPAN) * (LEAD_FOLLOW_SCALE if self.lead_follow else LEAD_SCALE)
     lead = min(lead, self.max_curvature)
     if lead <= 0.0:
       return 0.0
-    engaged = max(sign * actual_curvature, 0.0) / lead
-    engage_w = float(np.clip((1.0 - engaged) / (1.0 - LEAD_ENGAGED_FRAC), 0.0, 1.0))
+    engage_w = 1.0
+    if not self.lead_follow:
+      engaged = max(sign * actual_curvature, 0.0) / lead
+      engage_w = float(np.clip((1.0 - engaged) / (1.0 - LEAD_ENGAGED_FRAC), 0.0, 1.0))
     gate_w = 1.0
     if self.lead_gate:
       onset = plan_turn_onset_toward(model_v2, sign)
