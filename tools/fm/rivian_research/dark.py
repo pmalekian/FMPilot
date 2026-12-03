@@ -47,7 +47,7 @@ def collect(pats, keep_hour=None):
 def report(name, d, gap0=None):
   print(f"\n{name}: {len(d['v']) / 20 / 60:.0f} min calm")
   for lo, hi in BANDS:
-    b = (d["v"] >= lo * 0.44704 / 0.44704 * 1.0) & (d["v"] >= lo) & (d["v"] < hi)
+    b = (d["v"] >= lo) & (d["v"] < hi)
     if b.sum() < 600:
       continue
     row = f"  {lo * 2.237:3.0f}-{hi * 2.237:3.0f} mph {b.sum() / 1200:5.1f} min |"
