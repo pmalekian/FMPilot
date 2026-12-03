@@ -24,7 +24,7 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
-## Rivian data on the red panda's buses (Dec 2, `tools/fm/canmap.py`)
+## Rivian data on the red panda's buses (Dec 2-3, `tools/fm/canmap.py`, scripts in `tools/fm/rivian_research/`)
 
 From Dec 2's 102 segments (routes `00000114`-`0000011d`, red panda on USB; `~/fm-logs/dec2-notes.md` has Frankie's
 moments; comma clock UTC, CST = -6 h). Frankie wants these for steering (Dec 2): camera data, the ACM's lane request,
@@ -49,8 +49,7 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
   EPAS_EacErrorCode; wheel follows the ACM's 0x110 request (median 0.1 deg, p95 0.2-0.4); primary rack 0x390
   EacStatus 2 (active) while the **front-object rack reports 3 (standby)** throughout, the same pattern FM's own angle
   steering produced on route `00000123`. The red panda passed front-object through in both routes (bus 4 = bus 6
-  counts): Highway Assist with the red panda intercepting is untested. Analysis script: `/tmp/fwres/scripts/hwa.py`
-  (to be moved into tools/fm).
+  counts): Highway Assist with the red panda intercepting is untested. Analysis script: `tools/fm/rivian_research/hwa.py`.
 - **Lane curvature found (route `00000128`):** `0x2a3` s12 Motorola from bit 300 tracks the ACM's 0x110 request at
   r -0.96 (s12 from bit 148: r 0.86 vs openpilot's lane center 37 m ahead; `0x225` s8 Intel from bit 200 r -0.83). On a
   highway curvature, yaw and steering move together, so separate line curvature from ego turning next (lane changes on
@@ -65,8 +64,8 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
   carry 26-byte object records, 2 per message (bytes 12-37, 38-63): 14 slots**; record field u9+ Motorola from record
   bit 7 = object distance (r 1.0 vs the paired radar track on unambiguous pairs; 0x225's first record is the in-path
   lead). Lateral position and relative speed not found in the record yet (r <= 0.2). **`0x210`-`0x217` carry 12-byte
-  records, 4 per message (bytes 12-59): 32 slots** (raw detections or the motion data?). Scripts in `/tmp/fwres/scripts`
-  (`records.py`, `objlist.py`) to be moved into `canmap`. Frankie's driver-screen videos (Dec 3, 08:04-08:21, cars by
+  records, 4 per message (bytes 12-59): 32 slots** (raw detections or the motion data?). Scripts: `tools/fm/rivian_research/`
+  (`records.py`, `objlist.py`). Frankie's driver-screen videos (Dec 3, 08:04-08:21, cars by
   lane) are in `~/fm-logs/video-dec3/`; comma clock = video clock - 1.0 s (+-0.5), pinned by the hands-on notice.
 - **Object records vs the driver screen (Dec 3, route `00000125`):** cluster annotations for 91 frames (1/s, videos
   `1000088019-21`, Highway Assist) in `~/fm-logs/video-dec3/cluster_annotations.csv` (per car: lane E/L1/R1, order,
@@ -74,7 +73,7 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
   object in 4-7 of 14 slots (more than drawn; some 50-85 m out). Record distance (11 bits from record bit 7) ~0.045 m
   per step. Slot 0 is not always the lead (it held a car being passed at 5 -> 2.7 m). Lane/lateral: still unfound; next
   match drawn cars to records by distance (screen y) and search the record for the lane label.
-  `/tmp/fwres/scripts/slots_at_video.py` prints screen cars next to records per second.
+  `tools/fm/rivian_research/slots_at_video.py` prints screen cars next to records per second.
 - **Driver notices on HS (comma bus 1), Dec 3:** "Keep hands on the wheel" = `0x23c` byte 6 bits 1-2 (on once for
   1.0 s at 08:19:58.8 during a Highway Assist lane change, route `00000125`; Frankie's phone clock ~1.07 s ahead; never
   set in `00000128`). The ACM's documented 0x120 hands-off fields stayed 0, as on Nov 17. **"Curve ahead" = `0x26d`

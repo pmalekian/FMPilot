@@ -234,3 +234,5 @@ radar lead, distance to the next stop) beside the rlog; `survey` lists rates, le
 `correlate` ranks byte fields against the references; `bitsearch --only 4:0x240,...` tries every bit field (widths
 4-16, Intel and Motorola order, signed and unsigned); `window --at HH:MM:SS --addr 5:0x636` prints a message's changing
 bytes around a local time (`--utc-offset`, default -6).
+
+Research scripts built on canmap (Rivian ultrasonics, lane curvature, notices, object records): `rivian_research/README.md`.

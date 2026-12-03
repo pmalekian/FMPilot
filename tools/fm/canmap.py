@@ -187,7 +187,8 @@ class Seg:
     z = np.load(cache_path(log))
     self.grid = z["grid"]
     self.wall = float(z["wall"])
-    self.ref = {k: z[f"ref_{k}"] for k in REFS}
+    # a cache made before a reference was added reads it as missing (NaN), not an error
+    self.ref = {k: z[f"ref_{k}"] if f"ref_{k}" in z.files else np.full(len(self.grid), np.nan) for k in REFS}
     self.msgs = {}
     for name in z.files:
       if name.startswith("t_"):
