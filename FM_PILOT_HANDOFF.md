@@ -41,6 +41,13 @@ cut-ins: 16 stops behind a car (4 drives): camera saw the stopped car 0.3 s afte
 slowing in 14; a track-based cut-in detector (drift toward our lane, slower car): 5 alarms, 1 real, 4 false. Needs the
 object lateral-velocity field and lane placement from 0x2a3 offsets. (5) Past the lead: the MPC already uses leadTwo;
 5 drives had 5 "beyond-lead braking" events, all far/mild or a radar glitch: nothing to validate against.
+**Dec 3 09:28:24 pull-out (route `00000129` --40 +23..+35 s), Frankie braked for a blue SUV pulling out from the
+right:** the camera record held it at y +3.2-3.5 m, 1.2-1.9 m/s, closing 20 -> 6.5 m, with no lateral motion until after
+he stopped; radar/model lead stayed on the in-lane car 20 m ahead. A "slow car alongside" trigger (camera objects
+outside our lane, slower by > 3 m/s, < 15 m): 67 episodes/h on 1.5 h of Dec 2-3; right side, slow car (< 3 m/s), under
+25 mph: 18/h, firing at +28.4 s here, 2 s before his brake, but openpilot was already coasting (a ~0), so an accel cap
+changes nothing and braking at 18/h would be nuisance. Not built. Asked the decoding session for an object heading/yaw
+field (the bearing-like bits 88-99, 102-113, 166-177), which could show a nose turning in before lateral motion.
 **Decoding correction for the research session:** the object record speed (u10 from record bit 48) is **signed**:
 s10 x 0.05 + 2.55 m/s; a stopped car reads raw ~976 (= -48), i.e. ~0.15 m/s, oncoming cars negative (-5.9 m/s vs radar
 -6). Unsigned it decodes stopped cars as ~51 m/s.
