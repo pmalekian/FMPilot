@@ -18,5 +18,6 @@ written in; edit them for other drives.
 | `lc240.py`, `yaw240.py` | 0x240 through lane changes and its yaw-rate fit |
 | `scale.py` | Width/scale fits for a field |
 | `us12.py <route> <HH:MM:SS> <span>`, `us_map.py`, `us_at.py` | Park-assist ultrasonics (0x636-0x639): values around a time, front/rear/side split, laser calibration readings |
+| `us_dec3.py` | Dec 3 laser readings (sensor codes FDS..RPS) vs the 12 fields; the full ultrasonic map |
 | `objlist.py`, `records.py` | Object messages vs the Mando radar's tracks (HS 0x500-0x51f); 26-byte records in 0x225-0x22b |
 | `slots_at_video.py` | Cars on the driver screen (`~/fm-logs/video-dec3/cluster_annotations.csv`) next to decoded records, per second |

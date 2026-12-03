@@ -29,12 +29,29 @@ The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36
 From Dec 2's 102 segments (routes `00000114`-`0000011d`, red panda on USB; `~/fm-logs/dec2-notes.md` has Frankie's
 moments; comma clock UTC, CST = -6 h). Frankie wants these for steering (Dec 2): camera data, the ACM's lane request,
 park-assist ultrasonics. Found so far (correlation, not yet scaled):
-- **Ultrasonics:** park-assist `0x636`-`0x639`, 50 Hz, bytes 2/4/6 each a distance (255 = none). Front `638[2]`,
-  `638[4]`, `639[4]`, `639[6]`; rear `636[2]`, `636[4]`, `637[4]`, `637[6]`; corners `636[6]`, `637[2]`, `638[6]`,
-  `639[2]` (by distance rate vs signed speed). **Units: 2 cm per step, 255 = nothing (range ~5 m)**, calibrated Dec 2
-  against Frankie's laser readings to the garage door (routes `0000011e`-`00000122`, `~/fm-logs/dec2-notes.md`): 1.22 m
-  -> 61, 0.35 m -> 17, 3.52 m -> 176, 12.2 m -> 255. **`639[6]` = front-left corner, `638[2]` = front-right corner**;
-  the inner fronts `638[4]`/`639[4]` read ~0.1 m more against a flat door (bumper curve).
+- **Sensor suite (Gen 1 R1S, Frankie Dec 3):** 12 ultrasonics, 5 radars (front-center Mando long range on HS
+  `0x500`-`0x51f`; 4 corner radars, raw data not found, blind-spot result in `0x350`), 10 exterior cameras (2 in the
+  windshield Mobileye EyeQ4 housing, whose output is what front-object carries; front bumper, rear bumper, 2 front
+  wheel wells facing back, 2 per mirror facing forward and side/back; video only, not on CAN; an 11th, interior DMS
+  camera is disabled). The radars leave a wedge straight out each side of the cabin unseen (fixed on Gen 2); Frankie
+  thinks blind-spot monitoring fuses the mirror cameras. Test: a car alongside for several seconds, does `0x350` hold?
+- **Ultrasonics (all 12 mapped, Dec 3):** park-assist `0x636`-`0x639`, 50 Hz, bytes 2/4/6 each a distance, **2 cm
+  per step, 255 = nothing** (~5 m). Frankie's codes: F/R + D (driver, left)/P (passenger, right) + S side/C corner/M
+  middle; his diagram is `~/fm-logs/diagrams/ultrasonic_codes_frankie.jpg`. Each message walks along one half bumper:
+  | | byte 2 | byte 4 | byte 6 |
+  |---|---|---|---|
+  | `0x639` front driver | FDS | FDC | FDM |
+  | `0x638` front passenger | FPM | FPC | FPS |
+  | `0x636` rear driver | RDM | RDC | RDS |
+  | `0x637` rear passenger | RPS | RPC | RPM |
+  From 29 laser readings to the garage walls (routes `0000012e`-`00000133`, 09:56-10:10 CST; the comma went offroad
+  between batches, so each batch uses its parked stretch; `rivian_research/us_dec3.py`), confirmed by Frankie's body
+  blanking each sensor (255) as he held the laser to it. Middles agree within 2 cm (8 readings), rear corners within
+  2 cm; front corners read 0.15-0.36 m short of the laser (their cone finds the wall at a shorter slant), sides
+  -0.21 to +0.45 m (nearest thing in a wide cone). **Correction:** Dec 2 had `638[2]`/`639[6]` as the front corners
+  and `638[4]`/`639[4]` as the inner pair; it is the other way round (the "inner pair reads 0.1 m more" was the
+  corners). Bytes 0/1 = checksum/counter; bytes 3/5/7 bit 7 = a per-sensor flag (on 55-80%, not yet understood;
+  `0x639`'s low bits hold constants 18/12/6).
 - **Front-object camera:** `0x240` signed 16-bit Motorola field from bit 146 is **yaw rate** (positive right, ~3.2e-5
   rad/s per step; r 0.90 vs v x curvature from the steering angle). It first looked like lane offset (r -0.79) only
   because offset and yaw move together in lane changes; a right turn into the far lane (10:24:55, route `00000116`)
@@ -86,14 +103,13 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
   that fills in order. Road edges and lane width: nothing above r 0.56 yet.
 - Also: park-assist `0x246` byte 2 = left blinker; `0x350` byte 3 = right blind spot; front-object carries copies of
   `0x390` (angle), `0x208`/`0x150` (speed). xnor's extreme-box marker `0x1310` = park-assist `0x310` relayed to HS.
-- Side ultrasonics (Dec 1-2 curb turns, `~/fm-logs/dec2-notes.md`): `638[6]` = front-right side, `639[2]` = front-left
-  side (so 638/639 = the 6 front sensors, 636/637 = the 6 rear). Taller curbs/medians show intermittently at ~1-3 m at
-  low speed; a low curb (09:21 narrow left) didn't.
+- Side ultrasonics (Dec 1-2 curb turns, `~/fm-logs/dec2-notes.md`): FPS `638[6]`, FDS `639[2]`. Taller curbs/medians
+  show intermittently at ~1-3 m at low speed; a low curb (09:21 narrow left) didn't.
 - **Plan for Dec 3 (done, see above for Highway Assist):** openpilot disengaged during stock Highway Assist; 3-5 engagements with rough
   times; 5+ min steady stretches with curves; a couple of blinker lane changes (Highway Assist pauses for the change and
-  re-engages itself once centered in the new lane); note any refusal/fault. Later: reverse ultrasonic test (laser from
-  each rear corner sensor to the garage door, 3-4 distances, times). Then: 0x110 and the front-object handshake in
-  Highway Assist, per-line lane references, object list vs `liveTracks`, rear/side sensor map.
+  re-engages itself once centered in the new lane); note any refusal/fault. The ultrasonic map is done (above). Next: lateral position and
+  relative speed in the 14 object records, then what `0x210`-`0x217` carry; per-line lane references (Mobileye-style
+  offset/heading/curvature in `0x2a3`); 0x110 and the front-object handshake in Highway Assist.
 - Object list / cross traffic (Dec 1 18:20, route `00000110`, stopped at a stop sign with crossing cars): not separable
   with a crude filled-slot count; decode the object list against openpilot's radar tracks (`liveTracks`) next.
 - Frankie's Nov 17 stock Highway Assist research (old harness, primary bus only; decodes 0x110/0x100/0x390/0x321 and
