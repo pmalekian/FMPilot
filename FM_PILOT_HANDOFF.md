@@ -128,6 +128,17 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
   solid yellow with a barrier, Rivian says yellow but dashed (one miss): over 08:42:30-49 that far line
   stays yellow but flips between dashed and solid every few seconds, so far-line type is unreliable (near lines held). So **type 3 color 0 = road edge (barrier,
   grass)**; type 2 color 0 is also an edge (curb?); type 5 seen on a right line at 08:18:01 (not described).
+- **Highway Assist geofence: not found on the logged buses (Dec 3).** Frankie's clip `1000088021.mp4` (his
+  `20261203_082038`) shows the gray "available" icon blink off ~0.2 s at ~08:20:39.7 (comma clock) and turn blue at
+  ~08:20:41.5. No bit on buses 0/1/2/4/5/6 blinks with it (only single-frame radar noise), and no byte takes a new
+  value then that isn't speed/odometry. Town-vs-expressway search on route `00000123`: ACM `0x120` changes
+  (`ACM_lkaSymbolState` 1 -> 2, `ACM_lkaLaneRecogState` 0 -> 3) but that's lane recognition, i.e. vision; ACM `0x100`
+  feature state reads 0 (standby) both in town and with the icon showing, so the ACM doesn't broadcast availability on
+  primary. A front-object ACM-side bit (`0x5c3` byte 6 bit 4, also `0x5c2` byte 38 bit 4) switched on at 08:17:17 just
+  after the highway ramp, but it was off for most of route `00000128` while Highway Assist was engaged and on during
+  some town drives: not the geofence (meaning unknown). Likely the map/geofence reaches the ACM and the cluster over a
+  network we don't log (Ethernet from the infotainment). Frankie's theory (Mobileye-side lane-level maps unused) is
+  untested; the only map-derived signal found on CAN is the "curve ahead" notice (`0x26d`).
 - **Dark vs day (Dec 3, `rivian_research/dark.py`; dark = Dec 1 17:41-18:55, routes `0000010e`-`00000113`, 16 min calm;
   day = Dec 2 before 16:00 + Dec 3 morning, 67 min):** the gap between the two cameras does not grow in the dark:
   "only Rivian sees the line" 11-22% in both, "only openpilot" 0-3% in both. Left line about the same day and night
