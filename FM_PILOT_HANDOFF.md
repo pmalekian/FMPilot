@@ -128,6 +128,16 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
   solid yellow with a barrier, Rivian says yellow but dashed (one miss): over 08:42:30-49 that far line
   stays yellow but flips between dashed and solid every few seconds, so far-line type is unreliable (near lines held). So **type 3 color 0 = road edge (barrier,
   grass)**; type 2 color 0 is also an edge (curb?); type 5 seen on a right line at 08:18:01 (not described).
+- **Yellow line as a road edge (Dec 3, `rivian_research/yellow_edge.py`, Dec 2-3, 67 min above 20 mph):** replayed
+  sunnypilot's Road Edge Lane Change detector (`relc.py`) on the logged model vs Rivian's line color. Left near line
+  yellow 25 min (37%): **double yellow 20.8 min, relc blocks a left lane change only 3% of it** (two-way town roads at
+  ~38 mph: the model sees the oncoming lane as road), solid yellow 1.9 min (relc 58%), dashed yellow 0.4 min. Right:
+  solid white with a Rivian road edge 1.5-4.5 m beyond: 4.5 min, relc already blocks 90%, so little to add. relc's
+  possible false blocks (Rivian: dashed white with a lane beyond): 0.0 min left, 0.4 of 30.6 min right. **Right near
+  line read yellow 4 min (6%)**, unexplained (expected ~never in the US): longest Dec 3 08:18:19 (route
+  `00000123`--21, 13 s, 46 mph), Dec 2 10:23:20 (`00000116`--1, 8 s); Frankie to check on video. Candidate feature
+  (not built, discuss first, off by default): block a left lane change (and guard like an edge in Lane Guard) at a
+  left solid/double yellow; needs FM Pilot to read front-object `0x2a3` on the comma.
 - **Rivian's lanes as a fallback (Dec 3, `rivian_research/fallback.py`, Dec 2-3 drives, 70 min of calm driving: > 5 m/s,
   no blinker, |steer| < 30 deg):** where openpilot is confident in a line, Rivian flags it 97-99% of the time (the
   reverse, Rivian missing a line openpilot is sure of: 1-3%). Where openpilot **lost** a line (prob < 0.3: left 10.8

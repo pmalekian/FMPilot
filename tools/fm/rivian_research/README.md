@@ -23,6 +23,7 @@ written in; edit them for other drives.
 | `lanes.py [--addr 0x2a3]` | Lane-line messages vs openpilot's line coefficients (offset, heading, curvature); bit search |
 | `outer.py <rlogs>` | Caches openpilot's outer lane lines and road edges per segment (`outer.npz`) for the `0x2a4` work |
 | `linetype.py` | Line type (dashed/solid/double) and color fields in 0x2a3/0x2a4; road edges in 0x2a4 |
+| `yellow_edge.py` | Rivian's yellow lines / road edges vs sunnypilot's Road Edge Lane Change detector replayed on the logs |
 | `fallback.py` | Does Rivian's camera see a lane line where openpilot's model is unsure? Coverage, plausibility, examples |
 | `objrec.py` | The 14 object records paired with moving radar tracks; `decode()` gives distance, lateral, speed |
 | `slots_at_video.py` | Cars on the driver screen (`~/fm-logs/video-dec3/cluster_annotations.csv`) next to decoded records, per second |
