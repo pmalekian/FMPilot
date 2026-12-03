@@ -95,7 +95,10 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
   units than in openpilot's (e.g. 08:15: +1.45 -> -2.11 vs +1.55 -> -1.66), so either Rivian's scale is ~0.009 or
   openpilot's lines sit ~10% too close together; the lane widths favor the latter. A gyro-integration check of the
   truck's own sideways travel was too bias-sensitive to decide (dropped). Rivian's lane
-  center sits 0.26 m left of openpilot's (camera reference or bias, not resolved); after removing that, the two
+  center sits ~0.25 m left of openpilot's, **a fixed offset of Rivian's frame, not a real position**: the gap is the
+  same while stock Highway Assist steers on Rivian's own lines (routes `00000125`/`00000128`: Rivian -0.19/-0.23 m,
+  openpilot +0.05/+0.03) as while openpilot drives (Blendful, camera offset 0.02 m, which shifts the model's lines
+  only 2 cm); after removing that, the two
   centers agree within 0.03 m median (p90 0.08) and Rivian's **lags openpilot's by ~0.25 s** (r 0.85 -> 0.945).
   `0x2a4` has the same layout (both flags set 59% of the time; offsets ~+4.2 and +2.0 m: next lines out or edges?
   not matched yet); `0x2a2` never flags. This supersedes the "`0x2a3` lane-line slot" bullet above (its "u7 from
