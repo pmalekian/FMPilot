@@ -553,3 +553,40 @@ class TestReviewFixes(unittest.TestCase):
 
 if __name__ == "__main__":
   unittest.main()
+
+
+class TestFrontCamera(unittest.TestCase):
+  """Rivian's windshield camera lane lines (front-object 0x2a3/0x2a4 on bus 4, rivian_front_object.dbc)."""
+
+  def test_parsed_when_fresh_never_a_can_error(self):
+    from opendbc.car.rivian.carstate import CarState, FRONT_CAMERA_PARSER, FRONT_CAMERA_BUS
+    cp = _cp()
+    state = CarState(cp, structs.CarParamsSP())
+    parsers = CarState.get_can_parsers(cp, structs.CarParamsSP())
+    self.assertEqual(parsers[FRONT_CAMERA_PARSER].bus, FRONT_CAMERA_BUS)
+    lines = bytearray(64)
+
+    def put(buf, start, n, value):  # MSB-first stream bit numbering, as the decoding notes
+      for i in range(n):
+        bit = (value >> (n - 1 - i)) & 1
+        b, k = divmod(start + i, 8)
+        buf[b] = (buf[b] & ~(1 << (7 - k))) | (bit << (7 - k))
+    put(lines, 117, 3, 4)
+    put(lines, 166, 2, 2)
+    put(lines, 190, 2, 1)
+    put(lines, 269, 3, 0)
+    put(lines, 342, 2, 1)
+    put(lines, 390, 2, 1)
+    outs = []
+    for i in range(12):
+      t = int((i + 1) * 3e7)
+      msgs = [(0x2a3, bytes(lines), FRONT_CAMERA_BUS)] if i < 4 else []
+      for p in parsers.values():
+        p.update([(t, msgs)])
+      state.update(parsers)
+      outs.append(dict(state.front_camera))
+      self.assertTrue(all(p.can_valid for p in parsers.values() if p.bus == FRONT_CAMERA_BUS))
+    near = outs[3]["FO_LaneLines"]
+    self.assertEqual((near["FO_LaneLeftType"], near["FO_LaneLeftColor"], near["FO_LaneLeftDetected"]), (4, 2, 1))
+    self.assertEqual((near["FO_LaneRightType"], near["FO_LaneRightColor"], near["FO_LaneRightDetected"]), (0, 1, 1))
+    self.assertEqual(outs[-1], {})  # stale

@@ -16,6 +16,12 @@ FRONT_OBJECT_ACM_BUS = 6
 FRONT_OBJECT_STALE_NS = 50_000_000  # older than this (e.g. the red panda is gone): use the primary copy's fields
 # its parser's slot: Bus.alt is the longitudinal kit's park-assist parser (carstate_ext), so not that one
 FRONT_OBJECT_PARSER = Bus.chassis
+# FM Pilot: Rivian's windshield camera lane lines on the front-object network, camera side (bus 4, CAN FD)
+FRONT_CAMERA_BUS = 4
+FRONT_CAMERA_PARSER = Bus.party
+FRONT_CAMERA_DBC = "rivian_front_object"
+FRONT_CAMERA_STALE_NS = 150_000_000  # 33 Hz
+FRONT_CAMERA_MSGS = {"FO_LaneLines": "FO_LaneLeftDetected", "FO_LaneOuter": "FO_OuterLeftDetected"}
 # FM Pilot Curb Guard: the front park-assist ultrasonics on the red panda's park-assist tap (bus 5)
 PARK_ASSIST_TAP_BUS = 5
 PARK_ASSIST_PARSER = Bus.body
@@ -73,6 +79,8 @@ class CarState(CarStateBase, CarStateExt):
     # FM Pilot Curb Guard: ultrasonic distances in m by signal name (5.1 = nothing), only the fresh messages' sensors;
     # None when none is fresh
     self.park_sensors: dict | None = None
+    # FM Pilot: Rivian's camera lane lines, {message: {signal: value}} for the fresh ones (FRONT_CAMERA_MSGS)
+    self.front_camera: dict = {}
 
   def update(self, can_parsers) -> tuple[structs.CarState, structs.CarStateSP]:
     cp = can_parsers[Bus.pt]
@@ -178,6 +186,13 @@ class CarState(CarStateBase, CarStateExt):
       seen = cp_fo.ts_nanos["ACM_Status"]["ACM_FeatureStatus"]
       if seen > 0 and cp_fo._last_update_nanos - seen < FRONT_OBJECT_STALE_NS:
         self.acm_status_fo = copy.copy(cp_fo.vl["ACM_Status"])
+    cp_fc = can_parsers.get(FRONT_CAMERA_PARSER)
+    self.front_camera = {}
+    if cp_fc is not None:
+      for msg, sig in FRONT_CAMERA_MSGS.items():
+        seen = cp_fc.ts_nanos[msg][sig]
+        if seen > 0 and cp_fc._last_update_nanos - seen < FRONT_CAMERA_STALE_NS:
+          self.front_camera[msg] = copy.copy(cp_fc.vl[msg])
     cp_pa = can_parsers.get(PARK_ASSIST_PARSER)
     self.park_sensors = None
     if cp_pa is not None:
@@ -209,6 +224,8 @@ class CarState(CarStateBase, CarStateExt):
     }
     if CP.flags & RivianFlags.ANGLE_HARNESS:
       parsers[FRONT_OBJECT_PARSER] = OptionalParser(DBC[CP.carFingerprint][Bus.pt], [("ACM_Status", float("nan"))], FRONT_OBJECT_ACM_BUS)
+      parsers[FRONT_CAMERA_PARSER] = OptionalParser(FRONT_CAMERA_DBC, [(m, float("nan")) for m in FRONT_CAMERA_MSGS],
+                                                    FRONT_CAMERA_BUS)
       parsers[PARK_ASSIST_PARSER] = OptionalParser(DBC[CP.carFingerprint][Bus.alt], [(m, float("nan")) for m in PARK_SIGNALS],
                                                    PARK_ASSIST_TAP_BUS)
     return parsers

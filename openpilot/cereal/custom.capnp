@@ -699,6 +699,25 @@ struct FmCarState @0xfc6241ed8877b611 {
   maxTorque @2 :Int16;      # CAN units: the low-speed limit in force this drive (Max Torque; 385 = stock AP)
   angleActive @3 :Bool;     # angle harness: openpilot is steering on the angle channel now (false on torque, a
                             # driver takeover, or no angle harness); Straight Pull-Away picks its floor from it
+  # Rivian's windshield camera (front-object 0x2a3/0x2a4 via the red panda, rivian_front_object.dbc), Dec 2026. All
+  # zero/false when not fresh (no red panda). Types: 0 dashed, 1 solid, 4 double; colors: 1 white, 2 yellow, 0 none
+  # (on the outer boundary, 0 = a road edge).
+  rivianLanesFresh @4 :Bool;
+  rivianLeftSeen @5 :Bool;
+  rivianLeftType @6 :UInt8;
+  rivianLeftColor @7 :UInt8;
+  rivianRightSeen @8 :Bool;
+  rivianRightType @9 :UInt8;
+  rivianRightColor @10 :UInt8;
+  rivianOuterFresh @11 :Bool;
+  rivianOuterLeftSeen @12 :Bool;
+  rivianOuterLeftColor @13 :UInt8;
+  rivianOuterLeftOffset @14 :Float32;  # m, positive right
+  rivianOuterLeftRange @15 :Float32;   # m ahead it is seen (inferred)
+  rivianOuterRightSeen @16 :Bool;
+  rivianOuterRightColor @17 :UInt8;
+  rivianOuterRightOffset @18 :Float32;
+  rivianOuterRightRange @19 :Float32;
 }
 
 # fmRadarLead (radard, 20 Hz): what radard did with the leads each frame (sunnypilot/selfdrive/controls/lib/fm_radar.py),

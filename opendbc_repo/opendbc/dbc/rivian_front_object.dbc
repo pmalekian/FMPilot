@@ -1,0 +1,59 @@
+VERSION "FrontObjectCAN"
+
+
+NS_ :
+	NS_DESC_
+	CM_
+	BA_DEF_
+	BA_
+	VAL_
+	CAT_DEF_
+	CAT_
+	FILTER
+	BA_DEF_DEF_
+	EV_DATA_
+	ENVVAR_DATA_
+	SGTYPE_
+	SGTYPE_VAL_
+	BA_DEF_SGTYPE_
+	BA_SGTYPE_
+	SIG_TYPE_REF_
+	VAL_TABLE_
+	SIG_GROUP_
+	SIG_VALTYPE_
+	SIGTYPE_VALTYPE_
+	BO_TX_BU_
+	BA_DEF_REL_
+	BA_REL_
+	BA_DEF_DEF_REL_
+	BU_SG_REL_
+	BU_EV_REL_
+	BU_BO_REL_
+	SG_MUL_VAL_
+
+BS_:
+
+BU_: ACM CGM EPAS_P ESP IBM OCS RCM SAS TestTool VDM Vector_XXX
+
+BO_ 675 FO_LaneLines: 64 XXX
+ SG_ FO_LaneLeftType : 114|3@0+ (1,0) [0|7] "" XXX
+ SG_ FO_LaneLeftColor : 161|2@0+ (1,0) [0|3] "" XXX
+ SG_ FO_LaneLeftDetected : 185|2@0+ (1,0) [0|3] "" XXX
+ SG_ FO_LaneRightType : 266|3@0+ (1,0) [0|7] "" XXX
+ SG_ FO_LaneRightColor : 337|2@0+ (1,0) [0|3] "" XXX
+ SG_ FO_LaneRightDetected : 385|2@0+ (1,0) [0|3] "" XXX
+
+BO_ 676 FO_LaneOuter: 64 XXX
+ SG_ FO_OuterLeftType : 114|3@0+ (1,0) [0|7] "" XXX
+ SG_ FO_OuterLeftOffset : 126|10@0+ (0.01,-10.24) [-10.24|10.23] "m" XXX
+ SG_ FO_OuterLeftColor : 161|2@0+ (1,0) [0|3] "" XXX
+ SG_ FO_OuterLeftDetected : 185|2@0+ (1,0) [0|3] "" XXX
+ SG_ FO_OuterLeftRange : 222|7@0+ (1,0) [0|127] "m" XXX
+ SG_ FO_OuterRightType : 266|3@0+ (1,0) [0|7] "" XXX
+ SG_ FO_OuterRightOffset : 278|10@0+ (0.01,0) [0|10.23] "m" XXX
+ SG_ FO_OuterRightColor : 337|2@0+ (1,0) [0|3] "" XXX
+ SG_ FO_OuterRightDetected : 385|2@0+ (1,0) [0|3] "" XXX
+ SG_ FO_OuterRightRange : 414|7@0+ (1,0) [0|127] "m" XXX
+
+CM_ BO_ 675 "FM Pilot: the windshield camera's near lane lines (front-object, bus 4 on the red panda, 33 Hz, CAN FD). Left line = record A, right = record B. Type 0 dashed, 1 solid, 4 double; color 1 white, 2 yellow, 0 none. Decoded Dec 2-3, 2026 against openpilot's lines and Frankie's video (FM_PILOT_HANDOFF.md). Near-line types matched the video 7 of 8.";
+CM_ BO_ 676 "FM Pilot: the next boundary out on each side (front-object, bus 4). Color 0 = a road edge. Range: how far ahead the boundary is seen (meaning inferred from 0x2a3, Dec 3).";

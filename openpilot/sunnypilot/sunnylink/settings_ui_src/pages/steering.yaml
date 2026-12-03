@@ -438,6 +438,15 @@ sections:
     widget: toggle
     title: 'Block Lane Change: Road Edge Detection'
     description: Blocks lane change when the model sees a road edge on the side you signal.
+  - key: FM_YellowLineLaneChangeBlock
+    widget: toggle
+    title: 'Block Lane Change: Yellow Line (Rivian camera)'
+    description: FM Pilot. Blocks a left lane change while the truck's own camera sees a solid or double yellow line on
+      your left, with the same quiet message as a road edge. The road-edge block above rarely catches a double yellow
+      on two-way roads (3% of the time on Dec 2-3), because the model sees the oncoming lane as more road. From 20 mph
+      only, so turns under 20 mph are untouched. Needs the red panda (front-object network).
+    enablement:
+    - {type: capability, field: brand, equals: rivian}
   - key: AutoLaneChangeBsmDelay
     widget: toggle
     title: 'Auto Lane Change: Delay with Blind Spot'

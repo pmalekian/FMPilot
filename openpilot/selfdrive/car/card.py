@@ -62,6 +62,22 @@ def can_comm_callbacks(logcan: messaging.SubSocket, sendcan: messaging.PubSocket
   return can_recv, can_send
 
 
+def fill_rivian_lanes(fm, cam: dict) -> None:
+  """FM Pilot: Rivian's camera lane lines (carstate.front_camera) into fmCarState; left zero when not fresh."""
+  near, outer = cam.get("FO_LaneLines"), cam.get("FO_LaneOuter")
+  if near is not None:
+    fm.rivianLanesFresh = True
+    fm.rivianLeftSeen, fm.rivianRightSeen = near["FO_LaneLeftDetected"] >= 1, near["FO_LaneRightDetected"] >= 1
+    fm.rivianLeftType, fm.rivianLeftColor = int(near["FO_LaneLeftType"]), int(near["FO_LaneLeftColor"])
+    fm.rivianRightType, fm.rivianRightColor = int(near["FO_LaneRightType"]), int(near["FO_LaneRightColor"])
+  if outer is not None:
+    fm.rivianOuterFresh = True
+    fm.rivianOuterLeftSeen, fm.rivianOuterRightSeen = outer["FO_OuterLeftDetected"] >= 1, outer["FO_OuterRightDetected"] >= 1
+    fm.rivianOuterLeftColor, fm.rivianOuterRightColor = int(outer["FO_OuterLeftColor"]), int(outer["FO_OuterRightColor"])
+    fm.rivianOuterLeftOffset, fm.rivianOuterRightOffset = float(outer["FO_OuterLeftOffset"]), float(outer["FO_OuterRightOffset"])
+    fm.rivianOuterLeftRange, fm.rivianOuterRightRange = float(outer["FO_OuterLeftRange"]), float(outer["FO_OuterRightRange"])
+
+
 class Car:
   CI: CarInterfaceBase
   RI: RadarInterfaceBase
@@ -290,6 +306,7 @@ class Car:
         fm_send.fmCarState.maxTorque = self.CI.CC.fm_max_torque
         erc = getattr(self.CI.CC, 'erc', None)
         fm_send.fmCarState.angleActive = bool(getattr(self.CI.CC, 'angle_harness', False) and erc is not None and erc.angle_active)
+      fill_rivian_lanes(fm_send.fmCarState, getattr(self.CI.CS, 'front_camera', None) or {})
     self.pm.send('fmCarState', fm_send)
 
   def controls_update(self, CS: car.CarState, CC: car.CarControl, CC_SP: custom.CarControlSP):

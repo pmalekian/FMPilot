@@ -80,6 +80,16 @@ Rivian R1S Launch Edition (Gen 1) with a comma 4 on the torque harness. Every FM
     the EPAS never left angle under the driver's hands (up to 6.2 Nm with EacEnabled sent), and 36 of 49 turns had a push.
     Replayed open-loop on Dec 2's 49 turns with both on: angle share in turns 31% -> 64% (off reproduces the logged
     channel, median difference 0), largest command step unchanged (2.5 deg/frame). Closed-loop feel unverified.
+  - **Yellow Line Lane Change Block** (`FM_YellowLineLaneChangeBlock`, Sunnylink Steering, next to the road-edge block,
+    off; Dec 2026): Rivian's windshield camera lane lines (front-object `0x2a3` on bus 4 through the red panda, new
+    `rivian_front_object.dbc`, read in `carstate.py` as `front_camera`, published in `fmCarState.rivian*`) block a left
+    lane change while the left near line is a solid or double yellow, held 0.5 s on / 1.5 s off, from 20 mph (so turns
+    under Lane Turn Desire's 20 mph are untouched), with the road edge's quiet message; both modelds. Not while braking
+    harder than 0.5 m/s^2 (1 s average): left-turn lanes open off the double yellow. Why: sunnypilot's road-edge block
+    caught 3% of Dec 2-3's 20.8 min of left double yellow. Replay Dec 1-3 (125 min at 20+ mph): blocking 29 min; of 42
+    left-blinker moments at 20+ mph none was a lane change it would have blocked (5 left turns started above 20 mph or
+    a stop to turn, where blocking a lane change is harmless). Decoding (line type/color fields, checked on Frankie's
+    video 7 of 8) by the Dec 2-3 Rivian decoding session (`tools/fm/rivian_research/linetype.py`, `yellow_edge.py`).
   - **Curb Guard** (`FM_AngleCurbGuard`, same page, off; Dec 2026): in a turn under 10 mph on angle, once the front
     park-assist sensors on the inside of the turn (side and corner; `0x638`/`0x639` on the red panda's park-assist tap,
     bus 5, in `rivian_park_assist_can.dbc` with the rear `0x636`/`0x637` as `PAM_FrontLeft`/`FrontRight`/`RearLeft`/
