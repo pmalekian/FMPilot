@@ -25,6 +25,7 @@ written in; edit them for other drives.
 | `linetype.py` | Line type (dashed/solid/double) and color fields in 0x2a3/0x2a4; road edges in 0x2a4 |
 | `mapref.py <rlogs>`, `mapsearch.py [--all]` | sunnypilot's OSM map data per segment (`map.npz`); bit search of HS for map content (limit, road class, curvature ahead) |
 | `dark.py` | Lane-line confidence, openpilot vs Rivian, Dec 1 night vs Dec 2-3 daytime, by speed band |
+| `night_vs_day.py` | Same road (I-290) day vs night: detection, flicker, line and lane-width jitter, openpilot vs Rivian |
 | `yellow_edge.py` | Rivian's yellow lines / road edges vs sunnypilot's Road Edge Lane Change detector replayed on the logs |
 | `objheading.py` | Object heading search: candidate record fields vs bearing and vs the object's lateral velocity at lags |
 | `fallback.py` | Does Rivian's camera see a lane line where openpilot's model is unsure? Coverage, plausibility, examples |

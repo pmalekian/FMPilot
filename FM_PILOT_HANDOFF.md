@@ -188,6 +188,14 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
   limit field; `0x131a` "road class" r 0.58 is speed. **The `0x26d` byte 3 bits 6-7 "curve ahead" reading is
   doubtful:** value 2 occurs 8261 times on Dec 3, in town and even stopped (route `00000127` at 0 mph), so it is a
   general notice state; 08:43:43 matched one notice. The rest of `0x26d` is notice flags (byte 2 bits 0-1 counter).
+- **Same road, day vs night (Dec 3, `rivian_research/night_vs_day.py`):** I-290 this morning (routes `00000124`-
+  `00000126`, `00000128`, 8.8 min calm, Highway Assist steering much of it) vs tonight 17:07-17:24 after sunset (route
+  `00000138`--41..57, 16.7 min, openpilot steering). Lines seen ~100% by both systems day and night; flicker <= ~3/min
+  either way. Lane-width jitter (the truck's own motion cancels, so measurement noise), 0.5 s change std: above 56 mph
+  openpilot 5.9 cm day vs 5.8 night, Rivian 6.9 vs 5.4; 45-56 mph equal (6.6-6.9 vs 6.7). Per-line jitter above
+  56 mph dropped more (Rivian 7.4-7.7 -> 4.7-4.8 cm, openpilot 6.7 -> 4.5-4.9) but that includes the truck's motion
+  (different steering, traffic). So the camera's lines are about the same at night, Rivian's slightly steadier at
+  highway speed; Frankie's steadier screen is not explained by line detection alone (objects untested).
 - **Phantom lane on the Rivian screen (Dec 3 17:15:43 bookmark, route `00000138`--48, Eisenhower Expressway):**
   Frankie saw the screen draw a lane right of his solid right line where a construction barrier sits. From ~16 s
   before the bookmark the camera reported the solid white right line at ~+1.2 m and a no-color edge (the barrier) at
