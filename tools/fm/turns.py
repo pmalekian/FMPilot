@@ -60,6 +60,8 @@ reaction always reads AGAINST openpilot's torque, so while openpilot steers the 
 torque: "with" it is certainly the driver helping; "against" it is the driver resisting OR the wheel's reaction, which
 this sensor can't tell apart. While the driver steers alone, "into the turn" is the driver's own effort.
 """
+import math
+
 import numpy as np
 
 import anglelog
@@ -440,6 +442,10 @@ def angle_summary(sig, t, cs, cc, ctl, curv, a, b, turn_lp, truck_in_t, peak_t):
   out["lag"] = anglelog.wheel_lag(tw[w], cmd[w], ang[w], on[w])
   out["wobble"] = anglelog.wobble(tw, ang, la & w)
   out["queue"] = anglelog.queue_hold(sig, tw[0], peak_t)
+  # the front parking sensors on the inside and outside of the turn (turn_lp +1 = left)
+  inside, outside = ("park_left", "park_right") if turn_lp > 0 else ("park_right", "park_left")
+  out["park_in"] = anglelog.nearest_park(sig[inside], t[a], t[b - 1]) if len(sig[inside]) else None
+  out["park_out"] = anglelog.nearest_park(sig[outside], t[a], t[b - 1]) if len(sig[outside]) else None
   return out
 
 
@@ -464,7 +470,18 @@ def print_angle(drive, sig, t, cs, cc, ctl, curv, a, b, turn_lp, truck_in_t, pea
     line += f" | wobble {q['wobble']:.1f} deg"
   if q["queue"]:
     line += f" | Queue Guard held {rel(q['queue'][0])}..{rel(q['queue'][1])}"
+  if q["park_in"] is not None:
+    line += " | " + park_text(q["park_in"], q["park_out"], rel)
   print(line)
+
+
+def park_text(inside, outside, rel):
+  """'inside side 0.74 m at +1.2 s, corner none; outside 0.62 m': the closest the front parking sensors read in the turn"""
+  def one(d, t):
+    return "none" if not math.isfinite(d) else f"{d:.2f} m at {rel(t)}"
+  out_min = min(outside[0], outside[2]) if outside is not None else math.inf
+  return (f"inside side {one(inside[0], inside[1])}, corner {one(inside[2], inside[3])}; outside "
+          + ("none" if not math.isfinite(out_min) else f"{out_min:.2f} m"))
 
 
 def print_release(drive, t, cs, cc, co, sp, rg, curv, a, b, turn_lp, guard_logged):

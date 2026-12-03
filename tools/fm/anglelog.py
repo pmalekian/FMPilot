@@ -11,9 +11,12 @@ Signals (all from the rlog, nothing new is logged):
   RCM_IMU_LatAccYaw (0x130, bus 0) RCM_IMU_Yaw, deg/s, left-positive: the truck's own yaw rate, so the driven curve
     doesn't depend on the steering ratio
   fmModel.queueGuard: Queue Guard holding a turn behind a car
+  park-assist 0x639 / 0x638 on the red panda's park-assist tap (bus 5): the front side and corner ultrasonics (Frankie's
+    Dec 3 map: 0x639 bytes 2/4 = driver side/corner, 0x638 bytes 6/4 = passenger side/corner; 2 cm per step, 255 = none)
   gpsLocationExternal: wall clock, for local times
 """
 import datetime
+import math
 
 import numpy as np
 
@@ -21,6 +24,12 @@ EPAS_ADAS_STATUS = 0x390
 ACM_STEERING_CONTROL = 0x110
 RCM_LAT_ACC_YAW = 0x130
 EAC_ACTIVE = 2
+PARK_ASSIST_BUS = 5
+PARK_FRONT_LEFT, PARK_FRONT_RIGHT = 0x639, 0x638
+PARK_SIDE_CORNER = {PARK_FRONT_LEFT: (2, 4), PARK_FRONT_RIGHT: (6, 4)}  # byte of the side, of the corner
+PARK_NONE = 255
+PARK_STEP_M = 0.02
+PARK_MIN_VALID = 5  # raw: a 0 (blocked or faulted sensor) isn't a reading
 
 PUSH_NM = 1.0         # hand torque toward the turn that counts as pushing it
 PUSH_HOLD_S = 0.3     # held this long
@@ -48,12 +57,16 @@ def yaw_rate(dat) -> float:
 def series(drive):
   """{name: (n, 2) array of (t, value)} for 'eac' (EacStatus), 'cmd' (requested angle), 'enabled' (EacEnabled), 'yaw'
   (deg/s) and 'queue' (Queue Guard holding); empty arrays when a log doesn't have them."""
-  out = {k: [] for k in ("eac", "cmd", "enabled", "yaw", "queue")}
+  out = {k: [] for k in ("eac", "cmd", "enabled", "yaw", "queue", "park_left", "park_right")}
   for e in drive.evs:
     w = e.which()
     if w == "can":
       t = drive.t(e)
       for x in e.can:
+        if x.src == PARK_ASSIST_BUS and x.address in PARK_SIDE_CORNER and len(x.dat) >= 8:
+          side, corner = (park_distance(x.dat[i]) for i in PARK_SIDE_CORNER[x.address])
+          out["park_left" if x.address == PARK_FRONT_LEFT else "park_right"].append((t, side, corner))
+          continue
         if x.src != 0:
           continue
         if x.address == EPAS_ADAS_STATUS and len(x.dat) >= 5:
@@ -69,7 +82,26 @@ def series(drive):
           out["enabled"].append((t, en))
     elif w == "fmModel":
       out["queue"].append((drive.t(e), float(getattr(e.fmModel, "queueGuard", False))))
-  return {k: np.array(v, float).reshape(-1, 2) for k, v in out.items()}
+  return {k: np.array(v, float).reshape(-1, 3 if k.startswith("park") else 2) for k, v in out.items()}
+
+
+def park_distance(raw: int) -> float:
+  """A park-assist byte in m, inf for nothing (255) or a 0-ish reading."""
+  return math.inf if raw >= PARK_NONE or raw < PARK_MIN_VALID else raw * PARK_STEP_M
+
+
+def nearest_park(arr, t_from, t_to):
+  """(closest side, its time, closest corner, its time) between t_from and t_to; inf / nan where nothing was seen."""
+  m = (arr[:, 0] >= t_from) & (arr[:, 0] <= t_to) if len(arr) else np.zeros(0, bool)
+  out = []
+  for col in (1, 2):
+    v = arr[m, col] if len(arr) else np.zeros(0)
+    if len(v) and np.isfinite(v).any():
+      i = int(np.argmin(v))
+      out += [float(v[i]), float(arr[m, 0][i])]
+    else:
+      out += [math.inf, math.nan]
+  return tuple(out)
 
 
 def steered_on_angle(sig) -> bool:

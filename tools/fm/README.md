@@ -222,6 +222,9 @@ mid-turn on each channel while you weren't pressing (1.00 exact, under 1 wider, 
 the truck's yaw sensor; how long the wheel took to reach half the angle command (mostly-angle turns); the wheel's
 wobble (deg RMS around its 0.5 s average while openpilot steered); and Queue Guard's hold, if any. On these drives the
 torque line covers only the torque share. Each turn's first line also shows the local time (from the GPS clock).
+At the end, the closest the front parking sensors (red panda's park-assist tap, Frankie's Dec 3 map) read during the
+turn: `inside side 0.74 m at +6.7 s, corner 2.26 m at +4.6 s; outside 0.70 m` (sensor to the nearest thing in its
+cone, not tire to curb; sides are the least precise, -0.21 to +0.45 m on the laser test; low curbs often don't show).
 
 ### Assist line in `turns.py`
 

@@ -588,11 +588,13 @@ class TestAngleLog:
         e.logMonoTime = int((1000.0 + t) * 1e9)
         k = curvature_at(t)
         yraw = int(round((np.degrees(-k * 5.0) + 409.6) / 0.0125))
-        frames = e.init("can", 2)
+        frames = e.init("can", 3)
         frames[0].address, frames[0].src = anglelog.EPAS_ADAS_STATUS, 0
         frames[0].dat = bytes([0, 0, 0, 0, (2 if t < 9.0 else 1) << 1, 0, 0])
         frames[1].address, frames[1].src = anglelog.RCM_LAT_ACC_YAW, 0
         frames[1].dat = bytes([0] * 6 + [yraw >> 8, yraw & 0xFF])
+        frames[2].address, frames[2].src = anglelog.PARK_FRONT_RIGHT, anglelog.PARK_ASSIST_BUS
+        frames[2].dat = bytes([0, 0, 255, 0, 255, 0, 37 if 9.5 <= t < 10.0 else 255, 0])  # front-right side 0.74 m
         evs.append(e)
       return evs
 
@@ -613,3 +615,13 @@ class TestAngleLog:
     assert "to torque +1.0 s" in line
     assert "you pushed into it from -0.4 s" in line
     assert "driven r 20.0 m (yaw)" in line
+    assert "inside side 0.74 m at +1.5 s, corner none; outside none" in line
+
+  def test_park_readings(self):
+    import anglelog
+    assert anglelog.park_distance(37) == pytest.approx(0.74)
+    assert anglelog.park_distance(255) == float("inf") and anglelog.park_distance(0) == float("inf")
+    arr = np.array([[1.0, 0.9, float("inf")], [2.0, 0.6, 1.2], [3.0, float("inf"), 0.8]])
+    side, ts, corner, tc = anglelog.nearest_park(arr, 0.0, 5.0)
+    assert (side, ts, corner, tc) == (0.6, 2.0, 0.8, 3.0)
+    assert anglelog.nearest_park(arr, 4.0, 5.0)[0] == float("inf")
