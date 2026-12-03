@@ -24,6 +24,41 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Map project (started Dec 3, offline only, `tools/fm/map_research/`)
+
+- **Scope (Frankie, Dec 3):** map data for intersection turns and suburban streets; highway curves are fine. Rules he
+  set (with two diagrams): left turn onto a multi-lane road -> the nearest lane *going the new direction* (just past
+  the median / yellow line), never oncoming, never wide into the middle/right lanes; right turn -> the right lane;
+  unmarked two-way road -> the map's two-way flag + visible road edges, aim within the right half of the usable road
+  with clearance from parked cars and curbs, **all the time on those roads, not only after turns**.
+- **Paid maps: set aside.** Lane-level HD maps (HERE HD Live, TomTom Orbis Lane Model, Mobileye, Ushr) are carmaker
+  contracts. HERE Map Attributes API (ADAS curvature/slope, lane counts) is self-serve, but HERE's platform terms (2020
+  text; current wording unconfirmed) bar use with systems that control steering/speed, and caching past 30 days: offline
+  research only. Its curvature mostly helps highway curves (out of scope). Google's terms bar vehicle control.
+- **OSM data:** Geofabrik Illinois extract `~/fm-maps/osm/illinois-latest.osm.pbf` (Dec 3), roads in the Dec 1-3
+  drives' box `~/fm-maps/roads_dec.pkl` (95k ways). pip install was blocked by the permission check, so `osm_roads.py`
+  reads the .pbf with protobuf (17 s). The old Nav Assist map (Protomaps, `fm-dev-nav-settle`) kept only names/types.
+- **Coverage on the roads driven Dec 1-3 (89.5 km GPS-matched, 0.6 km unmatched; u-blox 10 Hz, ~1.9 m):** secondary
+  31.5 km: lanes 71%, lanes:forward/backward 54%, turn:lanes 41%; tertiary 17.0 km: 76% / 72% / 30%; residential
+  18.4 km: two-way 98%, lanes 16% (one lane each way is the default anyway); primary is mapped as one-way pairs (divided),
+  lanes 99%. **No parking, width or lane_markings tags anywhere**: clearance from parked cars must come from sensors.
+- **Unmarked two-way roads (no near line at 30%, both road edges sure, 3.2 km, almost all residential):** with
+  openpilot steering the truck already sits right of the middle: position across the edge-to-edge width p10/50/90
+  0.54/0.65/0.71 (0.5 = middle), in the right half 95%, median width 6.1 m (truck center ~0.9 m right of the middle;
+  the middle of the right half is 0.75, which leaves ~0.5 m to the right edge on a 6.1 m road).
+- **Landing after turns onto multi-lane roads (`landing.py`; lane from openpilot's right road edge and Rivian's near
+  lines 45-75 m past the turn; Rivian double yellow on the left = leftmost lane, dashed white on the left = a lane to
+  the left):** openpilot steering, OSM 2+ lanes our way. Right turns 5 of 7 into the right lane; **both right turns
+  onto County Farm Road landed in the left lane** (12-01 18:23:57, 12-02 10:25:11 CST: Rivian left line double yellow,
+  right edge 4.2-4.3 m); North County Farm Road 12-02 12:44:05 was right. Left turns 3 of 5 into the left lane
+  (Army Trail 12-01 18:26:19, Geneva 12-02 10:34:56, North Gary 12-02 12:15:50); **two left turns onto Army Trail
+  landed in the right lane** (12-02 12:45:29: Rivian left line dashed white, right edge 1.5 m; 12-02 09:33:26 likely,
+  but a right turn follows 5 s later, so unsure). None looked oncoming. **Unconfirmed with Frankie** (turn-only or
+  parking lanes would change the verdicts).
+- **Next:** Frankie confirms those four turns; then design (not built): Nav Assist's road matching back from
+  `fm-dev-nav-settle` with a full-tag OSM file, a landing target from the turned-onto road's lanes (Settle After Turn's
+  aim, closed-loop on Rivian's line colors), and a keep-right offset on unmarked two-way roads. Everything off by default.
+
 ## Rivian data on the red panda's buses (Dec 2-3, `tools/fm/canmap.py`, scripts in `tools/fm/rivian_research/`)
 
 From Dec 2's 102 segments (routes `00000114`-`0000011d`, red panda on USB; `~/fm-logs/dec2-notes.md` has Frankie's
