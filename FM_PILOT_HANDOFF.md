@@ -196,6 +196,14 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
   56 mph dropped more (Rivian 7.4-7.7 -> 4.7-4.8 cm, openpilot 6.7 -> 4.5-4.9) but that includes the truck's motion
   (different steering, traffic). So the camera's lines are about the same at night, Rivian's slightly steadier at
   highway speed; Frankie's steadier screen is not explained by line detection alone (objects untested).
+- **Line labels and cars, same road day vs night (Dec 3, `rivian_research/night_types.py`, same sets as above):**
+  near lines' type flips per minute about halve at night (left 5.1 -> 2.3, right 4.7 -> 2.8), right line "undecided"
+  2.8% -> 1.4%, and the **right line misread as yellow (seams, crack sealer) 4.9% -> 0.7%** (next-out right 16.4% ->
+  3.6%). But the **solid left edge line flips yellow <-> white at night** (6.7 color flips/min vs 0.6; 95 of 112 on
+  the solid line; tonight the left line was solid yellow 27% of the time, solid white 7%): headlight color. Next-out
+  lines stay noisy day and night (9-19 flips/min). Cars: held tracks last longer (median 4.5 vs 3.8 s), lateral jitter
+  2.6 vs 3.5 cm, distance jitter 0.59 vs 0.66% of range. Matches Frankie's "steadier screen at night"; caveats:
+  opposite directions, evening traffic, 9 vs 17 min. For the parked left-yellow idea: smooth color over seconds.
 - **Phantom lane on the Rivian screen (Dec 3 17:15:43 bookmark, route `00000138`--48, Eisenhower Expressway):**
   Frankie saw the screen draw a lane right of his solid right line where a construction barrier sits. From ~16 s
   before the bookmark the camera reported the solid white right line at ~+1.2 m and a no-color edge (the barrier) at
