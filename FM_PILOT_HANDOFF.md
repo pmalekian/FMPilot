@@ -55,6 +55,11 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
   r -0.96 (s12 from bit 148: r 0.86 vs openpilot's lane center 37 m ahead; `0x225` s8 Intel from bit 200 r -0.83). On a
   highway curvature, yaw and steering move together, so separate line curvature from ego turning next (lane changes on
   curves, curve onsets).
+- **Lane curvature decoded:** `0x2a3` s12 Motorola from bit 300 = the lane's curvature, ~2.3e-6 1/m per step,
+  positive right (raw 1000 ~ 440 m radius). On highway routes `00000125`/`00000128` r -0.97 vs openpilot's lane-center
+  curvature (quadratic through its lane points at 0/7/19/37 m), and in `00000125` it beats ego curvature (0.97 vs 0.80),
+  so it is road, not ego. City routes: r 0.0-0.67, with values near +-1600 (3.7% of flagged samples): the field's range
+  ends around a 220 m radius, so tight town curves saturate or read invalid. Scale rests on openpilot's lane fit (~10%).
 - **Driver notices on HS (comma bus 1), Dec 3:** "Keep hands on the wheel" = `0x23c` byte 6 bits 1-2 (on once for
   1.0 s at 08:19:58.8 during a Highway Assist lane change, route `00000125`; Frankie's phone clock ~1.07 s ahead; never
   set in `00000128`). The ACM's documented 0x120 hands-off fields stayed 0, as on Nov 17. **"Curve ahead" = `0x26d`
