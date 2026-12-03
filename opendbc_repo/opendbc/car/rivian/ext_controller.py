@@ -143,6 +143,19 @@ INTO_GIVE_MAX_BP = [0.0, 4.5, 9.0]   # m/s
 INTO_GIVE_MAX_V = [270.0, 180.0, 45.0]  # deg
 INTO_GIVE_RETURN_RATE = 10.0          # deg/s, once the push has eased
 
+# FM Pilot "Curb Guard" (FM_AngleCurbGuard, off by default, Dec 2026): in a slow turn on angle, once the front
+# park-assist sensors on the inside of the turn (side and corner, the red panda's park-assist tap) see something within
+# CURB_STOP_M, the angle command may not turn further into the turn than it was then; it is free again once they read
+# past CURB_CLEAR_M for CURB_CLEAR_FRAMES, the turn ends, or the speed passes CURB_MAX_SPEED. It never unwinds the
+# wheel, and every other limit applies after it. Front sensors only: the inside rear wheel, which cuts further in, isn't
+# watched. On Dec 2 the inside front side sensor saw curbs and posts at 0.8-2.7 m in right turns, intermittently, and a
+# low curb not at all (handoff), so this guards a tighter Turn Path Tightest Radius more than Dec 2's turns.
+CURB_STOP_M = 0.5
+CURB_CLEAR_M = 0.7
+CURB_CLEAR_FRAMES = 50
+CURB_MAX_SPEED = 4.5  # m/s (10 mph)
+CURB_INSIDE = {1: ("PAM_FrontLeftSide", "PAM_FrontLeftCorner"), -1: ("PAM_FrontRightSide", "PAM_FrontRightCorner")}
+
 # make-before-break for a *predictable* forced angle->torque transition (low-speed threshold or the
 # driver's force-torque toggle). The torque channel is rate-limited up from 0 at STEER_DELTA_UP and
 # takes ~0.5s to reach the torque that holds the current curve; panda enforces the same limit, so we
@@ -288,6 +301,11 @@ class ExternalController:
     self.into_push = False       # the driver is pushing into the turn, short of an escape
     self.into_escape_frames = 0
     self.into_give = False       # the give offset came from a push into the turn
+    # FM Pilot Curb Guard (set by CarController from params)
+    self.curb_guard = False
+    self.curb_limit = None       # the most the command may turn toward curb_sign, deg (left-positive), while guarding
+    self.curb_sign = 0
+    self.curb_clear_frames = 0
 
     # FM Pilot "Max Torque", set by CarController from CarParamsSP (the panda enforces the same): with it above 385
     # the torque channel gets the higher low-speed cap, the faster ramp below 25 mph and the full cap past 90 degrees
@@ -598,6 +616,9 @@ class ExternalController:
     elif self.returning:
       self._end_return()
 
+    # FM Pilot Curb Guard: no further into the turn than when the inside front sensors saw something close
+    apply_angle = self._curb_guard(CS, apply_angle)
+
     # use future v_ego so the jerk limit ramps the angle down before the lat-accel envelope shrinks
     v_lookahead = max(CS.out.vEgoRaw + max(CS.out.aEgo, 0.0), 1.0)
     apply_angle = apply_steer_angle_limits_vm(apply_angle, self.apply_angle_last, v_lookahead,
@@ -633,6 +654,27 @@ class ExternalController:
       self.give_offset = float(np.clip(apply_angle - desired_angle, min(0.0, self.give_offset), max(0.0, self.give_offset)))
     self.apply_angle_last = apply_angle
     self.rate_budget.push(apply_angle)
+
+  def _curb_guard(self, CS, apply_angle: float) -> float:
+    s = self.into_sign
+    driver_adds = self.into_give and s * self.give_offset > 0.0  # the driver's own push into the turn is never held back
+    if not (self.curb_guard and self.angle_active and s != 0 and CS.out.vEgoRaw < CURB_MAX_SPEED) or driver_adds:
+      self.curb_limit, self.curb_sign, self.curb_clear_frames = None, 0, 0
+      return apply_angle
+    if s != self.curb_sign:
+      self.curb_limit, self.curb_sign, self.curb_clear_frames = None, s, 0
+    front = getattr(CS, "park_front", None) or {}
+    near = min((front.get(k, math.inf) for k in CURB_INSIDE[s]), default=math.inf)
+    if self.curb_limit is None:
+      if near < CURB_STOP_M:
+        self.curb_limit = self.apply_angle_last
+    else:
+      self.curb_clear_frames = self.curb_clear_frames + 1 if near > CURB_CLEAR_M else 0
+      if self.curb_clear_frames >= CURB_CLEAR_FRAMES:
+        self.curb_limit, self.curb_clear_frames = None, 0
+    if self.curb_limit is not None and s * apply_angle > s * self.curb_limit:
+      return self.curb_limit
+    return apply_angle
 
   def notify_torque_refused(self):
     """The panda refused a 0x120 frame (echoed back on bus 192). On a refusal it zeroes its rate-limit and

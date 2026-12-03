@@ -506,6 +506,16 @@ sections:
     enablement:
     - {type: capability, field: brand, equals: rivian}
     - {type: param, key: RivianEnableAngleSteering, equals: true}
+  - key: FM_AngleCurbGuard
+    widget: toggle
+    title: Curb Guard
+    description: In a slow turn (under 10 mph) on angle steering, once the front parking sensors on the inside of the
+      turn see something within half a meter, openpilot won't turn the wheel any further into the turn; it is free again
+      once they read clear past 0.7 m for half a second. It never turns the wheel back out. Front sensors only (the inside
+      rear wheel isn't watched), and low curbs often don't show up on them. Needs the red panda's park-assist tap.
+    enablement:
+    - {type: capability, field: brand, equals: rivian}
+    - {type: param, key: RivianEnableAngleSteering, equals: true}
 - id: fm_torque
   title: FM Custom Torque Settings
   description: FM Pilot - how much steering torque openpilot may use on the Rivian and how it backs off when you steer

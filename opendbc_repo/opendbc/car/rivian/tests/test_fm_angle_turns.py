@@ -332,3 +332,78 @@ class TestAgainstPandaSafetyWithPushes(unittest.TestCase):
 
 if __name__ == "__main__":
   unittest.main()
+
+
+class TestCurbGuard(unittest.TestCase):
+  """FM_AngleCurbGuard (off by default): the inside front ultrasonics within 0.5 m in a slow turn stop the angle
+  command from turning further in."""
+
+  def test_parsed_from_the_park_assist_tap(self):
+    """A real Dec 2 frame (route 00000114, 0x638 on bus 5): byte 2 the front-right corner, 4 inner, 6 side, 2 cm/step."""
+    from opendbc.car.rivian.carstate import CarState, PARK_ASSIST_PARSER, PARK_ASSIST_TAP_BUS
+    cp = _cp()
+    state = CarState(cp, structs.CarParamsSP())
+    parsers = CarState.get_can_parsers(cp, structs.CarParamsSP())
+    self.assertEqual(parsers[PARK_ASSIST_PARSER].bus, PARK_ASSIST_TAP_BUS)
+    right = bytes([0, 0, 255, 0, 61, 0, 25, 0])   # corner nothing, inner 1.22 m, side 0.50 m
+    left = bytes([0, 0, 17, 0, 255, 0, 176, 0])   # side 0.34 m, inner nothing, corner 3.52 m
+    outs = []
+    for i in range(15):
+      t = int((i + 1) * 2e7)
+      msgs = [(0x638, right, PARK_ASSIST_TAP_BUS), (0x639, left, PARK_ASSIST_TAP_BUS)] if i < 5 else []
+      for p in parsers.values():
+        p.update([(t, msgs)])
+      state.update(parsers)
+      outs.append(state.park_front)
+      self.assertTrue(all(p.can_valid for p in parsers.values() if p.bus == PARK_ASSIST_TAP_BUS))
+    f = outs[4]
+    self.assertAlmostEqual(f["PAM_FrontRightSide"], 0.50, places=2)
+    self.assertAlmostEqual(f["PAM_FrontRightInner"], 1.22, places=2)
+    self.assertAlmostEqual(f["PAM_FrontRightCorner"], 5.10, places=2)
+    self.assertAlmostEqual(f["PAM_FrontLeftSide"], 0.34, places=2)
+    self.assertAlmostEqual(f["PAM_FrontLeftCorner"], 3.52, places=2)
+    self.assertIsNone(outs[-1])  # stale: no data, never a CAN error
+
+  def test_not_parsed_without_the_harness(self):
+    from opendbc.car.rivian.carstate import CarState, PARK_ASSIST_PARSER
+    self.assertNotIn(PARK_ASSIST_PARSER, CarState.get_can_parsers(_cp(front_object=False), structs.CarParamsSP()))
+
+  def _turn(self, guard=True, near=lambda k: 5.1, push=0.0, frames=200, v=3.0):
+    """a left turn with the blinker, the path winding in at 50 deg/s; near(k) = the inside (left) side sensor"""
+    erc = engaged(v=v)
+    erc.curb_guard = guard
+    erc.push_into_turn = push != 0.0
+    cmds, wheel, bar = [], erc.apply_angle_last, HandsFreeWheel()
+    for k in range(frames):
+      act = SimpleNamespace(curvature=curvature_for(erc, min(k * 0.5, 300.0), v), torque=0.0)
+      wheel += (erc.apply_angle_last - wheel) * 0.3  # the wheel follows the command with a lag
+      c = cs(torque=bar.torque(wheel) + push, angle=wheel, v=v, left=True)
+      c.park_front = {"PAM_FrontLeftSide": near(k), "PAM_FrontLeftCorner": 5.1, "PAM_FrontRightSide": 0.2,
+                      "PAM_FrontRightCorner": 0.2}
+      erc.update(c, True, act)
+      cmds.append(erc.apply_angle_last)
+    return erc, cmds
+
+  def test_off_by_default_and_off_does_nothing(self):
+    self.assertFalse(ExternalController(_cp()).curb_guard)
+    _, off = self._turn(guard=False, near=lambda k: 0.3)
+    self.assertGreater(off[-1], 90.0)
+
+  def test_holds_the_wheel_when_something_is_close(self):
+    _, cmds = self._turn(near=lambda k: 0.4 if k >= 60 else 5.1)
+    at_trip = cmds[59]
+    self.assertAlmostEqual(max(cmds[60:]), at_trip, delta=0.01)  # no further in
+    self.assertGreaterEqual(min(cmds[60:]), at_trip - 0.01)       # and never unwound
+    _, free = self._turn(near=lambda k: 0.4 if 60 <= k < 80 else 5.1)
+    self.assertGreater(free[-1], at_trip + 30.0)  # clear again: the turn goes on
+
+  def test_outside_objects_and_fast_turns_are_ignored(self):
+    _, cmds = self._turn(near=lambda k: 5.1)  # the right (outside) sensors read 0.2 m throughout
+    self.assertGreater(cmds[-1], 90.0)
+    _, fast = self._turn(near=lambda k: 0.3, v=6.0)
+    self.assertGreater(fast[-1], 50.0)
+
+  def test_the_driver_can_still_turn_further(self):
+    erc, cmds = self._turn(near=lambda k: 0.3, push=2.0)
+    self.assertTrue(erc.angle_active)
+    self.assertGreater(cmds[-1], 60.0)

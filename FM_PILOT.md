@@ -75,6 +75,13 @@ Rivian R1S Launch Edition (Gen 1) with a comma 4 on the torque harness. Every FM
     the EPAS never left angle under the driver's hands (up to 6.2 Nm with EacEnabled sent), and 36 of 49 turns had a push.
     Replayed open-loop on Dec 2's 49 turns with both on: angle share in turns 31% -> 64% (off reproduces the logged
     channel, median difference 0), largest command step unchanged (2.5 deg/frame). Closed-loop feel unverified.
+  - **Curb Guard** (`FM_AngleCurbGuard`, same page, off; Dec 2026): in a turn under 10 mph on angle, once the front
+    park-assist sensors on the inside of the turn (side and corner; `0x638`/`0x639` on the red panda's park-assist tap,
+    bus 5, now in `rivian_park_assist_can.dbc` as `PAM_FrontRight`/`PAM_FrontLeft`, 2 cm/step) see something within
+    0.5 m, the angle command turns no further in than it was then (never unwinds); free again after 0.5 s past 0.7 m,
+    at the turn's end or 10 mph. The driver's own push into the turn is never held back. Front sensors only; low curbs
+    often don't show. Dec 2: closest inside reading in any turn 0.82 m, so it would not have acted; it guards a tighter
+    Turn Path Tightest Radius. Read in `carstate.py` (`park_front`, never a CAN error, None when stale).
 
 ## Features
 

@@ -51,6 +51,16 @@ BO_ 848 BSM_BlindSpotIndicator: 4 XXX
  SG_ BSM_BlindSpotIndicator_Left : 29|2@0+ (1,0) [0|3] "" XXX
  SG_ BSM_BlindSpotIndicator_Right : 30|2@1+ (1,0) [0|3] "" XXX
 
+BO_ 1592 PAM_FrontRight: 8 XXX
+ SG_ PAM_FrontRightCorner : 23|8@0+ (0.02,0) [0|5.1] "m" XXX
+ SG_ PAM_FrontRightInner : 39|8@0+ (0.02,0) [0|5.1] "m" XXX
+ SG_ PAM_FrontRightSide : 55|8@0+ (0.02,0) [0|5.1] "m" XXX
+
+BO_ 1593 PAM_FrontLeft: 8 XXX
+ SG_ PAM_FrontLeftSide : 23|8@0+ (0.02,0) [0|5.1] "m" XXX
+ SG_ PAM_FrontLeftInner : 39|8@0+ (0.02,0) [0|5.1] "m" XXX
+ SG_ PAM_FrontLeftCorner : 55|8@0+ (0.02,0) [0|5.1] "m" XXX
+
 BO_ 4890 WheelButtons_Fwd: 7 XXX
  SG_ LeftButton_ScrollClick : 19|2@0+ (1,0) [0|3] "" XXX
  SG_ LeftButton_RightClick : 21|2@0+ (1,0) [0|3] "" XXX
@@ -71,3 +81,5 @@ VAL_ 848 BSM_BlindSpotIndicator_Left 0 "OFF" 1 "OBJECT_DETECTED" 2 "ACTIVE_WARNI
 VAL_ 848 BSM_BlindSpotIndicator_Right 0 "OFF" 1 "OBJECT_DETECTED" 2 "ACTIVE_WARNING" ;
 VAL_ 4944 BSM_BlindSpotIndicator_Left 0 "OFF" 1 "OBJECT_DETECTED" 2 "ACTIVE_WARNING" ;
 VAL_ 4944 BSM_BlindSpotIndicator_Right 0 "OFF" 1 "OBJECT_DETECTED" 2 "ACTIVE_WARNING" ;
+CM_ BO_ 1592 "FM Pilot: park-assist front-right ultrasonics as the red panda's park-assist tap (bus 5) receives them, 50 Hz. 2 cm per step, 255 (5.1 m) = nothing. Calibrated Dec 2, 2026 against laser distances to a garage door; sides from Dec 1-2 curb turns (FM_PILOT_HANDOFF.md).";
+CM_ BO_ 1593 "FM Pilot: park-assist front-left ultrasonics, as PAM_FrontRight.";
