@@ -68,6 +68,13 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
   records, 4 per message (bytes 12-59): 32 slots** (raw detections or the motion data?). Scripts in `/tmp/fwres/scripts`
   (`records.py`, `objlist.py`) to be moved into `canmap`. Frankie's driver-screen videos (Dec 3, 08:04-08:21, cars by
   lane) are in `~/fm-logs/video-dec3/`; comma clock = video clock - 1.0 s (+-0.5), pinned by the hands-on notice.
+- **Object records vs the driver screen (Dec 3, route `00000125`):** cluster annotations for 91 frames (1/s, videos
+  `1000088019-21`, Highway Assist) in `~/fm-logs/video-dec3/cluster_annotations.csv` (per car: lane E/L1/R1, order,
+  blue/gray, pixel x,y). Screen draws at most 8 cars, only lanes E, L1, R1; blue = closest in ego lane. Records hold an
+  object in 4-7 of 14 slots (more than drawn; some 50-85 m out). Record distance (11 bits from record bit 7) ~0.045 m
+  per step. Slot 0 is not always the lead (it held a car being passed at 5 -> 2.7 m). Lane/lateral: still unfound; next
+  match drawn cars to records by distance (screen y) and search the record for the lane label.
+  `/tmp/fwres/scripts/slots_at_video.py` prints screen cars next to records per second.
 - **Driver notices on HS (comma bus 1), Dec 3:** "Keep hands on the wheel" = `0x23c` byte 6 bits 1-2 (on once for
   1.0 s at 08:19:58.8 during a Highway Assist lane change, route `00000125`; Frankie's phone clock ~1.07 s ahead; never
   set in `00000128`). The ACM's documented 0x120 hands-off fields stayed 0, as on Nov 17. **"Curve ahead" = `0x26d`
