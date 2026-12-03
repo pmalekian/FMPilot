@@ -160,6 +160,13 @@ INTO_TURN_MAX_SPEED = 8.9             # m/s (20 mph, the turn desire's limit): a
 # wheel, and every other limit applies after it. Front sensors only: the inside rear wheel, which cuts further in, isn't
 # watched. On Dec 2 the inside front side sensor saw curbs and posts at 0.8-2.7 m in right turns, intermittently, and a
 # low curb not at all (handoff), so this guards a tighter Turn Path Tightest Radius more than Dec 2's turns.
+# Gradual (Dec 3): from CURB_SLOW_M in, the command turns further in only by a share of what it would, falling from all
+# at CURB_SLOW_M to none at CURB_STOP_M, where the hold above takes over; leaving the slow zone it eases back onto the path
+# at RETURN_RATE. Squeeze: when the outside side or corner is also within CURB_SQUEEZE_M (a narrow gate or garage entrance:
+# route 00000129 --49 +29 s, posts 0.62-0.78 m on both sides of a right turn openpilot took cleanly) it neither slows nor
+# holds, since a wider turn only moves the truck toward the other side.
+CURB_SLOW_M = 1.0
+CURB_SQUEEZE_M = 1.0
 CURB_STOP_M = 0.5
 CURB_CLEAR_M = 0.7
 CURB_CLEAR_FRAMES = 50
@@ -323,6 +330,7 @@ class ExternalController:
     self.curb_sign = 0
     self.curb_clear_frames = 0
     self.curb_limiting = False   # the hold is keeping the command more than CURB_SAT_DEG short of the path
+    self.curb_shaped = False     # the slow zone held the command back last frame
 
     # FM Pilot "Max Torque", set by CarController from CarParamsSP (the panda enforces the same): with it above 385
     # the torque channel gets the higher low-speed cap, the faster ramp below 25 mph and the full cap past 90 degrees
@@ -659,7 +667,7 @@ class ExternalController:
 
     # FM Pilot Curb Guard: no further into the turn than when the inside front sensors saw something close (first, so a
     # release this frame already eases back through the smooth close below)
-    apply_angle = self._curb_guard(CS, apply_angle)
+    apply_angle = self._curb_guard(CS, apply_angle, desired_angle - self.desired_angle_last)
 
     # FM Pilot Smooth Return to Angle: from where the wheel is (apply_angle_last is the measured angle while on
     # torque), move with the path and close the gap at RETURN_RATE at most; the limits below still apply after this
@@ -711,7 +719,7 @@ class ExternalController:
     self.apply_angle_last = apply_angle
     self.rate_budget.push(apply_angle)
 
-  def _curb_guard(self, CS, apply_angle: float) -> float:
+  def _curb_guard(self, CS, apply_angle: float, path_step: float = 0.0) -> float:
     s = self.into_sign
     driver_adds = self.into_give and s * self.give_offset > 0.0  # the driver's own push into the turn is never held back
     self.curb_limiting = False
@@ -721,8 +729,16 @@ class ExternalController:
     if s != self.curb_sign:
       self._curb_release()
       self.curb_sign = s
-    front = getattr(CS, "park_sensors", None) or {}
-    near = min((d for d in (front.get(k, math.inf) for k in CURB_INSIDE[s]) if d >= CURB_MIN_VALID_M), default=math.inf)
+    sensors = getattr(CS, "park_sensors", None) or {}
+
+    def nearest(keys):
+      return min((d for d in (sensors.get(k, math.inf) for k in keys) if d >= CURB_MIN_VALID_M), default=math.inf)
+
+    near, far_side = nearest(CURB_INSIDE[s]), nearest(CURB_INSIDE[-s])
+    if far_side < CURB_SQUEEZE_M:  # squeezed between two things: a wider turn is no better
+      self._curb_release()
+      self.curb_sign = s
+      return apply_angle
     if self.curb_limit is None:
       if near < CURB_STOP_M:
         self.curb_limit = self.apply_angle_last
@@ -730,16 +746,30 @@ class ExternalController:
       self.curb_clear_frames = self.curb_clear_frames + 1 if near > CURB_CLEAR_M else 0
       if self.curb_clear_frames >= CURB_CLEAR_FRAMES:
         self._curb_release()
-    if self.curb_limit is not None and s * apply_angle > s * self.curb_limit:
-      self.curb_limiting = s * (apply_angle - self.curb_limit) > CURB_SAT_DEG
-      return self.curb_limit
+        self.curb_sign = s
+    if self.curb_limit is not None:
+      self.curb_shaped = False
+      if s * apply_angle > s * self.curb_limit:
+        self.curb_limiting = s * (apply_angle - self.curb_limit) > CURB_SAT_DEG
+        return self.curb_limit
+      return apply_angle
+    # the slow zone: further in only by a share of the path's own step this frame, all of it at CURB_SLOW_M, none at
+    # CURB_STOP_M (so it can't catch up while in the zone either); turning out is never held back
+    if near < CURB_SLOW_M and s * (apply_angle - self.apply_angle_last) > 0.0:
+      share = float(np.clip((near - CURB_STOP_M) / (CURB_SLOW_M - CURB_STOP_M), 0.0, 1.0))
+      self.curb_shaped = True
+      step_in = min(max(s * path_step, 0.0) * share, s * (apply_angle - self.apply_angle_last))
+      return self.apply_angle_last + s * step_in
+    if self.curb_shaped and near >= CURB_SLOW_M:
+      self.returning, self.return_frames = True, 0  # out of the slow zone: ease back onto the path, no jump
+    self.curb_shaped = False
     return apply_angle
 
   def _curb_release(self):
     """End a hold; the command then eases back onto the path at RETURN_RATE (the smooth return's close), no jump."""
-    if self.curb_limit is not None and self.angle_active:
+    if (self.curb_limit is not None or self.curb_shaped) and self.angle_active:
       self.returning, self.return_frames = True, 0
-    self.curb_limit, self.curb_sign, self.curb_clear_frames = None, 0, 0
+    self.curb_limit, self.curb_sign, self.curb_clear_frames, self.curb_shaped = None, 0, 0, False
 
   def notify_torque_refused(self):
     """The panda refused a 0x120 frame (echoed back on bus 192). On a refusal it zeroes its rate-limit and

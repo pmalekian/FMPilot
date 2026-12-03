@@ -86,7 +86,10 @@ Rivian R1S Launch Edition (Gen 1) with a comma 4 on the torque harness. Every FM
     `RearRight`, all 12 by Frankie's Dec 3 map, 2 cm/step) see something within
     0.5 m, the angle command turns no further in than it was then (never unwinds), with the take-control alert while it
     holds more than 3 deg short of the path; free again after 0.5 s past 0.7 m, at the turn's end or 10 mph, easing back
-    onto the path at 60 deg/s. A raw 0 reading is ignored. The driver's own push into the turn is never held back. Front sensors only; low curbs
+    onto the path at 60 deg/s. A raw 0 reading is ignored. Gradual (Dec 3): from 1.0 m in, the command follows only a
+    share of the path's own turn-in (all at 1.0 m, none at 0.5 m), easing back at 60 deg/s once clear. Squeeze: with the
+    outside side or corner also within 1.0 m (a gate or garage entrance; route `00000129` --49 +29 s had posts at
+    0.62-0.78 m on both sides of a right turn openpilot took cleanly) it neither slows nor holds. The driver's own push into the turn is never held back. Front sensors only; low curbs
     often don't show. Dec 2: closest inside reading in any turn 0.82 m, so it would not have acted; it guards a tighter
     Turn Path Tightest Radius. Read in `carstate.py` (`park_sensors`, never a CAN error, None when stale). The first build had the front corner and middle swapped (Dec 2 map), so it watched the middle sensor; fixed with the Dec 3 map.
 

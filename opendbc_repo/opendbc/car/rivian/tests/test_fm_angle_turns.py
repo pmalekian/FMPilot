@@ -389,7 +389,7 @@ class TestCurbGuard(unittest.TestCase):
     from opendbc.car.rivian.carstate import CarState, PARK_ASSIST_PARSER
     self.assertNotIn(PARK_ASSIST_PARSER, CarState.get_can_parsers(_cp(front_object=False), structs.CarParamsSP()))
 
-  def _turn(self, guard=True, near=lambda k: 5.1, push=0.0, frames=200, v=3.0, middle=5.1):
+  def _turn(self, guard=True, near=lambda k: 5.1, push=0.0, frames=200, v=3.0, middle=5.1, outside=lambda k: 5.1):
     """a left turn with the blinker, the path winding in at 50 deg/s; near(k) = the inside (left) side sensor"""
     erc = engaged(v=v)
     erc.curb_guard = guard
@@ -400,7 +400,7 @@ class TestCurbGuard(unittest.TestCase):
       wheel += (erc.apply_angle_last - wheel) * 0.3  # the wheel follows the command with a lag
       c = cs(torque=bar.torque(wheel) + push, angle=wheel, v=v, left=True)
       c.park_sensors = {"PAM_FrontLeftSide": near(k), "PAM_FrontLeftCorner": 5.1, "PAM_FrontLeftMiddle": middle,
-                        "PAM_FrontRightMiddle": middle, "PAM_FrontRightSide": 0.2, "PAM_FrontRightCorner": 0.2}
+                        "PAM_FrontRightMiddle": middle, "PAM_FrontRightSide": outside(k), "PAM_FrontRightCorner": outside(k)}
       erc.update(c, True, act)
       cmds.append(erc.apply_angle_last)
     return erc, cmds
@@ -419,10 +419,34 @@ class TestCurbGuard(unittest.TestCase):
     self.assertGreater(free[-1], at_trip + 30.0)  # clear again: the turn goes on
 
   def test_outside_objects_and_fast_turns_are_ignored(self):
-    _, cmds = self._turn(near=lambda k: 5.1)  # the right (outside) sensors read 0.2 m throughout
+    _, cmds = self._turn(near=lambda k: 5.1, outside=lambda k: 0.2)  # only the right (outside) sensors see something
     self.assertGreater(cmds[-1], 90.0)
     _, fast = self._turn(near=lambda k: 0.3, v=6.0)
     self.assertGreater(fast[-1], 50.0)
+
+  def test_slows_the_turn_in_from_one_meter(self):
+    """something 1.0 -> 0.6 m on the inside: the command keeps turning in, by a shrinking share of the path's step"""
+    _, free = self._turn(near=lambda k: 5.1)
+    _, slowed = self._turn(near=lambda k: 5.1 if k < 60 else max(1.0 - (k - 60) * 0.004, 0.6))
+    self.assertAlmostEqual(slowed[59], free[59], delta=0.01)
+    steps = [b - a for a, b in zip(slowed[60:], slowed[61:], strict=False)]
+    self.assertTrue(all(x >= -1e-6 for x in steps))       # never unwinds
+    self.assertLess(steps[-1], steps[5])                  # slower as it gets closer
+    self.assertLess(slowed[-1], free[-1] - 20.0)
+    self.assertGreater(slowed[-1], slowed[59] + 5.0)      # but it was still turning in
+
+  def test_eases_back_after_the_slow_zone(self):
+    _, cmds = self._turn(near=lambda k: 0.75 if 40 <= k < 100 else 5.1, frames=260)
+    steps = [abs(b - a) for a, b in zip(cmds[99:200], cmds[100:201], strict=False)]
+    self.assertLessEqual(max(steps), 0.5 + ec.RETURN_RATE * 0.01 + 1e-6)  # the path's 0.5 deg/frame plus the close
+    _, free = self._turn(near=lambda k: 5.1, frames=260)
+    self.assertAlmostEqual(cmds[-1], free[-1], delta=1.0)  # back on the path
+
+  def test_squeezed_between_two_things_it_lets_openpilot_steer(self):
+    """route 00000129 --49 +29 s: a garage entrance, posts at ~0.6-0.8 m on both sides of a right turn"""
+    _, free = self._turn(near=lambda k: 5.1)
+    _, squeezed = self._turn(near=lambda k: 0.4 if k >= 60 else 5.1, outside=lambda k: 0.7 if k >= 60 else 5.1)
+    self.assertAlmostEqual(squeezed[-1], free[-1], delta=0.5)
 
   def test_the_driver_can_still_turn_further(self):
     erc, cmds = self._turn(near=lambda k: 0.3, push=2.0)
