@@ -44,6 +44,8 @@ its stop-light behavior, its steering vs his current model, comma 4 timing (115 
 
 ## Jetlink over Ethernet: branch `dev-a-jet` (started Dec 2, 2026)
 
+**Parked by Frankie (Dec 2 evening):** built and committed locally, tests not run, not pushed. Resume from here.
+
 **Goal (Frankie, Dec 2):** free the side USB-C port so it carries the red panda *and* Jetlink. From `fm-dev-sync-a`
 `c9296d352`. Priority: Mac, then iPad, then Samsung. Research behind it (CAN-only red panda, xnor's long box firmware)
 is in "Red panda over CAN (research, parked)" below.
