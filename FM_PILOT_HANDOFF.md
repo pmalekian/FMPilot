@@ -100,8 +100,13 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
   openpilot +0.05/+0.03) as while openpilot drives (Blendful, camera offset 0.02 m, which shifts the model's lines
   only 2 cm); after removing that, the two
   centers agree within 0.03 m median (p90 0.08) and Rivian's **lags openpilot's by ~0.25 s** (r 0.85 -> 0.945).
-  `0x2a4` has the same layout (both flags set 59% of the time; offsets ~+4.2 and +2.0 m: next lines out or edges?
-  not matched yet); `0x2a2` never flags. This supersedes the "`0x2a3` lane-line slot" bullet above (its "u7 from
+  **`0x2a4` (partial):** same layout without the quality field, flags set ~59%; the next boundaries out, matched
+  against openpilot's outer lines and road edges (`rivian_research/outer.py` caches them) on the Dec 3 drives. The
+  side is fixed per slot, so read the offset as unsigned u10 (s10 wraps past +-5.12 m): **slot A = next line out on
+  the left**, (u10 from 121 - 1024) x 0.01 m, median -5.41 m, r 0.59 vs openpilot's far-left line (-4.49); **slot B =
+  next boundary on the right**, u10 from 273 x 0.01 m, median +4.8 m, r 0.68 vs the right road edge and 0.43 vs the
+  far-right line (bit 270 set: a close right edge, median +2.6 m, r 0.78 vs the edge). Bits 104-119 / 256-271 look
+  like track IDs. Curvature fields follow the road (r 0.63 / 0.46). Too loose to rely on yet; `0x2a2` never flags. This supersedes the "`0x2a3` lane-line slot" bullet above (its "u7 from
   bit 122" is the left offset; "s8 from bit 298" the right curvature).
 - **Object list decoded (Dec 3 afternoon, all Dec 3 drives `00000123`-`00000129`, `rivian_research/objrec.py`):**
   the Mando radar's 32 tracks are on HS `0x500`-`0x51f` (opendbc `rivian_mando_front_radar_generated.dbc`; liveTracks
@@ -147,8 +152,8 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
 - **Plan for Dec 3 (done, see above for Highway Assist):** openpilot disengaged during stock Highway Assist; 3-5 engagements with rough
   times; 5+ min steady stretches with curves; a couple of blinker lane changes (Highway Assist pauses for the change and
   re-engages itself once centered in the new lane); note any refusal/fault. The ultrasonic map, object records, `0x210`-`0x217` and the
-  `0x2a3` lane lines are done (above). Next: settle the lane offset scale (a lane change), what `0x2a4` carries, the
-  object bearing fields, screen lanes vs record lateral; 0x110 and the front-object handshake in Highway Assist.
+  `0x2a3` lane lines are done (above). Parked (low priority, Frankie Dec 3): blind-spot flag through the side radar gap (needs a drive with a
+  car alongside 5+ s), object bearing fields, screen lanes vs record lateral, `0x2a4` beyond the partial read; 0x110 and the front-object handshake in Highway Assist.
 - Object list / cross traffic (Dec 1 18:20, route `00000110`, stopped at a stop sign with crossing cars): not separable
   with a crude filled-slot count; decode the object list against openpilot's radar tracks (`liveTracks`) next.
 - Frankie's Nov 17 stock Highway Assist research (old harness, primary bus only; decodes 0x110/0x100/0x390/0x321 and
