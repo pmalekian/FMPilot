@@ -60,12 +60,14 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
   curvature (quadratic through its lane points at 0/7/19/37 m), and in `00000125` it beats ego curvature (0.97 vs 0.80),
   so it is road, not ego. City routes: r 0.0-0.67, with values near +-1600 (3.7% of flagged samples): the field's range
   ends around a 220 m radius, so tight town curves saturate or read invalid. Scale rests on openpilot's lane fit (~10%).
-- **Objects vs radar tracks (Dec 3):** the Mando radar's 32 tracks are on HS `0x500`-`0x51f` (opendbc
-  `rivian_mando_front_radar_generated.dbc`: AZIMUTH, LONG_DIST, REL_SPEED, STATE, MODE; liveTracks isn't logged, so decode
-  them from bus 1). Against them (routes `00000125`/`00000128`): `0x225` u8 Motorola from bit 103 = in-path object
-  distance (r 0.90); nothing else in `0x220`-`0x227`, `0x2d0`, `0x210`/`0x211`, `0x2a2` matches nearest/left/right
-  objects (r <= 0.54, mostly counters). Next: look for repeated sub-records inside the 64-byte messages, and use
-  Frankie's driver-screen video (cars shown) as ground truth.
+- **Object list structure (Dec 3):** the Mando radar's 32 tracks are on HS `0x500`-`0x51f` (opendbc
+  `rivian_mando_front_radar_generated.dbc`; liveTracks isn't logged, so decode bus 1). Front-object **`0x225`-`0x22b`
+  carry 26-byte object records, 2 per message (bytes 12-37, 38-63): 14 slots**; record field u9+ Motorola from record
+  bit 7 = object distance (r 1.0 vs the paired radar track on unambiguous pairs; 0x225's first record is the in-path
+  lead). Lateral position and relative speed not found in the record yet (r <= 0.2). **`0x210`-`0x217` carry 12-byte
+  records, 4 per message (bytes 12-59): 32 slots** (raw detections or the motion data?). Scripts in `/tmp/fwres/scripts`
+  (`records.py`, `objlist.py`) to be moved into `canmap`. Frankie's driver-screen videos (Dec 3, 08:04-08:21, cars by
+  lane) are in `~/fm-logs/video-dec3/`; comma clock = video clock - 1.0 s (+-0.5), pinned by the hands-on notice.
 - **Driver notices on HS (comma bus 1), Dec 3:** "Keep hands on the wheel" = `0x23c` byte 6 bits 1-2 (on once for
   1.0 s at 08:19:58.8 during a Highway Assist lane change, route `00000125`; Frankie's phone clock ~1.07 s ahead; never
   set in `00000128`). The ACM's documented 0x120 hands-off fields stayed 0, as on Nov 17. **"Curve ahead" = `0x26d`
