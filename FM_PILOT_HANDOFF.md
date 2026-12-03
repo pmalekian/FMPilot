@@ -24,6 +24,48 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 2 turn analysis and branch `fm-sync/turns-dec2` (built Dec 2-3 overnight, not driven)
+
+**Analysis (all Dec 2 drives, `00000114`-`0000011d`; per-turn table `~/fm-logs/dec2-turns/angle_turns.txt`):** the truck
+steered mostly on **angle** (red panda, `fm-dev-sync-a`); `turns.py`'s torque lines were misleading for it (now fixed, below).
+Models: Crumbly Cheddar 114-116, Chronos 117 on; Turn Lead on only briefly in 11b (~15:51) and 11c/11d to ~16:08 (min speed
+2, gate 3 m, adaptive), Turn Hold off all day; 11d also had Small Model Smoothing at Model Default (was 0.10 s), TorqueControlTune
+0, off-tracking gain 1.0 (0.75 earlier). 69 turns >= 40 deg, 49 openpilot-steered (the other 20 with MADS off: parking,
+reversing, drive starts). Findings: (1) hands-off on angle (8 turns) the truck drove the request within ~3%, wheel 0.05-0.1 s
+behind the command, 1.6-2.6 deg wobble; angle limits added no turn-in delay; (2) Frankie pushed into 36/49 turns, median 0.7 s
+before turn-in, in 29 of them with openpilot still asking ~straight though the blinker had been on ~4 s; each push sent the rest
+of the turn to torque (`HANDOFF_MAX_ANGLE_DEG` 25), where driven/asked ran 0.4-2.3x: the wide/tight/jittery turns; (3) when he
+corrected, the request was wider than he drove: CC 1.57x radius, Chronos 1.08x; (4) Chronos at Model Default smoothing (11d) 2-6x
+the low-speed wheel wobble of Chronos at 0.10 s; (5) Queue Guard held a few pull-aways after the car ahead was moving (12:14:50,
+12:44:58, 16:08:23); (6) the EPAS never left angle under the driver's hands (to 6.2 Nm with EacEnabled sent); (7) Turn Lead's
+hand-back settles at 2/3 of its ask on angle (57% of the path's curve); (8) off-tracking compensation widens every turn 3-8%.
+No liveParameters/livePose in these rlogs: driven curve from RCM yaw (0x130, bus 0, deg/s left-positive, `anglelog.py`).
+
+**Built on `fm-sync/turns-dec2` (from `fm-dev-sync-a` `15ec1c7b`; worktree `~/fmpilot-turns`), every option off by default:**
+`eff58500` `turns.py` angle line (`anglelog.py`); `10ed17e8` Queue Guard: Let Go When the Car Ahead Pulls Away
+(`FM_TurnQueueGuardPullAway`); `db829682` Smooth Return to Angle (`FM_AngleSmoothReturn`) + Push Into the Turn Stays on Angle
+(`FM_AnglePushIntoTurn`); `1760c9e3` Turn Lead Follows the Path (`FM_TurnLeadFollowPath`); `2e004cd1` Curb Guard
+(`FM_AngleCurbGuard`, front ultrasonics `0x638`/`0x639` bus 5 in `rivian_park_assist_can.dbc`). Details and Dec 2 replays in
+FM_PILOT.md and the commit messages. Panda safety unchanged. **Independent review** (fresh agent, Dec 3) of the angle
+options: no refused 0x110/0x120 in a 100-run CarController-through-libsafety fuzz; its 8 findings (push option had no
+speed gate, give lingered past the apex, Curb Guard released with a jump and without an alert, return envelope vs the
+limiter's look-ahead, overlap ending early, give cap snap, eac_dead fallback without yield, raw 0 sensor) fixed in
+`33def664` with a test each; fuzz re-run clean. Its note outside the new code: engaging lateral with the wheel already past
+the panda's lateral-accel limit (e.g. 160 deg at 11.7 m/s, EPAS ready) goes straight to angle and the panda refuses
+0x110 (same before these commits; rare, look later).
+**Checks (WSL):** scons OK; Rivian car tests 125 (+127 subtests; new `test_fm_angle_turns.py` 31 incl. CarController through
+the real internal-panda angle checks with pushes in/against: no 0x110 refused), Rivian safety 1071, controls + sunnypilot
+selfdrive 1305, `tools/fm` 118, Turn Assist 265, Queue Guard/pulse/lane-turn 78, Sunnylink compiled + validated 10/10, ruff clean.
+Existing angle tests also pass with all options forced on (except the old "no mid-turn handback" test, which the option changes).
+**Offline:** open-loop controller replay of the 49 turns: options off reproduce the logged angle/torque channel (median diff 0);
+both angle options on: angle share in turns 31% -> 64%, largest command step unchanged (2.5 deg/frame). Turn Lead on Dec 2's
+planned paths: reaches 30% of the driven curve 0.34 s before turn-in (gate 3 m), 0.53 s (gate 5 m), model alone 0.11 s and late
+or never in 37%. **Unverified:** any of it on the truck; closed-loop feel of the push give, the mid-turn return and Follow the
+Path; Curb Guard never triggered on Dec 2 (closest 0.82 m).
+**Suggested first drive (Frankie decides):** Chronos, Small Model Smoothing 0.10 s; Turn Lead on (min 2 mph, adaptive, Wait
+for the Corner at 5 m, yields on) with Follows the Path on; Smooth Return to Angle on; off-tracking compensation off; then add
+Push Into the Turn on a second drive. Compare with `turns.py` (angle line).
+
 ## Rivian data on the red panda's buses (Dec 2, `tools/fm/canmap.py`)
 
 From Dec 2's 102 segments (routes `00000114`-`0000011d`, red panda on USB; `~/fm-logs/dec2-notes.md` has Frankie's
