@@ -60,6 +60,21 @@ Rivian R1S Launch Edition (Gen 1) with a comma 4 on the torque harness. Every FM
     check. Torque-only configs are unchanged and still block 0x110/0x100.
   - **On screen (comma 4):** the wheel icon is green on angle, blue on torque; tap it to switch (hold the wheel to
     confirm, AP's hold-to-confirm). **Always-Torque Below Speed** (Sunnylink, 0 = off).
+  - **Smooth Return to Angle** (`FM_AngleSmoothReturn`, Sunnylink Steering > Angle Steering, off; Dec 2026): after the
+    driver's hands come off (0.75 s, as before), the angle channel also comes back mid-turn (the stock rule waits for the
+    wheel within 25 deg of center and 15 deg of the path), inside the EPAS and lateral-accel envelopes with the wheel
+    within 90 deg of the path. The command starts at the wheel, moves with the path and closes the gap at 60 deg/s at
+    most (then every panda/EPAS limit as before), and torque keeps holding the wheel until the EPAS reports angle active
+    (at most 15 frames). Why: on Dec 2 a push in a turn left the rest of it on torque, which followed the request at
+    0.4-2.3x (1.00 +-0.05 on angle).
+  - **Push Into the Turn Stays on Angle** (`FM_AnglePushIntoTurn`, same page, off; Dec 2026): a push toward the turn
+    (the blinker's side; without a blinker the side the command turns past 10 deg, or the wheel past 30 deg) no longer
+    hands over to torque: the angle command moves with the hand (the "give", up to 270/180/45 deg at 0/10/20 mph instead
+    of 45), and after letting go stays where the driver put it while the path catches up, then eases back at 10 deg/s. A
+    push against the turn hands over as before, and so does a push into it of 3.5 Nm for 50 ms or 5 Nm at once. On Dec 2
+    the EPAS never left angle under the driver's hands (up to 6.2 Nm with EacEnabled sent), and 36 of 49 turns had a push.
+    Replayed open-loop on Dec 2's 49 turns with both on: angle share in turns 31% -> 64% (off reproduces the logged
+    channel, median difference 0), largest command step unchanged (2.5 deg/frame). Closed-loop feel unverified.
 
 ## Features
 

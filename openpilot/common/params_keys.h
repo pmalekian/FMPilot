@@ -406,6 +406,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     // FM Pilot angle steering (fm-dev-sync-a), as AdventurePilot dev-a
     {"RivianEnableAngleSteering", {PERSISTENT | BACKUP, BOOL, "1"}},
     {"RivianAngleSteerMinSpeed", {PERSISTENT | BACKUP, INT, "0"}},
+    {"FM_AngleSmoothReturn", {PERSISTENT | BACKUP, BOOL, "0"}},  // Smooth Return to Angle (mid-turn)
+    {"FM_AnglePushIntoTurn", {PERSISTENT | BACKUP, BOOL, "0"}},  // Push Into the Turn Stays on Angle
     {"RivianForceTorqueSteer", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, BOOL, "0"}},
     {"RivianForceTorqueSteerReq", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, BOOL, "0"}},
     {"RivianAngleSteerPhase", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, INT, "0"}},

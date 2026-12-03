@@ -867,6 +867,42 @@
                   "equals": true
                 }
               ]
+            },
+            {
+              "key": "FM_AngleSmoothReturn",
+              "widget": "toggle",
+              "title": "Smooth Return to Angle",
+              "description": "After you steer, openpilot normally stays on torque until the wheel is nearly straight, so a push in a turn leaves the rest of the turn on torque, which follows the curve less closely. With this on, once your hands have been off for about 3/4 of a second it goes back to angle mid-turn too, starting from where the wheel is and easing onto openpilot's path at no more than 60 degrees of wheel per second, with torque holding the wheel until the rack has taken over. Not if the wheel is more than 90 degrees off the path or the turn is too tight for the speed.",
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "brand",
+                  "equals": "rivian"
+                },
+                {
+                  "type": "param",
+                  "key": "RivianEnableAngleSteering",
+                  "equals": true
+                }
+              ]
+            },
+            {
+              "key": "FM_AnglePushIntoTurn",
+              "widget": "toggle",
+              "title": "Push Into the Turn Stays on Angle",
+              "description": "Normally any firm push on the wheel switches openpilot to torque for the rest of the turn. With this on, a push toward the turn (the blinker's side, or without a blinker the way openpilot is already turning) keeps angle steering, and the wheel moves with your hand; when you let go the wheel stays where you put it while openpilot's path catches up, then eases back. A push against the turn hands over as before, and so does a firm push into it (3.5 Nm for 1/20 second) or a yank (5 Nm).",
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "brand",
+                  "equals": "rivian"
+                },
+                {
+                  "type": "param",
+                  "key": "RivianEnableAngleSteering",
+                  "equals": true
+                }
+              ]
             }
           ]
         },

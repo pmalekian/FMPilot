@@ -205,6 +205,11 @@ class CarController(CarControllerBase, MadsCarController):
     high_angle_cap = abs(CS.out.steeringAngleDeg) > HIGH_ANGLE_THRESHOLD_DEG and not self.high_torque
     self.fm_steer_cap = int(round(steer_cap * HIGH_ANGLE_CAP_FRAC)) if high_angle_cap else steer_cap
 
+    # FM Pilot Smooth Return to Angle and Push Into the Turn Stays on Angle (live toggles, polled once a second)
+    if self._params is not None and self.frame % 100 == 0:
+      self.erc.smooth_return = self._params.get_bool("FM_AngleSmoothReturn")
+      self.erc.push_into_turn = self._params.get_bool("FM_AnglePushIntoTurn")
+
     # the driver's angle/torque toggle and "Always-Torque Below Speed" (params polled, as on dev-a)
     master_on = True
     if self._params is not None and self.frame % 10 == 0:

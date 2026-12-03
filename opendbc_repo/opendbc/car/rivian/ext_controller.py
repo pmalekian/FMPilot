@@ -111,6 +111,38 @@ PRESENCE_HOLD_FRAMES = 100    # latch hold (1.0 s)
 HANDS_OFF_EXIT_FRAMES = 75    # no hands this long before handing back to angle (0.75 s)
 HANDOFF_MAX_ANGLE_DEG = 25.0  # no handing back to angle mid-turn
 
+# FM Pilot "Smooth Return to Angle" (FM_AngleSmoothReturn, off by default, Dec 2026). Without it the angle channel only
+# comes back once the wheel is within HANDOFF_MAX_ANGLE_DEG of center and HANDOFF_EXIT_DEG of the path, so a push in a
+# turn left the rest of the turn on torque, where Dec 2's turns followed the request at 0.4-2.3x (1.00 +-0.05 on
+# angle). With it: back to angle mid-turn too (inside the EPAS and lateral-accel envelopes, wheel within
+# RETURN_MAX_GAP_DEG of the path), the command starting where the wheel is (as before), following the path's own motion
+# and closing the gap at RETURN_RATE at most, and torque keeps holding the wheel until the EPAS reports angle active
+# (make-before-break, as the prearm does the other way). Every limit below (panda jerk and lateral accel, EPAS rate
+# budget and envelope) still applies after it.
+RETURN_MAX_GAP_DEG = 90.0
+RETURN_RATE = 60.0               # deg/s
+RETURN_DONE_DEG = 0.5            # caught up with the path (under one frame of RETURN_RATE, so no step at the end)
+RETURN_MAX_FRAMES = 400          # the gentle close ends after 4 s whatever happens (the normal limits stay)
+RETURN_OVERLAP_MAX_FRAMES = 15   # torque holds at most this long waiting for the EPAS (it takes ~2-5 frames)
+
+# FM Pilot "Push Into the Turn Stays on Angle" (FM_AnglePushIntoTurn, off by default, Dec 2026). On Dec 2 the driver
+# pushed the wheel into 36 of 49 openpilot-steered turns (median 0.7 s before turn-in), and each push handed the rest of
+# the turn to torque. With it, a push toward the turn (the blinker's side; with no blinker the side the command already
+# turns past INTO_TURN_MIN_ANGLE, or else the side the wheel is turned past INTO_TURN_WHEEL_ANGLE) stays on angle: the
+# "give" moves the command with the hand, further than for a push against (INTO_GIVE_MAX, by speed), and after letting
+# go the added angle stays while the path catches up, then returns at INTO_GIVE_RETURN_RATE. A push against the turn
+# hands over exactly as before, and so does any push into it of INTO_TURN_ESCAPE_NM for INTO_TURN_ESCAPE_FRAMES or
+# INTO_TURN_YANK_NM at once. The EPAS never left angle under the driver's hands on Dec 2 (up to 6.2 Nm with EacEnabled
+# sent), so the angle channel can stay on.
+INTO_TURN_MIN_ANGLE = 10.0
+INTO_TURN_WHEEL_ANGLE = 30.0  # or, with neither, the side the wheel is turned past this
+INTO_TURN_ESCAPE_NM = 3.5
+INTO_TURN_ESCAPE_FRAMES = 5
+INTO_TURN_YANK_NM = 5.0
+INTO_GIVE_MAX_BP = [0.0, 4.5, 9.0]   # m/s
+INTO_GIVE_MAX_V = [270.0, 180.0, 45.0]  # deg
+INTO_GIVE_RETURN_RATE = 10.0          # deg/s, once the push has eased
+
 # make-before-break for a *predictable* forced angle->torque transition (low-speed threshold or the
 # driver's force-torque toggle). The torque channel is rate-limited up from 0 at STEER_DELTA_UP and
 # takes ~0.5s to reach the torque that holds the current curve; panda enforces the same limit, so we
@@ -245,6 +277,18 @@ class ExternalController:
     self.yield_dir = 0
     self.yield_scale = 1.0
 
+    # FM Pilot Smooth Return to Angle and Push Into the Turn Stays on Angle (set by CarController from params)
+    self.smooth_return = False
+    self.push_into_turn = False
+    self.returning = False
+    self.return_frames = 0
+    self.return_overlap = 0
+    self.desired_angle_last = 0.0
+    self.into_sign = 0           # +1 left, -1 right (angle sign): the side a push counts as into the turn
+    self.into_push = False       # the driver is pushing into the turn, short of an escape
+    self.into_escape_frames = 0
+    self.into_give = False       # the give offset came from a push into the turn
+
     # FM Pilot "Max Torque", set by CarController from CarParamsSP (the panda enforces the same): with it above 385
     # the torque channel gets the higher low-speed cap, the faster ramp below 25 mph and the full cap past 90 degrees
     self.high_torque = False
@@ -254,10 +298,30 @@ class ExternalController:
   def update(self, CS, lat_active: bool, actuators):
     self._update_hands_on(CS)
     desired_angle = math.degrees(self.VM_cmd.get_steer_from_curvature(-float(actuators.curvature), CS.out.vEgo, self.roll)) + self.angle_offset_deg
+    self._update_into_turn(CS, desired_angle)
     self._update_torque_active(CS, lat_active, desired_angle, actuators)
     desired_lat_accel = float(actuators.curvature) * CS.out.vEgo ** 2
     self._update_angle(CS, lat_active, desired_angle, desired_lat_accel)
     self._update_torque(CS, actuators)
+    self.desired_angle_last = desired_angle
+
+  def _update_into_turn(self, CS, desired_angle: float):
+    """FM Pilot Push Into the Turn Stays on Angle: which side is into the turn, and whether the driver is pushing that
+    way short of an escape (angle and hand torque both positive left)."""
+    left, right = bool(getattr(CS.out, "leftBlinker", False)), bool(getattr(CS.out, "rightBlinker", False))
+    if left != right:
+      self.into_sign = 1 if left else -1
+    elif abs(desired_angle) >= INTO_TURN_MIN_ANGLE:
+      self.into_sign = int(np.sign(desired_angle))
+    elif abs(CS.out.steeringAngleDeg) >= INTO_TURN_WHEEL_ANGLE:
+      self.into_sign = int(np.sign(CS.out.steeringAngleDeg))  # the blinker cancelled mid-turn, the wheel still turned
+    else:
+      self.into_sign = 0
+    into = self.push_into_turn and self.into_sign != 0 and self.driver_torque * self.into_sign > 0
+    hard = into and abs(self.driver_torque) >= INTO_TURN_ESCAPE_NM
+    self.into_escape_frames = self.into_escape_frames + 1 if hard else 0
+    escape = self.into_escape_frames >= INTO_TURN_ESCAPE_FRAMES or (into and abs(self.driver_torque) >= INTO_TURN_YANK_NM)
+    self.into_push = into and not escape
 
   def _update_wheel_touched(self, wheel_touched, wheel_touched_min_count):
     self.wheel_touch_cnt += 1 if wheel_touched else -1
@@ -440,11 +504,14 @@ class ExternalController:
 
     if not lat_active:
       self.torque_active = False
+      self._end_return()
     # enter torque the moment the driver touches the wheel, which is when the EPAS drops angle control
-    elif (self.hands_on and CS.out.steeringPressed) or self.firm_push:
+    # (FM Pilot Push Into the Turn Stays on Angle: not for a push into the turn while on angle, short of an escape)
+    elif ((self.hands_on and CS.out.steeringPressed) or self.firm_push) and not (self.into_push and not self.torque_active):
       if not self.torque_active:
         self._start_yield(CS)
       self.torque_active = True
+      self._end_return()
     # EPAS lost angle and won't recover, torque re-arms it
     elif self.eac_dead_frames >= EAC_RECOVER_FRAMES:
       self.torque_active = True
@@ -458,13 +525,18 @@ class ExternalController:
           not CS.out.steeringPressed and self.hands_off_frames >= HANDS_OFF_EXIT_FRAMES):
       fw_max = float(np.interp(CS.out.vEgoRaw, EPAS_FW_MAX_ANGLE_BP, EPAS_FW_MAX_ANGLE_V)) * EPAS_FW_ANGLE_MARGIN
       iso_max = get_max_angle_vm(max(CS.out.vEgoRaw, 1.0), self.VM, CCP)
-      in_envelope = abs(CS.out.steeringAngleDeg) < min(fw_max, HANDOFF_MAX_ANGLE_DEG, iso_max)
+      # FM Pilot Smooth Return to Angle: mid-turn too, inside the EPAS and lateral-accel envelopes
+      center_max = fw_max if self.smooth_return else HANDOFF_MAX_ANGLE_DEG
+      in_envelope = abs(CS.out.steeringAngleDeg) < min(fw_max, center_max, iso_max)
       # only once the wheel motion fits the EPAS rate budget
       thr_dps = float(np.interp(CS.out.vEgoRaw, EPAS_FW_RATE_BP, EPAS_FW_RATE_V)) * 100.0
       lo, hi = self.rate_budget.bounds(thr_dps, EPAS_FW_RATE_MARGIN)
       rate_settled = lo <= CS.out.steeringAngleDeg <= hi and abs(CS.out.steeringRateDeg) < UNWIND_HANDOFF_RATE
-      if in_envelope and rate_settled and gap < HANDOFF_EXIT_DEG:
+      max_gap = RETURN_MAX_GAP_DEG if self.smooth_return else HANDOFF_EXIT_DEG
+      if in_envelope and rate_settled and gap < max_gap:
         self.torque_active = False
+        if self.smooth_return:
+          self.returning, self.return_frames, self.return_overlap = True, 0, RETURN_OVERLAP_MAX_FRAMES
 
     # count consecutive frames we are trying to steer on angle but the EPAS EAC is not active
     if lat_active and not self.torque_active and not eac_active:
@@ -472,7 +544,18 @@ class ExternalController:
     else:
       self.eac_dead_frames = 0
 
+    # FM Pilot Smooth Return to Angle: torque keeps holding until the EPAS steers on angle (or the overlap runs out)
+    if self.return_overlap > 0 and (eac_active or self.torque_active or not lat_active):
+      self.return_overlap = 0
+    elif self.return_overlap > 0:
+      self.return_overlap -= 1
+
     self.lat_active_last = lat_active
+
+  def _end_return(self):
+    self.returning = False
+    self.return_frames = 0
+    self.return_overlap = 0
 
   def _update_angle(self, CS, lat_active: bool, desired_angle: float, desired_lat_accel: float):
     self.angle_active = lat_active and not self.torque_active
@@ -480,16 +563,40 @@ class ExternalController:
     # FM Pilot "give": follow a push (angle and hand torque are both positive left), ease back to the path after it
     if self.angle_active:
       excess = abs(self.driver_torque) - GIVE_DEADBAND_NM
+      s_in = self.into_sign
       if excess > 0.0:
         self.give_offset += float(np.sign(self.driver_torque)) * GIVE_RATE * excess * 0.01
+        self.into_give = self.into_push and self.give_offset * s_in > 0
+      elif self.into_give and s_in != 0 and self.give_offset * s_in > 0:
+        # Push Into the Turn: the added angle stays while the path catches up (the command doesn't move until the path
+        # passes where the driver put it), then eases back at INTO_GIVE_RETURN_RATE
+        catch = max(s_in * (desired_angle - self.desired_angle_last), 0.0)
+        g = s_in * self.give_offset - catch - INTO_GIVE_RETURN_RATE * 0.01
+        self.give_offset = s_in * max(g, 0.0)
       else:
+        self.into_give = False
         self.give_offset -= float(np.clip(self.give_offset, -GIVE_RETURN_RATE * 0.01, GIVE_RETURN_RATE * 0.01))
-      self.give_offset = float(np.clip(self.give_offset, -GIVE_MAX_DEG, GIVE_MAX_DEG))
+      give_max = GIVE_MAX_DEG
+      if self.into_give:
+        give_max = max(GIVE_MAX_DEG, float(np.interp(CS.out.vEgoRaw, INTO_GIVE_MAX_BP, INTO_GIVE_MAX_V)))
+      self.give_offset = float(np.clip(self.give_offset, -give_max, give_max))
     else:
       self.give_offset = 0.0
+      self.into_give = False
 
     apply_angle = desired_angle + self.give_offset
     saturated = False
+
+    # FM Pilot Smooth Return to Angle: from where the wheel is (apply_angle_last is the measured angle while on
+    # torque), move with the path and close the gap at RETURN_RATE at most; the limits below still apply after this
+    if self.returning and self.angle_active:
+      self.return_frames += 1
+      follow = self.apply_angle_last + (desired_angle - self.desired_angle_last)
+      apply_angle = follow + float(np.clip(apply_angle - follow, -RETURN_RATE * 0.01, RETURN_RATE * 0.01))
+      if abs(desired_angle + self.give_offset - apply_angle) < RETURN_DONE_DEG or self.return_frames >= RETURN_MAX_FRAMES:
+        self._end_return()
+    elif self.returning:
+      self._end_return()
 
     # use future v_ego so the jerk limit ramps the angle down before the lat-accel envelope shrinks
     v_lookahead = max(CS.out.vEgoRaw + max(CS.out.aEgo, 0.0), 1.0)
@@ -575,7 +682,7 @@ class ExternalController:
     return False
 
   def _update_torque(self, CS, actuators):
-    if not (self.torque_active or self.torque_prearm):
+    if not (self.torque_active or self.torque_prearm or self.return_overlap > 0):
       self.yielding = False
       self.apply_torque_last = 0
       self.torque_cmd = 0
@@ -622,7 +729,7 @@ class ExternalController:
     # (no assist sawtooth); the panda holds last torque for its rate limit through a
     # tolerated steer_req cut, so the resume passes safety (dev-shipped behavior).
     self.toi_angle_limit_counter, toi_act = common_fault_avoidance(
-      abs(CS.out.steeringAngleDeg) >= TOI_MAX_ANGLE_DEG, self.torque_active or self.torque_prearm,
+      abs(CS.out.steeringAngleDeg) >= TOI_MAX_ANGLE_DEG, self.torque_active or self.torque_prearm or self.return_overlap > 0,
       self.toi_angle_limit_counter, TOI_MAX_ANGLE_FRAMES, TOI_BLIP_FRAMES)
     if self._toi_clear_release(CS, toi_act):
       toi_act = False
