@@ -68,6 +68,8 @@ from a straight stop is softened up to 10 mph until steered 0.3 s.
 
 ## Jetlink over Ethernet: branch `dev-a-jet` (started Dec 2, 2026)
 
+**Parked by Frankie (Dec 2 evening):** built and committed locally, tests not run, not pushed. Resume from here.
+
 **Goal (Frankie, Dec 2):** free the side USB-C port so it carries the red panda *and* Jetlink. From `fm-dev-sync-a`
 `c9296d352`. Priority: Mac, then iPad, then Samsung. Research behind it (CAN-only red panda, xnor's long box firmware)
 is in "Red panda over CAN (research, parked)" below.
