@@ -20,8 +20,11 @@ FRONT_OBJECT_PARSER = Bus.chassis
 PARK_ASSIST_TAP_BUS = 5
 PARK_ASSIST_PARSER = Bus.body
 PARK_ASSIST_STALE_NS = 100_000_000  # 50 Hz: older than this (the red panda gone) reads as no data
-PARK_FRONT_SIGNALS = {"PAM_FrontRight": ("PAM_FrontRightCorner", "PAM_FrontRightInner", "PAM_FrontRightSide"),
-                      "PAM_FrontLeft": ("PAM_FrontLeftSide", "PAM_FrontLeftInner", "PAM_FrontLeftCorner")}
+# all 12 sensors, Frankie's Dec 3 map (laser + blanking each by hand; Dec 2 had the front corner and middle swapped)
+PARK_SIGNALS = {"PAM_FrontLeft": ("PAM_FrontLeftSide", "PAM_FrontLeftCorner", "PAM_FrontLeftMiddle"),
+                "PAM_FrontRight": ("PAM_FrontRightMiddle", "PAM_FrontRightCorner", "PAM_FrontRightSide"),
+                "PAM_RearLeft": ("PAM_RearLeftMiddle", "PAM_RearLeftCorner", "PAM_RearLeftSide"),
+                "PAM_RearRight": ("PAM_RearRightSide", "PAM_RearRightCorner", "PAM_RearRightMiddle")}
 
 
 class OptionalParser(CANParser):
@@ -67,8 +70,9 @@ class CarState(CarStateBase, CarStateExt):
     self.eac_error_code = 0
     self.acm_status: dict | None = None  # the stock ACM's ACM_Status (bus 2), copied into the one we send
     self.acm_status_fo: dict | None = None  # its front-object copy (bus 6), None when not fresh
-    # FM Pilot Curb Guard: front ultrasonic distances in m by signal name (5.1 = nothing), None when not fresh
-    self.park_front: dict | None = None
+    # FM Pilot Curb Guard: ultrasonic distances in m by signal name (5.1 = nothing), only the fresh messages' sensors;
+    # None when none is fresh
+    self.park_sensors: dict | None = None
 
   def update(self, can_parsers) -> tuple[structs.CarState, structs.CarStateSP]:
     cp = can_parsers[Bus.pt]
@@ -175,14 +179,14 @@ class CarState(CarStateBase, CarStateExt):
       if seen > 0 and cp_fo._last_update_nanos - seen < FRONT_OBJECT_STALE_NS:
         self.acm_status_fo = copy.copy(cp_fo.vl["ACM_Status"])
     cp_pa = can_parsers.get(PARK_ASSIST_PARSER)
-    self.park_front = None
+    self.park_sensors = None
     if cp_pa is not None:
-      front = {}
-      for msg, sigs in PARK_FRONT_SIGNALS.items():
+      sensors = {}
+      for msg, sigs in PARK_SIGNALS.items():
         seen = cp_pa.ts_nanos[msg][sigs[0]]
         if seen > 0 and cp_pa._last_update_nanos - seen < PARK_ASSIST_STALE_NS:
-          front.update({k: float(cp_pa.vl[msg][k]) for k in sigs})
-      self.park_front = front or None
+          sensors.update({k: float(cp_pa.vl[msg][k]) for k in sigs})
+      self.park_sensors = sensors or None
     if not (self.CP.flags & RivianFlags.GEN2):
       self.sccm_wheel_touch = copy.copy(cp.vl["SCCM_WheelTouch"])
     # This message can lag and send two messages at once, make sure we forward all of them
@@ -205,6 +209,6 @@ class CarState(CarStateBase, CarStateExt):
     }
     if CP.flags & RivianFlags.ANGLE_HARNESS:
       parsers[FRONT_OBJECT_PARSER] = OptionalParser(DBC[CP.carFingerprint][Bus.pt], [("ACM_Status", float("nan"))], FRONT_OBJECT_ACM_BUS)
-      parsers[PARK_ASSIST_PARSER] = OptionalParser(DBC[CP.carFingerprint][Bus.alt], [(m, float("nan")) for m in PARK_FRONT_SIGNALS],
+      parsers[PARK_ASSIST_PARSER] = OptionalParser(DBC[CP.carFingerprint][Bus.alt], [(m, float("nan")) for m in PARK_SIGNALS],
                                                    PARK_ASSIST_TAP_BUS)
     return parsers

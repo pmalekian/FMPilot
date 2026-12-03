@@ -721,7 +721,7 @@ class ExternalController:
     if s != self.curb_sign:
       self._curb_release()
       self.curb_sign = s
-    front = getattr(CS, "park_front", None) or {}
+    front = getattr(CS, "park_sensors", None) or {}
     near = min((d for d in (front.get(k, math.inf) for k in CURB_INSIDE[s]) if d >= CURB_MIN_VALID_M), default=math.inf)
     if self.curb_limit is None:
       if near < CURB_STOP_M:

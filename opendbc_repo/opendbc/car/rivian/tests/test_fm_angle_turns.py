@@ -349,36 +349,47 @@ class TestCurbGuard(unittest.TestCase):
   command from turning further in."""
 
   def test_parsed_from_the_park_assist_tap(self):
-    """A real Dec 2 frame (route 00000114, 0x638 on bus 5): byte 2 the front-right corner, 4 inner, 6 side, 2 cm/step."""
+    """All 12 sensors from the park-assist tap (bus 5), Frankie's Dec 3 map: 0x639 FDS/FDC/FDM, 0x638 FPM/FPC/FPS,
+    0x636 RDM/RDC/RDS, 0x637 RPS/RPC/RPM in bytes 2/4/6, 2 cm/step, 255 = nothing."""
     from opendbc.car.rivian.carstate import CarState, PARK_ASSIST_PARSER, PARK_ASSIST_TAP_BUS
     cp = _cp()
     state = CarState(cp, structs.CarParamsSP())
     parsers = CarState.get_can_parsers(cp, structs.CarParamsSP())
     self.assertEqual(parsers[PARK_ASSIST_PARSER].bus, PARK_ASSIST_TAP_BUS)
-    right = bytes([0, 0, 255, 0, 61, 0, 25, 0])   # corner nothing, inner 1.22 m, side 0.50 m
-    left = bytes([0, 0, 17, 0, 255, 0, 176, 0])   # side 0.34 m, inner nothing, corner 3.52 m
+    frames = {0x639: bytes([0, 0, 17, 0, 61, 0, 255, 0]),   # FDS 0.34, FDC 1.22, FDM nothing
+              0x638: bytes([0, 0, 255, 0, 61, 0, 25, 0]),   # FPM nothing, FPC 1.22, FPS 0.50
+              0x636: bytes([0, 0, 50, 0, 40, 0, 30, 0]),    # RDM 1.00, RDC 0.80, RDS 0.60
+              0x637: bytes([0, 0, 10, 0, 20, 0, 176, 0])}   # RPS 0.20, RPC 0.40, RPM 3.52
     outs = []
     for i in range(15):
       t = int((i + 1) * 2e7)
-      msgs = [(0x638, right, PARK_ASSIST_TAP_BUS), (0x639, left, PARK_ASSIST_TAP_BUS)] if i < 5 else []
+      msgs = [(a, d, PARK_ASSIST_TAP_BUS) for a, d in frames.items()] if i < 5 else []
       for p in parsers.values():
         p.update([(t, msgs)])
       state.update(parsers)
-      outs.append(state.park_front)
+      outs.append(state.park_sensors)
       self.assertTrue(all(p.can_valid for p in parsers.values() if p.bus == PARK_ASSIST_TAP_BUS))
-    f = outs[4]
-    self.assertAlmostEqual(f["PAM_FrontRightSide"], 0.50, places=2)
-    self.assertAlmostEqual(f["PAM_FrontRightInner"], 1.22, places=2)
-    self.assertAlmostEqual(f["PAM_FrontRightCorner"], 5.10, places=2)
-    self.assertAlmostEqual(f["PAM_FrontLeftSide"], 0.34, places=2)
-    self.assertAlmostEqual(f["PAM_FrontLeftCorner"], 3.52, places=2)
+    want = {"PAM_FrontLeftSide": 0.34, "PAM_FrontLeftCorner": 1.22, "PAM_FrontLeftMiddle": 5.10,
+            "PAM_FrontRightMiddle": 5.10, "PAM_FrontRightCorner": 1.22, "PAM_FrontRightSide": 0.50,
+            "PAM_RearLeftMiddle": 1.00, "PAM_RearLeftCorner": 0.80, "PAM_RearLeftSide": 0.60,
+            "PAM_RearRightSide": 0.20, "PAM_RearRightCorner": 0.40, "PAM_RearRightMiddle": 3.52}
+    self.assertEqual(set(outs[4]), set(want))
+    for k, v in want.items():
+      self.assertAlmostEqual(outs[4][k], v, places=2, msg=k)
     self.assertIsNone(outs[-1])  # stale: no data, never a CAN error
+
+  def test_the_guard_watches_the_inside_side_and_corner_not_the_middle(self):
+    from opendbc.car.rivian.ext_controller import CURB_INSIDE
+    self.assertEqual(CURB_INSIDE[1], ("PAM_FrontLeftSide", "PAM_FrontLeftCorner"))
+    self.assertEqual(CURB_INSIDE[-1], ("PAM_FrontRightSide", "PAM_FrontRightCorner"))
+    _, cmds = self._turn(near=lambda k: 5.1, middle=0.3)  # something close straight ahead (a car at a stop): no hold
+    self.assertGreater(cmds[-1], 90.0)
 
   def test_not_parsed_without_the_harness(self):
     from opendbc.car.rivian.carstate import CarState, PARK_ASSIST_PARSER
     self.assertNotIn(PARK_ASSIST_PARSER, CarState.get_can_parsers(_cp(front_object=False), structs.CarParamsSP()))
 
-  def _turn(self, guard=True, near=lambda k: 5.1, push=0.0, frames=200, v=3.0):
+  def _turn(self, guard=True, near=lambda k: 5.1, push=0.0, frames=200, v=3.0, middle=5.1):
     """a left turn with the blinker, the path winding in at 50 deg/s; near(k) = the inside (left) side sensor"""
     erc = engaged(v=v)
     erc.curb_guard = guard
@@ -388,8 +399,8 @@ class TestCurbGuard(unittest.TestCase):
       act = SimpleNamespace(curvature=curvature_for(erc, min(k * 0.5, 300.0), v), torque=0.0)
       wheel += (erc.apply_angle_last - wheel) * 0.3  # the wheel follows the command with a lag
       c = cs(torque=bar.torque(wheel) + push, angle=wheel, v=v, left=True)
-      c.park_front = {"PAM_FrontLeftSide": near(k), "PAM_FrontLeftCorner": 5.1, "PAM_FrontRightSide": 0.2,
-                      "PAM_FrontRightCorner": 0.2}
+      c.park_sensors = {"PAM_FrontLeftSide": near(k), "PAM_FrontLeftCorner": 5.1, "PAM_FrontLeftMiddle": middle,
+                        "PAM_FrontRightMiddle": middle, "PAM_FrontRightSide": 0.2, "PAM_FrontRightCorner": 0.2}
       erc.update(c, True, act)
       cmds.append(erc.apply_angle_last)
     return erc, cmds
@@ -483,7 +494,7 @@ class TestReviewFixes(unittest.TestCase):
       act = SimpleNamespace(curvature=curvature_for(erc, min(k * 1.0, 300.0), v), torque=0.0)
       wheel += (erc.apply_angle_last - wheel) * 0.3
       c = cs(torque=bar.torque(wheel), angle=wheel, v=v, left=True)
-      c.park_front = {"PAM_FrontLeftSide": 0.4 if 30 <= k < 100 else 5.1, "PAM_FrontLeftCorner": 5.1}
+      c.park_sensors = {"PAM_FrontLeftSide": 0.4 if 30 <= k < 100 else 5.1, "PAM_FrontLeftCorner": 5.1}
       erc.update(c, True, act)
       cmds.append(erc.apply_angle_last)
       alerts.append(erc.angle_saturated)
@@ -498,7 +509,7 @@ class TestReviewFixes(unittest.TestCase):
     act = SimpleNamespace(curvature=curvature_for(erc, 60.0, 3.0), torque=0.0)
     for _ in range(50):
       c = cs(v=3.0, left=True, angle=erc.apply_angle_last)
-      c.park_front = {"PAM_FrontLeftSide": 0.0, "PAM_FrontLeftCorner": 5.1}
+      c.park_sensors = {"PAM_FrontLeftSide": 0.0, "PAM_FrontLeftCorner": 5.1}
       erc.update(c, True, act)
     self.assertIsNone(erc.curb_limit)
 
