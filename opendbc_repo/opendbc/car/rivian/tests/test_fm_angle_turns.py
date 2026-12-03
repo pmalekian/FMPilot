@@ -53,7 +53,8 @@ class TestDefaults(unittest.TestCase):
     self.assertFalse(erc.smooth_return)
     self.assertFalse(erc.push_into_turn)
     keys = (Path(__file__).resolve().parents[5] / "openpilot" / "common" / "params_keys.h").read_text()
-    for k in ("FM_AngleSmoothReturn", "FM_AnglePushIntoTurn"):
+    self.assertFalse(erc.curb_guard)
+    for k in ("FM_AngleSmoothReturn", "FM_AnglePushIntoTurn", "FM_AngleCurbGuard"):
       self.assertRegex(keys, rf'"{re.escape(k)}", {{PERSISTENT \| BACKUP, BOOL, "0"}}')
 
 
@@ -330,10 +331,6 @@ class TestAgainstPandaSafetyWithPushes(unittest.TestCase):
         self.assertLess(max(steps), 6.0)
 
 
-if __name__ == "__main__":
-  unittest.main()
-
-
 class TestCurbGuard(unittest.TestCase):
   """FM_AngleCurbGuard (off by default): the inside front ultrasonics within 0.5 m in a slow turn stop the angle
   command from turning further in."""
@@ -407,3 +404,137 @@ class TestCurbGuard(unittest.TestCase):
     erc, cmds = self._turn(near=lambda k: 0.3, push=2.0)
     self.assertTrue(erc.angle_active)
     self.assertGreater(cmds[-1], 60.0)
+
+
+def drive(erc, steps, path=lambda k: 0.0, push=lambda k: 0.0, v=lambda k: 3.0, left=lambda k: True, a_ego=0.0, state=None):
+  """steps frames with a hands-free wheel lagging the command (the torsion bar read through it, plus the push)"""
+  st = state if state is not None else {"wheel": erc.apply_angle_last, "bar": HandsFreeWheel(), "k": 0}
+  out = []
+  for _ in range(steps):
+    k = st["k"]
+    st["wheel"] += (erc.apply_angle_last - st["wheel"]) * 0.3
+    c = cs(torque=st["bar"].torque(st["wheel"]) + push(k), angle=st["wheel"], v=v(k), left=left(k))
+    c.out.aEgo = a_ego
+    erc.update(c, True, SimpleNamespace(curvature=curvature_for(erc, path(k), v(k)), torque=0.0))
+    out.append(erc.apply_angle_last)
+    st["k"] += 1
+  return out, st
+
+
+class TestReviewFixes(unittest.TestCase):
+  """From the independent review (Dec 3): each probe that found a problem, now a test."""
+
+  def test_no_push_option_above_20_mph(self):
+    """a lane-change nudge at 13 m/s toward the blinker hands over as before, the command stays near the path"""
+    erc = engaged(push=True, v=13.0)
+    act = SimpleNamespace(curvature=0.0, torque=0.0)
+    peak = 0.0
+    for _ in range(60):
+      erc.update(cs(torque=2.8, left=True, v=13.0), True, act)
+      peak = max(peak, erc.apply_angle_last)
+    self.assertTrue(erc.torque_active)
+    self.assertLess(peak, 5.0)
+
+  def test_give_unwinds_with_the_path(self):
+    """a 1 s push at the apex at 3 m/s, then the path unwinds to straight (blinker off): the give is gone with it"""
+    erc = engaged(push=True, v=3.0)
+    _, st = drive(erc, 200, path=lambda k: min(k * 0.5, 100.0))
+    _, st = drive(erc, 100, path=lambda k: 100.0, push=lambda k: 2.5, state=st)
+    self.assertTrue(erc.angle_active)
+    self.assertGreater(erc.give_offset, 30.0)
+    start = st["k"]
+    cmds, st = drive(erc, 250, path=lambda k: max(100.0 - (k - start) * 0.5, 0.0), left=lambda k: False, state=st)
+    self.assertLess(abs(cmds[-1]), 1.0)  # straight when the path is (it reached 0 at frame 200 of 250)
+    self.assertAlmostEqual(erc.give_offset, 0.0, delta=0.5)
+    self.assertFalse(erc.into_give)
+    steps = [abs(b - a) for a, b in zip(cmds, cmds[1:], strict=False)]
+    self.assertLess(max(steps), 2.6)
+
+  def test_give_cap_never_snaps(self):
+    """a 100+ deg give while the truck speeds up through the cap's speeds: eased down, never snapped"""
+    erc = engaged(push=True, v=2.0)
+    _, st = drive(erc, 200, push=lambda k: 2.5, v=lambda k: 2.0)
+    self.assertTrue(erc.angle_active)
+    self.assertGreater(erc.give_offset, 100.0)
+    start = st["k"]
+    cmds, st = drive(erc, 300, v=lambda k: min(2.0 + (k - start) * 0.03, 9.0), state=st)
+    steps = [abs(b - a) for a, b in zip(cmds, cmds[1:], strict=False)]
+    self.assertLessEqual(max(steps), (ec.INTO_GIVE_CAP_EASE + ec.INTO_GIVE_RETURN_RATE) * 0.01 + 1e-6)
+
+  def test_curb_release_eases_and_the_hold_alerts(self):
+    v = 3.0
+    erc = engaged(v=v)
+    erc.curb_guard = True
+    bar, wheel, cmds, alerts = HandsFreeWheel(), 0.0, [], []
+    for k in range(260):
+      act = SimpleNamespace(curvature=curvature_for(erc, min(k * 1.0, 300.0), v), torque=0.0)
+      wheel += (erc.apply_angle_last - wheel) * 0.3
+      c = cs(torque=bar.torque(wheel), angle=wheel, v=v, left=True)
+      c.park_front = {"PAM_FrontLeftSide": 0.4 if 30 <= k < 100 else 5.1, "PAM_FrontLeftCorner": 5.1}
+      erc.update(c, True, act)
+      cmds.append(erc.apply_angle_last)
+      alerts.append(erc.angle_saturated)
+    self.assertTrue(any(alerts[40:100]), "holding the wheel short of the path raises the take-control alert")
+    self.assertFalse(any(alerts[200:]))
+    release = [abs(b - a) for a, b in zip(cmds[140:220], cmds[141:221], strict=False)]
+    self.assertLessEqual(max(release), 1.0 + ec.RETURN_RATE * 0.01 + 1e-6)  # path 1 deg/frame + the gentle close
+
+  def test_zero_reading_is_not_a_curb(self):
+    erc = engaged(v=3.0)
+    erc.curb_guard = True
+    act = SimpleNamespace(curvature=curvature_for(erc, 60.0, 3.0), torque=0.0)
+    for _ in range(50):
+      c = cs(v=3.0, left=True, angle=erc.apply_angle_last)
+      c.park_front = {"PAM_FrontLeftSide": 0.0, "PAM_FrontLeftCorner": 5.1}
+      erc.update(c, True, act)
+    self.assertIsNone(erc.curb_limit)
+
+  def test_no_mid_turn_return_the_limiter_would_unwind(self):
+    """10 m/s, accelerating 1.5 m/s^2, wheel and path at 98 deg: past the look-ahead lateral-accel limit, stay on torque"""
+    erc = engaged(smooth=True, v=10.0)
+    act = SimpleNamespace(curvature=curvature_for(erc, 98.0, 10.0), torque=0.3)
+    for _ in range(20):
+      erc.update(cs(torque=3.0, angle=98.0, v=10.0), True, act)
+    self.assertTrue(erc.torque_active)
+    for _ in range(300):
+      c = cs(angle=98.0, v=10.0, eac_status=1)
+      c.out.aEgo = 1.5
+      erc.update(c, True, act)
+    self.assertTrue(erc.torque_active)
+
+  def test_overlap_lasts_until_the_rack_takes_angle_even_for_a_small_gap(self):
+    erc = engaged(smooth=True)
+    act = SimpleNamespace(curvature=curvature_for(erc, 100.0, 4.0), torque=0.3)
+    for _ in range(20):
+      erc.update(cs(torque=3.0, angle=100.5), True, act)
+    for _ in range(300):
+      erc.update(cs(angle=100.5, eac_status=1), True, act)
+      if not erc.torque_active:
+        break
+    self.assertFalse(erc.torque_active)
+    for _ in range(5):  # the return finishes at once (0.5 deg gap); torque keeps holding until the rack is on angle
+      erc.update(cs(angle=100.5, eac_status=1), True, act)
+      self.assertTrue(erc.toi_act_cmd)
+    erc.update(cs(angle=100.5, eac_status=2), True, act)
+    self.assertFalse(erc.toi_act_cmd)
+
+  def test_overlap_hands_straight_to_the_torque_fallback(self):
+    """the rack never takes angle: the eac_dead fallback takes over before the overlap ends, no gap in torque"""
+    erc = engaged(smooth=True)
+    act = SimpleNamespace(curvature=curvature_for(erc, 100.0, 4.0), torque=0.3)
+    for _ in range(20):
+      erc.update(cs(torque=3.0, angle=100.5), True, act)
+    for _ in range(300):
+      erc.update(cs(angle=100.5, eac_status=1), True, act)
+      if not erc.torque_active:
+        break
+    gaps = 0
+    for _ in range(ec.EAC_RECOVER_FRAMES + 5):
+      erc.update(cs(angle=100.5, eac_status=1), True, act)
+      gaps += not erc.toi_act_cmd
+    self.assertEqual(gaps, 0)
+    self.assertTrue(erc.torque_active)
+
+
+if __name__ == "__main__":
+  unittest.main()

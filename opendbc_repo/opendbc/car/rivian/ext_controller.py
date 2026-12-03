@@ -123,7 +123,8 @@ RETURN_MAX_GAP_DEG = 90.0
 RETURN_RATE = 60.0               # deg/s
 RETURN_DONE_DEG = 0.5            # caught up with the path (under one frame of RETURN_RATE, so no step at the end)
 RETURN_MAX_FRAMES = 400          # the gentle close ends after 4 s whatever happens (the normal limits stay)
-RETURN_OVERLAP_MAX_FRAMES = 15   # torque holds at most this long waiting for the EPAS (it takes ~2-5 frames)
+RETURN_OVERLAP_MAX_FRAMES = EAC_RECOVER_FRAMES + 2  # torque holds until the EPAS takes angle, or the angle fallback (eac_dead) takes over
+RETURN_ENVELOPE_MARGIN = 0.95    # mid-turn: the wheel inside this share of the lateral-accel limit at the look-ahead speed
 
 # FM Pilot "Push Into the Turn Stays on Angle" (FM_AnglePushIntoTurn, off by default, Dec 2026). On Dec 2 the driver
 # pushed the wheel into 36 of 49 openpilot-steered turns (median 0.7 s before turn-in), and each push handed the rest of
@@ -142,6 +143,8 @@ INTO_TURN_YANK_NM = 5.0
 INTO_GIVE_MAX_BP = [0.0, 4.5, 9.0]   # m/s
 INTO_GIVE_MAX_V = [270.0, 180.0, 45.0]  # deg
 INTO_GIVE_RETURN_RATE = 10.0          # deg/s, once the push has eased
+INTO_GIVE_CAP_EASE = 60.0             # deg/s: a give above a shrinking cap (speed rising, the push option's cap gone) eases down
+INTO_TURN_MAX_SPEED = 8.9             # m/s (20 mph, the turn desire's limit): above it pushes hand over as before (lane changes)
 
 # FM Pilot "Curb Guard" (FM_AngleCurbGuard, off by default, Dec 2026): in a slow turn on angle, once the front
 # park-assist sensors on the inside of the turn (side and corner, the red panda's park-assist tap) see something within
@@ -154,6 +157,8 @@ CURB_STOP_M = 0.5
 CURB_CLEAR_M = 0.7
 CURB_CLEAR_FRAMES = 50
 CURB_MAX_SPEED = 4.5  # m/s (10 mph)
+CURB_MIN_VALID_M = 0.1  # a raw 0 (blocked or faulted sensor, unverified) is not a reading
+CURB_SAT_DEG = 3.0      # holding the command back by more than this raises the take-control alert
 CURB_INSIDE = {1: ("PAM_FrontLeftSide", "PAM_FrontLeftCorner"), -1: ("PAM_FrontRightSide", "PAM_FrontRightCorner")}
 
 # make-before-break for a *predictable* forced angle->torque transition (low-speed threshold or the
@@ -301,11 +306,14 @@ class ExternalController:
     self.into_push = False       # the driver is pushing into the turn, short of an escape
     self.into_escape_frames = 0
     self.into_give = False       # the give offset came from a push into the turn
+    self.give_path_peak = 0.0    # the path's furthest point into the turn since the push (deg, toward the give)
+    self.give_ref = 0.0          # the give left at that point (deg, toward the give)
     # FM Pilot Curb Guard (set by CarController from params)
     self.curb_guard = False
     self.curb_limit = None       # the most the command may turn toward curb_sign, deg (left-positive), while guarding
     self.curb_sign = 0
     self.curb_clear_frames = 0
+    self.curb_limiting = False   # the hold is keeping the command more than CURB_SAT_DEG short of the path
 
     # FM Pilot "Max Torque", set by CarController from CarParamsSP (the panda enforces the same): with it above 385
     # the torque channel gets the higher low-speed cap, the faster ramp below 25 mph and the full cap past 90 degrees
@@ -332,10 +340,13 @@ class ExternalController:
     elif abs(desired_angle) >= INTO_TURN_MIN_ANGLE:
       self.into_sign = int(np.sign(desired_angle))
     elif abs(CS.out.steeringAngleDeg) >= INTO_TURN_WHEEL_ANGLE:
-      self.into_sign = int(np.sign(CS.out.steeringAngleDeg))  # the blinker cancelled mid-turn, the wheel still turned
+      # the blinker cancelled mid-turn, the wheel still turned (only decides what a push counts as: the give's own
+      # easing back follows the path, so a wheel turned by the give can't keep it alive)
+      self.into_sign = int(np.sign(CS.out.steeringAngleDeg))
     else:
       self.into_sign = 0
-    into = self.push_into_turn and self.into_sign != 0 and self.driver_torque * self.into_sign > 0
+    into = (self.push_into_turn and self.into_sign != 0 and self.driver_torque * self.into_sign > 0 and
+            CS.out.vEgoRaw < INTO_TURN_MAX_SPEED)
     hard = into and abs(self.driver_torque) >= INTO_TURN_ESCAPE_NM
     self.into_escape_frames = self.into_escape_frames + 1 if hard else 0
     escape = self.into_escape_frames >= INTO_TURN_ESCAPE_FRAMES or (into and abs(self.driver_torque) >= INTO_TURN_YANK_NM)
@@ -532,6 +543,8 @@ class ExternalController:
       self._end_return()
     # EPAS lost angle and won't recover, torque re-arms it
     elif self.eac_dead_frames >= EAC_RECOVER_FRAMES:
+      if self.push_into_turn and not self.torque_active and abs(self.driver_torque) >= YIELD_DIR_TORQUE_NM:
+        self._start_yield(CS)  # FM Pilot: kept on angle under a push into the turn, the torque doesn't fight the hand
       self.torque_active = True
     # fresh engage while EPAS is not ready yet
     elif not self.lat_active_last and not epas_ready:
@@ -543,8 +556,12 @@ class ExternalController:
           not CS.out.steeringPressed and self.hands_off_frames >= HANDS_OFF_EXIT_FRAMES):
       fw_max = float(np.interp(CS.out.vEgoRaw, EPAS_FW_MAX_ANGLE_BP, EPAS_FW_MAX_ANGLE_V)) * EPAS_FW_ANGLE_MARGIN
       iso_max = get_max_angle_vm(max(CS.out.vEgoRaw, 1.0), self.VM, CCP)
-      # FM Pilot Smooth Return to Angle: mid-turn too, inside the EPAS and lateral-accel envelopes
+      # FM Pilot Smooth Return to Angle: mid-turn too, inside the EPAS and lateral-accel envelopes, the latter at the
+      # speed the angle limiter looks ahead to (so the limiter won't unwind the wheel right after the handback)
       center_max = fw_max if self.smooth_return else HANDOFF_MAX_ANGLE_DEG
+      if self.smooth_return:
+        v_ahead = max(CS.out.vEgoRaw + max(CS.out.aEgo, 0.0), 1.0)
+        iso_max = min(iso_max, get_max_angle_vm(v_ahead, self.VM, CCP) * RETURN_ENVELOPE_MARGIN)
       in_envelope = abs(CS.out.steeringAngleDeg) < min(fw_max, center_max, iso_max)
       # only once the wheel motion fits the EPAS rate budget
       thr_dps = float(np.interp(CS.out.vEgoRaw, EPAS_FW_RATE_BP, EPAS_FW_RATE_V)) * 100.0
@@ -570,10 +587,11 @@ class ExternalController:
 
     self.lat_active_last = lat_active
 
-  def _end_return(self):
+  def _end_return(self, keep_overlap: bool = False):
     self.returning = False
     self.return_frames = 0
-    self.return_overlap = 0
+    if not keep_overlap:
+      self.return_overlap = 0
 
   def _update_angle(self, CS, lat_active: bool, desired_angle: float, desired_lat_accel: float):
     self.angle_active = lat_active and not self.torque_active
@@ -581,29 +599,51 @@ class ExternalController:
     # FM Pilot "give": follow a push (angle and hand torque are both positive left), ease back to the path after it
     if self.angle_active:
       excess = abs(self.driver_torque) - GIVE_DEADBAND_NM
-      s_in = self.into_sign
+      gs = int(np.sign(self.give_offset))
       if excess > 0.0:
         self.give_offset += float(np.sign(self.driver_torque)) * GIVE_RATE * excess * 0.01
-        self.into_give = self.into_push and self.give_offset * s_in > 0
-      elif self.into_give and s_in != 0 and self.give_offset * s_in > 0:
-        # Push Into the Turn: the added angle stays while the path catches up (the command doesn't move until the path
-        # passes where the driver put it), then eases back at INTO_GIVE_RETURN_RATE
-        catch = max(s_in * (desired_angle - self.desired_angle_last), 0.0)
-        g = s_in * self.give_offset - catch - INTO_GIVE_RETURN_RATE * 0.01
-        self.give_offset = s_in * max(g, 0.0)
+        gs = int(np.sign(self.give_offset))
+        if self.into_push and gs == self.into_sign:
+          self.into_give = True
+        elif gs != self.into_sign:
+          self.into_give = False
+        if self.into_give:
+          self.give_path_peak, self.give_ref = gs * desired_angle, abs(self.give_offset)
+      elif self.into_give and gs != 0:
+        # Push Into the Turn, after letting go: the added angle stays while the path catches up (shrinking by what the
+        # path gains), and as the path unwinds out of the turn it shrinks in proportion, gone when the path is straight;
+        # always easing at INTO_GIVE_RETURN_RATE besides
+        d, d_last = gs * desired_angle, gs * self.desired_angle_last
+        g = abs(self.give_offset)
+        if d >= d_last:
+          g -= d - d_last
+          if d >= self.give_path_peak:
+            self.give_path_peak, self.give_ref = d, max(g, 0.0)
+        else:
+          g = min(g, self.give_ref * max(d, 0.0) / max(self.give_path_peak, 1.0))
+        g -= INTO_GIVE_RETURN_RATE * 0.01
+        self.give_offset = gs * max(g, 0.0)
+        if self.give_offset == 0.0:
+          self.into_give = False
       else:
         self.into_give = False
         self.give_offset -= float(np.clip(self.give_offset, -GIVE_RETURN_RATE * 0.01, GIVE_RETURN_RATE * 0.01))
       give_max = GIVE_MAX_DEG
       if self.into_give:
         give_max = max(GIVE_MAX_DEG, float(np.interp(CS.out.vEgoRaw, INTO_GIVE_MAX_BP, INTO_GIVE_MAX_V)))
-      self.give_offset = float(np.clip(self.give_offset, -give_max, give_max))
+      # above the cap (it shrinks with speed, and to GIVE_MAX_DEG when the push option lets go): ease down, never a snap
+      if abs(self.give_offset) > give_max:
+        self.give_offset = float(np.sign(self.give_offset)) * max(give_max, abs(self.give_offset) - INTO_GIVE_CAP_EASE * 0.01)
     else:
       self.give_offset = 0.0
       self.into_give = False
 
     apply_angle = desired_angle + self.give_offset
     saturated = False
+
+    # FM Pilot Curb Guard: no further into the turn than when the inside front sensors saw something close (first, so a
+    # release this frame already eases back through the smooth close below)
+    apply_angle = self._curb_guard(CS, apply_angle)
 
     # FM Pilot Smooth Return to Angle: from where the wheel is (apply_angle_last is the measured angle while on
     # torque), move with the path and close the gap at RETURN_RATE at most; the limits below still apply after this
@@ -612,12 +652,12 @@ class ExternalController:
       follow = self.apply_angle_last + (desired_angle - self.desired_angle_last)
       apply_angle = follow + float(np.clip(apply_angle - follow, -RETURN_RATE * 0.01, RETURN_RATE * 0.01))
       if abs(desired_angle + self.give_offset - apply_angle) < RETURN_DONE_DEG or self.return_frames >= RETURN_MAX_FRAMES:
-        self._end_return()
+        self._end_return(keep_overlap=True)  # caught up: the overlap still waits for the EPAS
     elif self.returning:
       self._end_return()
 
-    # FM Pilot Curb Guard: no further into the turn than when the inside front sensors saw something close
-    apply_angle = self._curb_guard(CS, apply_angle)
+    if self.curb_limit is not None and self.curb_sign * apply_angle > self.curb_sign * self.curb_limit:
+      apply_angle = self.curb_limit
 
     # use future v_ego so the jerk limit ramps the angle down before the lat-accel envelope shrinks
     v_lookahead = max(CS.out.vEgoRaw + max(CS.out.aEgo, 0.0), 1.0)
@@ -632,7 +672,7 @@ class ExternalController:
       # while genuinely turning means the wheel can't reach the model's line -> saturation.
       angle_max = min(fw_max, get_max_angle_vm(max(CS.out.vEgoRaw, 1.0), self.VM, CCP))
       turning = abs(desired_lat_accel) > ANGLE_SAT_MIN_LAT_ACCEL
-      saturated = turning and abs(desired_angle) > angle_max
+      saturated = (turning and abs(desired_angle) > angle_max) or self.curb_limiting
       apply_angle = float(np.clip(apply_angle, -fw_max, fw_max))
 
       # EPAS windowed rate budget
@@ -658,23 +698,32 @@ class ExternalController:
   def _curb_guard(self, CS, apply_angle: float) -> float:
     s = self.into_sign
     driver_adds = self.into_give and s * self.give_offset > 0.0  # the driver's own push into the turn is never held back
+    self.curb_limiting = False
     if not (self.curb_guard and self.angle_active and s != 0 and CS.out.vEgoRaw < CURB_MAX_SPEED) or driver_adds:
-      self.curb_limit, self.curb_sign, self.curb_clear_frames = None, 0, 0
+      self._curb_release()
       return apply_angle
     if s != self.curb_sign:
-      self.curb_limit, self.curb_sign, self.curb_clear_frames = None, s, 0
+      self._curb_release()
+      self.curb_sign = s
     front = getattr(CS, "park_front", None) or {}
-    near = min((front.get(k, math.inf) for k in CURB_INSIDE[s]), default=math.inf)
+    near = min((d for d in (front.get(k, math.inf) for k in CURB_INSIDE[s]) if d >= CURB_MIN_VALID_M), default=math.inf)
     if self.curb_limit is None:
       if near < CURB_STOP_M:
         self.curb_limit = self.apply_angle_last
     else:
       self.curb_clear_frames = self.curb_clear_frames + 1 if near > CURB_CLEAR_M else 0
       if self.curb_clear_frames >= CURB_CLEAR_FRAMES:
-        self.curb_limit, self.curb_clear_frames = None, 0
+        self._curb_release()
     if self.curb_limit is not None and s * apply_angle > s * self.curb_limit:
+      self.curb_limiting = s * (apply_angle - self.curb_limit) > CURB_SAT_DEG
       return self.curb_limit
     return apply_angle
+
+  def _curb_release(self):
+    """End a hold; the command then eases back onto the path at RETURN_RATE (the smooth return's close), no jump."""
+    if self.curb_limit is not None and self.angle_active:
+      self.returning, self.return_frames = True, 0
+    self.curb_limit, self.curb_sign, self.curb_clear_frames = None, 0, 0
 
   def notify_torque_refused(self):
     """The panda refused a 0x120 frame (echoed back on bus 192). On a refusal it zeroes its rate-limit and
