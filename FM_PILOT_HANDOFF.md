@@ -125,7 +125,8 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
   (match). 08:18:01: left solid yellow (match), then a narrow shoulder and grass median: Rivian's far left is type 3,
   color none, -3.24 m (the edge). 08:42:43 (route `00000128`): right solid white (match), shoulder, then a barrier
   wall: Rivian's far right is type 3, color none, +3.23 m; near left dashed white (match); the next line left is
-  solid yellow with a barrier, Rivian says yellow but dashed (one miss). So **type 3 color 0 = road edge (barrier,
+  solid yellow with a barrier, Rivian says yellow but dashed (one miss): over 08:42:30-49 that far line
+  stays yellow but flips between dashed and solid every few seconds, so far-line type is unreliable (near lines held). So **type 3 color 0 = road edge (barrier,
   grass)**; type 2 color 0 is also an edge (curb?); type 5 seen on a right line at 08:18:01 (not described).
 - **Rivian's lanes as a fallback (Dec 3, `rivian_research/fallback.py`, Dec 2-3 drives, 70 min of calm driving: > 5 m/s,
   no blinker, |steer| < 30 deg):** where openpilot is confident in a line, Rivian flags it 97-99% of the time (the
