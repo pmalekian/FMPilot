@@ -55,6 +55,13 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
   r -0.96 (s12 from bit 148: r 0.86 vs openpilot's lane center 37 m ahead; `0x225` s8 Intel from bit 200 r -0.83). On a
   highway curvature, yaw and steering move together, so separate line curvature from ego turning next (lane changes on
   curves, curve onsets).
+- **Driver notices on HS (comma bus 1), Dec 3:** "Keep hands on the wheel" = `0x23c` byte 6 bits 1-2 (on once for
+  1.0 s at 08:19:58.8 during a Highway Assist lane change, route `00000125`; Frankie's phone clock ~1.07 s ahead; never
+  set in `00000128`). The ACM's documented 0x120 hands-off fields stayed 0, as on Nov 17. **"Curve ahead" = `0x26d`
+  byte 3 bits 6-7 (2 shown, 1 normal):** on 08:43:43, 7 s before the big curve began and before it was visible (Frankie),
+  off 08:44:06 exactly when a lane merged from the left (openpilot's left road edge -3.9 -> -6.1 m), route `00000128`.
+  So Rivian warns ahead from map data; the camera curvature in `0x2a3` leads the ACM's request by only ~0.2 s (r 0.96).
+  `0x23d` byte 7 bit 4 also dropped during both notices (a general attention flag?).
 - **Lead / objects:** front-object `0x225` u7 Motorola from bit 102 = lead distance (rank r 0.93 vs radar and model
   lead; likely the top of a wider field); `0x220`-`0x22f` look like the object list, `0x2d0`-`0x2d7` an object list
   that fills in order. Road edges and lane width: nothing above r 0.56 yet.
