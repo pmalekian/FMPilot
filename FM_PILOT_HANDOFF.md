@@ -112,8 +112,10 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
   against Frankie's laser readings to the garage door (routes `0000011e`-`00000122`, `~/fm-logs/dec2-notes.md`): 1.22 m
   -> 61, 0.35 m -> 17, 3.52 m -> 176, 12.2 m -> 255. **`639[6]` = front-left corner, `638[2]` = front-right corner**;
   the inner fronts `638[4]`/`639[4]` read ~0.1 m more against a flat door (bumper curve).
-- **Front-object camera:** `0x240` signed Motorola field from bit 146 = lateral offset in lane (r -0.79 vs openpilot's
-  lane center); `0x2a3` lane-line confidence (left u4 Motorola bit 191 r 0.80, right bit 391 r -0.78); `0x225` lead
+- **Front-object camera:** `0x240` signed 16-bit Motorola field from bit 146 is **yaw rate** (positive right, ~3.2e-5
+  rad/s per step; r 0.90 vs v x curvature from the steering angle). It first looked like lane offset (r -0.79) only
+  because offset and yaw move together in lane changes; a right turn into the far lane (10:24:55, route `00000116`)
+  showed it. Rivian's lane geometry itself is not found yet; `0x2a3` lane-line confidence (left u4 Motorola bit 191 r 0.80, right bit 391 r -0.78); `0x225` lead
   distance (u7 Motorola bit 102, r 0.93; likely the top of a wider field); `0x220`-`0x22f` look like the object list,
   `0x2d0`-`0x2d7` an object list that fills in order. Road edges and lane width: nothing above r 0.56 yet.
 - Also: park-assist `0x246` byte 2 = left blinker; `0x350` byte 3 = right blind spot; front-object carries copies of
