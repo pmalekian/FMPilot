@@ -108,6 +108,17 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
   far-right line (bit 270 set: a close right edge, median +2.6 m, r 0.78 vs the edge). Bits 104-119 / 256-271 look
   like track IDs. Curvature fields follow the road (r 0.63 / 0.46). Too loose to rely on yet; `0x2a2` never flags. This supersedes the "`0x2a3` lane-line slot" bullet above (its "u7 from
   bit 122" is the left offset; "s8 from bit 298" the right curvature).
+- **Line type, color and road edges (Dec 3, `rivian_research/linetype.py`):** each line record in `0x2a3`/`0x2a4`
+  has a **type u3 from bit 117 / 269** and a **color u2 from bit 166 / 342** (slot A / B). Labels inferred, not yet
+  checked on video: near lines with another lane beyond them (openpilot's outer line > 0.6, edge > 2.5 m out) are
+  type 0 (75-79%); lines with the road edge right behind them are type 1 (95-98%). Left near line: type 0 color 1
+  (dashed white) 35%, **type 4 color 2 (double yellow) 35% at town speeds**, type 1 color 2 (solid yellow, highway
+  left edge) 4%; right near line: dashed white 59%, solid white 19%. So: type 0 dashed, 1 solid, 4 double, 5 rare
+  (Botts' dots or dashed-solid?), 7 undecided?; color 1 white, 2 yellow, 0 none. **Road edges:** `0x2a4` entries with
+  color 0 are edges; slot B type 2 color 0 = the right road edge/curb, offset median +2.95 m, **r 0.91 vs openpilot's
+  right road edge** (median +3.03); slot B type 3 color 0 also follows the edge (r 0.78) but with a different offset
+  (+0.47 m median; barrier? other encoding?); the left edge is weaker (slot A type 2 color 0, r 0.53). Type 3 never
+  appears in `0x2a3`.
 - **Rivian's lanes as a fallback (Dec 3, `rivian_research/fallback.py`, Dec 2-3 drives, 70 min of calm driving: > 5 m/s,
   no blinker, |steer| < 30 deg):** where openpilot is confident in a line, Rivian flags it 97-99% of the time (the
   reverse, Rivian missing a line openpilot is sure of: 1-3%). Where openpilot **lost** a line (prob < 0.3: left 10.8
