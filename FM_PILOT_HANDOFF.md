@@ -24,6 +24,30 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Rivian sensor features: branch `fm-sync/rivian-sensors` (Dec 3, from `fm-sync/turns-dec2` `13802c20`)
+
+Frankie asked (via the "Feature Brainstorming" session) for 5 features from the Dec 2-3 decoding; order agreed:
+**Built (off by default):** (1) Yellow Line Lane Change Block (`ada6602e`, `FM_YellowLineLaneChangeBlock`): Rivian's
+camera near-left line solid/double yellow blocks a left lane change like a road edge, from 20 mph, not while braking
+(turn lanes); new `rivian_front_object.dbc` (0x2a3/0x2a4, matches the research decoder on 4000 frames), carstate
+`front_camera`, `fmCarState.rivian*`. Replay Dec 1-3: no real lane change blocked (4 turn-lane entries would have been,
+without the braking exception). (3) Off-Tracking Only Near a Curb (`8960bcc3`, `FM_OfftrackNearCurbOnly`): AP's
+off-tracking gain scaled by the inside rear sensors (full <= 0.6 m, none >= 1.2 m, `fmCarState.park*`, controlsd now
+subscribes to fmCarState); Dec 2-3: widened 2 of 35 turns, at most 30%.
+**Not built, with the data (Frankie can overrule):** (2) Corner Countdown: a trusted 0x2a4 range countdown in 32/49
+turns, reaching the 5 m point in 17, ~1.0 s early on average (up to 2.7 s); Turn Lead's 5 m gate itself delays only 6
+turns by > 0.2 s; the 5 turns Turn Lead still starts late have a late plan, a countdown in 1. (4) Stopped traffic /
+cut-ins: 16 stops behind a car (4 drives): camera saw the stopped car 0.3 s after the radar (median), the truck already
+slowing in 14; a track-based cut-in detector (drift toward our lane, slower car): 5 alarms, 1 real, 4 false. Needs the
+object lateral-velocity field and lane placement from 0x2a3 offsets. (5) Past the lead: the MPC already uses leadTwo;
+5 drives had 5 "beyond-lead braking" events, all far/mild or a radar glitch: nothing to validate against.
+**Decoding correction for the research session:** the object record speed (u10 from record bit 48) is **signed**:
+s10 x 0.05 + 2.55 m/s; a stopped car reads raw ~976 (= -48), i.e. ~0.15 m/s, oncoming cars negative (-5.9 m/s vs radar
+-6). Unsigned it decodes stopped cars as ~51 m/s.
+Checks: targeted (yellow line 7, offtrack 13 + 6, Rivian car tests incl. camera parser, controls/sunnypilot/modeld_v2
+1790, ruff, Sunnylink 10/10). Pre-existing failure: `test_action_curvature_floor.py::test_angle_pull_away` (fails
+without these changes). Unverified on the truck.
+
 ## Dec 2 turn analysis and branch `fm-sync/turns-dec2` (built Dec 2-3 overnight, not driven)
 
 **Analysis (all Dec 2 drives, `00000114`-`0000011d`; per-turn table `~/fm-logs/dec2-turns/angle_turns.txt`):** the truck
