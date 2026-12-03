@@ -44,6 +44,17 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
   37 m ahead (r 0.70: heading/curvature?) and u7 from bit 122 the near left line (r 0.60: offset?). `0x2a4` looks like a
   second slot (weaker), `0x2a2` never flagged on Dec 2. Next: references as per-line offset/heading/curvature from
   openpilot's lane-line points, slots masked by their flag. Float32 decoding tested and ruled out.
+- **Dec 3 stock Highway Assist (openpilot off):** route `00000125` 08:19-08:21 (4 episodes, ~90 s) and route
+  `00000128` 08:41-08:47 (5 episodes, ~5 min, requests up to +-11 deg; ended by switching the comma offroad). No
+  EPAS_EacErrorCode; wheel follows the ACM's 0x110 request (median 0.1 deg, p95 0.2-0.4); primary rack 0x390
+  EacStatus 2 (active) while the **front-object rack reports 3 (standby)** throughout, the same pattern FM's own angle
+  steering produced on route `00000123`. The red panda passed front-object through in both routes (bus 4 = bus 6
+  counts): Highway Assist with the red panda intercepting is untested. Analysis script: `/tmp/fwres/scripts/hwa.py`
+  (to be moved into tools/fm).
+- **Lane curvature found (route `00000128`):** `0x2a3` s12 Motorola from bit 300 tracks the ACM's 0x110 request at
+  r -0.96 (s12 from bit 148: r 0.86 vs openpilot's lane center 37 m ahead; `0x225` s8 Intel from bit 200 r -0.83). On a
+  highway curvature, yaw and steering move together, so separate line curvature from ego turning next (lane changes on
+  curves, curve onsets).
 - **Lead / objects:** front-object `0x225` u7 Motorola from bit 102 = lead distance (rank r 0.93 vs radar and model
   lead; likely the top of a wider field); `0x220`-`0x22f` look like the object list, `0x2d0`-`0x2d7` an object list
   that fills in order. Road edges and lane width: nothing above r 0.56 yet.
@@ -52,7 +63,7 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
 - Side ultrasonics (Dec 1-2 curb turns, `~/fm-logs/dec2-notes.md`): `638[6]` = front-right side, `639[2]` = front-left
   side (so 638/639 = the 6 front sensors, 636/637 = the 6 rear). Taller curbs/medians show intermittently at ~1-3 m at
   low speed; a low curb (09:21 narrow left) didn't.
-- **Plan for Dec 3 (Frankie's commute):** openpilot disengaged during stock Highway Assist; 3-5 engagements with rough
+- **Plan for Dec 3 (done, see above for Highway Assist):** openpilot disengaged during stock Highway Assist; 3-5 engagements with rough
   times; 5+ min steady stretches with curves; a couple of blinker lane changes (Highway Assist pauses for the change and
   re-engages itself once centered in the new lane); note any refusal/fault. Later: reverse ultrasonic test (laser from
   each rear corner sensor to the garage door, 3-4 distances, times). Then: 0x110 and the front-object handshake in
