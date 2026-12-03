@@ -50,11 +50,14 @@ The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36
   lines 45-75 m past the turn; Rivian double yellow on the left = leftmost lane, dashed white on the left = a lane to
   the left):** openpilot steering, OSM 2+ lanes our way. Right turns 5 of 7 into the right lane; **both right turns
   onto County Farm Road landed in the left lane** (12-01 18:23:57, 12-02 10:25:11 CST: Rivian left line double yellow,
-  right edge 4.2-4.3 m); North County Farm Road 12-02 12:44:05 was right. Left turns 3 of 5 into the left lane
-  (Army Trail 12-01 18:26:19, Geneva 12-02 10:34:56, North Gary 12-02 12:15:50); **two left turns onto Army Trail
-  landed in the right lane** (12-02 12:45:29: Rivian left line dashed white, right edge 1.5 m; 12-02 09:33:26 likely,
-  but a right turn follows 5 s later, so unsure). None looked oncoming. **Unconfirmed with Frankie** (turn-only or
-  parking lanes would change the verdicts).
+  right edge 4.2-4.3 m); North County Farm Road 12-02 12:44:05 was right. Both are the right from East Schick Road onto
+  County Farm Road southbound. Left turns 3 of 4 into the left lane (Army Trail 12-01 18:26:19, Geneva 12-02 10:34:56,
+  North Gary 12-02 12:15:50); **the left from North County Farm Road onto Army Trail westbound landed in the right
+  lane** (12-02 12:45:29: Rivian and openpilot both show a lane to the left, right edge 1.5 m; Rivian's right line
+  reads solid with yellow/no color flickering, i.e. the curb line, not a center line). None looked oncoming.
+  (A first pass also flagged 12-02 09:33:26; that was Leeward Lane -> Bayside Drive, then a right onto Army Trail into
+  the right lane: `landing.py` now skips a turn with another inside its landing window.) **Unconfirmed with Frankie:**
+  whether a turn-only, ending or parking lane at those two spots changes the verdict.
 - **Next:** Frankie confirms those four turns; then design (not built): Nav Assist's road matching back from
   `fm-dev-nav-settle` with a full-tag OSM file, a landing target from the turned-onto road's lanes (Settle After Turn's
   aim, closed-loop on Rivian's line colors), and a keep-right offset on unmarked two-way roads. Everything off by default.

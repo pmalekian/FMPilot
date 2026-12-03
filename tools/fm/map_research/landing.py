@@ -127,7 +127,10 @@ def main():
       turns.append((grid[c], dh[c - 10]))
     la = d["lat"]
     car = d["car"]
-    for s0, ang in turns:
+    starts = [t[0] for t in turns]
+    for ti, (s0, ang) in enumerate(turns):
+      if ti + 1 < len(starts) and starts[ti + 1] - s0 < 75:
+        continue  # another turn inside the landing window: the road after it isn't this turn's
       i_in = np.searchsorted(s, s0 - 30)
       i_mid = np.searchsorted(s, s0)
       i_out = np.searchsorted(s, s0 + 45)
