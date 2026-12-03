@@ -139,6 +139,15 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
   some town drives: not the geofence (meaning unknown). Likely the map/geofence reaches the ACM and the cluster over a
   network we don't log (Ethernet from the infotainment). Frankie's theory (Mobileye-side lane-level maps unused) is
   untested; the only map-derived signal found on CAN is the "curve ahead" notice (`0x26d`).
+- **Map-data search on HS (Dec 3, `rivian_research/mapref.py`, `mapsearch.py`): nothing map-fed found.** References:
+  sunnypilot's OpenStreetMap data (`liveMapDataSP`: speed limit, road name, cached as `map.npz`) and the road's
+  curvature 3/6/10 s ahead (0x2a3 curvature at t + T). `0x266`-`0x26f` (16.6 Hz) are the ACM's screen graphics:
+  `0x266`/`0x268` carry the lane curvature now (r 0.93-0.95; ahead only 0.53-0.73, so camera, not map). Every HS
+  message bit-searched: no field follows the curvature ahead better than the curvature now; `0x235`/`0x204` touched
+  the OSM limit (r 0.66-0.76) but OSM only had limits on I-290 (55, a short 60 stretch), so that's one stretch, not a
+  limit field; `0x131a` "road class" r 0.58 is speed. **The `0x26d` byte 3 bits 6-7 "curve ahead" reading is
+  doubtful:** value 2 occurs 8261 times on Dec 3, in town and even stopped (route `00000127` at 0 mph), so it is a
+  general notice state; 08:43:43 matched one notice. The rest of `0x26d` is notice flags (byte 2 bits 0-1 counter).
 - **Dark vs day (Dec 3, `rivian_research/dark.py`; dark = Dec 1 17:41-18:55, routes `0000010e`-`00000113`, 16 min calm;
   day = Dec 2 before 16:00 + Dec 3 morning, 67 min):** the gap between the two cameras does not grow in the dark:
   "only Rivian sees the line" 11-22% in both, "only openpilot" 0-3% in both. Left line about the same day and night
