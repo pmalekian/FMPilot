@@ -547,7 +547,44 @@ struct GpsLocationSP @0xcb9fd56c7057593a {
 struct CustomReserved11 @0xc2243c65e0340384 {
 }
 
-struct CustomReserved12 @0x9ccdc8676701b412 {
+# fmMap (fm_mapd, 5 Hz while driving with Turn Landing or Keep Right on): the road the truck is on and the next road
+# leaving it toward each side, from the OpenStreetMap road file on the comma (fm-roads.npz). Was CustomReserved12.
+struct FmMap @0x9ccdc8676701b412 {
+  status @0 :Status;
+  heading @1 :Float32;       # deg clockwise from north (yaw rate tied to the GPS course)
+  gpsAccuracy @2 :Float32;   # m, as the receiver reports it
+  computeMs @3 :Float32;
+  roadName @4 :Text;         # the road the truck is on
+  roadClass @5 :Text;        # OpenStreetMap highway=* (residential, tertiary, ...)
+  service @6 :Bool;
+  twoWay @7 :Bool;
+  lanesOurWay @8 :UInt8;     # lanes going the truck's way; 0 = not mapped
+  lanesTotal @9 :UInt8;      # 0 = not mapped
+  turnLanesLeft @10 :UInt8;  # lanes marked for a left turn the truck's way here (turn:lanes); 255 = not mapped
+  turnLanesRight @11 :UInt8;
+  crossTrack @12 :Float32;   # m from the road's center line
+  left @13 :Junction;        # the nearest road leaving toward each side within 80 m that the truck may drive
+  right @14 :Junction;
+
+  struct Junction {
+    valid @0 :Bool;
+    distance @1 :Float32;    # m ahead to the junction
+    angle @2 :Float32;       # deg, + right, the side road against the truck's heading
+    name @3 :Text;
+    roadClass @4 :Text;
+    twoWay @5 :Bool;
+    lanesOurWay @6 :UInt8;   # lanes that would go the truck's way after turning onto it; 0 = not mapped
+    lanesTotal @7 :UInt8;
+    count @8 :UInt8;         # roads found to this side within range
+  }
+
+  enum Status {
+    noFix @0;
+    ok @1;
+    noMap @2;
+    noHeading @3;
+    offRoad @4;
+  }
 }
 
 # fmTailscaleStatus (fm_tailscaled, 1 Hz while Tailscale Remote SSH is on; not logged): Tailscale on the comma, read
@@ -644,6 +681,45 @@ struct FmModel @0xc86a3d38d13eb3ef {
   turnSettleLimit @4 :SettleLimit;
   turnSettlePhase @5 :SettlePhase;
   turnSettleGuard @6 :Float32;
+  # Turn Landing (FM_TurnLanding): aims the end of a turn at the lane the rules want (right turn: the right lane; left
+  # turn: the leftmost lane going the truck's way), from the map's lane count and the road edge / Rivian's lines.
+  landingState @7 :LandingState;
+  landingLanes @8 :UInt8;         # lanes going the truck's way on the road turned onto (map); 0 = not mapped
+  landingTarget @9 :UInt8;        # lane wanted, counted from the right (0 = rightmost)
+  landingLane @10 :Int8;          # where the truck is, counted from the right; -1 = can't tell
+  landingEdge @11 :Float32;       # m from the truck to the right road edge (the cue); 0 = not sure
+  landingError @12 :Float32;      # m the target is to the right (+) or left (-)
+  landingCurvature @13 :Float32;  # 1/m it changed the request by (positive right)
+  landingWeight @14 :Float32;     # 0..1, how much of the request is its aim
+  landingReason @15 :LandingReason;
+  # Keep Right (FM_KeepRight): on unmarked two-way streets, the right half of the road the edges show
+  keepRightActive @16 :Bool;
+  keepRightOffset @17 :Float32;     # m: where it aims minus the plan 6 m ahead (+ right)
+  keepRightCurvature @18 :Float32;  # 1/m added (positive right)
+  keepRightPosition @19 :Float32;   # where the truck is across the road: 0 left edge, 0.5 middle, 1 right edge
+
+  enum LandingState {
+    idle @0;
+    armed @1;      # a turn desire toward a mapped road
+    watching @2;   # the truck has turned 30 deg: waiting for the road edge / Rivian's lines to show the lane
+    aiming @3;     # in the wrong lane: steering for the right one
+    done @4;
+  }
+
+  enum LandingReason {
+    none @0;
+    noMap @1;      # no map, or no mapped road on that side
+    lanes @2;      # one lane our way (nothing to choose) or not mapped
+    dualTurn @3;   # two or more turn lanes for this turn: which lane is right depends on the one you are in
+    inLane @4;     # already in the right lane
+    reached @5;
+    hands @6;      # you steered
+    timeout @7;
+    speed @8;      # over 35 mph
+    yellow @9;     # Rivian's camera: a yellow line is on the wrong side (stopped)
+    edge @10;      # the road edge was lost or too close
+    other @11;     # lane change, openpilot not steering, a new turn
+  }
 
   enum SettleLimit {
     none @0;

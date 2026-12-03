@@ -11,6 +11,7 @@ from openpilot.common.hardware.hw import Paths
 
 from openpilot.sunnypilot import jetlink_adapter
 from openpilot.sunnypilot.fm_tailscale import tailscaled as fm_tailscaled
+from openpilot.sunnypilot import fm_map
 from openpilot.sunnypilot.mapd.mapd_manager import MAPD_PATH
 
 from openpilot.sunnypilot.models.helpers import get_active_model_runner
@@ -189,6 +190,7 @@ procs += [
   RestartingPythonProcess(jetlink_adapter.OWNER, jetlink_adapter.__name__, jetlink_adapter.should_run),
   PythonProcess("fm_jetlinkstatusd", "openpilot.sunnypilot.fm_jetlink.statusd", fm_jetlink_status),
   PythonProcess(fm_tailscaled.OWNER, fm_tailscaled.__name__, fm_tailscaled.should_run, enabled=not PC),
+  PythonProcess(fm_map.OWNER, "openpilot.sunnypilot.fm_map.mapd", fm_map.should_run),
   NativeProcess("modeld_tinygrad", "openpilot/sunnypilot/modeld_v2", ["./modeld"], and_(only_onroad, is_tinygrad_model)),
   PythonProcess("modeld_warmup", "openpilot.sunnypilot.modeld_v2.warmup", only_offroad),
 

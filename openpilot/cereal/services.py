@@ -99,6 +99,7 @@ _services: dict[str, tuple] = {
 
   # FM Pilot (custom.capnp, FM's own messages)
   "fmControls": (True, 100., 10),
+  "fmMap": (True, 5., 5),
   "fmModel": (True, 20., 10),
   "fmPlan": (True, 20., 10),
   "fmCarState": (True, 100., 10),

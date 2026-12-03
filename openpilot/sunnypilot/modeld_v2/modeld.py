@@ -46,7 +46,10 @@ from openpilot.sunnypilot.modeld_v2.fm_lateral_smoothing import (
 )
 from openpilot.sunnypilot.modeld_v2.fm_pull_away import ACTION_SPEED_FLOOR, StraightPullAway, angle_steering
 from openpilot.sunnypilot.modeld_v2.fm_turn_settle import PARAM as PARAM_TURN_SETTLE, PARAM_EARLY as PARAM_TURN_SETTLE_EARLY, \
-  TurnSettle, settle_from_model
+  TurnSettle, settle_from_model, carry_from_sm
+from openpilot.sunnypilot.modeld_v2.fm_turn_landing import PARAM as PARAM_TURN_LANDING, AIMING as LANDING_AIMING, TurnLanding, \
+  landing_from_model
+from openpilot.sunnypilot.modeld_v2.fm_keep_right import PARAM as PARAM_KEEP_RIGHT, KeepRight, keep_right_from_model
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_lane_keep_mode import MODE_BLENDFUL, get_lane_keep_mode
 from openpilot.sunnypilot.modeld_v2.constants import ModelConstants, Plan
 from openpilot.sunnypilot.modeld_v2.meta_helper import load_meta_constants
@@ -456,9 +459,10 @@ def main(demo=False):
   pub_socks = ["modelV2", "drivingModelData", "cameraOdometry", "modelDataV2SP", "fmModel"] + (["chestnutGpuState"] if CHESTNUT else [])
   pm = PubMaster(pub_socks)
   sm = SubMaster(["deviceState", "carState", "narrowRoadCameraState", "extrinsicsCalibration", "driverMonitoringState",
-                  "carControl", "controlsState", "lateralDelay", "radarState", "fmControls", "fmCarState"],
-                 ignore_alive=["radarState", "fmControls", "fmCarState"], ignore_avg_freq=["radarState", "fmControls", "fmCarState"],
-                 ignore_valid=["radarState", "fmControls", "fmCarState"])  # FM Pilot: radarState for Queue Guard, fmControls'
+                  "carControl", "controlsState", "lateralDelay", "radarState", "fmControls", "fmCarState", "fmMap"],
+                 ignore_alive=["radarState", "fmControls", "fmCarState", "fmMap"],
+                 ignore_avg_freq=["radarState", "fmControls", "fmCarState", "fmMap"],
+                 ignore_valid=["radarState", "fmControls", "fmCarState", "fmMap"])  # FM Pilot: radarState for Queue Guard, fmControls'
   # Turn Assist carry for Blendful and Settle After Turn, fmCarState for Straight Pull-Away's angle/torque floor
 
   publish_state = PublishState()
@@ -502,6 +506,10 @@ def main(demo=False):
   settle = TurnSettle()  # FM Pilot: Settle After Turn
   turn_settle = params.get_bool(PARAM_TURN_SETTLE)
   turn_settle_early = params.get_bool(PARAM_TURN_SETTLE_EARLY)  # FM Pilot: Settle After Turn > Early Right Push
+  landing = TurnLanding()  # FM Pilot: Turn Landing (fmMap from fm_mapd)
+  turn_landing = params.get_bool(PARAM_TURN_LANDING)
+  keep_right = KeepRight()  # FM Pilot: Keep Right on unmarked two-way streets (fmMap)
+  keep_right_on = params.get_bool(PARAM_KEEP_RIGHT)
   if small_model is not None:
     small_model.apply_lateral_smoothing(params)
   if isinstance(model, ModelState) and model.chestnut:
@@ -556,6 +564,8 @@ def main(demo=False):
       pull_away.read_params(params)
       turn_settle = params.get_bool(PARAM_TURN_SETTLE)
       turn_settle_early = params.get_bool(PARAM_TURN_SETTLE_EARLY)
+      turn_landing = params.get_bool(PARAM_TURN_LANDING)
+      keep_right_on = params.get_bool(PARAM_KEEP_RIGHT)
       # Jetlink delegates reads to the active model, but writes stay on its wrapper.
       if small_model is not None:
         small_model.apply_lateral_smoothing(params)
@@ -648,10 +658,21 @@ def main(demo=False):
       blend = partial(blendful.update, model_output, v_ego, blendful_active, enabled=blendful_enabled, carry=blendful_carry)
 
       def lane_keep(curvature, blend=blend, model_output=model_output, v_ego=v_ego, desire=desire, turn_settle=turn_settle,
-                    turn_settle_early=turn_settle_early):
+                    turn_settle_early=turn_settle_early, turn_landing=turn_landing, keep_right_on=keep_right_on):
         # Blendful, then FM Pilot's Settle After Turn (which hands over to Blendful's trust); exactly 0.0 when both are off
-        return blend(curvature) + settle_from_model(settle, turn_settle, desire, DH.lane_change_state, v_ego, sm,
-                                                    blendful.trust, model_output, turn_settle_early, curvature)
+        lk = blend(curvature) + settle_from_model(settle, turn_settle, desire, DH.lane_change_state, v_ego, sm,
+                                                  blendful.trust, model_output, turn_settle_early, curvature)
+        # FM Pilot: Turn Landing aims the end of a turn at the right lane, in place of the model and the lane keeping
+        # above (weight 0 when off or idle, so the request is unchanged); Keep Right pulls right on unmarked two-way
+        # streets while neither Turn Landing nor Settle is working
+        carry = carry_from_sm(sm)
+        aim, weight = landing_from_model(landing, turn_landing, desire, DH.lane_change_state, v_ego, sm, model_output,
+                                         curvature, carry)
+        lk += keep_right_from_model(keep_right, keep_right_on, desire, DH.lane_change_state, v_ego, sm, model_output,
+                                    weight > 0.0 or landing.state == LANDING_AIMING or settle.active, carry)
+        if weight <= 0.0:
+          return lk
+        return (1.0 - weight) * lk + weight * (aim - curvature)
 
       action = model.get_action_from_model(model_output, prev_action, lat_action_t, long_action_t, v_ego, lane_keep,
                                            action_speed_floor=action_speed_floor)
@@ -706,6 +727,19 @@ def main(demo=False):
       fm_send.fmModel.turnSettleLimit = settle.limit
       fm_send.fmModel.turnSettlePhase = settle.phase
       fm_send.fmModel.turnSettleGuard = float(settle.guard)
+      fm_send.fmModel.landingState = landing.state
+      fm_send.fmModel.landingLanes = min(landing.lanes, 255)
+      fm_send.fmModel.landingTarget = min(landing.target, 255)
+      fm_send.fmModel.landingLane = landing.lane
+      fm_send.fmModel.landingEdge = float(landing.edge)
+      fm_send.fmModel.landingError = float(landing.error)
+      fm_send.fmModel.landingCurvature = float(landing.delta)
+      fm_send.fmModel.landingWeight = float(landing.weight)
+      fm_send.fmModel.landingReason = landing.reason
+      fm_send.fmModel.keepRightActive = bool(keep_right.active)
+      fm_send.fmModel.keepRightOffset = float(keep_right.offset)
+      fm_send.fmModel.keepRightCurvature = float(keep_right.curvature)
+      fm_send.fmModel.keepRightPosition = float(keep_right.position)
       pm.send('fmModel', fm_send)
       pm.send('modelDataV2SP', mdv2sp_send)
       blendful_gate.note_published_desire(DH.desire)
