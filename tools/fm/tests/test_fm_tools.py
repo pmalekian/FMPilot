@@ -539,3 +539,77 @@ def test_events_are_read_in_time_order(tmp_path):
   evs.insert(40, late)
   got = [e.logMonoTime for e in fmlog.read(write(tmp_path / "x" / "rlog.zst", evs))]
   assert got == sorted(got)
+
+
+class TestAngleLog:
+  """anglelog.py: the angle harness's signals and turns.py's angle line."""
+
+  def test_decoders(self):
+    import anglelog
+    # EacStatus 2 at Motorola bit 35 (byte 4 bits 3..1)
+    assert anglelog.eac_status(bytes([0, 0, 0, 0, 2 << 1, 0, 0, 0])) == 2
+    raw = int(round((123.4 + 1638.4) / 0.1))
+    dat = bytes([0, 1 << 4, raw >> 7, (raw & 0x7F) << 1, 0, 0, 0, 0])
+    ang, en = anglelog.angle_request(dat)
+    assert ang == pytest.approx(123.4, abs=0.05) and en == 1
+    yraw = int(round((-12.5 + 409.6) / 0.0125))
+    assert anglelog.yaw_rate(bytes([0] * 6 + [yraw >> 8, yraw & 0xFF])) == pytest.approx(-12.5, abs=0.01)
+
+  def test_turn_metrics(self):
+    import anglelog
+    t = np.arange(0, 6, 0.01)
+    eac = np.where(t < 3, 2, 1)
+    la = np.ones_like(t, bool)
+    a, q = anglelog.channel_shares(eac, la)
+    assert a == pytest.approx(0.5, abs=0.01) and q == pytest.approx(0.5, abs=0.01)
+    assert anglelog.switches(t, eac, la) == [(pytest.approx(3.0, abs=0.011), "torque")]
+    hand = np.where((t > 2.0) & (t < 2.5), 1.5, 0.2)  # a left turn: pushing left from 2.0 s for 0.5 s
+    assert anglelog.push_onset(t, hand, 1, 0, 6) == pytest.approx(2.0, abs=0.011)
+    assert np.isnan(anglelog.push_onset(t, hand * 0.5, 1, 0, 6))  # under 1 Nm
+    assert np.isnan(anglelog.push_onset(t, -hand, 1, 0, 6))  # pushing the other way
+    req = np.clip(t - 1, 0, 1) * 0.1
+    assert anglelog.follow_ratio(req * 0.8, req, la) == pytest.approx(0.8)
+    assert np.isnan(anglelog.follow_ratio(req, req, np.zeros_like(la)))
+    ang = 100 + 2 * np.sin(2 * np.pi * 5 * t)  # 2 deg at 5 Hz on a steady wheel
+    assert anglelog.wobble(t, ang, la) == pytest.approx(2 / np.sqrt(2), rel=0.15)
+    cmd = np.clip(t - 1, 0, 1) * 200
+    assert anglelog.wheel_lag(t, cmd, np.interp(t - 0.1, t, cmd), la) == pytest.approx(0.1, abs=0.02)
+
+  def test_angle_line(self, tmp_path):
+    """A drive on angle: the EPAS on angle until 9 s, then torque; the driver pushes right from 7.6 s."""
+    import anglelog
+    prm = settings()
+
+    def extra(n):
+      evs = []
+      for i in range(int(SEG_S * 100)):
+        t = n * SEG_S + i / 100 + 0.01
+        e = log.Event.new_message()
+        e.logMonoTime = int((1000.0 + t) * 1e9)
+        k = curvature_at(t)
+        yraw = int(round((np.degrees(-k * 5.0) + 409.6) / 0.0125))
+        frames = e.init("can", 2)
+        frames[0].address, frames[0].src = anglelog.EPAS_ADAS_STATUS, 0
+        frames[0].dat = bytes([0, 0, 0, 0, (2 if t < 9.0 else 1) << 1, 0, 0])
+        frames[1].address, frames[1].src = anglelog.RCM_LAT_ACC_YAW, 0
+        frames[1].dat = bytes([0] * 6 + [yraw >> 8, yraw & 0xFF])
+        evs.append(e)
+      return evs
+
+    for n in (0, 1):
+      evs = segment(n, prm, hand=0.0) + extra(n)
+      for e in evs:
+        if e.which() == "carState":
+          t = e.logMonoTime / 1e9 - 1000.0
+          e.carState.steeringTorque = -1.5 if 7.6 <= t < 10.0 else 0.0  # right turn: pushing right is negative
+          e.carState.steeringPressed = 7.6 <= t < 10.0
+      evs.sort(key=lambda e: e.logMonoTime)
+      write(tmp_path / f"{ROUTE}--{n}" / "rlog.zst", evs)
+    (d,) = fmlog.load_drives([str(tmp_path)])
+    out = run(turns.main, d)
+    assert "angle steering" in out.splitlines()[0]
+    line = next(x for x in out.splitlines() if "angle:" in x)
+    assert "on angle  28%" in line and "torque  72%" in line  # to 9 s of the turn window (8-13 s, padded 0.6 s before)
+    assert "to torque +1.0 s" in line
+    assert "you pushed into it from -0.4 s" in line
+    assert "driven r 20.0 m (yaw)" in line

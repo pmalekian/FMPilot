@@ -110,7 +110,7 @@ path has no route name (e.g. a bare `rlog.zst`) are taken as one drive.
 |---|---|
 | `timeline.py rlog.zst ... [--step 2] [--start s] [--end s]` | Steering over time: model / final / achieved curvature, torque requested and sent, lane lines, hands, blinker, turn desire, faults |
 | `events.py rlog.zst ...` | Version, model, FM-related settings, on-screen alerts, onroad events, fault and model-load log messages |
-| `turns.py rlog.zst ...` | Every sharp turn: tightest radius asked vs driven, whether the model or the steering was late and how far the model's request lagged its own planned path (see below; median over the drive at the end), where torque was held back (at the limit, still climbing, held, unwinding; see below), hand force: with or against openpilot's torque while it steers, into the turn while you steer |
+| `turns.py rlog.zst ...` | Every sharp turn: tightest radius asked vs driven, whether the model or the steering was late and how far the model's request lagged its own planned path (see below; median over the drive at the end), where torque was held back (at the limit, still climbing, held, unwinding; see below), hand force: with or against openpilot's torque while it steers, into the turn while you steer; on angle-harness drives an angle line (below) and the local time of each turn |
 | `jetlink.py rlog.zst ... [--mac-log server.log] [--mac-tz Zone]` | Which Jetlink big model drove and when it changed (from the logged `fmJetlinkStatus`), pick/slot/engine changes, link info, big-frame timing; optionally the Jetlink Mac app's log lined up by wall clock. Older logs: big-frame counts only |
 | `lead.py rlog.zst ... [--csv decisions.csv] [--replay]` | Recorded lead decisions (`fmRadarLead`) for both lead slots (plus the Lead Shadow Log's alternates on old drives), radar/camera switches, dropouts, and planner source/target acceleration. Replay runs all eight lead configurations with the recorded model and radar inputs. |
 | `sway.py rlog.zst ...` | Straight-road sway: wheel, model, lane centering's share, dominant period |
@@ -206,6 +206,22 @@ the turn, what was sent when the wheel crossed center, how far past center it we
 torque kept pushing it that way after it crossed. With Release Guard on, `(guard on 95% of it, cut up to 8.1 m/s^2)`
 from `carControlSP.releaseGuard`. The longest press in the turn is the one checked, so catching an overshoot afterwards
 doesn't replace it. A turn that started in a segment you didn't load may not be found as a turn.
+
+### Angle line in `turns.py`
+
+On `fm-dev-sync-a` drives where the EPAS steered on angle (the red panda's angle harness), every openpilot-steered turn
+also gets (from `anglelog.py`; nothing new is logged, it reads the EPAS status, openpilot's 0x110 and the truck's yaw
+rate from the CAN in the rlog):
+```
+angle: on angle   9%, torque  91% | to torque -0.3 s | you pushed into it from -0.5 s (openpilot asking straight then) |
+  follows the request: x1.06 on torque | driven r 11.2 m (yaw) | wobble 5.8 deg | Queue Guard held -4.0 s..-2.1 s
+```
+Channel shares of the openpilot-steered time and each switch, relative to the truck's turn-in; when you started pushing
+the wheel into the turn (over 1 Nm for 0.3 s) and the radius openpilot was asking for then; driven / asked curvature
+mid-turn on each channel while you weren't pressing (1.00 exact, under 1 wider, over 1 tighter); the driven radius from
+the truck's yaw sensor; how long the wheel took to reach half the angle command (mostly-angle turns); the wheel's
+wobble (deg RMS around its 0.5 s average while openpilot steered); and Queue Guard's hold, if any. On these drives the
+torque line covers only the torque share. Each turn's first line also shows the local time (from the GPS clock).
 
 ### Assist line in `turns.py`
 

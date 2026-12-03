@@ -46,6 +46,15 @@ The limit is the logged `fmCarState.steerCap` (`carStateSP.fmSteerCap` before fm
 speed curve all count). Logs from before it existed fall back to the base speed curve, and logs without
 `carOutput.torqueOutputCan` use the logged torque times the same curve.
 
+Angle line (fm-dev-sync-a's angle harness; anglelog.py): only for drives where the EPAS steered on angle. Which channel
+steered the turn (shares of the openpilot-steered time), when it switched (relative to the truck's turn-in), when you
+started pushing the wheel into the turn (over 1 Nm for 0.3 s) and the radius openpilot was asking for at that moment,
+how closely the truck followed openpilot's request mid-turn on each channel (driven / asked curvature where the request
+is at least half its peak and you weren't pressing: 1.00 exact, under 1 wider, over 1 tighter), the driven radius from
+the truck's own yaw rate, how long the wheel took to follow the angle command, the wheel's wobble (deg RMS around its
+0.5 s average while openpilot steered) and whether Queue Guard held the turn. On these drives the torque line covers
+only the torque share, and the hands split (made for torque) says little.
+
 Hand torque is the column's torsion bar, which also twists when openpilot's torque turns a loosely held wheel. That
 reaction always reads AGAINST openpilot's torque, so while openpilot steers the hands are split by openpilot's sent
 torque: "with" it is certainly the driver helping; "against" it is the driver resisting OR the wheel's reaction, which
@@ -53,6 +62,7 @@ this sensor can't tell apart. While the driver steers alone, "into the turn" is 
 """
 import numpy as np
 
+import anglelog
 from fmlog import FM_PART_MSGS, MPH, fm_part, load_drives, log_args, model_name, model_requests, pct, split_runs
 
 TURN_RADIUS_M = 40.0
@@ -358,7 +368,11 @@ def main(drive):
   ta = assist_series(drive)
   kp = path_series(drive, cs)
   lags = []
-  print(f"{drive.label()}: model {model_name(drive.evs)}, {len(turns)} sharp turns")
+  sig = anglelog.series(drive)
+  angle_drive = anglelog.steered_on_angle(sig)
+  clk = anglelog.clock(drive)
+  print(f"{drive.label()}: model {model_name(drive.evs)}, {len(turns)} sharp turns"
+        + (" (angle steering: see the angle line; the torque line covers only the torque share)" if angle_drive else ""))
   if turns:
     print(f"  {AMBIGUOUS_NOTE}")
   for a, b in turns:
@@ -369,7 +383,7 @@ def main(drive):
     big = np.abs(ang) > 30
     turn_lp = np.sign(np.mean(ang[big])) if big.any() else np.sign(np.mean(ang))  # angle is left-positive
     h = hand_split(hand, at(co, tt, 1), la, turn_lp)
-    print(f"  {drive.where(tt[0])} {np.mean(v[a:b]) * MPH:4.1f} mph {'L' if turn_lp > 0 else 'R'} | openpilot steering "
+    print(f"  {drive.where(tt[0])}{' ' + clk(tt[0]) if clk else ''} {np.mean(v[a:b]) * MPH:4.1f} mph {'L' if turn_lp > 0 else 'R'} | openpilot steering "
           f"{la.mean() * 100:3.0f}% | wheel max {np.abs(ang).max():4.0f} deg | tightest asked r {1 / max(mk.max(), 1e-4):5.1f} m, "
           f"driven r {1 / max(ak.max(), 1e-4):5.1f} m | hands "
           f"{np.abs(hand).mean():.2f} Nm avg; openpilot steering: with it {pct(h['with_op'])}, against it* {pct(h['against_op'])}; "
@@ -379,6 +393,8 @@ def main(drive):
       lags.append(lag)
     if ta is not None and onset is not None:
       print_assist(drive, ta, t, a, b, turn_lp, *onset)
+    if angle_drive and onset is not None:
+      print_angle(drive, sig, t, cs, cc, ctl, curv, a, b, turn_lp, *onset)
     asked, sent, cap, notes = torque_counts(tt, cs, cc, co, sp)
     q = torque_limits(asked, sent, cap, la)
     if np.isnan(q["at_limit"]):
@@ -391,6 +407,64 @@ def main(drive):
   if lags:
     print(f"  request lags path: median {np.median(lags):+.1f} s over {len(lags)} openpilot-steered turns "
           f"(range {min(lags):+.1f} to {max(lags):+.1f})")
+
+
+def angle_summary(sig, t, cs, cc, ctl, curv, a, b, turn_lp, truck_in_t, peak_t):
+  """The angle line's numbers for the turn window [a, b), looking back up to ONSET_LOOKBACK_S before the truck's
+  turn-in for the push (see the module doc). Times are drive times."""
+  start = a
+  while start > 0 and truck_in_t - t[start - 1] <= ONSET_LOOKBACK_S and t[start] - t[start - 1] < 1:
+    start -= 1
+  tw = t[start:b]
+  at = lambda arr, c: np.interp(tw, arr[:, 0], arr[:, c])  # noqa: E731
+  v, ang, pressed, hand = at(cs, 1), at(cs, 2), at(cs, 3) > 0.5, at(cs, 4)
+  la = at(cc, 1) > 0.5
+  eac = anglelog.hold(sig["eac"], tw)
+  on = (eac == anglelog.EAC_ACTIVE) & la
+  toward = lambda x: -turn_lp * np.asarray(x, float)  # noqa: E731  curvature is right-positive, turn_lp left-positive
+  yaw_k = anglelog.driven_curvature(sig, tw, v)
+  driven = toward(yaw_k if yaw_k is not None else curv[start:b])
+  request = toward(ctl[start:b, 2])
+  w = tw >= t[a]  # the turn itself, without the look-back
+  angle_share, torque_share = anglelog.channel_shares(eac[w], la[w])
+  out = {"angle": angle_share, "torque": torque_share, "switches": anglelog.switches(tw[w], eac[w], la[w]),
+         "driven_r": 1 / max(float(driven[w].max()), 1e-4), "yaw": yaw_k is not None}
+  out["push"] = anglelog.push_onset(tw, hand, turn_lp, truck_in_t - ONSET_LOOKBACK_S, peak_t)
+  out["push_r"] = float("nan")
+  if np.isfinite(out["push"]):
+    k = float(np.interp(out["push"], tw, request))
+    out["push_r"] = 1 / k if k > 1e-3 else float("inf")
+  out["follow_angle"] = anglelog.follow_ratio(driven[w], request[w], (on & ~pressed)[w])
+  out["follow_torque"] = anglelog.follow_ratio(driven[w], request[w], (la & ~on & ~pressed)[w])
+  cmd = anglelog.hold(sig["cmd"], tw)
+  out["lag"] = anglelog.wheel_lag(tw[w], cmd[w], ang[w], on[w])
+  out["wobble"] = anglelog.wobble(tw, ang, la & w)
+  out["queue"] = anglelog.queue_hold(sig, tw[0], peak_t)
+  return out
+
+
+def print_angle(drive, sig, t, cs, cc, ctl, curv, a, b, turn_lp, truck_in_t, peak_t):
+  q = angle_summary(sig, t, cs, cc, ctl, curv, a, b, turn_lp, truck_in_t, peak_t)
+  if np.isnan(q["angle"]):
+    return  # openpilot not steering: the torque line says so
+  rel = lambda x: f"{x - truck_in_t:+.1f} s"  # noqa: E731
+  line = f"      angle: on angle {pct(q['angle'] * 100)}, torque {pct(q['torque'] * 100)}"
+  if q["switches"]:
+    line += " | " + ", ".join(f"to {ch} {rel(ts)}" for ts, ch in q["switches"][:4])
+  if np.isfinite(q["push"]):
+    asked = "straight" if q["push_r"] > 999 else f"r {q['push_r']:.0f} m"
+    line += f" | you pushed into it from {rel(q['push'])} (openpilot asking {asked} then)"
+  fa, ft = q["follow_angle"], q["follow_torque"]
+  if np.isfinite(fa) or np.isfinite(ft):
+    line += " | follows the request: " + ", ".join(f"x{x:.2f} on {n}" for x, n in ((fa, "angle"), (ft, "torque")) if np.isfinite(x))
+  line += f" | driven r {q['driven_r']:.1f} m{' (yaw)' if q['yaw'] else ''}"
+  if np.isfinite(q["lag"]):
+    line += f" | wheel lag {q['lag']:.2f} s"
+  if np.isfinite(q["wobble"]):
+    line += f" | wobble {q['wobble']:.1f} deg"
+  if q["queue"]:
+    line += f" | Queue Guard held {rel(q['queue'][0])}..{rel(q['queue'][1])}"
+  print(line)
 
 
 def print_release(drive, t, cs, cc, co, sp, rg, curv, a, b, turn_lp, guard_logged):
