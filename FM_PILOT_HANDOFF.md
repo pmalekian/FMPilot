@@ -108,6 +108,17 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
   far-right line (bit 270 set: a close right edge, median +2.6 m, r 0.78 vs the edge). Bits 104-119 / 256-271 look
   like track IDs. Curvature fields follow the road (r 0.63 / 0.46). Too loose to rely on yet; `0x2a2` never flags. This supersedes the "`0x2a3` lane-line slot" bullet above (its "u7 from
   bit 122" is the left offset; "s8 from bit 298" the right curvature).
+- **Rivian's lanes as a fallback (Dec 3, `rivian_research/fallback.py`, Dec 2-3 drives, 70 min of calm driving: > 5 m/s,
+  no blinker, |steer| < 30 deg):** where openpilot is confident in a line, Rivian flags it 97-99% of the time (the
+  reverse, Rivian missing a line openpilot is sure of: 1-3%). Where openpilot **lost** a line (prob < 0.3: left 10.8
+  min, right 23.5 min, mostly town), Rivian saw it only **26-28%** of the time, so mostly neither sees one (unmarked
+  road, curbs). When Rivian alone sees it, the line looks real: lane width plausible 96-98%, offsets in the normal
+  place (left -1.94 m, right +1.53 m vs -1.97/+1.44 when both agree), few jumps (0.4% of samples), and the other line
+  agrees with openpilot to 0.04-0.05 m. Gain: ~9 min of 70 (left 171 s, right 391 s), mostly right lines in town at
+  19-31 mph; on the highway openpilot rarely loses a line (left 53 s, Rivian had 93%; right 64 s, 41%). Not checked
+  against ground truth; Rivian runs ~0.25 s behind. Longest examples: Dec 2 09:23:55 (route `00000114`--3, right,
+  15 s), 16:10:48 (`0000011d`--6), 15:47:17 (`0000011b`--8). Verdict: a modest town-only gain; not worth a feature
+  unless Frankie sees Lane Guard/Blendful drop out there.
 - **Object list decoded (Dec 3 afternoon, all Dec 3 drives `00000123`-`00000129`, `rivian_research/objrec.py`):**
   the Mando radar's 32 tracks are on HS `0x500`-`0x51f` (opendbc `rivian_mando_front_radar_generated.dbc`; liveTracks
   isn't logged, so decode bus 1). Front-object **`0x225`-`0x22b` carry 14 object records** of 26 bytes, 2 per message
