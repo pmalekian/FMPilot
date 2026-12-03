@@ -166,6 +166,9 @@ INTO_TURN_MAX_SPEED = 8.9             # m/s (20 mph, the turn desire's limit): a
 # route 00000129 --49 +29 s, posts 0.62-0.78 m on both sides of a right turn openpilot took cleanly) it neither slows nor
 # holds, since a wider turn only moves the truck toward the other side.
 CURB_SLOW_M = 1.0
+# Lefts sweep past median noses and islands and the model's line cuts them (route 00000138 --70 +30 s, Dec 3 17:37: the
+# front-left side read 1.16 m as it turned in, and Frankie pushed the exit wide): on a left turn the slow zone starts here
+CURB_SLOW_LEFT_M = 1.5
 CURB_SQUEEZE_M = 1.0
 CURB_STOP_M = 0.5
 CURB_CLEAR_M = 0.7
@@ -755,12 +758,13 @@ class ExternalController:
       return apply_angle
     # the slow zone: further in only by a share of the path's own step this frame, all of it at CURB_SLOW_M, none at
     # CURB_STOP_M (so it can't catch up while in the zone either); turning out is never held back
-    if near < CURB_SLOW_M and s * (apply_angle - self.apply_angle_last) > 0.0:
-      share = float(np.clip((near - CURB_STOP_M) / (CURB_SLOW_M - CURB_STOP_M), 0.0, 1.0))
+    slow_m = CURB_SLOW_LEFT_M if s > 0 else CURB_SLOW_M  # angle positive left: s = +1 is a left turn
+    if near < slow_m and s * (apply_angle - self.apply_angle_last) > 0.0:
+      share = float(np.clip((near - CURB_STOP_M) / (slow_m - CURB_STOP_M), 0.0, 1.0))
       self.curb_shaped = True
       step_in = min(max(s * path_step, 0.0) * share, s * (apply_angle - self.apply_angle_last))
       return self.apply_angle_last + s * step_in
-    if self.curb_shaped and near >= CURB_SLOW_M:
+    if self.curb_shaped and near >= slow_m:
       self.returning, self.return_frames = True, 0  # out of the slow zone: ease back onto the path, no jump
     self.curb_shaped = False
     return apply_angle

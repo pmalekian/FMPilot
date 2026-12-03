@@ -435,6 +435,28 @@ class TestCurbGuard(unittest.TestCase):
     self.assertLess(slowed[-1], free[-1] - 20.0)
     self.assertGreater(slowed[-1], slowed[59] + 5.0)      # but it was still turning in
 
+  def test_lefts_start_slowing_from_one_and_a_half_meters(self):
+    """route 00000138 --70 (Dec 3 17:37): a left with the median nose at 1.16 m on the inside"""
+    from opendbc.car.rivian.ext_controller import CURB_SLOW_LEFT_M
+    self.assertEqual(CURB_SLOW_LEFT_M, 1.5)
+    _, free = self._turn(near=lambda k: 5.1)  # _turn is a left turn
+    _, slowed = self._turn(near=lambda k: 5.1 if k < 60 else 1.16)
+    self.assertLess(slowed[-1], free[-1] - 10.0)
+    self.assertGreater(slowed[-1], slowed[59] + 20.0)  # still turning in, about 2/3 as fast
+
+  def test_rights_still_start_at_one_meter(self):
+    erc = engaged(v=3.0)
+    erc.curb_guard = True
+    bar, wheel, cmds = HandsFreeWheel(), 0.0, []
+    for k in range(200):
+      act = SimpleNamespace(curvature=curvature_for(erc, -min(k * 0.5, 300.0), 3.0), torque=0.0)
+      wheel += (erc.apply_angle_last - wheel) * 0.3
+      c = cs(torque=bar.torque(wheel), angle=wheel, v=3.0, right=True)
+      c.park_sensors = {"PAM_FrontRightSide": 1.16, "PAM_FrontRightCorner": 5.1}
+      erc.update(c, True, act)
+      cmds.append(erc.apply_angle_last)
+    self.assertAlmostEqual(cmds[-1], -min(199 * 0.5, 300.0), delta=3.0)  # 1.16 m on a right: not slowed
+
   def test_eases_back_after_the_slow_zone(self):
     _, cmds = self._turn(near=lambda k: 0.75 if 40 <= k < 100 else 5.1, frames=260)
     steps = [abs(b - a) for a, b in zip(cmds[99:200], cmds[100:201], strict=False)]

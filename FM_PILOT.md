@@ -117,7 +117,7 @@ Rivian R1S Launch Edition (Gen 1) with a comma 4 on the torque harness. Every FM
     onto the path at 60 deg/s. A raw 0 reading is ignored. Gradual (Dec 3): from 1.0 m in, the command follows only a
     share of the path's own turn-in (all at 1.0 m, none at 0.5 m), easing back at 60 deg/s once clear. Squeeze: with the
     outside side or corner also within 1.0 m (a gate or garage entrance; route `00000129` --49 +29 s had posts at
-    0.62-0.78 m on both sides of a right turn openpilot took cleanly) it neither slows nor holds. The driver's own push into the turn is never held back. Front sensors only; low curbs
+    0.62-0.78 m on both sides of a right turn openpilot took cleanly) it neither slows nor holds. Lefts start the slow zone at 1.5 m (route `00000138` --70, Dec 3 17:37: a left that cut a median nose at 1.16 m; Frankie pushed the exit wide). The driver's own push into the turn is never held back. Front sensors only; low curbs
     often don't show. Dec 2: closest inside reading in any turn 0.82 m, so it would not have acted; it guards a tighter
     Turn Path Tightest Radius. Read in `carstate.py` (`park_sensors`, never a CAN error, None when stale). The first build had the front corner and middle swapped (Dec 2 map), so it watched the middle sensor; fixed with the Dec 3 map.
 
