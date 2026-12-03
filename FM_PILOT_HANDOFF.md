@@ -84,7 +84,10 @@ moments; comma clock UTC, CST = -6 h). Frankie wants these for steering (Dec 2):
 park-assist ultrasonics. Found so far (correlation, not yet scaled):
 - **Ultrasonics:** park-assist `0x636`-`0x639`, 50 Hz, bytes 2/4/6 each a distance (255 = none). Front `638[2]`,
   `638[4]`, `639[4]`, `639[6]`; rear `636[2]`, `636[4]`, `637[4]`, `637[6]`; corners `636[6]`, `637[2]`, `638[6]`,
-  `639[2]` (by distance rate vs signed speed). Units unconfirmed (likely cm): ask Frankie for a tape-measured stop.
+  `639[2]` (by distance rate vs signed speed). **Units: 2 cm per step, 255 = nothing (range ~5 m)**, calibrated Dec 2
+  against Frankie's laser readings to the garage door (routes `0000011e`-`00000122`, `~/fm-logs/dec2-notes.md`): 1.22 m
+  -> 61, 0.35 m -> 17, 3.52 m -> 176, 12.2 m -> 255. **`639[6]` = front-left corner, `638[2]` = front-right corner**;
+  the inner fronts `638[4]`/`639[4]` read ~0.1 m more against a flat door (bumper curve).
 - **Front-object camera:** `0x240` signed Motorola field from bit 146 = lateral offset in lane (r -0.79 vs openpilot's
   lane center); `0x2a3` lane-line confidence (left u4 Motorola bit 191 r 0.80, right bit 391 r -0.78); `0x225` lead
   distance (u7 Motorola bit 102, r 0.93; likely the top of a wider field); `0x220`-`0x22f` look like the object list,
