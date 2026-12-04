@@ -183,6 +183,7 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
   is the ACM side only. The ACM's lane request (`0x110`) needs a stock Highway+ drive (Frankie, Dec 3 commute).
 
 ## v26 small models / Chronos (Dec 2, 2026, `fm-dev-sync-a`)
+**Dec 3 evening: the comma reset Chronos to Crumbly Cheddar by itself.** At a boot between 10:15 and 12:44 CST (clock not set yet) the v26 list fetch failed, Chronos dropped out of the list and sunnypilot's bundle check reset the pick to the default (comma `/data/log/swaglog.0000012916`); every drive from route `00000134` on ran Crumbly Cheddar. Fixed on `fm-sync/rivian-sensors`: a failed v26 fetch keeps its models from the cache. Sunnylink built its list from v25 (the URL in `ModelManager_ActiveJson`), so it never showed Chronos: the comma now advertises FM's combined list, published on the `fm-models` branch; refresh it with the Claude Code skill `refresh-models` (`~/.claude/skills/refresh-models`). Also restored Sunnylink's Live Learning Steer Delay entry (the Dashed Line Lane Change commit had overwritten its key, so that switch set `FM_DashedLaneChange`). Turn review of Dec 3 evening (Crumbly Cheddar, not Chronos): `~/fm-logs/dec3-turn-review.md`.
 
 **Why:** sunnyhaibin (Discord, Dec 1): big model "probably FT1" (= Fairy Tale Model v1.1, chestnut v28 list); small,
 "our small model ... excellent stop lights ... not on sunnylink yet". Best match: **Chronos (December 02, 2026)**, the only

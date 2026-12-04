@@ -614,7 +614,8 @@ class TestModelFetcher(OpenpilotTestCase):
   def test_active_json_has_both_urls(self):
     params = mock.MagicMock()
     ModelFetcher(params)
-    params.put.assert_any_call("ModelManager_ActiveJson", {"qcom": ModelFetcher.MODEL_URL, "chestnut": ModelFetcher.MODEL_URL_CHESTNUT}, block=True)
+    params.put.assert_any_call("ModelManager_ActiveJson", {"qcom": ModelFetcher.SUNNYLINK_MODEL_URL, "chestnut": ModelFetcher.MODEL_URL_CHESTNUT},
+                              block=True)
 
   def test_matching_caches_are_used_without_fetch(self):
     fetcher = ModelFetcher(manifest_params({"bundles": [manifest_bundle("small", "aaa")]}))
@@ -680,6 +681,20 @@ class TestModelFetcher(OpenpilotTestCase):
     fetcher = ModelFetcher(mock.MagicMock())
     with mock.patch("openpilot.sunnypilot.models.fetcher.requests.get", side_effect=get):
       assert [b.ref for b in fetcher._fetch_and_cache_models("qcom")] == ["aaa"]
+
+  def test_failed_extra_list_keeps_its_models_from_the_cache(self):
+    # Dec 3, 2026: the v26 list failed right after a boot, Chronos dropped out and the selected Chronos was reset
+    cached = {"bundles": [manifest_bundle("a", "aaa", index=0), manifest_bundle("chronos", "ccc", index=1)]}
+
+    def get(url, timeout):
+      if url == ModelFetcher.MODEL_URL_V26:
+        raise requests.ConnectionError("clock not set yet")
+      response = mock.MagicMock(status_code=200)
+      response.json.return_value = {"bundles": [manifest_bundle("a", "aaa", index=0), manifest_bundle("b", "bbb", index=1)]}
+      return response
+    fetcher = ModelFetcher(manifest_params(cached))
+    with mock.patch("openpilot.sunnypilot.models.fetcher.requests.get", side_effect=get):
+      assert [b.ref for b in fetcher._fetch_and_cache_models("qcom")] == ["aaa", "bbb", "ccc"]
 
 
 def ref_of(bundle) -> str | None:

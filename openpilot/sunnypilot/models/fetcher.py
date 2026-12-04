@@ -123,11 +123,18 @@ class ModelFetcher:
 
   # FM Pilot: sunnypilot also publishes newer small models (e.g. Chronos, speedy lights) only in its v26 list, which
   # uses the same selector version and plain model format as v25 but drops some v25 models. Its extra models are added
-  # after v25's, best effort: if the v26 list can't be fetched, the v25 list is used alone.
+  # after v25's, best effort: if the v26 list can't be fetched, the models it added last time are kept from the cache
+  # (Dec 3, 2026: right after a boot, before the clock was set, it failed, Chronos dropped out of the list and the
+  # selected Chronos was reset to the default model), else the v25 list is used alone.
   MODEL_URL_V26 = "https://raw.githubusercontent.com/sunnypilot/sunnypilot-models/refs/heads/gh-pages/docs/driving_models_v26.json"
   EXTRA_MODEL_URLS = {
     "qcom": (MODEL_URL_V26,),
   }
+  # FM Pilot: Sunnylink lists the models of the qcom URL in ModelManager_ActiveJson, so with v25's it couldn't show
+  # Chronos. This is the same v25 + v26 list the comma builds (merge_manifests), published on the fm-models branch and
+  # regenerated when sunnypilot adds models (Claude Code skill "refresh-models"). A pick in Sunnylink reaches the comma
+  # as a ref, looked up in the comma's own list, so a stale copy here only hides the newest models from Sunnylink.
+  SUNNYLINK_MODEL_URL = "https://raw.githubusercontent.com/pmalekian/FMPilot/fm-models/driving_models_fm.json"
 
   def __init__(self, params: Params):
     self.params = params
@@ -138,7 +145,7 @@ class ModelFetcher:
     }
     self._refetched: set[str] = set()
     self.params.put("ModelManager_ActiveJson", {
-      "qcom": self.MODEL_URL,
+      "qcom": self.SUNNYLINK_MODEL_URL,
       "chestnut": self.MODEL_URL_CHESTNUT,
     }, block=True)
 
@@ -168,7 +175,11 @@ class ModelFetcher:
 
       json_data = response.json()
       for extra_url in self.EXTRA_MODEL_URLS.get(source, ()):
-        json_data = merge_manifests(json_data, self._fetch_extra_manifest(extra_url))
+        extra = self._fetch_extra_manifest(extra_url)
+        if not extra:
+          cached, _ = self.model_caches[source].get()
+          extra = cached if isinstance(cached, dict) else {}
+        json_data = merge_manifests(json_data, extra)
       parsed = self.model_parser.parse_models(json_data)
       if parsed:
         self.model_caches[source].set(json_data)
@@ -194,7 +205,7 @@ class ModelFetcher:
       data = response.json()
       return data if isinstance(data, dict) else {}
     except Exception as e:
-      cloudlog.warning(f"Extra models list not fetched, using the main list alone: {url}: {e}")
+      cloudlog.warning(f"Extra models list not fetched, keeping its models from the cache: {url}: {e}")
       return {}
 
   @staticmethod
