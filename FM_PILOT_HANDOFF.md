@@ -24,6 +24,30 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 4 morning: turns "better paths but jittery, not confident" (route `0000013d`, --0..--2, 09:03-09:05)
+
+Comma on `fm-sync/angle-turn-fixes` `638d3143`, Chronos, angle. Live params: Smooth Angle Steps on, Turn Lead on Angle 2,
+Follows the Path on, Pull-Away Hold on, Smooth Return / Push Into Turn / Curb Guard on, Smooth Turn-In off. Three
+openpilot turns; wheel wobble 4.0-5.6 deg (Dec 2 hands-off 1.6-2.6). Scripts (not in repo): `/tmp/fmwork/jitter2.py`,
+`turnseries.py`, `tasign.py`, `rates2.py`, `rates4.py`.
+- **Controls loop runs ~60 Hz while steering, not 100.** carControl with lateral on: Nov 28 `cd582ff0` 99 Hz, Dec 1
+  `6c5d2c94` 93, Dec 1 eve `5df64a18` 80, Dec 2 75-78, `00000123` 67, Dec 3 `00000139` 63, `0000013b/c` 55-58, today
+  60-62 (lateral off: 72-90). card, selfdrived and controlsd are all pinned to core 4 (card one priority higher); per
+  procLog they sum to 95% on Nov 28 (card 44, controlsd 27, selfdrived 24) and 100% today (card 57, controlsd 18,
+  selfdrived 25). controlsd's own CPU per loop barely changed (~2.7 -> 3.0 ms): card's growth (FM angle + sensor
+  parsing) starves it. Effects: the angle command gets new requests in uneven 10/20/30 ms steps (buzz; Smooth Angle Steps
+  only partly hides it), and every Turn Assist fade/rate written per DT_CTRL frame runs ~40% slow in real time.
+  Options (not built): move controlsd (or selfdrived) off core 4 (core 5 has no pinned openpilot process in the code;
+  check on the device), and/or profile and trim card.
+- **Turn Lead drops in one frame when the blinker cancels mid-turn.** 09:05:15 R (--2 +18.0 s): blinker off at
+  +17.98 s with the wheel at 268 deg; Turn Assist sign -> 0, `if self.amount <= 0.0 or sign == 0: return` skips any fade,
+  so Turn Lead's 0.040 1/m (~107 deg of wheel) vanished at once; wheel unwound 268 -> 182 deg in 0.4 s, then back to 204.
+  Turn Lead had been adding about as much as the model (0.099 vs 0.060). Finish Turn (carry) was off.
+- **09:03:39 R (--0 +35 s):** at turn-in Chronos's request dipped (0.016 -> 0.005 -> 0.010) while Turn Lead's add pulsed
+  0.011 -> 0.034 -> 0.019 -> 0.038: the wheel went in steps (37 -> 44 -> 57 -> 69 -> 67 -> 70 -> 86 deg); then the model
+  surged 0.016 -> 0.163 in 0.9 s, wheel to 385 deg, and eased back ~90 deg (to 293). 09:04:24 L: Frankie pushed into the
+  turn, handed to torque at +4.5 s (Push Into the Turn's 3.5 Nm escape, still open).
+
 ## Map project (started Dec 3, offline only, `tools/fm/map_research/`)
 
 - **Scope (Frankie, Dec 3):** map data for intersection turns and suburban streets; highway curves are fine. Rules he
