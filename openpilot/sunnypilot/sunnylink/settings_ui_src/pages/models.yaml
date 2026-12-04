@@ -44,6 +44,7 @@ sections:
     - type: param
       key: LaneTurnDesire
       equals: true
+  - key: LagdToggle
     widget: toggle
     title: Live Learning Steer Delay
     description: Allow device to learn and adapt car's steering response time

@@ -3594,8 +3594,8 @@
             {
               "key": "FM_DashedLaneChange",
               "widget": "toggle",
-              "title": "Live Learning Steer Delay",
-              "description": "Allow device to learn and adapt car's steering response time",
+              "title": "Dashed Line Lane Change (Rivian camera)",
+              "description": "FM Pilot. Below the Lane Turn Speed a blinker normally plans a turn. With this on, if the truck's own camera (and openpilot's model) has seen a dashed white lane line on that side for a second before you signal, the blinker means a lane change instead, from 5 mph (it starts the usual way, e.g. when you nudge the wheel). With no line seen, a solid line or a yellow line, it is a turn as before; if the truck starts turning that way anyway it switches back to a turn. Needs the red panda (front-object network).",
               "enablement": [
                 {
                   "type": "param",
@@ -3603,6 +3603,12 @@
                   "equals": true
                 }
               ]
+            },
+            {
+              "key": "LagdToggle",
+              "widget": "toggle",
+              "title": "Live Learning Steer Delay",
+              "description": "Allow device to learn and adapt car's steering response time"
             },
             {
               "key": "LagdToggleDelay",
