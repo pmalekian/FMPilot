@@ -73,6 +73,22 @@ openpilot turns; wheel wobble 4.0-5.6 deg (Dec 2 hands-off 1.6-2.6). Scripts (no
   then check `fmControls.queueStraightCut` in his logs. Unverified on the truck: both.
 - Also on the branch: `7e12f44e` Turn Lead signal-cancel fade (moot while Turn Lead is off).
 
+## Dec 4 11:06-11:12 drive `00000140` (still on `9e7d6211`: the `12a5e0c7` Queue Guard build was staged, not installed)
+
+Settings (initData + live, unchanged in the drive): Turn Lead off, Settle After Turn on (never acted), Queue Guard + pull-away on,
+Turn Pulse on Pull-Away on, aggressive personality, OP MPC, Accel Boost 5 (long settings the same since Dec 2).
+- **Wrong-way pull-away (--1 +5.0..+10 s, 11:07:27):** left blinker, Queue Guard held behind a car (correct); as it released
+  at 1-4 mph, Chronos's raw curvature (modelDataV2SP.modelCurvature) swung RIGHT to +0.097 (wheel ~180 deg right) while its
+  own plan (position.y) turned hard LEFT (-8 m at 10 m, -32 m at 20 m) and desireState left = 1.0; again at +8.4 s right after
+  he re-signalled (wheel 250 deg right). Both flips came ~0.3-0.5 s after the left desire reached the model. Nothing in FM
+  added to it. He took over and did the left by hand (--1 +10.9 s). Idea (not built): at crawl speed with a turn desire, drop
+  the part of the request that steers against both the desire and the model's own planned path.
+- **Bookmark --3 +6.7 s (11:09:30), harsh slowdown:** at 49 mph a car appeared ~90 m ahead doing ~19 mph (camera and radar
+  agreed; it was accelerating, 30 mph 4 s later). The model's own (e2e) accel wanted only -0.2..-0.74 m/s^2; the lead MPC
+  (OP MPC, aggressive) planned -1.8 m/s^2 within 0.5 s of first seeing it (src lead1/lead0, min of sources), easing after
+  ~1.5 s. Not from today's changes (planner side; settings unchanged). Ideas (not built): soften the onset for a new far
+  lead with a long time-to-collision; compare with Default MPC by replay (`lead.py --replay`).
+
 ## Map project (started Dec 3, offline only, `tools/fm/map_research/`)
 
 - **Scope (Frankie, Dec 3):** map data for intersection turns and suburban streets; highway curves are fine. Rules he
