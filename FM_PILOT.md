@@ -278,6 +278,10 @@ Sunnylink Developer page: Tailscale Remote SSH (`FM_Tailscale`) and, while it's 
   the touch sensor and the yield after a handover are FM Pilot's own.
 - **Tailscale** (Tailscale Inc., BSD-3-Clause): the official static `tailscale`/`tailscaled` builds are downloaded from
   pkgs.tailscale.com (pinned version and sha256) by the comma and `tools/fm/tailscale.sh`, not shipped in the repo. The supervisor and script are FM Pilot's own.
+- **controlsd on core 6 (Rivian)**: DeliciousDairy's AdventurePilot-Dev-Tweaking `4ccd0867` (Nov 23, 2026, branch
+  `DD-Angle-Fix`, "controls: isolate Rivian command generation from the CAN deadline core"), applied to every Rivian
+  (theirs: only with a second lateral controller). Core 4 (card + selfdrived + controlsd) sat at 97-100% and
+  controlsd ran 57-74 Hz with lateral on (Dec 3-4 logs); core 6 carries plannerd/radard/camerad at ~18%.
 - **openpilot** (comma.ai), **sunnypilot** (sunnypilot contributors) and **AdventurePilot** (AdventurePilotDev,
   Uncle-Tony and contributors), all MIT: the base of everything here.
 - **Top Readout and torque logging** were ported from FM Pilot's `fm-dev-nav-settle` `ca08aac9`. The Rivian readout uses the existing AP speed and angle cap and FM Pilot's Max Torque setting from PR 4.
