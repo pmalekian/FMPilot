@@ -1767,10 +1767,13 @@ class TestCarryThrough:
     assert a.carry_sign == 1 and a.log_source == fm_turn_assist.SOURCE_CARRY and a.log_lead > 0.0
 
   def test_lead_off_without_carry(self):
+    """Without a carry Turn Lead ends when the signal cancels: faded out over LEAD_SIGNAL_END_FADE_TIME, not at once."""
     a = FmTurnAssist(FakeParams(**{PARAM_LEAD: True, PARAM_LEAD_MIN_SPEED: 2.0}))
     model = path(10, start=0.0)
     run(a, 0.0, RIGHT, mph=5, steps=FADE_STEPS, actual=0.012, model=model)
-    assert run(a, 0.0, NONE, mph=5, steps=10, actual=0.015, model=model) == 0.0
+    assert run(a, 0.0, NONE, mph=5, steps=10, actual=0.015, model=model) > 0.0
+    fade_steps = int(round(fm_turn_assist.LEAD_SIGNAL_END_FADE_TIME / DT_CTRL))
+    assert run(a, 0.0, NONE, mph=5, steps=fade_steps, actual=0.015, model=model) == 0.0
 
   def test_other_side_turn_is_a_new_turn(self):
     a = carry()
@@ -2173,3 +2176,74 @@ class TestPullAwayHold:
     self.step(a, 0.079, 1.5, yaw_plan(0.06))
     a.update(0.02, RIGHT, 2.0, 0.02, False, False, model_v2=yaw_plan(0.06))
     assert self.step(a, 0.02, 2.0, yaw_plan(0.06)) == pytest.approx(0.02)
+
+
+class TestLeadSignalEnd:
+  """Turn Lead ends smoothly when the signal cancels mid-turn (Dec 4, 2026, 0000013d --2 +18.0 s): what was applied comes
+  down to the model's request over LEAD_SIGNAL_END_FADE_TIME instead of vanishing in one frame."""
+  FADE = int(round(fm_turn_assist.LEAD_SIGNAL_END_FADE_TIME / DT_CTRL))
+
+  def leading(self, sign=1, k=0.02):
+    a = FmTurnAssist(FakeParams(**{PARAM_LEAD: True, PARAM_LEAD_MIN_SPEED: 2.0}))
+    model = path(10, start=0.0, side=sign)
+    direction = RIGHT if sign > 0 else LEFT
+    last = run(a, sign * k, direction, mph=8, steps=FADE_STEPS, actual=sign * 0.05, model=model)
+    assert sign * last > k + 0.03 and a.log_lead > 0.03  # Turn Lead is adding well over the model's request
+    return a, model, last
+
+  @pytest.mark.parametrize("sign", [1, -1])
+  def test_no_step_then_eases_to_the_model(self, sign):
+    k = 0.02
+    a, model, last = self.leading(sign, k)
+    outs = [run(a, sign * k, NONE, mph=8, actual=sign * 0.05, model=model) for _ in range(self.FADE + 2)]
+    step = (sign * last - k) / self.FADE
+    assert abs(outs[0] - last) <= step + 1e-9  # no step when the signal cancels
+    assert all(sign * (y - x) <= 1e-12 for x, y in zip(outs, outs[1:], strict=False))  # only ever comes down
+    assert all(sign * (x - y) <= step + 1e-9 for x, y in zip(outs, outs[1:], strict=False))  # at the fade's pace
+    assert outs[-1] == sign * k and a.end_sign == 0  # done within LEAD_SIGNAL_END_FADE_TIME: the model's own request
+
+  def test_model_catching_up_ends_it_early(self):
+    a, model, last = self.leading()
+    k, n = 0.02, 0
+    while a.end_sign != 0 or n == 0:
+      k += 0.002  # the model's request keeps rising after the cancel (as at 09:05)
+      out = run(a, k, NONE, mph=8, actual=0.05, model=model)
+      assert out >= k
+      n += 1
+    assert out == k and n < self.FADE
+
+  def test_follows_the_model_down_when_it_unwinds_faster(self):
+    a, model, last = self.leading(k=0.03)
+    k, gap = 0.03, last - 0.03
+    for _ in range(20):
+      k -= 0.001  # faster than the fade's own pace (~0.0004 per frame here)
+      out = run(a, k, NONE, mph=8, actual=0.05, model=model)
+      assert out - k <= gap + 1e-9  # the gap above the model never grows
+      gap = out - k
+    assert a.end_sign == 1 and out > k
+
+  def test_press_against_the_turn_fades_faster(self):
+    a, model, _ = self.leading()
+    steps = int(round(fm_turn_assist.LEAD_YIELD_FADE_TIME / DT_CTRL)) + 1
+    # torque is positive to the left: against a right turn
+    assert run(a, 0.02, NONE, mph=8, steps=steps, actual=0.05, model=model, pressed=True, torque=2.0) == 0.02
+
+  @pytest.mark.parametrize("ends", ["lat_off", "lane_change", "model_away"])
+  def test_ends_at_once(self, ends):
+    a, model, _ = self.leading()
+    k = -0.01 if ends == "model_away" else 0.02
+    out = run(a, k, NONE, mph=8, actual=0.05, model=model, lat=ends != "lat_off", lane_changing=ends == "lane_change")
+    assert out == k and a.end_sign == 0
+
+  def test_new_turn_desire_clears_it(self):
+    a, model, _ = self.leading()
+    run(a, 0.02, NONE, mph=8, steps=5, actual=0.05, model=model)
+    assert a.end_sign == 1
+    run(a, -0.02, LEFT, mph=8, actual=0.05, model=path(10, start=0.0, side=-1))
+    assert a.end_sign == 0
+
+  def test_nothing_when_turn_lead_was_not_adding(self):
+    a = FmTurnAssist(FakeParams(**{PARAM_LEAD: True, PARAM_LEAD_MIN_SPEED: 2.0}))
+    run(a, 0.05, RIGHT, mph=8, steps=FADE_STEPS, actual=0.05, model=path(None))  # straight plan: nothing to lead
+    assert a.log_lead == 0.0
+    assert run(a, 0.05, NONE, mph=8, actual=0.05) == 0.05 and a.end_sign == 0

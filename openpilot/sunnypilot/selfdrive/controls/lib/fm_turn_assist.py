@@ -189,6 +189,14 @@ LEAD_YIELD_NONE, LEAD_YIELD_PAUSED, LEAD_YIELD_OFF = 0, 1, 2
 # HOLD_AGAINST_TIME), and what Turn Lead added then fades out over LEAD_YIELD_FADE_TIME instead of dropping at once.
 LEAD_YIELD_FIRM_TIME = 0.1  # s
 LEAD_YIELD_FADE_TIME = 0.4  # s
+# Turn Lead ends smoothly when the signal cancels (Dec 4, 2026): the turn desire ending mid-turn (no Finish Turn carry, no
+# Turn Hold exit) used to return the model's request at once, so what Turn Lead added vanished in one frame. 0000013d --2
+# +18.0 s (09:05 right, angle): the blinker cancelled with the wheel at 268 deg and Turn Lead adding 0.040 1/m (~107 deg);
+# the wheel unwound to 182 deg in 0.4 s, then turned back in to 204 as the model's own request kept rising. Now what was
+# applied last frame stays as a floor under the model's request and comes down over LEAD_SIGNAL_END_FADE_TIME (at least as
+# fast as the model itself unwinds; LEAD_YIELD_FADE_TIME with a press against the turn); it ends once the model's request
+# reaches it, and at once with lateral off, a lane change, a new turn desire or the model steering the other way.
+LEAD_SIGNAL_END_FADE_TIME = 1.0  # s
 
 # Finish Turn After Signal Cancels: keep the turn going while the truck is still turning that way
 CARRY_START_CURVATURE = 0.01  # 1/m (100 m): the truck must be turning at least this tightly when the turn desire ends
@@ -476,6 +484,7 @@ class FmTurnAssist:
     self.carry_against = 0.0
     self.restarts = 0  # Stop Before Turning Starts Over: times this turn was started over (logged)
     self.amount = 0.0  # 0..1 fade
+    self._end_clear()
     self._reset_turn(0)
     self._clear_log(0.0)
     self.read_params()
@@ -520,6 +529,7 @@ class FmTurnAssist:
     self.carry_done = True
     self.restarts = 0
     self.amount = 0.0
+    self._end_clear()
     self._reset_turn(0)
     self._clear_log(desired_curvature)
 
@@ -707,6 +717,14 @@ class FmTurnAssist:
       self._reset_turn(0)
       return desired_curvature
 
+    if sign != 0:
+      self._end_clear()
+    elif self.sign != 0 and self.lead_prev > 0.0 and not self.turn_ended:
+      # the signal cancelled while Turn Lead was adding: start from what was applied last frame, never a step
+      self.end_sign = self.sign
+      self.end_floor = self.applied
+      self.end_model_prev = self.applied - self.extra  # the model's request last frame (applied = model + extra)
+      self.end_gap = max(self.extra, 0.0)
     if sign != self.sign or self.turn_ended:
       self._reset_turn(sign)
       self.restarts = 0
@@ -732,6 +750,9 @@ class FmTurnAssist:
     self.hold_exit_amount = 0.0
     if self.amount <= 0.0 or sign == 0:
       self.extra = 0.0
+      if sign == 0 and self.end_sign != 0:
+        return self._signal_end(desired_curvature, lat_active, lane_changing, steering_pressed, steering_torque)
+      self.lead_prev = 0.0  # nothing added this frame (a later signal cancel has nothing to fade)
       return desired_curvature
 
     out = desired_curvature
@@ -890,6 +911,32 @@ class FmTurnAssist:
     toward += self.log_pull
     self.pull_prev = toward
     return sign * toward, toward
+
+  def _end_clear(self) -> None:
+    self.end_sign = 0         # Turn Lead ending after the signal cancelled: the turn's sign, 0 when not fading
+    self.end_floor = 0.0      # toward: the floor under the model's request, coming down
+    self.end_model_prev = 0.0  # toward: the model's request last frame
+    self.end_gap = 0.0        # toward: floor minus the model's request when the signal cancelled
+
+  def _signal_end(self, desired_curvature: float, lat_active: bool, lane_changing: bool, steering_pressed: bool,
+                  steering_torque: float) -> float:
+    """After the signal cancels mid-turn: what was applied comes down to the model's request (LEAD_SIGNAL_END_FADE_TIME)."""
+    s = self.end_sign
+    toward = s * desired_curvature
+    if not lat_active or lane_changing or toward <= -LEAD_MODEL_OPPOSE:
+      self._end_clear()
+      return desired_curvature
+    against = steering_pressed and s * steering_torque > 0.0
+    fade_time = LEAD_YIELD_FADE_TIME if against else LEAD_SIGNAL_END_FADE_TIME
+    step = max(self.end_gap * DT_CTRL / fade_time, self.end_model_prev - toward)
+    self.end_floor -= step
+    self.end_model_prev = toward
+    if self.end_floor <= toward:
+      self._end_clear()
+      return desired_curvature
+    self.log_lead = self.end_floor - toward
+    self.log_out = s * self.end_floor
+    return self.log_out
 
   def _follow_shape(self, lead: float, model_toward: float) -> float:
     """Turn Lead Follows the Path: out once the model is past its apex (fading over LEAD_FOLLOW_EXIT_TIME), and never dropping faster
