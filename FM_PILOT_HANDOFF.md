@@ -46,6 +46,11 @@ openpilot turns; wheel wobble 4.0-5.6 deg (Dec 2 hands-off 1.6-2.6). Scripts (no
   +17.98 s with the wheel at 268 deg; Turn Assist sign -> 0, `if self.amount <= 0.0 or sign == 0: return` skips any fade,
   so Turn Lead's 0.040 1/m (~107 deg of wheel) vanished at once; wheel unwound 268 -> 182 deg in 0.4 s, then back to 204.
   Turn Lead had been adding about as much as the model (0.099 vs 0.060). Finish Turn (carry) was off.
+  **Built Dec 4 (`fm-sync/angle-turn-fixes` `7e12f44e`, built into Turn Lead, no setting):** the applied request comes
+  down to the model's over 1 s (0.4 s with a press against; at once on lateral off / lane change / new desire / model
+  away). Replay: 0.099 -> 0.072 over 1 s, no dip; on 7 other Dec 3-4 segments acts only at `00000139` --14 +39.5 s.
+  Tests: Turn Assist 299, ruff. `9e7d6211` is installed (controlsd confirmed on core 6, card/selfdrived on 4);
+  `7e12f44e` was pushed while he was driving, not yet installed. Unverified on the truck.
 - **09:03:39 R (--0 +35 s):** at turn-in Chronos's request dipped (0.016 -> 0.005 -> 0.010) while Turn Lead's add pulsed
   0.011 -> 0.034 -> 0.019 -> 0.038: the wheel went in steps (37 -> 44 -> 57 -> 69 -> 67 -> 70 -> 86 deg); then the model
   surged 0.016 -> 0.163 in 0.9 s, wheel to 385 deg, and eased back ~90 deg (to 293). 09:04:24 L: Frankie pushed into the
