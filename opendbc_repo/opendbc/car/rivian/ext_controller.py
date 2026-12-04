@@ -178,6 +178,17 @@ CURB_MIN_VALID_M = 0.1  # a raw 0 (blocked or faulted sensor, unverified) is not
 CURB_SAT_DEG = 3.0      # holding the command back by more than this raises the take-control alert
 CURB_INSIDE = {1: ("PAM_FrontLeftSide", "PAM_FrontLeftCorner"), -1: ("PAM_FrontRightSide", "PAM_FrontRightCorner")}
 
+# FM Pilot "Smooth Turn-In" (FM_AngleSmoothTurnIn, off by default, Dec 3 2026): on angle under TURNIN_MAX_SPEED, the
+# command's motion away from center is limited to TURNIN_RATE and may speed up or slow down by at most TURNIN_ACCEL, braking
+# ahead of where it is heading so it arrives without a hard stop. Motion back toward center (unwinding, straightening) is
+# never held back. 00000139--14 +37.6 s (18:10 left): the command spun the wheel 52 -> 278 deg at ~250 deg/s and stopped
+# within 0.07 s; the stop's jolt plus the over-tight curve made Frankie pull against it, which handed steering to torque
+# mid-turn. Logged turn-in commands on Dec 3 reached 630-1100 deg/s (00000139 --9, --10, --14). Replayed on the 8
+# low-speed angle turns of 00000138/00000139 the limited command reaches half its peak 0.04-0.15 s later.
+TURNIN_RATE = 200.0      # deg/s
+TURNIN_ACCEL = 600.0     # deg/s^2
+TURNIN_MAX_SPEED = 8.9   # m/s (20 mph)
+
 # make-before-break for a *predictable* forced angle->torque transition (low-speed threshold or the
 # driver's force-torque toggle). The torque channel is rate-limited up from 0 at STEER_DELTA_UP and
 # takes ~0.5s to reach the torque that holds the current curve; panda enforces the same limit, so we
@@ -200,6 +211,23 @@ TORQUE_PREARM_MAX_FRAMES = 150    # ~1.5s absolute backstop only; healthy ramps 
 TORQUE_PREARM_STALL_FRAMES = 12   # consecutive no-new-peak frames that mark the torque ramp as stalled
 TORQUE_PREARM_ABORT_LOCKOUT = 50  # frames to stay on angle after a stalled handoff before re-attempting
 
+
+def smooth_turn_in_step(target: float, last: float, rate: float, max_rate: float = TURNIN_RATE,
+                        max_accel: float = TURNIN_ACCEL, dt: float = 0.01) -> float:
+  """Smooth Turn-In: the next angle command toward target from last (deg) when moving at rate (deg/s). Away from center
+  it moves at most max_rate, changes speed by at most max_accel and brakes ahead of the target; toward center (or
+  standing still) target is returned as is."""
+  err = target - last
+  if not (abs(target) > abs(last) and err * target > 0.0):
+    return target
+  d = 1.0 if err > 0.0 else -1.0
+  # the fastest it can go and still stop on the target braking at max_accel frame by frame (v^2/2a + v*dt/2 <= err)
+  wanted = d * min(max_rate, max_accel * (math.sqrt(dt * dt / 4.0 + 2.0 * abs(err) / max_accel) - dt / 2.0))
+  v = min(max(wanted, rate - max_accel * dt), rate + max_accel * dt)
+  step = v * dt
+  if d * step > abs(err):
+    step = err
+  return last + step
 
 class _RateBudget:
   # sliding-window budget for the EPAS rate limit; history is CAN-quantized to 0.1 deg
@@ -329,6 +357,8 @@ class ExternalController:
     self.give_ref = 0.0          # the give left at that point (deg, toward the give)
     # FM Pilot Curb Guard (set by CarController from params)
     self.curb_guard = False
+    self.smooth_turn_in = False
+    self.turnin_rate = 0.0  # deg/s: how fast the angle command moved last frame
     self.curb_limit = None       # the most the command may turn toward curb_sign, deg (left-positive), while guarding
     self.curb_sign = 0
     self.curb_clear_frames = 0
@@ -686,6 +716,11 @@ class ExternalController:
     if self.curb_limit is not None and self.curb_sign * apply_angle > self.curb_sign * self.curb_limit:
       apply_angle = self.curb_limit
 
+    # FM Pilot Smooth Turn-In (after the return's own close, which it leaves alone; a push of the driver's is never slowed)
+    if (self.smooth_turn_in and self.angle_active and not self.returning and self.give_offset == 0.0
+        and CS.out.vEgoRaw < TURNIN_MAX_SPEED):
+      apply_angle = smooth_turn_in_step(apply_angle, self.apply_angle_last, self.turnin_rate)
+
     # use future v_ego so the jerk limit ramps the angle down before the lat-accel envelope shrinks
     v_lookahead = max(CS.out.vEgoRaw + max(CS.out.aEgo, 0.0), 1.0)
     apply_angle = apply_steer_angle_limits_vm(apply_angle, self.apply_angle_last, v_lookahead,
@@ -719,6 +754,7 @@ class ExternalController:
     # no wind-up: the give can't run ahead of what the limits let the command do
     if self.angle_active and self.give_offset != 0.0:
       self.give_offset = float(np.clip(apply_angle - desired_angle, min(0.0, self.give_offset), max(0.0, self.give_offset)))
+    self.turnin_rate = (apply_angle - self.apply_angle_last) / 0.01
     self.apply_angle_last = apply_angle
     self.rate_budget.push(apply_angle)
 

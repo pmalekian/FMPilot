@@ -934,6 +934,24 @@
                   "equals": true
                 }
               ]
+            },
+            {
+              "key": "FM_AngleSmoothTurnIn",
+              "widget": "toggle",
+              "title": "Smooth Turn-In",
+              "description": "Under 20 mph on angle steering, openpilot turns the wheel into a turn no faster than 200 degrees a second and speeds up and slows down gradually, so it doesn't whip the wheel around and stop it with a jolt. Straightening the wheel is never slowed, and your own push on the wheel isn't either. On Dec 3's turns it reached the turn's wheel angle 0.05 to 0.15 seconds later.",
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "brand",
+                  "equals": "rivian"
+                },
+                {
+                  "type": "param",
+                  "key": "RivianEnableAngleSteering",
+                  "equals": true
+                }
+              ]
             }
           ]
         },

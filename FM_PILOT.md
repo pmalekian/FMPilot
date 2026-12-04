@@ -121,6 +121,14 @@ Rivian R1S Launch Edition (Gen 1) with a comma 4 on the torque harness. Every FM
     often don't show. Dec 2: closest inside reading in any turn 0.82 m, so it would not have acted; it guards a tighter
     Turn Path Tightest Radius. Read in `carstate.py` (`park_sensors`, never a CAN error, None when stale). The first build had the front corner and middle swapped (Dec 2 map), so it watched the middle sensor; fixed with the Dec 3 map.
 
+  - **Smooth Turn-In** (`FM_AngleSmoothTurnIn`, same page, off; Dec 3 2026): under 20 mph on angle, the angle command
+    turns into a turn at no more than 200 deg/s and speeds up or slows down at no more than 600 deg/s^2, braking ahead of
+    where it is going so it lands without a jolt; straightening is never slowed, nor a driver's push (the give) or the
+    Smooth Return close. Why: route `00000139` --14 +37.6 s (Dec 3 18:10 left) spun the wheel 52 -> 278 deg at ~250 deg/s
+    and stopped within 0.07 s; Frankie pulled against the over-tight turn, which handed steering to torque mid-turn and
+    the wheel unwound to 48 deg. Logged Dec 3 turn-in commands reached 630-1100 deg/s. Replayed on the logged commands of
+    the 8 low-speed angle turns of `00000138`/`00000139`: the limited command reaches half its peak 0.05-0.15 s later
+    (`ext_controller.py` `smooth_turn_in_step`).
 ## Features
 
 Built PR by PR (plan PRs 1-18, all merged); each row names its settings (Sunnylink page), code and default.

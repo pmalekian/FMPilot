@@ -285,7 +285,7 @@ class TestAgainstPandaSafetyWithPushes(unittest.TestCase):
       self.safety.safety_rx_hook(msg)
     self.cnt += 1
 
-  def _run(self, v, push_at, path_at, frames=1600):
+  def _run(self, v, push_at, path_at, frames=1600, turn_in=False):
     self.safety = libsafety_py.libsafety
     self.packer = CANPackerSafety("rivian_primary_actuator")
     self.safety.set_safety_hooks(SafetyModel.rivian, RivianSafetyFlags.ANGLE_CONTROL)
@@ -294,6 +294,7 @@ class TestAgainstPandaSafetyWithPushes(unittest.TestCase):
     cc = CarController({Bus.pt: "rivian_primary_actuator"}, _cp(), structs.CarParamsSP())
     cc._params = None  # no device params: the options are set directly
     cc.erc.smooth_return = cc.erc.push_into_turn = True
+    cc.erc.smooth_turn_in = turn_in
     angle, eac_status, bar = 0.0, 1, HandsFreeWheel()
     refused, cmds, modes, racks = [], [], [], []
     for i in range(frames):
@@ -612,3 +613,77 @@ class TestFrontCamera(unittest.TestCase):
     self.assertEqual((near["FO_LaneLeftType"], near["FO_LaneLeftColor"], near["FO_LaneLeftDetected"]), (4, 2, 1))
     self.assertEqual((near["FO_LaneRightType"], near["FO_LaneRightColor"], near["FO_LaneRightDetected"]), (0, 1, 1))
     self.assertEqual(outs[-1], {})  # stale
+
+
+class TestSmoothTurnIn(unittest.TestCase):
+  """FM_AngleSmoothTurnIn: the command turns into a turn at TURNIN_RATE at most, speeding up and slowing down at
+  TURNIN_ACCEL at most; straightening is never held back."""
+
+  def test_off_by_default(self):
+    from pathlib import Path
+    self.assertFalse(ExternalController(_cp()).smooth_turn_in)
+    keys = (Path(__file__).resolve().parents[5] / "openpilot" / "common" / "params_keys.h").read_text()
+    self.assertRegex(keys, r'"FM_AngleSmoothTurnIn", {PERSISTENT \| BACKUP, BOOL, "0"}')
+
+  def test_step(self):
+    # toward center, or standing still: the target as is
+    self.assertEqual(ec.smooth_turn_in_step(50.0, 200.0, 0.0), 50.0)
+    self.assertEqual(ec.smooth_turn_in_step(-50.0, -200.0, -150.0), -50.0)
+    self.assertEqual(ec.smooth_turn_in_step(100.0, 100.0, 0.0), 100.0)
+    for target in (278.0, -278.0, 30.0):
+      last, rate, cmds = 0.0, 0.0, []
+      for _ in range(400):
+        new = ec.smooth_turn_in_step(target, last, rate)
+        rate, last = (new - last) / 0.01, new
+        cmds.append(new)
+      rates = [(b - a) / 0.01 for a, b in zip([0.0] + cmds, cmds, strict=False)]
+      self.assertAlmostEqual(cmds[-1], target)
+      self.assertLessEqual(max(abs(r) for r in rates), ec.TURNIN_RATE + 1e-6)
+      accels = [abs(b - a) / 0.01 for a, b in zip(rates, rates[1:], strict=False)]
+      # speeds up and brakes gently, landing on the target without a jolt (within a frame's rounding)
+      self.assertLessEqual(max(accels), ec.TURNIN_ACCEL * 1.15)
+      self.assertTrue(all(abs(c) <= abs(target) + 1e-9 for c in cmds), "never past the target")
+
+  def _turn(self, on, v=3.0, target=250.0, frames=300, erc=None):
+    """the path steps to `target` deg; the wheel follows the command with a lag, the bar reads its own motion"""
+    if erc is None:
+      erc = engaged(v=v)
+      erc.bar, erc.wheel = HandsFreeWheel(), erc.apply_angle_last
+    erc.smooth_turn_in = on
+    act = SimpleNamespace(curvature=curvature_for(erc, target, v), torque=0.0)
+    cmds = []
+    for _ in range(frames):
+      erc.update(cs(torque=erc.bar.torque(erc.wheel), angle=erc.wheel, v=v), True, act)
+      erc.wheel += (erc.apply_angle_last - erc.wheel) * 0.3
+      cmds.append(erc.apply_angle_last)
+      self.assertTrue(erc.angle_active, "the wheel's own motion never reads as hands")
+    return erc, cmds
+
+  def test_controller_turns_in_smoothly_only_with_it(self):
+    _, off = self._turn(False)
+    _, on = self._turn(True)
+    steps_off = [abs(b - a) for a, b in zip(off, off[1:], strict=False)]
+    steps_on = [abs(b - a) for a, b in zip(on, on[1:], strict=False)]
+    self.assertGreater(max(steps_off), ec.TURNIN_RATE * 0.01 * 1.1)
+    self.assertLessEqual(max(steps_on), ec.TURNIN_RATE * 0.01 + 1e-6)
+    self.assertAlmostEqual(on[-1], off[-1], delta=0.5)  # gets there all the same
+
+  def test_straightening_and_speed_and_push_are_not_slowed(self):
+    erc, _ = self._turn(True)
+    _, back = self._turn(True, target=0.0, frames=60, erc=erc)
+    steps = [a - b for a, b in zip(back, back[1:], strict=False)]
+    self.assertGreater(max(steps), ec.TURNIN_RATE * 0.01 * 1.1)
+    _, fast = self._turn(True, v=ec.TURNIN_MAX_SPEED + 0.5, target=60.0)
+    _, fast_off = self._turn(False, v=ec.TURNIN_MAX_SPEED + 0.5, target=60.0)
+    self.assertEqual(fast, fast_off)
+
+  def test_through_panda_safety(self):
+    def path_at(i):
+      return 0.0 if i < 300 else min((i - 300) * 8.0, 250.0) if i < 700 else max(250.0 - (i - 700) * 3.0, 0.0)
+    for v in (1.0, 3.0, 6.0):
+      with self.subTest(v=v):
+        cmds, modes, _ = TestAgainstPandaSafetyWithPushes._run(TestAgainstPandaSafetyWithPushes(), v, lambda i: 0.0,
+                                                                path_at, frames=1100, turn_in=True)
+        self.assertTrue(all(modes[50:]))
+        steps = [b - a for (i0, a), (i1, b) in zip(cmds, cmds[1:], strict=False) if i1 == i0 + 1 and 300 <= i0 < 700]
+        self.assertLessEqual(max(abs(x) for x in steps), ec.TURNIN_RATE * 0.01 + 1e-6)
