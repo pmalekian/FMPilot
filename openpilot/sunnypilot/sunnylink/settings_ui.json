@@ -1588,6 +1588,32 @@
                   ]
                 },
                 {
+                  "key": "FM_TurnQueueGuardCreep",
+                  "widget": "toggle",
+                  "title": "Queue Guard: Catch Creeping Into a Queue",
+                  "description": "Queue Guard normally starts waiting only once you have stopped, so rolling slowly up to a stopped car with the blinker on, the turn can start steering before you stop. With this on (the default), it also waits while you are rolling under 6 mph, once a stopped car is within 10 m ahead and the wheel isn't already turned more than 30 degrees into the turn; that wait lasts until the car is 12 m ahead (or pulls away, with the option above).",
+                  "enablement": [
+                    {
+                      "type": "param",
+                      "key": "FM_TurnQueueGuard",
+                      "equals": true
+                    }
+                  ]
+                },
+                {
+                  "key": "FM_TurnQueueStraight",
+                  "widget": "toggle",
+                  "title": "Queue Guard: Keep Steering Straight During a Hold",
+                  "description": "The model can still steer toward a turn while Queue Guard keeps it waiting. With this on, while it waits (and if you cancel the blinker during a wait, while you are still behind the stopped car) steering toward that side is limited to small corrections, about 25 degrees of wheel. If the wheel is already turned in it eases back, and when the wait ends the limit lifts over half a second. Steering the other way isn't limited.",
+                  "enablement": [
+                    {
+                      "type": "param",
+                      "key": "FM_TurnQueueGuard",
+                      "equals": true
+                    }
+                  ]
+                },
+                {
                   "key": "FM_TurnPulseOnPullAway",
                   "widget": "toggle",
                   "title": "Turn Pulse on Pull-Away",

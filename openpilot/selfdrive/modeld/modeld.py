@@ -536,6 +536,7 @@ def main(demo=False):
       fm_send = messaging.new_message('fmModel')
       fm_send.valid = modelv2_send.valid
       fm_send.fmModel.queueGuard = bool(DH.fm_queue_hold)
+      fm_send.fmModel.queueStraight = int(DH.fm_queue_straight)
       pm.send('fmModel', fm_send)
       pm.send('modelDataV2SP', mdv2sp_send)
     last_vipc_frame_id = meta_main.frame_id

@@ -375,6 +375,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_OfftrackNearCurbOnly", {PERSISTENT | BACKUP, BOOL, "0"}},  // Off-Tracking Only Near a Curb  // Yellow Line Lane Change Block (Rivian camera)
     {"FM_TurnQueueGuard", {PERSISTENT | BACKUP, BOOL, "0"}},  // Queue Guard
     {"FM_TurnQueueGuardPullAway", {PERSISTENT | BACKUP, BOOL, "0"}},  // Queue Guard: Let Go When the Car Ahead Pulls Away
+    {"FM_TurnQueueGuardCreep", {PERSISTENT | BACKUP, BOOL, "1"}},  // Queue Guard: Catch Creeping Into a Queue (on by default)
+    {"FM_TurnQueueStraight", {PERSISTENT | BACKUP, BOOL, "0"}},  // Queue Guard: Keep Steering Straight During a Hold
     {"FM_TurnPulseOnPullAway", {PERSISTENT | BACKUP, BOOL, "0"}},  // Turn Pulse on Pull-Away
     {"FM_TurnSettle", {PERSISTENT | BACKUP, BOOL, "0"}},  // Settle After Turn
     {"FM_TurnSettleEarlyPush", {PERSISTENT | BACKUP, BOOL, "0"}},  // Settle After Turn: Early Right Push

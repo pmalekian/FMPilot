@@ -157,6 +157,9 @@ class Controls(ControlsExt):
                                                    self.curvature, self.sm)
     new_desired_curvature = self.rivian_offtrack.update(new_desired_curvature, CC.latActive, self.sm['fmCarState'],
                                                         bool(self.sm.seen['fmCarState'] and self.sm.alive['fmCarState']))
+    # FM Pilot: Keep Steering Straight During a Hold (Queue Guard's side from fmModel; does nothing with the option off)
+    queue_side = int(self.sm['fmModel'].queueStraight) if self.sm.seen['fmModel'] else 0
+    new_desired_curvature = self.fm_queue_straight.update(new_desired_curvature, queue_side, CC.latActive, self.curvature)
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
     lat_delay = self.sm["lateralDelay"].lateralDelay + LAT_SMOOTH_SECONDS
 

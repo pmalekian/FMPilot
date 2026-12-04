@@ -702,6 +702,7 @@ def main(demo=False):
       fm_send = messaging.new_message('fmModel')
       fm_send.valid = modelv2_send.valid
       fm_send.fmModel.queueGuard = bool(DH.fm_queue_hold)
+      fm_send.fmModel.queueStraight = int(DH.fm_queue_straight)
       fm_send.fmModel.turnSettle = float(settle.curvature)
       fm_send.fmModel.turnSettleOffset = float(settle.offset)
       fm_send.fmModel.turnSettlePush = float(settle.push)

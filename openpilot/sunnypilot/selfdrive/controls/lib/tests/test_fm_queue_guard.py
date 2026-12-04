@@ -106,7 +106,7 @@ class TestFmQueueGuard:
 
 
 def cs(v, left=False):
-  return SimpleNamespace(vEgo=v, leftBlinker=left, rightBlinker=False, steeringPressed=False, steeringTorque=0.0,
+  return SimpleNamespace(vEgo=v, leftBlinker=left, rightBlinker=False, steeringPressed=False, steeringTorque=0.0, steeringAngleDeg=0.0,
                          leftBlindspot=False, rightBlindspot=False, brakePressed=False)
 
 
@@ -288,6 +288,7 @@ class TestModeldWiring:
     assert '"radarState"' in src and '"fmModel"' in src
     assert "lead=queue_lead, curvature=sm['controlsState'].curvature" in src
     assert "fm_send.fmModel.queueGuard = bool(DH.fm_queue_hold)" in src
+    assert "fm_send.fmModel.queueStraight = int(DH.fm_queue_straight)" in src
     assert src.index("pm.send('fmModel', fm_send)") < src.index("pm.send('modelDataV2SP', mdv2sp_send)")
 
   def test_controlsd_subscribes_to_fm_model(self):
@@ -295,6 +296,7 @@ class TestModeldWiring:
     assert "'fmModel'" in src
 
 
+QG_OPTIONS = ("FM_TurnQueueGuardPullAway", "FM_TurnQueueGuardCreep", "FM_TurnQueueStraight")
 PRE_POST_KEYS = ("FM_TurnQueueGuard", "FM_TurnPulseOnPullAway", "FM_TurnSettle", "FM_TurnSettleEarlyPush")
 
 
@@ -313,10 +315,10 @@ class TestPrePostTurnPage:
     (sub,) = [s for s in turns["sub_panels"] if s["id"] == "pre_post_turn"]
     assert sub["label"] == "Pre/Post Turn Behavior" and sub["trigger_key"] == "FM_TurnQueueGuard"
     assert "trigger_condition" not in sub
-    items = {i["key"]: i for i in sub["items"] if i["key"] != "FM_TurnQueueGuardPullAway"}
-    assert [i["key"] for i in sub["items"]][:2] == ["FM_TurnQueueGuard", "FM_TurnQueueGuardPullAway"]
-    pull = sub["items"][1]
-    assert pull["widget"] == "toggle" and pull["enablement"] == [{"type": "param", "key": "FM_TurnQueueGuard", "equals": True}]
+    items = {i["key"]: i for i in sub["items"] if i["key"] not in QG_OPTIONS}
+    assert [i["key"] for i in sub["items"]][:4] == ["FM_TurnQueueGuard", *QG_OPTIONS]
+    for opt in sub["items"][1:4]:
+      assert opt["widget"] == "toggle" and opt["enablement"] == [{"type": "param", "key": "FM_TurnQueueGuard", "equals": True}]
     assert tuple(items) == PRE_POST_KEYS
     assert [items[k]["title"] for k in PRE_POST_KEYS] == ["Queue Guard", "Turn Pulse on Pull-Away", "Settle After Turn",
                                                           "Settle After Turn: Early Right Push"]
@@ -332,13 +334,14 @@ class TestPrePostTurnPage:
     found = [sp for panel in data["panels"] for sec in panel.get("sections", []) for sp in sec.get("sub_panels", [])
              if sp["id"] == "pre_post_turn"]
     keys = [i["key"] for i in found[0]["items"]]
-    assert len(found) == 1 and keys == [PRE_POST_KEYS[0], "FM_TurnQueueGuardPullAway", *PRE_POST_KEYS[1:]]
+    assert len(found) == 1 and keys == [PRE_POST_KEYS[0], *QG_OPTIONS, *PRE_POST_KEYS[1:]]
 
   def test_defaults_off(self):
     from openpilot.common.params import Params
     params = Params()
-    for key in (*PRE_POST_KEYS, "FM_TurnQueueGuardPullAway"):
+    for key in (*PRE_POST_KEYS, "FM_TurnQueueGuardPullAway", "FM_TurnQueueStraight"):
       assert params.get_default_value(key) is False, key
+    assert params.get_default_value("FM_TurnQueueGuardCreep") is True  # Frankie, Dec 4 2026: on by default
 
 
 class TestPullAway:
@@ -399,3 +402,135 @@ class TestPullAway:
   def test_desire_helper_passes_the_lead_speed(self):
     src = (REPO / "openpilot" / "selfdrive" / "controls" / "lib" / "desire_helper.py").read_text()
     assert "vLead" in src
+
+
+def creep_guard(creep=True, pull_away=False):
+  from openpilot.sunnypilot.selfdrive.controls.lib.fm_queue_guard import PARAM_CREEP, PARAM_PULL_AWAY
+  p = FakeParams()
+  p.values[PARAM_CREEP] = creep
+  p.values[PARAM_PULL_AWAY] = pull_away
+  return FmQueueGuard(p)
+
+
+def roll(g, v, lead, vl=0.0, sign=-1, angle=0.0, n=1):
+  out = None
+  for _ in range(n):
+    out = g.update(sign, v, 0.0, DT_MDL, lead is not None, lead if lead is not None else math.inf, vl, angle)
+  return out
+
+
+class TestCreep:
+  """Option FM_TurnQueueGuardCreep (on by default): a hold also starts rolling under 6 mph behind a stopped car within 10 m,
+  the wheel under 30 deg into the turn, for 0.3 s (0000013e --4, Dec 4: never stopped, the wheel went to 312 deg)."""
+  FRAMES = 6  # 0.3 s at 20 Hz
+
+  def test_on_by_default(self):
+    from openpilot.sunnypilot.selfdrive.controls.lib.fm_queue_guard import PARAM_CREEP
+    keys = (REPO / "openpilot" / "common" / "params_keys.h").read_text()
+    assert re.search(rf'"{PARAM_CREEP}", {{PERSISTENT \| BACKUP, BOOL, "1"}}', keys)
+
+  def test_off_waits_for_a_stop(self):
+    g = creep_guard(False)
+    assert not roll(g, 1.5, 7.0, n=40)
+    assert roll(g, 0.0, 6.0)
+
+  def test_rolling_up_to_a_stopped_car(self):
+    """0000013e --4 +0.1 s: 4.3 mph, a stopped car 9.4 m ahead."""
+    g = creep_guard()
+    assert not roll(g, 4.3 * CV.MPH_TO_MS, 9.4, n=self.FRAMES - 1)
+    assert roll(g, 4.3 * CV.MPH_TO_MS, 9.4)
+    assert roll(g, 1.0, 6.0, n=40)  # creeping on behind it: still waits
+
+  @pytest.mark.parametrize("v,lead,vl,angle", [
+    (6.5 * CV.MPH_TO_MS, 8.0, 0.0, 0.0),   # 6 mph or more
+    (2.0, 10.5, 0.0, 0.0),                 # farther than 10 m
+    (2.0, 8.0, 0.8, 0.0),                  # the car ahead is moving (0000013e --1: 0.5-0.9 m/s)
+    (2.0, 8.0, math.nan, 0.0),             # no speed for it
+    (0.5, 8.0, 0.0, 117.0),                # left turn, wheel already 117 deg in (angle is positive left)
+  ])
+  def test_never_starts(self, v, lead, vl, angle):
+    assert not roll(creep_guard(), v, lead, vl, angle=angle, n=40)
+
+  def test_wheel_turned_away_from_the_turn_still_counts(self):
+    assert roll(creep_guard(), 2.0, 8.0, angle=-40.0, n=self.FRAMES)
+
+  def test_right_turn_wheel_sign(self):
+    g = creep_guard()
+    assert not roll(g, 2.0, 8.0, sign=1, angle=-40.0, n=40)  # 40 deg into a right turn
+    assert roll(creep_guard(), 2.0, 8.0, sign=1, angle=20.0, n=self.FRAMES)
+
+  def test_creep_hold_lasts_to_12_m(self):
+    g = creep_guard()
+    assert roll(g, 2.0, 9.0, n=self.FRAMES)
+    assert roll(g, 1.0, 11.5)
+    assert not roll(g, 1.0, 12.1)
+
+  def test_stopped_hold_still_lets_go_at_10_m(self):
+    g = creep_guard()
+    assert roll(g, 0.0, 6.0)
+    assert not roll(g, 0.5, 10.1)
+
+  def test_pull_away_still_ends_it(self):
+    g = creep_guard(pull_away=True)
+    assert roll(g, 2.0, 9.0, n=self.FRAMES)
+    assert roll(g, 1.0, 8.0, vl=3.0, n=9)
+    assert not roll(g, 1.0, 8.0, vl=3.0)
+
+  def test_ten_mph_and_turned_limits_stand(self):
+    g = creep_guard()
+    assert roll(g, 2.0, 9.0, n=self.FRAMES)
+    assert not roll(g, 10 * CV.MPH_TO_MS, 9.0)
+
+
+class TestStraightSide:
+  """fmModel.queueStraight: the held turn's side, and after a blinker cancel during a hold that side while still in the
+  queue (0000013e --4 +3.5 s: the model kept asking a hard left for 4 s after the cancel)."""
+
+  def test_side_while_holding(self):
+    g = creep_guard()
+    assert roll(g, 0.0, 5.0) and g.straight_sign == -1
+    assert roll(creep_guard(), 0.0, 5.0, sign=1) and creep_guard().straight_sign == 0  # a fresh guard holds nothing
+
+  def test_cancel_during_a_hold_keeps_the_side_while_in_the_queue(self):
+    g = creep_guard()
+    assert roll(g, 0.0, 5.0)
+    assert not roll(g, 0.5, 5.0, sign=0, n=40) and g.straight_sign == -1
+    roll(g, 0.5, 12.5, sign=0)
+    assert g.straight_sign == 0  # the car ahead 12 m away
+    roll(g, 0.5, 5.0, sign=0)
+    assert g.straight_sign == 0  # ended: doesn't come back without a new hold
+
+  def test_cancel_side_ends_at_6_mph(self):
+    g = creep_guard()
+    roll(g, 0.0, 5.0)
+    roll(g, 2.0, 6.0, sign=0)
+    assert g.straight_sign == -1
+    roll(g, 6.1 * CV.MPH_TO_MS, 6.0, sign=0)
+    assert g.straight_sign == 0
+
+  def test_cancel_side_ends_when_the_car_pulls_away(self):
+    g = creep_guard(pull_away=True)
+    roll(g, 0.0, 5.0)
+    roll(g, 1.0, 6.0, vl=3.0, sign=0, n=9)
+    assert g.straight_sign == -1
+    roll(g, 1.0, 6.0, vl=3.0, sign=0)
+    assert g.straight_sign == 0
+
+  def test_no_side_without_a_hold(self):
+    g = creep_guard()
+    roll(g, 5.0, 5.0, n=10)
+    roll(g, 1.0, 5.0, sign=0)
+    assert g.straight_sign == 0
+
+  def test_queue_guard_off_no_side(self):
+    from openpilot.sunnypilot.selfdrive.controls.lib.fm_queue_guard import PARAM_CREEP
+    p = FakeParams(False)
+    p.values[PARAM_CREEP] = True
+    g = FmQueueGuard(p)
+    roll(g, 0.0, 5.0, n=20)
+    assert g.straight_sign == 0
+
+  def test_desire_helper_exposes_it(self):
+    from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
+    dh = DesireHelper()
+    assert dh.fm_queue_straight == 0

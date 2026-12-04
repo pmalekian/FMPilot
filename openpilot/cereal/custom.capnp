@@ -576,6 +576,10 @@ struct FmControls @0xa4f1eb3323f5f582 {
   turnAssist @0 :TurnAssist;
   releaseGuard @1 :ReleaseGuard;
   lowSpeed @2 :LowSpeed;
+  # Keep Steering Straight During a Hold (fm_queue_straight.py): capping this frame, and how much it took off the request
+  # toward the turn (1/m, >= 0)
+  queueStraightActive @3 :Bool;
+  queueStraightCut @4 :Float32;
 
   # Curvatures are 1/m. "toward" values are how much the request moved toward the turn (>= 0); others are signed like
   # desiredCurvature: positive is to the right.
@@ -646,6 +650,9 @@ struct FmModel @0xc86a3d38d13eb3ef {
   turnSettleLimit @4 :SettleLimit;
   turnSettlePhase @5 :SettlePhase;
   turnSettleGuard @6 :Float32;
+  # Queue Guard: the side Keep Steering Straight During a Hold caps (+1 right, -1 left, 0 none): the held turn, and after
+  # a blinker cancel during a hold that side while still in the queue. Set whether or not that option is on.
+  queueStraight @7 :Int8;
 
   enum SettleLimit {
     none @0;

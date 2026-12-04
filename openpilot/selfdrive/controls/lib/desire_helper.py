@@ -33,6 +33,7 @@ class DesireHelper:
     self.lane_turn_controller = LaneTurnController(self)
     self.lane_turn_direction = TurnDirection.none
     self.fm_queue_guard = FmQueueGuard()  # FM Pilot: a turn waits while stopped close behind a car
+    self.fm_queue_straight = 0
     self.fm_dashed = FmDashedLaneChange()  # FM Pilot: Dashed Line Lane Change (Rivian's camera)
     self.fm_dashed_side = 0
     self.fm_queue_hold = False
@@ -72,7 +73,9 @@ class DesireHelper:
     lead_present = bool(lead is not None and lead.present)
     self.fm_queue_hold = self.fm_queue_guard.update(turn_sign, v_ego, float(curvature), DT_MDL, lead_present,
                                                     float(lead.dRel) if lead_present else float('inf'),
-                                                    float(getattr(lead, 'vLead', float('nan'))) if lead_present else float('nan'))
+                                                    float(getattr(lead, 'vLead', float('nan'))) if lead_present else float('nan'),
+                                                    float(getattr(carstate, 'steeringAngleDeg', 0.0)))
+    self.fm_queue_straight = self.fm_queue_guard.straight_sign  # FM Pilot: Keep Steering Straight During a Hold's side
     if self.fm_queue_hold:
       self.lane_turn_direction = TurnDirection.none
 

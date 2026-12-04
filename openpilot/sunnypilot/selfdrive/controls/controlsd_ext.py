@@ -20,6 +20,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.lane_centering import LaneCente
 from openpilot.sunnypilot.selfdrive.controls.lib.latcontrol_torque_v0 import LatControlTorque as LatControlTorqueV0
 from openpilot.sunnypilot.selfdrive.controls.lib.rivian_offtrack import RivianOfftrack
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_lateral import FmLateral
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_queue_straight import FmQueueStraight
 
 
 class ControlsExt(ModelStateBase):
@@ -32,6 +33,7 @@ class ControlsExt(ModelStateBase):
     self.lane_centering = LaneCenteringController(params)
     self.rivian_offtrack = RivianOfftrack(CP, params)
     self.fm_lateral = FmLateral(CP, params)  # FM Pilot: Turn Assist and Lane Guard
+    self.fm_queue_straight = FmQueueStraight(params)  # FM Pilot: Keep Steering Straight During a Hold
 
     cloudlog.info("controlsd_ext is waiting for CarParamsSP")
     self.CP_SP = messaging.log_from_bytes(params.get("CarParamsSP", block=True), custom.CarParamsSP)
@@ -145,6 +147,11 @@ class ControlsExt(ModelStateBase):
       turn_assist.fill_log(fm.turnAssist)
 
     guard = getattr(getattr(self, 'LaC', None), 'fm_release_guard', None)
+    straight = getattr(self, 'fm_queue_straight', None)
+    if straight is not None and (straight.active or straight.cut):
+      fm.queueStraightActive = bool(straight.active)
+      fm.queueStraightCut = float(straight.cut)
+
     if guard is not None and (guard.active or guard.amount or guard.cut or guard.limit):
       release_guard = fm.releaseGuard
       release_guard.active = bool(guard.active)
