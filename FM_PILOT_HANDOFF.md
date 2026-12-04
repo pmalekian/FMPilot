@@ -89,6 +89,19 @@ Turn Pulse on Pull-Away on, aggressive personality, OP MPC, Accel Boost 5 (long 
   ~1.5 s. Not from today's changes (planner side; settings unchanged). Ideas (not built): soften the onset for a new far
   lead with a long time-to-collision; compare with Default MPC by replay (`lead.py --replay`).
 
+## Dec 4 11:26 drive `00000141` (first on `12a5e0c7`: Catch Creeping on, Keep Straight off, Turn Lead off, Settle on)
+
+- **11:27:34 right (--1 +17..+35 s), 'started way early, went up the curb':** right blinker at 21 mph behind a slowing car;
+  at 5.5 -> 1.6 mph (+20.5..+21.5 s, car 9.5-11.5 m ahead still moving 2-3 m/s) Chronos asked 0.04 -> 0.46 1/m and the wheel
+  wound to full right lock (-490 deg) while the truck stopped ~9 m behind the car; Frankie pushed it back left (2-6 Nm), cancelled
+  and re-signalled; the turn then went in on the model's request (r 1.9 m asked at a crawl). Queue Guard couldn't hold: the
+  car ahead was moving until the wheel was already 400+ deg in, then stopped 9-9.6 m away (stopped rule needs < 8 m).
+- **11:27:05 left (--1 +1..+6 s), 'too wide at first, corrected last second':** model wound in to 0.086 (wheel 230 deg), eased
+  to 0.073 (196 deg) mid-turn, then tightened to 0.130 (334 deg). Chronos's own dip-and-tighten; nothing FM added.
+- Pattern today: 3 of the bad moments are Chronos at a crawl (< ~5 mph): 09:37 queue creep (hard left), 11:07:27
+  wrong-way right at a pull-away, 11:27:34 full lock while stopping. Proposed (not built): a crawl-speed steering limit, the
+  request may only wind in at so much curvature per metre travelled (no winding to full lock while stopped), off by default.
+
 ## Map project (started Dec 3, offline only, `tools/fm/map_research/`)
 
 - **Scope (Frankie, Dec 3):** map data for intersection turns and suburban streets; highway curves are fine. Rules he
