@@ -102,6 +102,20 @@ Turn Pulse on Pull-Away on, aggressive personality, OP MPC, Accel Boost 5 (long 
   wrong-way right at a pull-away, 11:27:34 full lock while stopping. Proposed (not built): a crawl-speed steering limit, the
   request may only wind in at so much curvature per metre travelled (no winding to full lock while stopped), off by default.
 
+## Dec 4 midday: `00000142` bookmarks and Follow the Plan in Turns (`fm-sync/angle-turn-fixes` `58daffc9`)
+
+- Calmer Crawl-Speed Steering (`FM_LowSpeedCurvatureFloor`) was off all of Dec 4 until Frankie switched it on mid-drive in
+  `00000142` (route start 0, live 1). It only acts under 5.6 mph. Estimate (logged requests x max(v,1)^2/max(v,2.5)^2):
+  crawl wind-ups ~490 -> ~220-260 deg.
+- `00000142` --4 +21.5 s (11:43:24 R, 'didn't want to start'): Chronos asked ~r 47 m behind a turning car; he pushed it in.
+  --4 +51.0 s (11:43:54 R, 'cut in too tight'): the turn desire came at 18 mph (Lane Turn Desire < 20 mph) and the request
+  went 0 -> 0.10 1/m in 2 s, ~1 s before the plan curved.
+- Plan vs request, 19 openpilot turns Dec 4 (`/tmp/fmwork/plan_vs_action.py`): in the 12 he corrected the plan's own curve
+  0.3 s ahead tracked what he drove 3x better (0.011 vs 0.034 1/m); caveat: the plan partly follows the truck.
+- Built **Follow the Plan in Turns** (`FM_TurnFollowPlan`, off): request kept within 20% + 0.01 of the plan's curve in blinker
+  turns under 15-20 mph. Replay (`/tmp/fmwork/fp_replay.py`): corrected turns' error 0.029 -> 0.020, none worse. Unverified
+  on the truck. Install needs a reboot while parked (a staged update is dropped after a drive: re-SIGHUP updated first).
+
 ## Map project (started Dec 3, offline only, `tools/fm/map_research/`)
 
 - **Scope (Frankie, Dec 3):** map data for intersection turns and suburban streets; highway curves are fine. Rules he
