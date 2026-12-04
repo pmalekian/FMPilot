@@ -37,8 +37,11 @@ openpilot turns; wheel wobble 4.0-5.6 deg (Dec 2 hands-off 1.6-2.6). Scripts (no
   selfdrived 25). controlsd's own CPU per loop barely changed (~2.7 -> 3.0 ms): card's growth (FM angle + sensor
   parsing) starves it. Effects: the angle command gets new requests in uneven 10/20/30 ms steps (buzz; Smooth Angle Steps
   only partly hides it), and every Turn Assist fade/rate written per DT_CTRL frame runs ~40% slow in real time.
-  Options (not built): move controlsd (or selfdrived) off core 4 (core 5 has no pinned openpilot process in the code;
-  check on the device), and/or profile and trim card.
+  **Built Dec 4 (`fm-sync/angle-turn-fixes` `9e7d6211`):** on a Rivian controlsd moves to core 6, same FIFO 53 (from
+  DeliciousDairy's `4ccd0867`, DD-Angle-Fix). Core 5 is the UI's (67%); cores 6-7 are isolcpus; core 6 = plannerd 11 +
+  camerad 5 + radard 2-3% (Dec 3 17:00-17:24 rush hour, 10 s windows max 19%). Tests: new test + ruff only. Unverified
+  on the truck: check carControl ~100 Hz with lateral on (`/tmp/fmwork/corecpu.py`). Still open: trim card (core 4 is
+  card + selfdrived ~80%), and Turn Lead's one-frame drop when the blinker cancels (below).
 - **Turn Lead drops in one frame when the blinker cancels mid-turn.** 09:05:15 R (--2 +18.0 s): blinker off at
   +17.98 s with the wheel at 268 deg; Turn Assist sign -> 0, `if self.amount <= 0.0 or sign == 0: return` skips any fade,
   so Turn Lead's 0.040 1/m (~107 deg of wheel) vanished at once; wheel unwound 268 -> 182 deg in 0.4 s, then back to 204.
