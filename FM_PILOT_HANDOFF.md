@@ -274,6 +274,15 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
   object in 4-7 of 14 slots (more than drawn; some 50-85 m out). Record distance: 11 bits from record bit 7 (scale corrected above). Slot 0 is not always the lead (it held a car being passed at 5 -> 2.7 m). Lateral is now decoded from
   radar pairs (above); the screen lanes have not been checked against it yet.
   `tools/fm/rivian_research/slots_at_video.py` prints screen cars next to records per second.
+- **HS object lists / corner radars (Dec 3):** survey of every logged bus for track-like blocks. HS `0x238`-`0x255` is
+  the ACM's screen object list: 10 objects x 3 messages, filled in order (object 1 96% of the time, object 10 5.5%).
+  Object 1 = the lead: distance u11 Motorola from bit 23 of the first message, ~0.1 m/step + ~1.7 m (r 0.95 vs
+  openpilot's radar lead, 0.96 vs the model lead), lateral s10 from bit 37, ~-0.015 m/step (positive right, r -0.72).
+  Distance is unsigned and never below ~2 m, and blind-spot moments don't add objects beside the truck on the left
+  (7% vs 7%; right 19% vs 9%, cars just ahead in the next lane): front objects only, no corner-radar tracks. HS
+  `0x280`-`0x29d` (also 10 x 3) fills only below ~6 mph (1% of the time; parking objects?). Note `0x23c`/`0x23d`
+  (notices, below) sit inside this block. The four corner radars' tracks are not on buses 0/1/2/4/5/6; only Rivian's
+  blind-spot flags (`BSM_BlindSpotIndicator_Fwd`, park-assist) reach openpilot.
 - **Driver notices on HS (comma bus 1), Dec 3:** "Keep hands on the wheel" = `0x23c` byte 6 bits 1-2 (on once for
   1.0 s at 08:19:58.8 during a Highway Assist lane change, route `00000125`; Frankie's phone clock ~1.07 s ahead; never
   set in `00000128`). The ACM's documented 0x120 hands-off fields stayed 0, as on Nov 17. **"Curve ahead" = `0x26d`
