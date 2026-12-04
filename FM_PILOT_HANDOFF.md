@@ -56,6 +56,23 @@ openpilot turns; wheel wobble 4.0-5.6 deg (Dec 2 hands-off 1.6-2.6). Scripts (no
   surged 0.016 -> 0.163 in 0.9 s, wheel to 385 deg, and eased back ~90 deg (to 293). 09:04:24 L: Frankie pushed into the
   turn, handed to torque at +4.5 s (Push Into the Turn's 3.5 Nm escape, still open).
 
+## Dec 4 late morning: drive `0000013e` (09:33-09:39) and Queue Guard options (`fm-sync/angle-turn-fixes` `12a5e0c7`)
+
+- Core 6 confirmed: carControl 102-103 Hz with lateral on. Settings changed mid-drive (checked per segment by replay,
+  now a standing rule): Turn Lead on through --1, off from --4; Settle After Turn off -> on (never acted).
+- Bookmarks: --4 +1..+8 s queue creep (model turned the wheel to 312 deg behind a stopped car; Queue Guard needs a full
+  stop); --4 +15..+22 s left after the green: openpilot accelerated 6 -> 24 mph (to 2.1 m/s^2) through it while Chronos
+  asked r 16.6 m (3.9 m/s^2 lateral); left wheels ~0.2-0.3 m over the double yellow for ~1.5 s on exit (camera +
+  lane lines; model saw no lines in the turn); --5 +2 s right: Chronos asked r 7.2 m at 10 mph, Frankie held 10.9 m.
+  Turn Lead was off for all three. Not built yet (offered): cap acceleration during a blinker turn; a lateral-accel cap
+  on the model's turn request.
+- Built: **Catch Creeping Into a Queue** (`FM_TurnQueueGuardCreep`, ON by default, Frankie's call) and **Keep Steering
+  Straight During a Hold** (`FM_TurnQueueStraight`, off). Details/replay in FM_PILOT.md and the commit.
+  **Follow-up (Frankie, Dec 4):** if Catch Creeping alone stops Chronos turning in queues, remove Keep Steering Straight
+  from later builds; if Chronos still turns during a hold, he switches it on from Sunnylink himself (no build needed),
+  then check `fmControls.queueStraightCut` in his logs. Unverified on the truck: both.
+- Also on the branch: `7e12f44e` Turn Lead signal-cancel fade (moot while Turn Lead is off).
+
 ## Map project (started Dec 3, offline only, `tools/fm/map_research/`)
 
 - **Scope (Frankie, Dec 3):** map data for intersection turns and suburban streets; highway curves are fine. Rules he
