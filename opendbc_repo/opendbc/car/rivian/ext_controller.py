@@ -238,6 +238,11 @@ def smooth_turn_in_step(target: float, last: float, rate: float, max_rate: float
   if not (abs(target) > abs(last) and err * target > 0.0):
     return target
   d = 1.0 if err > 0.0 else -1.0
+  # motion the other way (a frame passed straight through toward center) isn't carried into this: start from standing.
+  # 0000013b --4 +14.91 s (Dec 3 19:20 right): one 1.9 deg step toward center was remembered as 188 deg/s inward, and
+  # braking that at max_accel carried the command 30 deg the wrong way while the request asked 30 deg more.
+  if rate * d < 0.0:
+    rate = 0.0
   # the fastest it can go and still stop on the target braking at max_accel frame by frame (v^2/2a + v*dt/2 <= err)
   wanted = d * min(max_rate, max_accel * (math.sqrt(dt * dt / 4.0 + 2.0 * abs(err) / max_accel) - dt / 2.0))
   v = min(max(wanted, rate - max_accel * dt), rate + max_accel * dt)

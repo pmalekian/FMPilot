@@ -649,6 +649,26 @@ class TestSmoothTurnIn(unittest.TestCase):
       self.assertLessEqual(max(accels), ec.TURNIN_ACCEL * 1.15)
       self.assertTrue(all(abs(c) <= abs(target) + 1e-9 for c in cmds), "never past the target")
 
+  def test_reversal_starts_from_standing(self):
+    """0000013b --4 +14.91 s: after a frame toward center, turning in again never first moves the wrong way."""
+    for sign in (1.0, -1.0):
+      last = sign * -56.0
+      new = ec.smooth_turn_in_step(sign * -80.0, last, sign * 188.0)  # remembered 188 deg/s toward center
+      self.assertGreater(sign * (last - new), 0.0)  # moves outward at once
+      self.assertLessEqual(abs(new - last), ec.TURNIN_ACCEL * 0.01 * 0.01 + 1e-9)
+
+  def test_jittery_request_never_unwinds(self):
+    """a request turning in with a frame of jitter toward center now and then: the command never moves back more than
+    the request itself did"""
+    last, rate, target = 0.0, 0.0, 0.0
+    for i in range(300):
+      prev_target = target
+      target = 0.3 * i - (2.0 if i % 37 == 0 else 0.0)
+      new = ec.smooth_turn_in_step(target, last, rate)
+      if new < last:
+        self.assertGreaterEqual(new, min(target, prev_target) - 1e-9)
+      rate, last = (new - last) / 0.01, new
+
   def _turn(self, on, v=3.0, target=250.0, frames=300, erc=None):
     """the path steps to `target` deg; the wheel follows the command with a lag, the bar reads its own motion"""
     if erc is None:
