@@ -90,10 +90,19 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
   2 cm; front corners read 0.15-0.36 m short of the laser (their cone finds the wall at a shorter slant), sides
   -0.21 to +0.45 m (nearest thing in a wide cone). **Correction:** Dec 2 had `638[2]`/`639[6]` as the front corners
   and `638[4]`/`639[4]` as the inner pair; it is the other way round (the "inner pair reads 0.1 m more" was the
-  corners). Bytes 0/1 = checksum/counter; bytes 3/5/7 bit 7 = a per-sensor flag (on 55-80%, not yet understood;
-  `0x639`'s low bits hold constants 18/12/6).
-- **Front-object camera:** `0x240` signed 16-bit Motorola field from bit 146 is **yaw rate** (positive right, ~3.2e-5
-  rad/s per step; r 0.90 vs v x curvature from the steering angle). It first looked like lane offset (r -0.79) only
+  corners). Bytes 0/1 = checksum/counter; bytes 3/5/7 bit 7 = a per-sensor flag (on 55-80%): set on every no-return
+  (255) reading and on ~half the readings with a distance (47.4% per an outside reviewer's check, ~45-60% here), so it
+  doesn't mark a usable return; `0x639`'s low bits hold constants 18/12/6.
+- **Front-object camera:** `0x240` **yaw rate = s12 Motorola from bit 145** (bits 145-156), **~1.06e-3 rad/s per step
+  (~0.061 deg/s, likely 1/16 deg/s), positive right** (r -0.990 vs the comma's gyro, route `00000123`). **Vehicle speed
+  = u11 from bit 157** (bits 157-167), **0.0625 m/s per step** (p95 error 0.19 m/s vs vEgo, Dec 3). Corrected Dec 3
+  after an outside reviewer's note: the earlier "s16 from bit 146, ~3.2e-5 rad/s" read included the speed field's top
+  bits (157-161; 157-158 are zero, so it still correlated).
+  **Integrity check on the 64-byte front-object frames (`0x2a3`, `0x225`, `0x210` checked, 900/900):** AUTOSAR E2E
+  Profile 4 header: bytes 0-1 length (64), bytes 2-3 16-bit counter, bytes 4-7 data ID = the CAN ID, bytes 8-11
+  CRC-32/AUTOSAR (poly 0xF4ACFB13, reflected) over bytes 0-7 + 12-63. A live reader should drop frames that fail it
+  or repeat/skip the counter. (Original 0x240 note follows.) It was first read as yaw r 0.90 vs v x curvature from the
+  steering angle. It first looked like lane offset (r -0.79) only
   because offset and yaw move together in lane changes; a right turn into the far lane (10:24:55, route `00000116`)
   showed it. Rivian's lane geometry itself is not found yet. **`0x2a3` is a lane-line slot:** Motorola bits 191-194 =
   line detected (0 none, 8-9 a line; matches Frankie's marked/unmarked stretches on route `00000114` exactly), bits
