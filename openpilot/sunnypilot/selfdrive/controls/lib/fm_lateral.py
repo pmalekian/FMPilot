@@ -45,6 +45,15 @@ def _turn_inputs(model_v2, sm):
   return turn_direction, lane_change_state != 0, queue_hold
 
 
+def angle_active_from_sm(sm) -> bool:
+  """openpilot is steering on the angle channel now (fmCarState.angleActive, from the Rivian controller); False when it is
+  missing or stale (torque trucks never set it)."""
+  try:
+    return bool(sm is not None and sm.seen['fmCarState'] and sm.alive['fmCarState'] and sm['fmCarState'].angleActive)
+  except (KeyError, AttributeError, TypeError):
+    return False
+
+
 class FmLateral:
   def __init__(self, CP, params):
     self.CP = CP
@@ -104,7 +113,8 @@ class FmLateral:
                                                   lane_changing=lane_changing,
                                                   steering_torque=float(getattr(CS, 'steeringTorque', 0.0)),
                                                   queue_hold=queue_hold,
-                                                  settle_active=settle_active_from_sm(sm))
+                                                  settle_active=settle_active_from_sm(sm),
+                                                  angle_active=angle_active_from_sm(sm))
     elif (self.turn_assist.sign != 0 or self.turn_assist.carry_sign != 0
           or self.turn_assist.log_source != SOURCE_NONE or self.turn_assist.amount != 0.0
           or self.turn_assist.log_exit != 0.0):

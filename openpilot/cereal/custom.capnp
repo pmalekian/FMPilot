@@ -603,6 +603,7 @@ struct FmControls @0xa4f1eb3323f5f582 {
     againstTime @20 :Float32;   # s the current press against the turn has lasted
     restarts @21 :UInt8;        # Stop Before Turning Starts Over: times this turn was started over by a stop
     leadYield @22 :UInt8;       # Turn Lead Yields to Your Hands: 0 none, 1 paused (a press before turn-in), 2 off for this turn
+    pullAwayHold @23 :Float32;  # toward: added by Keep the Curve Pulling Away Mid-Turn
 
     enum Source {
       none @0;

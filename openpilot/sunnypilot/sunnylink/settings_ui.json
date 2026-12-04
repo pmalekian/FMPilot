@@ -1315,6 +1315,12 @@
                   ]
                 }
               ]
+            },
+            {
+              "key": "FM_TurnPullAwayHold",
+              "widget": "toggle",
+              "title": "Keep the Curve Pulling Away Mid-Turn",
+              "description": "When you stop or nearly stop partway through a turn and then pull away, some models (Chronos) briefly ask for much less curve than they mean to, because they convert a sideways acceleration into a curve and you gained speed faster than it did. The wheel unwinds mid-turn and the blinker can cancel. With this on, after a stop in a turn the request is kept from unwinding faster than the model's own planned path straightens, until the model catches up, you reach 13 mph, 4 seconds pass or the turn is done. It never adds more curve than you had at the stop. Steering against the turn ends it."
             }
           ],
           "sub_panels": [
@@ -1475,6 +1481,33 @@
                   "widget": "toggle",
                   "title": "Turn Lead Follows the Path",
                   "description": "Made for angle steering. Normally Turn Lead asks for 85% of the planned path's curve and backs off as the truck starts turning that tightly, leaving the rest to the model. On angle steering the truck follows the request almost exactly, so that back-off settles at about 2/3 of what Turn Lead asks and the turn runs wide whenever the model asks less. With this on, Turn Lead asks for the path's whole curve until the model is past the apex of the turn (its request easing off), then fades out within a quarter second and stays out for that turn; it never drops away in one step. Turn Path Tightest Radius still limits it.",
+                  "enablement": [
+                    {
+                      "type": "param",
+                      "key": "FM_TurnLeadEnabled",
+                      "equals": true
+                    }
+                  ]
+                },
+                {
+                  "key": "FM_TurnLeadAngleLookAhead",
+                  "widget": "multiple_button",
+                  "title": "Turn Lead on Angle",
+                  "description": "How far ahead Turn Lead reads the planned path while openpilot steers on angle. Turn Lead's normal look-ahead (0.5 to 1.3 seconds) makes up for the wheel lagging on torque; on angle the wheel follows within a twentieth of a second, so it starts the turn early and too tight. 0.5 s and 0.3 s read the path that much ahead instead (at least 1.5 m). On torque Turn Lead is unchanged.",
+                  "options": [
+                    {
+                      "value": 0,
+                      "label": "Off"
+                    },
+                    {
+                      "value": 1,
+                      "label": "0.5 s"
+                    },
+                    {
+                      "value": 2,
+                      "label": "0.3 s"
+                    }
+                  ],
                   "enablement": [
                     {
                       "type": "param",

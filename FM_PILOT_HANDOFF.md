@@ -24,6 +24,29 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 3 evening turns (route `00000139`, 18:05-18:11) and three new turn options (branch `fm-sync/rivian-sensors`)
+
+Settings on the truck then: Turn Lead on (Min Speed 2 mph, Adaptive, Wait for the Corner 5 m, Yields, **Follows the
+Path**), Turn Hold off, Finish Turn off; Smooth Return, Push Into Turn, Curb Guard on; Chronos. Frankie wants Chronos tuned,
+not swapped.
+- **18:10 left (--14 +37.6 s):** Turn Lead asked for the 12 m cap while the model asked 36 m; the wheel spun 52 -> 278 deg
+  at ~250 deg/s and stopped hard; Frankie, gently holding, straightened it (-3.9 Nm), which handed to torque; the wheel
+  unwound to 48 deg mid-intersection, the blinker cancelled, then it turned in again on torque.
+  Cause: Turn Lead's circle through a planned point (2y/d^2) reads ~2x the plan's own curve, because the plan's points
+  are the comma's, ~2.5 m ahead of the rear axle (it swings sideways as the truck yaws). Hidden on torque by the 85%
+  scale and the hand-back, exposed by Follows the Path on angle. 18:05 R and 18:06 L: early turn-in mostly from the model's
+  own ramp, plus Turn Lead spikes (0.035-0.070).
+- **18:09 right (--12 +58.8 s):** near stop mid-turn, then pulling away the model's request fell 0.079 -> 0.017 in 1 s
+  with the turn desire still on and its plan still turning: Chronos's lateral accel didn't grow with speed squared.
+  Turn Hold / Finish Turn would not have helped (the desire was on); the blinker cancelled only after the unwind.
+- **Built (off by default, not driven):** Turn Lead on Angle (`FM_TurnLeadAngleLookAhead`, suggest 0.3 s), Keep the Curve
+  Pulling Away Mid-Turn (`FM_TurnPullAwayHold`), Smooth Turn-In (`FM_AngleSmoothTurnIn`). Details and replays in
+  FM_PILOT.md. Replay tools: `/tmp/fmwork/ta_replay.py` (Turn Assist on rlogs, matches the logged requestOut, median diff 0),
+  `ta_scan.py`, `turnin_replay.py` (not in the repo).
+- **Unverified:** all three closed-loop on the truck; whether turns run wide with Turn Lead on Angle (it removes most of
+  Turn Lead's add on Dec 3's angle turns); the pull-away replay is open-loop (the logged plan already includes the unwind).
+- Checks: targeted only (Turn Assist 286, angle controller 79 incl. panda safety, ruff, Sunnylink 10/10). Full suites not run.
+
 ## Rivian sensor features: branch `fm-sync/rivian-sensors` (Dec 3, from `fm-sync/turns-dec2` `13802c20`)
 
 Frankie asked (via the "Feature Brainstorming" session) for 5 features from the Dec 2-3 decoding; order agreed:

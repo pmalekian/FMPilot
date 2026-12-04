@@ -137,6 +137,8 @@ PARAM_LEAD_GATE_DIST = "FM_TurnLeadGateDist"  # Turn Lead Start Distance, m
 PARAM_LEAD_YIELD = "FM_TurnLeadYield"  # Turn Lead Yields to Your Hands
 PARAM_LEAD_FOLLOW = "FM_TurnLeadFollowPath"  # Turn Lead Follows the Path (made for angle steering)
 PARAM_CARRY = "FM_TurnCarryThrough"  # Finish Turn After Signal Cancels
+PARAM_LEAD_ANGLE = "FM_TurnLeadAngleLookAhead"  # Turn Lead on Angle: 0 Off (as on torque), 1 0.5 s, 2 0.3 s
+PARAM_PULL_HOLD = "FM_TurnPullAwayHold"  # Keep the Curve Pulling Away Mid-Turn
 # Folded on fm-dev-sync (always on): six into Turn Hold, Carry Only at Turn-In into Finish Turn After Signal Cancels.
 # Their old keys stay declared and are never read.
 FOLDED_KEYS = ("FM_TurnNudgeEnabled", "FM_TurnHoldEarlyCorrection", "FM_TurnHoldReleaseDebounce",
@@ -229,6 +231,40 @@ LEAD_DECEL_GATE = -0.5  # m/s^2: braking harder than this counts as stopping (Tu
 LEAD_ADAPTIVE_CURVATURE = (0.02, 0.08)  # 50 m and 12.5 m radius
 LEAD_ADAPTIVE_TIME = (0.5, 0.9)  # s
 LEAD_ADAPTIVE_DIST = (3.0, 14.0)  # m
+# Turn Lead on Angle (FM_TurnLeadAngleLookAhead, Off by default, Dec 3 2026). Two things made Turn Lead start turns early
+# and too tight on angle (00000139--14 +37.6 s, 18:10 left: it asked for the 12 m cap while the model asked 36 m and
+# whipped the wheel to 278 deg at 250 deg/s; --9 +22.7 s and --10 +46 s turned in before the corner):
+# - The circle through a planned point (2y/d^2) overstates the curve. The plan's positions are the comma's, at the
+#   windshield about 2.5 m ahead of the rear axle, and that point swings sideways as soon as the truck yaws, so 4 m ahead
+#   the circle reads about twice the plan's own curve (at +38.0 s: circle 0.087, the plan's yaw rate / speed 0.052 at
+#   0.6 s). On torque the 85% scale and the hand-back hid most of it; Follows the Path, made for angle, didn't.
+# - The look-ahead (0.5-1.3 s) makes up for the torque channel's lag; on angle the wheel follows within ~0.05 s and the
+#   model's request already leads by its 0.3 s action time.
+# So on angle it reads the plan's own curve (its yaw rate over its planned speed, as modeld turns a plan into a request)
+# this many seconds ahead, the gentler of that and LEAD_ANGLE_SPAN later (StarPilot's dual probe, in time). On torque
+# Turn Lead is unchanged.
+LEAD_ANGLE_TIMES = (None, 0.5, 0.3)  # s: setting 0 Off, 1, 2
+LEAD_ANGLE_SPAN = 0.3  # s
+LEAD_ANGLE_DIST = (1.5, 8.0)  # m: the distance the stop check reads to
+# Keep the Curve Pulling Away Mid-Turn (FM_TurnPullAwayHold, off by default, Dec 3 2026): action-head models (Chronos)
+# output a lateral accel that modeld divides by the speed squared. Pulling away briskly from a stop in the middle of a
+# turn, the speed squared grows faster than the model's lateral accel does, so the curve it asks for collapses while its
+# own planned path still turns: 00000139--12 +58.8 s (18:09 right) asked 0.079 -> 0.017 1/m in 1 s (wheel 199 -> 21 deg,
+# 14 deg into the turn), the plan still bending 0.05-0.08 1/m; the blinker then self-cancelled. After a near stop
+# (under PULL_STOP_SPEED) once the truck has turned PULL_ARM_TURNED and is asking at least PULL_ARM_CURVATURE toward the
+# turn, the request toward the turn is kept at no less than the gentler of what was applied the frame before and the
+# planned path's tightest curve over PULL_PATH_T of travel (orientation rate / planned speed). So it only ever slows the
+# unwinding to the pace the path itself straightens; it never adds curve. It ends once the model's request catches up,
+# at PULL_END_SPEED, after PULL_MAX_TIME moving, at 75 deg turned, on a press against the turn, a lane change or
+# openpilot not steering.
+PULL_STOP_SPEED = 1.0  # m/s
+PULL_ARM_TURNED = math.radians(5.0)
+PULL_ARM_CURVATURE = 0.02  # 1/m
+PULL_PATH_T = (0.3, 1.0)  # s
+PULL_PATH_MIN_SPEED = 1.0  # m/s: the planned speed the path's curvature is worked out with is floored here
+PULL_END_SPEED = 6.0  # m/s, about 13 mph
+PULL_MAX_TIME = 4.0  # s moving
+PULL_MAX_TURNED = math.radians(75.0)
 # Wait for the Corner (Start Distance gate)
 LEAD_GATE_HEADING = 10.0  # deg toward the turn: where the path counts as turning
 LEAD_GATE_DIST_LIMITS = (3.0, 10.0)  # m, setting
@@ -357,6 +393,42 @@ def plan_dual_probe(model_v2, d_near: float, d_far: float) -> float:
   return near if abs(near) < abs(far) else far
 
 
+def plan_yaw_curvature(model_v2, t: float) -> float:
+  """The planned path's own curve t s from now (1/m, positive right): its yaw rate over its planned speed (floored at
+  PULL_PATH_MIN_SPEED), interpolated. 0 without a plan."""
+  try:
+    ts, yr, vx = model_v2.orientationRate.t, model_v2.orientationRate.z, model_v2.velocity.x
+    n = min(len(ts), len(yr), len(vx))
+    if n == 0:
+      return 0.0
+    k = [float(yr[i]) / max(float(vx[i]), PULL_PATH_MIN_SPEED) for i in range(n)]
+    out = float(np.interp(t, [float(ts[i]) for i in range(n)], k))
+    return out if math.isfinite(out) else 0.0
+  except (AttributeError, IndexError, TypeError, ValueError, OverflowError):
+    return 0.0
+
+
+def plan_path_curvature(model_v2, sign: int, t_from: float, t_to: float) -> float:
+  """Tightest curve toward the turn (>= 0, 1/m) the planned path drives between t_from and t_to s from now: its yaw rate
+  over its planned speed (floored at PULL_PATH_MIN_SPEED). 0 without a plan."""
+  try:
+    t = model_v2.orientationRate.t
+    yr, vx = model_v2.orientationRate.z, model_v2.velocity.x
+    best = 0.0
+    for i in range(min(len(t), len(yr), len(vx))):
+      ti = float(t[i])
+      if ti < t_from:
+        continue
+      if ti > t_to:
+        break
+      k = sign * float(yr[i]) / max(float(vx[i]), PULL_PATH_MIN_SPEED)
+      if math.isfinite(k):
+        best = max(best, k)
+    return best
+  except (AttributeError, IndexError, TypeError, ValueError, OverflowError):
+    return 0.0
+
+
 def turn_sign(direction) -> int:
   """Curvature sign of a turn. desiredCurvature is positive to the RIGHT (calibrated frame is forward-right-down;
   controlsd's curvature is -VM.calc_curvature of a left-positive steering angle), so a right turn is +1."""
@@ -384,6 +456,9 @@ class FmTurnAssist:
     self.lead_gate_dist = LEAD_GATE_DIST_DEFAULT
     self.lead_yield = False
     self.lead_follow = False
+    self.lead_angle_time: float | None = None
+    self.angle_active = False  # openpilot is steering on the angle channel (fmCarState.angleActive)
+    self.pull_hold = False
     self.carry_enabled = False
     self.carry_sign = 0  # Finish Turn After Signal Cancels: the turn being carried, 0 when none
     self.carry_time = 0.0
@@ -417,6 +492,12 @@ class FmTurnAssist:
     self.lead_gate_dist = self._read_float(PARAM_LEAD_GATE_DIST, LEAD_GATE_DIST_DEFAULT, LEAD_GATE_DIST_LIMITS)
     self.lead_yield = self.params.get_bool(PARAM_LEAD_YIELD)
     self.lead_follow = self.params.get_bool(PARAM_LEAD_FOLLOW)
+    try:
+      i = int(self.params.get(PARAM_LEAD_ANGLE, return_default=True) or 0)
+    except (TypeError, ValueError, OverflowError):
+      i = 0
+    self.lead_angle_time = LEAD_ANGLE_TIMES[i] if 0 <= i < len(LEAD_ANGLE_TIMES) else None
+    self.pull_hold = self.params.get_bool(PARAM_PULL_HOLD)
     self.carry_enabled = self.params.get_bool(PARAM_CARRY)
     if was_enabled and not self.enabled:
       self.reset()
@@ -473,6 +554,11 @@ class FmTurnAssist:
     self.follow_fade = 1.0        # 1 until past the model's apex, then down to 0 over FADE_TIME
     self.follow_last = 0.0        # what Follows the Path added last frame
     self.settle_armed = False  # Settle After Turn / Early Right Push: must be seen idle during this turn first
+    self.pull_state = 0      # Keep the Curve Pulling Away: 0 idle, 1 armed (stopped mid-turn), 2 holding, 3 done
+    self.pull_prev = 0.0     # toward: what was applied last frame (the floor never rises above it)
+    self.pull_time = 0.0     # s moving since the stop
+    self.pull_against = 0.0  # s the current press against the turn has lasted
+    self.pull_added = False  # it has held the request up at least once since the stop
 
   def _clear_log(self, desired_curvature: float) -> None:
     """Per-frame record of what Turn Assist did, for fmControls.turnAssist. Nothing here feeds back into control."""
@@ -481,10 +567,11 @@ class FmTurnAssist:
     self.log_lead = self.log_driver = self.log_path = self.log_floor = 0.0
     self.log_nudge = self.log_smooth_cut = self.log_exit = self.log_floor_level = 0.0
     self.log_early = False
+    self.log_pull = 0.0
 
   @property
   def enabled(self) -> bool:
-    return self.hold_enabled or self.lead_enabled
+    return self.hold_enabled or self.lead_enabled or self.pull_hold
 
   def lead_curvature(self, model_v2, sign: int, v_ego: float, a_ego: float, actual_curvature: float) -> float:
     """Turn Lead's request toward the turn (>= 0, before the fade), or 0."""
@@ -495,7 +582,13 @@ class FmTurnAssist:
     d_near = self.lead_distance(model_v2, sign, v_ego)
     if a_ego < LEAD_DECEL_GATE and v_ego ** 2 / (2.0 * -a_ego) < LEAD_STOP_MARGIN * d_near:
       return 0.0  # stopping short of the point it reads
-    lead = sign * plan_dual_probe(model_v2, d_near, d_near + LEAD_PROBE_SPAN) * (LEAD_FOLLOW_SCALE if self.lead_follow else LEAD_SCALE)
+    scale = LEAD_FOLLOW_SCALE if self.lead_follow else LEAD_SCALE
+    if self.angle_active and self.lead_angle_time is not None:  # Turn Lead on Angle: the plan's own curve
+      near = plan_yaw_curvature(model_v2, self.lead_angle_time)
+      far = plan_yaw_curvature(model_v2, self.lead_angle_time + LEAD_ANGLE_SPAN)
+      lead = sign * (0.0 if near * far <= 0.0 else (near if abs(near) < abs(far) else far)) * scale
+    else:
+      lead = sign * plan_dual_probe(model_v2, d_near, d_near + LEAD_PROBE_SPAN) * scale
     lead = min(lead, self.max_curvature)
     if lead <= 0.0:
       return 0.0
@@ -513,6 +606,8 @@ class FmTurnAssist:
   def lead_distance(self, model_v2, sign: int, v_ego: float) -> float:
     """How far ahead Turn Lead reads the path: a fixed 1.3 s of travel, or with Adaptive Look-Ahead 0.5 to 0.9 s by how
     tightly the planned path bends toward the turn anywhere in the next 17 m."""
+    if self.angle_active and self.lead_angle_time is not None:
+      return float(np.clip(self.lead_angle_time * v_ego, *LEAD_ANGLE_DIST))  # Turn Lead on Angle
     if not self.lead_adaptive:
       return float(np.clip(LEAD_TIME * v_ego, *LEAD_DIST))
     bend = plan_max_curvature(model_v2, sign, LEAD_DIST[1] + LEAD_PROBE_SPAN)
@@ -564,11 +659,13 @@ class FmTurnAssist:
   def update(self, desired_curvature: float, turn_direction, v_ego: float, actual_curvature: float,
              steering_pressed: bool, lat_active: bool, model_v2=None, a_ego: float = 0.0,
              lane_changing: bool = False, steering_torque: float = 0.0, queue_hold: bool = False,
-             settle_active: bool = False) -> float:
-    """queue_hold: Queue Guard (fmModel.queueGuard) is holding the turn back, its desire hidden: never a carry.
+             settle_active: bool = False, angle_active: bool = False) -> float:
+    """angle_active: openpilot is steering on the angle channel (fmCarState.angleActive), for Turn Lead on Angle.
+    queue_hold: Queue Guard (fmModel.queueGuard) is holding the turn back, its desire hidden: never a carry.
     settle_active: Settle After Turn / Early Right Push (fmModel) is active; once active for the current turn, Turn
     Hold ends its floor with a 0.5 s fade and does not restart for that turn."""
     self._clear_log(desired_curvature)
+    self.angle_active = bool(angle_active)
     desire_sign = turn_sign(turn_direction) if self.enabled else 0
     # Finish Turn After Signal Cancels: once the desire ends, the carried turn's sign while it lasts
     sign = self._carry(desire_sign, v_ego, actual_curvature, steering_pressed, steering_torque, lat_active, lane_changing,
@@ -634,6 +731,10 @@ class FmTurnAssist:
         self.log_lead = sign * out - toward
         toward = sign * out
     self.lead_prev = self.log_lead
+
+    if self.pull_hold:
+      out, toward = self._pull_away_hold(out, toward, sign, v_ego, model_v2, steering_pressed, steering_torque,
+                                         lat_active, lane_changing)
 
     before_hold = out
     model_toward = sign * desired_curvature
@@ -723,6 +824,44 @@ class FmTurnAssist:
     self.log_out = self._smooth_start(desired_curvature, out, sign)
     return self.log_out
 
+  def _pull_away_hold(self, out: float, toward: float, sign: int, v_ego: float, model_v2, steering_pressed: bool,
+                      steering_torque: float, lat_active: bool, lane_changing: bool) -> tuple[float, float]:
+    """Keep the Curve Pulling Away Mid-Turn (see PULL_STOP_SPEED's notes): (out, toward) after it."""
+    # a press against the turn counts as Turn Hold's does: once it lasts HOLD_AGAINST_TIME or is HOLD_AGAINST_TORQUE_FIRM
+    # (a hand settling on the wheel at the stop is neither), and only once it is holding
+    pressing = steering_pressed and sign * steering_torque > 0.0
+    self.pull_against = self.pull_against + DT_CTRL if pressing else 0.0
+    against = pressing and (self.pull_against >= HOLD_AGAINST_TIME - 1e-6 or sign * steering_torque >= HOLD_AGAINST_TORQUE_FIRM)
+    if self.pull_state == 3 or lane_changing or (against and self.pull_state == 2) or self.turned >= PULL_MAX_TURNED:
+      self.pull_state = 3 if self.pull_state else 0
+      return out, toward
+    if v_ego < PULL_STOP_SPEED:
+      # stopped or crawling mid-turn: (re)arm with what is asked now
+      if self.turned >= PULL_ARM_TURNED and toward >= PULL_ARM_CURVATURE:
+        self.pull_state, self.pull_prev, self.pull_time, self.pull_added = 1, toward, 0.0, False
+      elif self.pull_state == 2:
+        self.pull_state = 3
+      return out, toward
+    if self.pull_state == 0:
+      return out, toward
+    self.pull_state = 2
+    self.pull_time += DT_CTRL
+    if not lat_active or v_ego >= PULL_END_SPEED or self.pull_time > PULL_MAX_TIME:
+      self.pull_state = 3
+      return out, toward
+    floor = min(self.pull_prev, plan_path_curvature(model_v2, sign, *PULL_PATH_T), self.max_curvature)
+    if toward >= floor:
+      if self.pull_added:
+        self.pull_state = 3  # the model has caught up
+      else:
+        self.pull_prev = toward  # not unwinding yet: follow it
+      return out, toward
+    self.pull_added = True
+    self.log_pull = (floor - toward) * self.amount
+    toward += self.log_pull
+    self.pull_prev = toward
+    return sign * toward, toward
+
   def _follow_shape(self, lead: float, model_toward: float) -> float:
     """Turn Lead Follows the Path: out once the model is past its apex (fading over LEAD_FOLLOW_EXIT_TIME), and never dropping faster
     than LEAD_FOLLOW_DROP_RATE (see LEAD_FOLLOW_SCALE's notes)."""
@@ -791,6 +930,7 @@ class FmTurnAssist:
       ("againstTime", float(self.against_time)),
       ("leadYield", LEAD_YIELD_OFF if self.lead_off else (LEAD_YIELD_PAUSED if self.lead_paused else LEAD_YIELD_NONE)),
       ("restarts", int(self.restarts)),
+      ("pullAwayHold", float(self.log_pull)),
     ):
       if value:
         setattr(msg, name, value)

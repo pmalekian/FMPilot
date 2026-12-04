@@ -1300,7 +1300,7 @@ class TestSettings:
 
   def test_turn_hold_settings_sub_page(self):
     turns = self._sections()["fm_turns"]
-    assert [item["key"] for item in turns["items"]] == [PARAM_HOLD, PARAM_LEAD, PARAM_CARRY]
+    assert [item["key"] for item in turns["items"]] == [PARAM_HOLD, PARAM_LEAD, PARAM_CARRY, "FM_TurnPullAwayHold"]
     sub = turns["sub_panels"][0]
     assert sub["label"] == "Turn Hold Settings" and sub["trigger_key"] == PARAM_HOLD
     assert [item["key"] for item in sub["items"]] == [PARAM_HOLD_PATH, PARAM_HOLD_DRIVER, PARAM_HOLD_FOLLOW_EXIT,
@@ -1315,10 +1315,11 @@ class TestSettings:
     assert sub["trigger_condition"] == {"type": "param", "key": PARAM_LEAD, "equals": True}
     items = {item["key"]: item for item in sub["items"]}
     assert list(items) == [PARAM_LEAD_MIN_SPEED, PARAM_LEAD_ADAPTIVE, PARAM_LEAD_GATE, PARAM_LEAD_GATE_DIST, PARAM_LEAD_YIELD,
-                           "FM_TurnLeadFollowPath", PARAM_MIN_RADIUS]
+                           "FM_TurnLeadFollowPath", "FM_TurnLeadAngleLookAhead", PARAM_MIN_RADIUS]
     assert [items[k]["title"] for k in items] == ["Turn Lead Min Speed", "Adaptive Look-Ahead", "Wait for the Corner",
                                                   "Turn Lead Start Distance", "Turn Lead Yields to Your Hands",
-                                                  "Turn Lead Follows the Path", "Turn Path Tightest Radius"]
+                                                  "Turn Lead Follows the Path", "Turn Lead on Angle", "Turn Path Tightest Radius"]
+    assert [o["value"] for o in items["FM_TurnLeadAngleLookAhead"]["options"]] == [0, 1, 2]
     assert items["FM_TurnLeadFollowPath"]["widget"] == "toggle"
     assert items["FM_TurnLeadFollowPath"]["enablement"] == [{"type": "param", "key": PARAM_LEAD, "equals": True}]
     for key, lo, hi in ((PARAM_LEAD_MIN_SPEED, 2, 7), (PARAM_LEAD_GATE_DIST, 3, 10), (PARAM_MIN_RADIUS, 8, 20)):
@@ -1953,3 +1954,175 @@ class TestLeadFollowsPath:
     for _ in range(30):  # pressing against the turn (left) firmly
       a.update(0.0, RIGHT, v, 0.0, True, True, model_v2=model, steering_torque=2.0)
     assert a.log_lead == 0.0
+
+
+def yaw_plan(curvature, v=4.0, radius=None, start=0.0, side=1):
+  """A plan whose own curve (yaw rate / planned speed) is `curvature` (1/m, right-positive) at every time, with the
+  positions of path(radius, start, side) (straight when radius is None)."""
+  base = path(radius, start=start, side=side)
+  ts = [0.0, 0.1, 0.2, 0.3, 0.5, 0.6, 0.8, 1.0, 1.5, 2.0, 3.0]
+  base.orientationRate = SimpleNamespace(t=ts, z=[curvature * v] * len(ts))
+  base.velocity = SimpleNamespace(x=[v] * len(ts))
+  return base
+
+
+class TestPlanYawCurvature:
+  def test_reads_yaw_rate_over_speed(self):
+    assert fm_turn_assist.plan_yaw_curvature(yaw_plan(0.04), 0.3) == pytest.approx(0.04)
+    assert fm_turn_assist.plan_yaw_curvature(yaw_plan(-0.02, v=0.2), 0.3) == pytest.approx(-0.02 * 0.2 / 1.0)  # speed floor
+    assert fm_turn_assist.plan_yaw_curvature(SimpleNamespace(), 0.3) == 0.0
+    assert fm_turn_assist.plan_path_curvature(yaw_plan(0.04), 1, 0.3, 1.0) == pytest.approx(0.04)
+    assert fm_turn_assist.plan_path_curvature(yaw_plan(0.04), -1, 0.3, 1.0) == 0.0  # never away from the turn
+
+  def test_circle_overstates_a_point_ahead_of_the_axle(self):
+    """The plan's points are the comma's, ahead of the rear axle: on a 25 m arc that starts swinging sideways at once
+    (as the windshield does when the truck yaws), the circle through a point 4 m ahead reads well above 1/25."""
+    lf, r = 2.5, 25.0
+    xs, ys = [], []
+    for i in range(1, 30):
+      th = i * 0.5 / r
+      # the axle on the arc, the comma lf ahead of it along the heading, seen from where the comma starts
+      ax, ay = r * math.sin(th), r * (1 - math.cos(th))
+      xs.append(ax + lf * math.cos(th) - lf)
+      ys.append(ay + lf * math.sin(th))
+    assert plan_circle_curvature(xs, ys, 4.0) > 1.8 / r
+
+
+class TestTurnLeadOnAngle:
+  def lead(self, **values):
+    return FmTurnAssist(FakeParams(**({PARAM_LEAD: True, PARAM_LEAD_MIN_SPEED: 2.0, "FM_TurnLeadFollowPath": True} | values)))
+
+  def ask(self, a, angle, model):
+    return a.update(0.01, RIGHT, 10 * CV.MPH_TO_MS, 0.0, False, True, model_v2=model, angle_active=angle)
+
+  def test_off_by_default(self):
+    assert self.lead().lead_angle_time is None
+    keys = (Path(__file__).resolve().parents[6] / "openpilot" / "common" / "params_keys.h").read_text()
+    assert '"FM_TurnLeadAngleLookAhead", {PERSISTENT | BACKUP, INT, "0"}' in keys
+
+  @pytest.mark.parametrize("setting, t", [("1", 0.5), ("2", 0.3), ("7", None), ("x", None)])
+  def test_setting(self, setting, t):
+    assert self.lead(FM_TurnLeadAngleLookAhead=setting).lead_angle_time == t
+
+  def test_on_angle_reads_the_plans_own_curve(self):
+    model = yaw_plan(0.03, radius=20.0)  # the circle reads the 20 m arc (0.05), the plan's own curve is 0.03
+    for setting, angle, want in (("2", True, 0.03), ("2", False, 0.05), ("0", True, 0.05)):
+      a = self.lead(FM_TurnLeadAngleLookAhead=setting)
+      out = 0.0
+      for _ in range(FADE_STEPS):
+        out = self.ask(a, angle, model)
+      assert out == pytest.approx(want, abs=2e-3), (setting, angle)
+
+  def test_left_turn_and_disagreeing_plan(self):
+    a = self.lead(FM_TurnLeadAngleLookAhead="1")
+    for _ in range(FADE_STEPS):
+      out = a.update(-0.01, LEFT, 10 * CV.MPH_TO_MS, 0.0, False, True, model_v2=yaw_plan(-0.04, radius=20.0, side=-1),
+                     angle_active=True)
+    assert out == pytest.approx(-0.04, abs=2e-3)
+    a = self.lead(FM_TurnLeadAngleLookAhead="1")
+    for _ in range(FADE_STEPS):
+      out = self.ask(a, True, yaw_plan(-0.04, radius=20.0))  # the plan turns the other way: no lead
+    assert out == pytest.approx(0.01)
+
+  def test_lateral_wiring_passes_the_steering_channel(self):
+    from openpilot.sunnypilot.selfdrive.controls.lib import fm_lateral
+    sm = SimpleNamespace(seen={'fmCarState': True}, alive={'fmCarState': True},
+                         __getitem__=None)
+
+    class SM(dict):
+      seen = {'fmCarState': True}
+      alive = {'fmCarState': True}
+    m = SM(fmCarState=SimpleNamespace(angleActive=True))
+    assert fm_lateral.angle_active_from_sm(m)
+    m.alive = {'fmCarState': False}
+    assert not fm_lateral.angle_active_from_sm(m)
+    assert not fm_lateral.angle_active_from_sm(None)
+    assert not fm_lateral.angle_active_from_sm(sm)
+
+
+class TestPullAwayHold:
+  def assist(self, **values):
+    return FmTurnAssist(FakeParams(**({"FM_TurnPullAwayHold": True} | values)))
+
+  def step(self, a, k, v, model, pressed=False, torque=0.0, direction=RIGHT, actual=None):
+    return a.update(k, direction, v, k if actual is None else actual, pressed, True, model_v2=model, steering_torque=torque)
+
+  def stopped_mid_turn(self, a, sign=1):
+    direction = RIGHT if sign > 0 else LEFT
+    for _ in range(50):
+      self.step(a, sign * 0.08, 4.0, yaw_plan(sign * 0.08), direction=direction)  # ~13 deg into the turn
+    for _ in range(100):
+      self.step(a, sign * 0.08, 0.5, yaw_plan(sign * 0.08), direction=direction)
+    assert a.pull_state == 1
+
+  def test_off_by_default_and_alone_enables_turn_assist(self):
+    assert not FmTurnAssist(FakeParams()).pull_hold
+    assert self.assist().enabled
+    keys = (Path(__file__).resolve().parents[6] / "openpilot" / "common" / "params_keys.h").read_text()
+    assert '"FM_TurnPullAwayHold", {PERSISTENT | BACKUP, BOOL, "0"}' in keys
+
+  def test_holds_to_the_path_then_lets_the_model_back(self):
+    a = self.assist()
+    self.stopped_mid_turn(a)
+    # pulling away the model's request collapses; the plan still turns at 0.06
+    assert self.step(a, 0.079, 1.5, yaw_plan(0.06)) == pytest.approx(0.079)  # not unwinding yet
+    assert self.step(a, 0.02, 2.0, yaw_plan(0.06)) == pytest.approx(0.06)
+    msg = turn_assist_msg()
+    a.fill_log(msg)
+    assert msg.pullAwayHold == pytest.approx(0.04)
+    assert self.step(a, 0.02, 2.5, yaw_plan(0.07)) == pytest.approx(0.06)  # never back up past what it held
+    assert self.step(a, 0.02, 3.0, yaw_plan(0.03)) == pytest.approx(0.03)  # follows the path as it straightens
+    assert self.step(a, 0.04, 3.0, yaw_plan(0.03)) == pytest.approx(0.04)  # the model caught up: done
+    assert self.step(a, 0.01, 3.0, yaw_plan(0.08)) == pytest.approx(0.01)
+
+  def test_left_turn(self):
+    a = self.assist()
+    self.stopped_mid_turn(a, -1)
+    self.step(a, -0.079, 1.5, yaw_plan(-0.06), direction=LEFT)
+    assert self.step(a, -0.02, 2.0, yaw_plan(-0.06), direction=LEFT) == pytest.approx(-0.06)
+
+  def test_never_more_than_at_the_stop(self):
+    a = self.assist()
+    self.stopped_mid_turn(a)
+    self.step(a, 0.079, 1.5, yaw_plan(0.2))
+    assert self.step(a, 0.02, 2.0, yaw_plan(0.2)) == pytest.approx(0.08)
+
+  def test_not_before_the_truck_has_turned(self):
+    """A stop at the line with the model already asking for the turn (the 18:06 left) is not a stop mid-turn."""
+    a = self.assist()
+    for _ in range(100):
+      self.step(a, 0.08, 0.5, yaw_plan(0.08), actual=0.0)
+    assert a.pull_state == 0
+    assert self.step(a, 0.02, 2.0, yaw_plan(0.06), actual=0.0) == pytest.approx(0.02)
+
+  def test_ends_at_speed_and_time(self):
+    a = self.assist()
+    self.stopped_mid_turn(a)
+    self.step(a, 0.079, 1.5, yaw_plan(0.06))
+    assert self.step(a, 0.02, fm_turn_assist.PULL_END_SPEED, yaw_plan(0.06)) == pytest.approx(0.02)
+    a = self.assist()
+    self.stopped_mid_turn(a)
+    out = [self.step(a, 0.02, 2.0, yaw_plan(0.06)) for _ in range(int(fm_turn_assist.PULL_MAX_TIME / DT_CTRL) + 5)]
+    assert out[0] == pytest.approx(0.06) and out[-1] == pytest.approx(0.02)
+
+  def test_hands(self):
+    # a light touch against the turn while stopped doesn't cancel it
+    a = self.assist()
+    self.stopped_mid_turn(a)
+    self.step(a, 0.08, 0.5, yaw_plan(0.08), pressed=True, torque=0.5)
+    self.step(a, 0.079, 1.5, yaw_plan(0.06))
+    assert self.step(a, 0.02, 2.0, yaw_plan(0.06)) == pytest.approx(0.06)
+    # a firm press against it while holding ends it for good
+    assert self.step(a, 0.02, 2.0, yaw_plan(0.06), pressed=True, torque=HOLD_AGAINST_TORQUE + 1.5) == pytest.approx(0.02)
+    assert self.step(a, 0.02, 2.0, yaw_plan(0.06)) == pytest.approx(0.02)
+
+  def test_lane_change_and_lateral_off(self):
+    a = self.assist()
+    self.stopped_mid_turn(a)
+    self.step(a, 0.079, 1.5, yaw_plan(0.06))
+    assert a.update(0.02, RIGHT, 2.0, 0.02, False, True, model_v2=yaw_plan(0.06), lane_changing=True) == pytest.approx(0.02)
+    a = self.assist()
+    self.stopped_mid_turn(a)
+    self.step(a, 0.079, 1.5, yaw_plan(0.06))
+    a.update(0.02, RIGHT, 2.0, 0.02, False, False, model_v2=yaw_plan(0.06))
+    assert self.step(a, 0.02, 2.0, yaw_plan(0.06)) == pytest.approx(0.02)
