@@ -1300,7 +1300,8 @@ class TestSettings:
 
   def test_turn_hold_settings_sub_page(self):
     turns = self._sections()["fm_turns"]
-    assert [item["key"] for item in turns["items"]] == [PARAM_HOLD, PARAM_LEAD, PARAM_CARRY, "FM_TurnPullAwayHold"]
+    assert [item["key"] for item in turns["items"]] == [PARAM_HOLD, PARAM_LEAD, PARAM_CARRY, "FM_TurnPullAwayHold",
+                                                        "FM_TurnFollowPlan"]
     sub = turns["sub_panels"][0]
     assert sub["label"] == "Turn Hold Settings" and sub["trigger_key"] == PARAM_HOLD
     assert [item["key"] for item in sub["items"]] == [PARAM_HOLD_PATH, PARAM_HOLD_DRIVER, PARAM_HOLD_FOLLOW_EXIT,
@@ -2247,3 +2248,79 @@ class TestLeadSignalEnd:
     run(a, 0.05, RIGHT, mph=8, steps=FADE_STEPS, actual=0.05, model=path(None))  # straight plan: nothing to lead
     assert a.log_lead == 0.0
     assert run(a, 0.05, NONE, mph=8, actual=0.05) == 0.05 and a.end_sign == 0
+
+
+def plan(curv, v=4.0, n=33, horizon=10.0):
+  """A plan whose own curve (yaw rate over planned speed) is curv (1/m, positive right) all along, at speed v."""
+  ts = [horizon * i / (n - 1) for i in range(n)]
+  return SimpleNamespace(orientationRate=SimpleNamespace(t=ts, z=[curv * v] * n), velocity=SimpleNamespace(x=[v] * n))
+
+
+class TestFollowPlan:
+  """Follow the Plan in Turns (FM_TurnFollowPlan, off by default): the request kept within 20% + 0.01 1/m of the plan's own
+  curve during a blinker turn (Chronos, Dec 4 2026)."""
+
+  def make(self, **values):
+    return FmTurnAssist(FakeParams(**({"FM_TurnFollowPlan": True} | values)))
+
+  def settle(self, a, k, direction, model, mph=8, n=FADE_STEPS + 60, **kw):
+    return run(a, k, direction, mph=mph, steps=n, model=model, actual=k, **kw)
+
+  def test_off_by_default(self):
+    keys = (Path(__file__).resolve().parents[6] / "openpilot/common/params_keys.h").read_text()
+    assert '"FM_TurnFollowPlan", {PERSISTENT | BACKUP, BOOL, "0"}' in keys
+    a = FmTurnAssist(FakeParams())
+    assert not a.follow_plan and not a.enabled
+    assert run(a, 0.5, RIGHT, steps=FADE_STEPS, model=plan(0.13)) == 0.5
+
+  @pytest.mark.parametrize("sign,direction", [(1, RIGHT), (-1, LEFT)])
+  def test_clips_a_crawl_spike(self, sign, direction):
+    """00000141 --1 +21 s: the request at full lock (0.44-0.60) while the plan said ~0.13."""
+    out = self.settle(self.make(), sign * 0.5, direction, plan(sign * 0.13))
+    assert sign * out == pytest.approx(0.13 * 1.2 + 0.01, abs=1e-6)
+
+  def test_raises_a_request_that_lags_the_plan(self):
+    """00000142 --4 +21.5 s: asked ~0.05 where the plan (and Frankie) went ~0.13."""
+    out = self.settle(self.make(), 0.05, RIGHT, plan(0.13))
+    assert out == pytest.approx(0.13 * 0.8 - 0.01, abs=1e-6)
+
+  def test_never_against_a_plan_that_turns(self):
+    """00000140 --1 +5.5 s: left desire, left plan, the request turned right."""
+    out = self.settle(self.make(), 0.09, LEFT, plan(-0.08))
+    assert out < 0.0 and -out == pytest.approx(0.08 * 0.8 - 0.01, abs=1e-6)
+
+  def test_straight_plan_holds_back_an_early_cut_in(self):
+    """00000142 --4 +51 s: the request turned in ~1 s before the plan curved."""
+    assert self.settle(self.make(), 0.06, RIGHT, plan(0.0)) == pytest.approx(0.01, abs=1e-6)
+
+  def test_agreeing_request_untouched(self):
+    a = self.make()
+    assert self.settle(a, 0.12, RIGHT, plan(0.13)) == pytest.approx(0.12)
+    assert a.log_follow == 0.0 and a.log_plan == pytest.approx(0.13, rel=1e-3)
+
+  def test_no_step_when_the_turn_starts(self):
+    a = self.make()
+    outs = [run(a, 0.5, RIGHT, mph=8, model=plan(0.13), actual=0.5) for _ in range(FADE_STEPS)]
+    assert outs[0] > 0.48  # fades in with Turn Assist's amount (0.5 s)
+    assert max(abs(x - y) for x, y in zip(outs, outs[1:], strict=False)) < 0.02
+
+  def test_plan_noise_is_smoothed(self):
+    a = self.make()
+    self.settle(a, 0.5, RIGHT, plan(0.13))
+    out = run(a, 0.5, RIGHT, mph=8, model=plan(0.30), actual=0.5)  # one noisy model frame
+    assert out < 0.13 * 1.2 + 0.01 + 0.02  # unsmoothed it would jump to 0.37
+
+  @pytest.mark.parametrize("case", ["no_turn", "lat_off", "lane_change", "fast"])
+  def test_inactive(self, case):
+    a = self.make()
+    kw = {"lat": case != "lat_off", "lane_changing": case == "lane_change"}
+    mph = 25 if case == "fast" else 8
+    direction = NONE if case == "no_turn" else RIGHT
+    assert run(a, 0.5, direction, mph=mph, steps=FADE_STEPS + 60, model=plan(0.13), actual=0.5, **kw) == 0.5
+
+  def test_logged(self):
+    a = self.make()
+    self.settle(a, 0.5, RIGHT, plan(0.13))
+    msg = turn_assist_msg()
+    a.fill_log(msg)
+    assert msg.followPlan == pytest.approx(0.166 - 0.5, abs=1e-3) and msg.planCurvature == pytest.approx(0.13, rel=1e-3)

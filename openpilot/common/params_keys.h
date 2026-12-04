@@ -365,6 +365,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_TurnLeadFollowPath", {PERSISTENT | BACKUP, BOOL, "0"}},  // Turn Lead Follows the Path
     {"FM_TurnLeadAngleLookAhead", {PERSISTENT | BACKUP, INT, "0"}},  // Turn Lead on Angle: 0 Off, 1 0.5 s, 2 0.3 s
     {"FM_TurnPullAwayHold", {PERSISTENT | BACKUP, BOOL, "0"}},  // Keep the Curve Pulling Away Mid-Turn
+    {"FM_TurnFollowPlan", {PERSISTENT | BACKUP, BOOL, "0"}},  // Follow the Plan in Turns
     // Finish Turn After Signal Cancels: same key and meaning as on fm-dev-nav-settle, so an existing value carries (on by
     // default there; fresh installs start off here)
     {"FM_TurnCarryThrough", {PERSISTENT | BACKUP, BOOL, "0"}},

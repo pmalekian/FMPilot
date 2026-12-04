@@ -1339,6 +1339,12 @@
               "widget": "toggle",
               "title": "Keep the Curve Pulling Away Mid-Turn",
               "description": "When you stop or nearly stop partway through a turn and then pull away, some models (Chronos) briefly ask for much less curve than they mean to, because they convert a sideways acceleration into a curve and you gained speed faster than it did. The wheel unwinds mid-turn and the blinker can cancel. With this on, after a stop in a turn the request is kept from unwinding faster than the model's own planned path straightens, until the model catches up, you reach 13 mph, 4 seconds pass or the turn is done. It never adds more curve than you had at the stop. Steering against the turn ends it."
+            },
+            {
+              "key": "FM_TurnFollowPlan",
+              "widget": "toggle",
+              "title": "Follow the Plan in Turns",
+              "description": "During a blinker turn (full under 15 mph, gone by 20), keeps the model's steering request close to the curve of its own planned path, within 20% of it plus a little room for lane keeping, and never steering against a path that turns. Made for Chronos, whose request sometimes winds to full lock at a crawl, turns the wrong way pulling away, cuts in before its path turns, or asks for half the turn its path shows. Where the request and the path agree nothing changes. It fades in and out with the turn and works before Turn Lead and Turn Hold."
             }
           ],
           "sub_panels": [
