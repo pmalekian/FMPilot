@@ -417,6 +417,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_AnglePushIntoTurn", {PERSISTENT | BACKUP, BOOL, "0"}},  // Push Into the Turn Stays on Angle
     {"FM_AngleCurbGuard", {PERSISTENT | BACKUP, BOOL, "0"}},  // Curb Guard (front ultrasonics, angle)
     {"FM_AngleSmoothTurnIn", {PERSISTENT | BACKUP, BOOL, "0"}},  // Smooth Turn-In (angle)
+    {"FM_AngleSmoothSteps", {PERSISTENT | BACKUP, BOOL, "0"}},  // Smooth Angle Steps (angle)
     {"RivianForceTorqueSteer", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, BOOL, "0"}},
     {"RivianForceTorqueSteerReq", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, BOOL, "0"}},
     {"RivianAngleSteerPhase", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, INT, "0"}},

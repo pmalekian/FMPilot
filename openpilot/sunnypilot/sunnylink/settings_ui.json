@@ -952,6 +952,24 @@
                   "equals": true
                 }
               ]
+            },
+            {
+              "key": "FM_AngleSmoothSteps",
+              "widget": "toggle",
+              "title": "Smooth Angle Steps",
+              "description": "On angle steering the model's request arrives 20 times a second, and the wheel moved in small bursts (turn, stop, turn) that you can feel as a buzz in turns. With this on, openpilot asks for the average of the last twentieth of a second, so the wheel moves smoothly, at the cost of 0.02 seconds of delay. Torque steering is unchanged.",
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "brand",
+                  "equals": "rivian"
+                },
+                {
+                  "type": "param",
+                  "key": "RivianEnableAngleSteering",
+                  "equals": true
+                }
+              ]
             }
           ]
         },

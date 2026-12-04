@@ -211,6 +211,7 @@ class CarController(CarControllerBase, MadsCarController):
       self.erc.push_into_turn = self._params.get_bool("FM_AnglePushIntoTurn")
       self.erc.curb_guard = self._params.get_bool("FM_AngleCurbGuard")
       self.erc.smooth_turn_in = self._params.get_bool("FM_AngleSmoothTurnIn")
+      self.erc.smooth_steps = self._params.get_bool("FM_AngleSmoothSteps")
 
     # the driver's angle/torque toggle and "Always-Torque Below Speed" (params polled, as on dev-a)
     master_on = True

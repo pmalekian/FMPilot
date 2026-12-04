@@ -285,7 +285,7 @@ class TestAgainstPandaSafetyWithPushes(unittest.TestCase):
       self.safety.safety_rx_hook(msg)
     self.cnt += 1
 
-  def _run(self, v, push_at, path_at, frames=1600, turn_in=False):
+  def _run(self, v, push_at, path_at, frames=1600, turn_in=False, smooth_steps=False, speed_at=None, accel_at=None):
     self.safety = libsafety_py.libsafety
     self.packer = CANPackerSafety("rivian_primary_actuator")
     self.safety.set_safety_hooks(SafetyModel.rivian, RivianSafetyFlags.ANGLE_CONTROL)
@@ -295,13 +295,18 @@ class TestAgainstPandaSafetyWithPushes(unittest.TestCase):
     cc._params = None  # no device params: the options are set directly
     cc.erc.smooth_return = cc.erc.push_into_turn = True
     cc.erc.smooth_turn_in = turn_in
+    cc.erc.smooth_steps = smooth_steps
     angle, eac_status, bar = 0.0, 1, HandsFreeWheel()
+    v0 = v
     refused, cmds, modes, racks = [], [], [], []
     for i in range(frames):
+      v = speed_at(i) if speed_at is not None else v0
       self.safety.set_timer(int(1e6) + i * 10000)
       self.safety.set_controls_allowed(True)
       self._rx(v, angle)
       s = _cs(v=v, angle=angle, eac_status=eac_status)
+      if accel_at is not None:
+        s.out.aEgo = accel_at(i)
       push = push_at(i)
       s.out.steeringTorque = bar.torque(angle) + push
       s.out.steeringPressed = abs(push) > 1.0
@@ -687,3 +692,86 @@ class TestSmoothTurnIn(unittest.TestCase):
         self.assertTrue(all(modes[50:]))
         steps = [b - a for (i0, a), (i1, b) in zip(cmds, cmds[1:], strict=False) if i1 == i0 + 1 and 300 <= i0 < 700]
         self.assertLessEqual(max(abs(x) for x in steps), ec.TURNIN_RATE * 0.01 + 1e-6)
+
+
+class TestSmoothAngleSteps(unittest.TestCase):
+  """FM_AngleSmoothSteps: the angle asked for is the average of the last SMOOTH_STEPS_FRAMES requests, so the model's
+  20 Hz steps (spread over a few frames by clip_curvature) no longer move the wheel turn-stop-turn."""
+
+  def test_off_by_default(self):
+    from pathlib import Path
+    self.assertFalse(ExternalController(_cp()).smooth_steps)
+    keys = (Path(__file__).resolve().parents[5] / "openpilot" / "common" / "params_keys.h").read_text()
+    self.assertRegex(keys, r'"FM_AngleSmoothSteps", {PERSISTENT \| BACKUP, BOOL, "0"}')
+
+  @staticmethod
+  def _staircase(i):
+    """a turn-in as logged: every 5 frames (a model frame) the path jumps 6 deg, reached over 2 frames, then held"""
+    frame, k = divmod(i, 5)
+    return min(frame * 6.0 + min(k, 2) * 3.0, 240.0)
+
+  def _cmds(self, on, v=4.0, frames=260):
+    erc = engaged(v=v)
+    erc.smooth_steps = on
+    act = SimpleNamespace(curvature=0.0, torque=0.0)
+    wheel, cmds = erc.apply_angle_last, []
+    for i in range(frames):
+      act.curvature = curvature_for(erc, self._staircase(i), v)
+      erc.update(cs(angle=wheel, v=v), True, act)
+      wheel += (erc.apply_angle_last - wheel) * 0.3
+      cmds.append(erc.apply_angle_last)
+    return cmds
+
+  def test_no_turn_stop_turn(self):
+    off, on = self._cmds(False), self._cmds(True)
+    ramp_off = [b - a for a, b in zip(off[20:180], off[21:181], strict=False)]
+    ramp_on = [b - a for a, b in zip(on[20:180], on[21:181], strict=False)]
+    self.assertGreater(sum(x < 0.5 for x in ramp_off), 60)  # without it the command all but stops between model frames
+    self.assertGreater(min(ramp_on), 0.5)  # with it, it keeps moving
+    self.assertLess(max(ramp_on) - min(ramp_on), (max(ramp_off) - min(ramp_off)) * 0.3)
+    self.assertAlmostEqual(on[-1], off[-1], delta=0.5)  # gets there all the same
+    lag = next(i for i, x in enumerate(on) if x >= 120.0) - next(i for i, x in enumerate(off) if x >= 120.0)
+    self.assertLessEqual(lag, 3)  # about 20 ms later
+
+  def test_through_panda_safety(self):
+    for v in (1.0, 3.0, 6.0):
+      with self.subTest(v=v):
+        cmds, modes, _ = TestAgainstPandaSafetyWithPushes._run(TestAgainstPandaSafetyWithPushes(), v, lambda i: 0.0,
+                                                                lambda i: 0.0 if i < 300 else self._staircase(i - 300),
+                                                                frames=900, smooth_steps=True)
+        self.assertTrue(all(modes[50:]))
+
+
+class TestAccelLookahead(unittest.TestCase):
+  """The lateral-accel envelope looks ahead with the highest recent acceleration (easing down at ACCEL_HOLD_DECAY):
+  accelerating out of a tight turn with a noisy aEgo the command no longer jerks, and it is never wider than before."""
+
+  def _out_of_turn(self, noisy=True):
+    def speed_at(i):
+      return 3.0 + 2.0 * max(i - 300, 0) * 0.01  # 2 m/s^2 out of the turn from frame 300
+
+    def accel_at(i):
+      return 0.0 if i < 300 else 2.0 + (0.35 if (i % 3 == 0 and noisy) else -0.25 if noisy else 0.0)
+    return TestAgainstPandaSafetyWithPushes._run(TestAgainstPandaSafetyWithPushes(), 3.0, lambda i: 0.0,
+                                                 lambda i: min(i * 2.0, 270.0), frames=450, speed_at=speed_at,
+                                                 accel_at=accel_at)
+
+  def test_no_jerks_accelerating_out_of_a_turn(self):
+    cmds, modes, _ = self._out_of_turn()
+    self.assertTrue(all(modes[50:]))
+    out = [c for i, c in cmds if i >= 300]
+    steps = [b - a for a, b in zip(out, out[1:], strict=False)]
+    self.assertTrue(all(x <= 0.05 for x in steps), f"only ever unwinds, never back and forth: {max(steps):.2f}")
+    self.assertLess(max(-x for x in steps), 2.6)  # no 4-5 deg/frame jerks (Dec 3 19:20)
+
+  def test_never_wider_than_raw_accel(self):
+    erc = engaged(v=4.0)
+    for a in (2.0, 0.5, 1.8, 0.0, 2.3):
+      erc.update(_with_accel(cs(v=4.0), a), True,
+                 SimpleNamespace(curvature=0.0, torque=0.0))
+      self.assertGreaterEqual(erc.a_lookahead, a - 1e-6)
+
+
+def _with_accel(c, a):
+  c.out.aEgo = a
+  return c

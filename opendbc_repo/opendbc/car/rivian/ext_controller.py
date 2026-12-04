@@ -189,6 +189,23 @@ TURNIN_RATE = 200.0      # deg/s
 TURNIN_ACCEL = 600.0     # deg/s^2
 TURNIN_MAX_SPEED = 8.9   # m/s (20 mph)
 
+# FM Pilot "Smooth Angle Steps" (FM_AngleSmoothSteps, off by default, Dec 3 2026): the request comes from the model 20
+# times a second and clip_curvature spreads each new value over a few 10 ms frames, so on angle the command ran the
+# 2.5 deg/frame cap for 2-3 frames and then stood still until the next model frame (0000013c --8 +23.6 s: steps of
+# -2.5, -2.5, -0.8, 0, ...). Torque smoothed that out; angle passes it to the wheel as a buzz you can feel (wheel-rate
+# jitter in angle turns 16-21 deg/s on Dec 2 without Turn Lead, 30-41 with it). With it, the angle asked for is the
+# average of the last SMOOTH_STEPS_FRAMES requests: one model frame, so the 20 Hz steps cancel, for 20 ms of delay.
+SMOOTH_STEPS_FRAMES = 5
+
+# FM Pilot: the lateral-accel envelope is worked out at the speed one second ahead (v + aEgo, so the rate-limited angle
+# comes down before the envelope shrinks). aEgo is noisy, and accelerating out of a tight turn that envelope swung
+# 220-297 deg frame to frame while the wheel was at 271 (0000013b --4 +8.8 s, Dec 3 19:20 left, Frankie on the gas
+# at ~2 m/s^2; bookmarked): the clip runs after the rate limit, so the wheel was pulled back ~45 deg in jerks of up to
+# 4.8 deg/frame, which read as a yank and handed steering to torque. The look-ahead now uses the highest recent
+# acceleration, easing down at ACCEL_HOLD_DECAY: never below aEgo, so the envelope is never wider than before, only
+# steadier.
+ACCEL_HOLD_DECAY = 0.3  # m/s^2 per s (slow, so aEgo's noise peaks don't saw the envelope up and down)
+
 # make-before-break for a *predictable* forced angle->torque transition (low-speed threshold or the
 # driver's force-torque toggle). The torque channel is rate-limited up from 0 at STEER_DELTA_UP and
 # takes ~0.5s to reach the torque that holds the current curve; panda enforces the same limit, so we
@@ -359,6 +376,9 @@ class ExternalController:
     self.curb_guard = False
     self.smooth_turn_in = False
     self.turnin_rate = 0.0  # deg/s: how fast the angle command moved last frame
+    self.smooth_steps = False  # FM Pilot Smooth Angle Steps (set by CarController from params)
+    self.desired_hist = deque(maxlen=SMOOTH_STEPS_FRAMES)
+    self.a_lookahead = 0.0  # m/s^2: the acceleration the lateral-accel envelope looks ahead with (held, easing down)
     self.curb_limit = None       # the most the command may turn toward curb_sign, deg (left-positive), while guarding
     self.curb_sign = 0
     self.curb_clear_frames = 0
@@ -374,6 +394,10 @@ class ExternalController:
   def update(self, CS, lat_active: bool, actuators):
     self._update_hands_on(CS)
     desired_angle = math.degrees(self.VM_cmd.get_steer_from_curvature(-float(actuators.curvature), CS.out.vEgo, self.roll)) + self.angle_offset_deg
+    self.desired_hist.append(desired_angle)
+    if self.smooth_steps:
+      desired_angle = sum(self.desired_hist) / len(self.desired_hist)
+    self.a_lookahead = max(max(CS.out.aEgo, 0.0), self.a_lookahead - ACCEL_HOLD_DECAY * 0.01)
     self._update_into_turn(CS, desired_angle)
     self._update_torque_active(CS, lat_active, desired_angle, actuators)
     desired_lat_accel = float(actuators.curvature) * CS.out.vEgo ** 2
@@ -615,7 +639,7 @@ class ExternalController:
       smooth = self.smooth_return and self.return_wait == 0 and self.return_fails < RETURN_MAX_FAILS
       center_max = fw_max if smooth else HANDOFF_MAX_ANGLE_DEG
       if smooth:
-        v_ahead = max(CS.out.vEgoRaw + max(CS.out.aEgo, 0.0), 1.0)
+        v_ahead = max(CS.out.vEgoRaw + self.a_lookahead, 1.0)
         iso_max = min(iso_max, get_max_angle_vm(v_ahead, self.VM, CCP) * RETURN_ENVELOPE_MARGIN)
       in_envelope = abs(CS.out.steeringAngleDeg) < min(fw_max, center_max, iso_max)
       # only once the wheel motion fits the EPAS rate budget
@@ -722,7 +746,7 @@ class ExternalController:
       apply_angle = smooth_turn_in_step(apply_angle, self.apply_angle_last, self.turnin_rate)
 
     # use future v_ego so the jerk limit ramps the angle down before the lat-accel envelope shrinks
-    v_lookahead = max(CS.out.vEgoRaw + max(CS.out.aEgo, 0.0), 1.0)
+    v_lookahead = max(CS.out.vEgoRaw + self.a_lookahead, 1.0)
     apply_angle = apply_steer_angle_limits_vm(apply_angle, self.apply_angle_last, v_lookahead,
                                               CS.out.steeringAngleDeg, self.angle_active, CCP, self.VM)
 
