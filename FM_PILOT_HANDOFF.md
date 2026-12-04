@@ -283,6 +283,14 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
   `0x280`-`0x29d` (also 10 x 3) fills only below ~6 mph (1% of the time; parking objects?). Note `0x23c`/`0x23d`
   (notices, below) sit inside this block. The four corner radars' tracks are not on buses 0/1/2/4/5/6; only Rivian's
   blind-spot flags (`BSM_BlindSpotIndicator_Fwd`, park-assist) reach openpilot.
+- **Car alongside, then cut in (Dec 3 17:01:04, route `00000138`--33/34, 9-16 mph, Frankie):** Rivian's blind-spot
+  flag stayed off the whole 30 s. **The flag is never on below 15 mph** on Dec 2-3 + tonight (0% at 0-15 mph over
+  ~60 min; 9% at 15-20, 14-26% above), so in slow traffic openpilot gets no blind-spot information. The front radar
+  and camera lost the car from -9 to -1 s (beside the truck); the left side ultrasonics caught it passing forward
+  (rear-left side `636[6]` 2.3 m at -3.0..-2.5 s, front-left side `639[2]` 2.1-2.2 m at -2.0..-1.0 s); the camera
+  picked it up at -0 s, 2.6 m ahead, 3.6 m left. No corner-radar track data on any logged bus; park-assist `0x346`
+  reacted from -4.5 s but is active mostly when stopped (19% of all time, 2.4% while moving) and doesn't follow the
+  blind-spot flags: park-assist processing, not radar.
 - **Driver notices on HS (comma bus 1), Dec 3:** "Keep hands on the wheel" = `0x23c` byte 6 bits 1-2 (on once for
   1.0 s at 08:19:58.8 during a Highway Assist lane change, route `00000125`; Frankie's phone clock ~1.07 s ahead; never
   set in `00000128`). The ACM's documented 0x120 hands-off fields stayed 0, as on Nov 17. **"Curve ahead" = `0x26d`
