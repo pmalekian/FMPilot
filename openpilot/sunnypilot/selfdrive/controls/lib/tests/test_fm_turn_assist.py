@@ -1568,7 +1568,7 @@ class TestLeadYield:
   def test_pauses_before_turn_in_and_comes_back(self):
     a = self._assist(True)
     lead_out = self._leading(a)
-    assert self._press(a, 30) == 0.0
+    assert self._press(a, 70) == 0.0  # yields at 0.25 s, then fades out over 0.4 s
     m = turn_assist_msg()
     a.fill_log(m)
     assert m.leadYield == 1
@@ -1579,16 +1579,42 @@ class TestLeadYield:
     a = self._assist(True)
     self._leading(a)
     a.turned = math.radians(15.0)
-    assert self._press(a, 30) == 0.0
+    assert self._press(a, 70) == 0.0
     assert run(a, 0.0, RIGHT, steps=300, model=path(15.0), actual=0.0) == 0.0
     m = turn_assist_msg()
     a.fill_log(m)
     assert m.leadYield == 2
 
-  def test_firm_press_acts_at_once(self):
+  def test_firm_press_acts_after_a_tenth_of_a_second(self):
     a = self._assist(True)
-    self._leading(a)
-    assert self._press(a, 1, torque=1.6) == 0.0
+    lead_out = self._leading(a)
+    assert self._press(a, 9, torque=1.6) == pytest.approx(lead_out)
+    faded = self._press(a, 2, torque=1.6)
+    assert 0.0 < faded < lead_out
+    m = turn_assist_msg()
+    a.fill_log(m)
+    assert m.leadYield == 1
+    assert self._press(a, 45, torque=1.6) == 0.0
+
+  def test_wheel_jolt_is_not_a_press(self):
+    """All 18 yields on angle on Dec 2-3 came from 10-50 ms "presses" (the servo winding the wheel in under a resting
+    hand, 1.5-7.5 Nm): none of them counts now."""
+    a = self._assist(True)
+    lead_out = self._leading(a)
+    assert self._press(a, 5, torque=7.5) == pytest.approx(lead_out)
+    assert run(a, 0.0, RIGHT, steps=10, model=path(15.0), actual=0.0) == pytest.approx(lead_out)
+    m = turn_assist_msg()
+    a.fill_log(m)
+    assert m.leadYield == 0
+
+  def test_yield_fades_out_never_a_step(self):
+    a = self._assist(True)
+    lead_out = self._leading(a)
+    a.turned = math.radians(15.0)
+    outs = [self._press(a, 1, torque=2.0) for _ in range(60)]
+    drops = np.diff([lead_out] + outs)
+    assert outs[-1] == 0.0 and np.all(drops <= 1e-9)
+    assert -drops.min() <= lead_out * 0.01 / 0.4 + 1e-9  # at most 1/40 of it per frame
 
   def test_brief_light_press_ignored(self):
     a = self._assist(True)
@@ -1619,8 +1645,9 @@ class TestLeadYield:
     asked = self._leading(a)
     assert a.peak == pytest.approx(asked)
     a.turned = math.radians(15.0)
-    out = self._press(a, 1, torque=1.6)  # firm: Turn Lead off, and the hold released (a 1.5 Nm press past 10 deg)
-    assert a.lead_off and a.hold_released and out == 0.0
+    out = self._press(a, 10, torque=1.6)  # firm for 0.1 s: Turn Lead off, and the hold released (a 1.5 Nm press past 10 deg)
+    assert a.lead_off and a.hold_released and out > 0.0  # what Turn Lead added fades out
+    assert self._press(a, 45, torque=1.6) == 0.0
 
 
 class TestTurnHoldOnlyUnchanged:
@@ -1944,14 +1971,18 @@ class TestLeadFollowsPath:
     a.update(0.0, RIGHT, v, 0.0, False, True, model_v2=path(radius=None))  # the path read drops out for a frame
     assert a.log_lead == pytest.approx(high - fm_turn_assist.LEAD_FOLLOW_DROP_RATE * DT_CTRL, abs=1e-6)
 
-  def test_hands_end_it_at_once(self):
+  def test_hands_fade_it_out(self):
     from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn_assist import PARAM_LEAD_YIELD
     a = self.lead(True, **{PARAM_LEAD_YIELD: True})
     model, v = path(radius=12.0, start=0.0), 8 * CV.MPH_TO_MS
     for _ in range(100):
       a.update(0.0, RIGHT, v, 0.0, False, True, model_v2=model)
-    assert a.log_lead > 0.03
-    for _ in range(30):  # pressing against the turn (left) firmly
+    before = a.log_lead
+    assert before > 0.03
+    for _ in range(30):  # pressing against the turn (left) firmly: yields after 0.1 s, then fades
+      a.update(0.0, RIGHT, v, 0.0, True, True, model_v2=model, steering_torque=2.0)
+    assert 0.0 < a.log_lead < before
+    for _ in range(30):
       a.update(0.0, RIGHT, v, 0.0, True, True, model_v2=model, steering_torque=2.0)
     assert a.log_lead == 0.0
 
@@ -2012,6 +2043,22 @@ class TestTurnLeadOnAngle:
       for _ in range(FADE_STEPS):
         out = self.ask(a, angle, model)
       assert out == pytest.approx(want, abs=2e-3), (setting, angle)
+
+  def test_keeps_the_plans_curve_after_a_handover_to_torque(self):
+    """A push mid-turn hands steering to torque; Turn Lead keeps reading the plan's own curve for the rest of that turn
+    (the circle added 0.05-0.09 1/m on top of the push in every such Dec 2-3 turn). A turn never steered on angle (a
+    torque-only truck) reads the circle as before."""
+    model = yaw_plan(0.03, radius=20.0)
+    a = self.lead(FM_TurnLeadAngleLookAhead="2")
+    for _ in range(FADE_STEPS):
+      self.ask(a, True, model)
+    for _ in range(FADE_STEPS):
+      out = self.ask(a, False, model)
+    assert out == pytest.approx(0.03, abs=2e-3)
+    a.update(0.0, NONE, 10 * CV.MPH_TO_MS, 0.0, False, True, model_v2=model)  # the turn ends
+    for _ in range(FADE_STEPS):
+      out = self.ask(a, False, model)  # next turn, on torque from the start
+    assert out == pytest.approx(0.05, abs=2e-3)
 
   def test_left_turn_and_disagreeing_plan(self):
     a = self.lead(FM_TurnLeadAngleLookAhead="1")

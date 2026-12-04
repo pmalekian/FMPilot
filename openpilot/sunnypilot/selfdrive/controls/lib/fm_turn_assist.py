@@ -26,8 +26,8 @@ or a lane change is under way. Its request never goes tighter than Turn Path Tig
     about 2 to 3 m before the corner itself. Once the truck is turning, the path ahead bends right away, so the gate stays
     open; once the turn straightens out it closes.
   - Turn Lead Yields to Your Hands (FM_TurnLeadYield): a press against the turn while Turn Lead is adding (0.25 s, or
-    1.5 Nm at once) pauses Turn Lead before the truck has turned 10 degrees (back 0.5 s after you let go) and ends it for
-    the rest of the turn after that; a press before Turn Lead starts changes nothing. 000000af--8 +52.3 s: he pushed out
+    1.5 Nm for 0.1 s) pauses Turn Lead before the truck has turned 10 degrees (back 0.5 s after you let go) and ends it for
+    the rest of the turn after that, fading out over 0.4 s either way; a press before Turn Lead starts changes nothing. 000000af--8 +52.3 s: he pushed out
     at 1.75 Nm and Turn Lead kept adding 0.017-0.040 1/m.
 Turn Lead runs before Turn Hold, so Turn Hold holds whatever Turn Lead asked for. Ported from StarPilot's Model Turn
 Assist "turn lead" (openpilot/starpilot/lateral/model_turn_assist.py, Dom branch, Nov 2026, firestar5683 and StarPilot
@@ -181,6 +181,14 @@ HOLD_STEADY_FRAMES = int(round(HOLD_STEADY_TIME / DT_CTRL))
 # Turn Lead kept adding 0.017-0.040 1/m.
 LEAD_YIELD_RESUME = 0.5  # s
 LEAD_YIELD_NONE, LEAD_YIELD_PAUSED, LEAD_YIELD_OFF = 0, 1, 2
+# Road fix (Dec 3 evening review): the yield fired on the wheel's own motion. All 18 yields while steering on angle on
+# Dec 2-3 came from a press "against" the turn lasting 10-50 ms (1.5-7.5 Nm) with the wheel turning at 100-280 deg/s, the
+# servo winding it in under a resting hand, and each cut Turn Lead to 0 in one frame (00000139 --26 +16.1 s, Dec 3 18:22
+# right: 0.037 -> 0, the wheel kicked back ~30 deg; Frankie bookmarked it). Only 2 of 24 yields since Dec 2 lasted longer
+# (160 and 500 ms, on torque). So a firm press counts once it has lasted LEAD_YIELD_FIRM_TIME (any press still after
+# HOLD_AGAINST_TIME), and what Turn Lead added then fades out over LEAD_YIELD_FADE_TIME instead of dropping at once.
+LEAD_YIELD_FIRM_TIME = 0.1  # s
+LEAD_YIELD_FADE_TIME = 0.4  # s
 
 # Finish Turn After Signal Cancels: keep the turn going while the truck is still turning that way
 CARRY_START_CURVATURE = 0.01  # 1/m (100 m): the truck must be turning at least this tightly when the turn desire ends
@@ -242,7 +250,9 @@ LEAD_ADAPTIVE_DIST = (3.0, 14.0)  # m
 #   model's request already leads by its 0.3 s action time.
 # So on angle it reads the plan's own curve (its yaw rate over its planned speed, as modeld turns a plan into a request)
 # this many seconds ahead, the gentler of that and LEAD_ANGLE_SPAN later (StarPilot's dual probe, in time). On torque
-# Turn Lead is unchanged.
+# Turn Lead is unchanged, except in a turn that was steered on angle: after a handover to torque mid-turn (a push) it keeps
+# reading the plan's own curve; the circle added 0.05-0.09 1/m (up to the radius cap) on top of the driver's push in every
+# such Dec 2-3 turn (00000123, 0000011d, 0000013b/13c), against 0.02-0.04 on angle.
 LEAD_ANGLE_TIMES = (None, 0.5, 0.3)  # s: setting 0 Off, 1, 2
 LEAD_ANGLE_SPAN = 0.3  # s
 LEAD_ANGLE_DIST = (1.5, 8.0)  # m: the distance the stop check reads to
@@ -550,6 +560,9 @@ class FmTurnAssist:
     self.lead_paused = False
     self.lead_resume = 0.0
     self.lead_off = False
+    self.lead_firm = 0.0        # s the current firm press against the turn has lasted
+    self.lead_fade_step = 0.0   # 1/m per frame: Turn Lead fading out after yielding to your hands (0: not fading)
+    self.lead_angle_turn = False  # this turn has been steered on angle: Turn Lead on Angle keeps its probe after a handover
     self.follow_model_peak = 0.0  # Follows the Path: the model's tightest request toward this turn
     self.follow_fade = 1.0        # 1 until past the model's apex, then down to 0 over FADE_TIME
     self.follow_last = 0.0        # what Follows the Path added last frame
@@ -583,7 +596,7 @@ class FmTurnAssist:
     if a_ego < LEAD_DECEL_GATE and v_ego ** 2 / (2.0 * -a_ego) < LEAD_STOP_MARGIN * d_near:
       return 0.0  # stopping short of the point it reads
     scale = LEAD_FOLLOW_SCALE if self.lead_follow else LEAD_SCALE
-    if self.angle_active and self.lead_angle_time is not None:  # Turn Lead on Angle: the plan's own curve
+    if self.lead_angle_mode:  # Turn Lead on Angle: the plan's own curve
       near = plan_yaw_curvature(model_v2, self.lead_angle_time)
       far = plan_yaw_curvature(model_v2, self.lead_angle_time + LEAD_ANGLE_SPAN)
       lead = sign * (0.0 if near * far <= 0.0 else (near if abs(near) < abs(far) else far)) * scale
@@ -603,10 +616,15 @@ class FmTurnAssist:
         if math.isfinite(onset) else 0.0
     return lead * speed_w * engage_w * gate_w
 
+  @property
+  def lead_angle_mode(self) -> bool:
+    """Turn Lead on Angle reads the plan's own curve: on angle, and for the rest of a turn that was steered on angle."""
+    return self.lead_angle_time is not None and (self.angle_active or self.lead_angle_turn)
+
   def lead_distance(self, model_v2, sign: int, v_ego: float) -> float:
     """How far ahead Turn Lead reads the path: a fixed 1.3 s of travel, or with Adaptive Look-Ahead 0.5 to 0.9 s by how
     tightly the planned path bends toward the turn anywhere in the next 17 m."""
-    if self.angle_active and self.lead_angle_time is not None:
+    if self.lead_angle_mode:
       return float(np.clip(self.lead_angle_time * v_ego, *LEAD_ANGLE_DIST))  # Turn Lead on Angle
     if not self.lead_adaptive:
       return float(np.clip(LEAD_TIME * v_ego, *LEAD_DIST))
@@ -700,6 +718,7 @@ class FmTurnAssist:
       self._reset_turn(sign)
       self.restarts = min(self.restarts + 1, 255)
     if sign != 0:
+      self.lead_angle_turn = self.lead_angle_turn or self.angle_active
       self.turned += sign * actual_curvature * v_ego * DT_CTRL
       if self.turned >= HOLD_EXIT_TURNED:
         self.past_exit_turned = True
@@ -720,9 +739,11 @@ class FmTurnAssist:
 
     # Turn Lead, before Turn Hold, so Turn Hold holds whatever it asked for
     lead_yields = self.lead_enabled and self.lead_yield and self._lead_yield(sign, steering_pressed, steering_torque)
-    if not (self.lead_enabled and not lane_changing and toward > -LEAD_MODEL_OPPOSE and not lead_yields):
-      self.follow_last = 0.0  # your hands, a lane change or the model steering away end it at once, nothing to carry
-    if self.lead_enabled and not lane_changing and toward > -LEAD_MODEL_OPPOSE and not lead_yields:
+    lead_ok = self.lead_enabled and not lane_changing and toward > -LEAD_MODEL_OPPOSE
+    if not (lead_ok and not lead_yields):
+      self.follow_last = 0.0  # your hands, a lane change or the model steering away end it, nothing to carry
+    if lead_ok and not lead_yields:
+      self.lead_fade_step = 0.0
       lead = self.lead_curvature(model_v2, sign, v_ego, a_ego, actual_curvature)
       if self.lead_follow:
         lead = self._follow_shape(lead, toward)
@@ -730,6 +751,14 @@ class FmTurnAssist:
         out = sign * (toward + (lead - toward) * self.amount)
         self.log_lead = sign * out - toward
         toward = sign * out
+    elif lead_ok and self.lead_prev > 0.0:
+      # yielding to your hands: what Turn Lead added fades out over LEAD_YIELD_FADE_TIME, never a step (a lane change or
+      # the model steering away still end it at once)
+      if self.lead_fade_step <= 0.0:
+        self.lead_fade_step = self.lead_prev * DT_CTRL / LEAD_YIELD_FADE_TIME
+      self.log_lead = max(self.lead_prev - self.lead_fade_step, 0.0)
+      toward += self.log_lead
+      out = sign * toward
     self.lead_prev = self.log_lead
 
     if self.pull_hold:
@@ -883,7 +912,8 @@ class FmTurnAssist:
     against = steering_pressed and sign * steering_torque > 0.0
     engaged = against and (self.lead_prev > LEAD_MODEL_OPPOSE or self.lead_paused)
     self.lead_against = self.lead_against + DT_CTRL if engaged else 0.0
-    if engaged and (self.lead_against >= HOLD_AGAINST_TIME - 1e-6 or sign * steering_torque >= HOLD_AGAINST_TORQUE_FIRM):
+    self.lead_firm = self.lead_firm + DT_CTRL if (engaged and sign * steering_torque >= HOLD_AGAINST_TORQUE_FIRM) else 0.0
+    if engaged and (self.lead_against >= HOLD_AGAINST_TIME - 1e-6 or self.lead_firm >= LEAD_YIELD_FIRM_TIME - 1e-6):
       if self.turned >= HOLD_START_TURNED:
         self.lead_off, self.lead_paused = True, False  # into the turn: you are steering it, for the rest of it
       else:
