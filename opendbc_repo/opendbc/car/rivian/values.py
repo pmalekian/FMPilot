@@ -42,10 +42,15 @@ class RivianPlatformConfig(PlatformConfig):
 
 class RivianFlags(IntFlag):
   GEN2 = 1
+  # FM Pilot (fm-evp-lead): the dual-intercept angle harness (FM's red panda carries the front-object network on
+  # buses 4/6) instead of xnor's angle box, see interface.py
+  ANGLE_HARNESS = 2
 
 
 class RivianSafetyFlags(IntFlag):
   LONG_CONTROL = 1
+  # FM Pilot: the red panda's config, it may send only the matching 0x110/0x100 copies (rivian.h)
+  SECONDARY_TX = 2
 
 
 class CAR(Platforms):

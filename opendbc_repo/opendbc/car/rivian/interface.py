@@ -7,6 +7,18 @@ from opendbc.car.rivian.values import RivianFlags, RivianSafetyFlags
 from opendbc.sunnypilot.car.rivian.values import RivianFlagsSP
 
 
+# FM Pilot (fm-evp-lead, from fm-dev-sync-a): the dual-intercept harness's external red panda carries the front-object
+# network on its CAN0/CAN2 (global buses 4/6) and park-assist on its tap (bus 5). Wired the other way round park-assist
+# shows on bus 4, and the comma can't replace front-object frames, so no angle.
+FRONT_OBJECT_BUS = 4
+PARK_ASSIST_SIGNATURE = {0x31a, 0x350}  # WheelButtons, BSM_BlindSpotIndicator (rivian_park_assist_can.dbc)
+
+
+def angle_harness_present(fingerprint) -> bool:
+  front_object = fingerprint.get(FRONT_OBJECT_BUS, {})
+  return len(front_object) > 0 and not (set(front_object) & PARK_ASSIST_SIGNATURE)
+
+
 class CarInterface(CarInterfaceBase):
   CarState = CarState
   CarController = CarController
@@ -25,8 +37,15 @@ class CarInterface(CarInterfaceBase):
     if 0x321 not in fingerprint[0]:
       ret.flags |= RivianFlags.GEN2.value
 
+    # FM Pilot (fm-evp-lead): FM's dual-intercept harness steers on angle without xnor's box: the red panda (second
+    # config) sends the matching 0x110/0x100 copies on the front-object network
+    if angle_harness_present(fingerprint):
+      ret.flags |= RivianFlags.ANGLE_HARNESS.value
+      ret.safetyConfigs = [get_safety_config(structs.CarParams.SafetyModel.rivian),
+                           get_safety_config(structs.CarParams.SafetyModel.rivian, RivianSafetyFlags.SECONDARY_TX.value)]
+
     # no angle upgrade installed
-    if 0x1310 not in fingerprint[1]:
+    if 0x1310 not in fingerprint[1] and not (ret.flags & RivianFlags.ANGLE_HARNESS):
       ret.dashcamOnly = True
 
     ret.steerActuatorDelay = 0.1

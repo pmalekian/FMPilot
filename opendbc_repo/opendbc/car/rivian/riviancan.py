@@ -31,7 +31,7 @@ def create_lka_steering(packer, frame, acm_lka_hba_cmd, apply_torque, enabled, a
   return packer.make_can_msg("ACM_lkaHbaCmd", 0, values)
 
 
-def create_angle_steering(packer, frame, angle, active):
+def create_angle_steering(packer, frame, angle, active, bus=0):
   values = {
     "ACM_SteeringControl_Counter": frame % 15,
     "ACM_SteeringAngleRequest": angle,
@@ -39,18 +39,20 @@ def create_angle_steering(packer, frame, angle, active):
     "ACM_HapticRequired": 0
   }
 
-  return packer.make_can_msg("ACM_SteeringControl", 0, values)
+  return packer.make_can_msg("ACM_SteeringControl", bus, values)
 
-def create_acm_status(packer, frame, feature_status):
+def create_acm_status(packer, frame, feature_status, bus=0, unknown1=0):
+  # FM Pilot (fm-evp-lead): bus 4 is the front-object copy for the dual-intercept harness, it keeps the stock ACM's
+  # ACM_Unkown1 there
   values = {
     "ACM_Status_Counter": frame % 15,
     "ACM_FeatureStatus": feature_status,
     "ACM_FaultStatus": 0,
     "ACM_FaultSupervisorState": 0,
-    "ACM_Unkown1": 0,
+    "ACM_Unkown1": unknown1,
   }
 
-  return packer.make_can_msg("ACM_Status", 0, values)
+  return packer.make_can_msg("ACM_Status", bus, values)
 
 
 def create_wheel_touch(packer, sccm_wheel_touch, enabled):
