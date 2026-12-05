@@ -126,16 +126,16 @@ def _manage_external_pandas(panda_serials: list[str], internal_serial: str) -> t
 
 # FM Pilot (fm-dev-sync-a): the comma 4's side USB-C port is the only way an external panda (the dual-intercept
 # harness's red panda) reaches the comma, and it doesn't take the host role on its own for it: it stays in "none" (or
-# goes to device mode while Jetlink holds the port). Force host mode, except while Jetlink's USB or iOS link needs the
-# port as a USB gadget. Checked again every couple of seconds, so a replug or Jetlink being turned off is picked up.
+# goes to device mode while Jetlink holds the port). Force host mode, except while Jetlink's link is on (EVPilot's
+# Jetlink may hold the port as a USB gadget). Checked again every couple of seconds, so a replug or Jetlink being turned off is picked up.
 USB_ROLE_PATH = Path("/sys/devices/platform/soc/a600000.ssusb/mode")
 USB_ROLE_CHECK_S = 2.0
 _usb_host_failed = False
 
 
 def usb_host_wanted() -> bool:
-  from openpilot.sunnypilot import jetlink_adapter
-  return not jetlink_adapter.link_holds_port()
+  from openpilot import jetlink_adapter
+  return not jetlink_adapter.link_on()
 
 
 def ensure_usb_host(path: Path = USB_ROLE_PATH) -> bool:
