@@ -32,6 +32,7 @@ class CarController(CarControllerBase, MadsCarController):
     self.acm_watch_frames = 0
     self.acm_not_ready = self.acm_low_speed = False
     self.erc = ExternalController()
+    self.angle_harness = bool(CP.flags & RivianFlags.ANGLE_HARNESS)
 
   def update(self, CC, CC_SP, CS, now_nanos):
     MadsCarController.update(self, CC, CC_SP, CS)
@@ -52,6 +53,11 @@ class CarController(CarControllerBase, MadsCarController):
     can_sends.append(create_angle_steering(self.packer, self.frame, self.erc.apply_angle_last, self.erc.angle_active))
     feature_status = (1 if self.erc.torque_active else 2) if self.mads.lat_active else 0
     can_sends.append(create_acm_status(self.packer, self.frame, feature_status))
+    if self.angle_harness:
+      # FM Pilot (fm-evp-lead): the dual-intercept harness has no xnor box to carry these to the front-object network:
+      # the red panda sends the same frames there (bus 4); the EPAS takes external angle only with both
+      can_sends.append(create_angle_steering(self.packer, self.frame, self.erc.apply_angle_last, self.erc.angle_active, 4))
+      can_sends.append(create_acm_status(self.packer, self.frame, feature_status, 4, CS.acm_unknown1_fo))
 
     if self.frame % 5 == 0 and not (self.CP.flags & RivianFlags.GEN2):
       can_sends.append(create_wheel_touch(self.packer, CS.sccm_wheel_touch, self.mads.lat_active))

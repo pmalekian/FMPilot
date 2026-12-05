@@ -8,6 +8,25 @@ from opendbc.sunnypilot.car.rivian.carstate_ext import CarStateExt
 
 GearShifter = structs.CarState.GearShifter
 
+# FM Pilot (fm-evp-lead, from fm-dev-sync-a): the stock ACM's ACM_Status on the front-object network, as the red panda
+# receives it from the ACM side (bus 6). Its ACM_Unkown1 is often 1 there (always 0 on primary; route
+# 0000010e--df3403a37f), so the copy sent on front-object keeps that field.
+FRONT_OBJECT_ACM_BUS = 6
+FRONT_OBJECT_STALE_NS = 50_000_000  # older than this (e.g. the red panda is gone): the field falls back to 0
+# its parser's slot: Bus.alt is the longitudinal kit's park-assist parser (carstate_ext), so not that one
+FRONT_OBJECT_PARSER = Bus.chassis
+
+
+class OptionalParser(CANParser):
+  """A parser that never makes CAN invalid: the front-object network is only there with the red panda."""
+  @property
+  def can_valid(self) -> bool:
+    return True
+
+  @property
+  def bus_timeout(self) -> bool:
+    return False
+
 
 class CarState(CarStateBase, CarStateExt):
   def __init__(self, CP, CP_SP):
@@ -21,6 +40,7 @@ class CarState(CarStateBase, CarStateExt):
     self.hands_on_level = 0
     self.eac_status = 0
     self.eac_error_code = 0
+    self.acm_unknown1_fo = 0  # FM Pilot: the stock ACM's ACM_Unkown1 on front-object (bus 6), 0 when not fresh
     self.acm_fault_supervisor_state = 0  # not 0 while the ACM can't take ACC yet, e.g. the first ~60 s after waking
 
   def update(self, can_parsers) -> tuple[structs.CarState, structs.CarStateSP]:
@@ -109,6 +129,12 @@ class CarState(CarStateBase, CarStateExt):
     self.vdm_adas_status = [dict(zip(adas_status_msgs, vals, strict=True)) for vals in zip(*adas_status_msgs.values(), strict=True)]
 
     self.acm_fault_supervisor_state = int(cp_cam.vl["ACM_Status"]["ACM_FaultSupervisorState"])
+    cp_fo = can_parsers.get(FRONT_OBJECT_PARSER)
+    self.acm_unknown1_fo = 0
+    if cp_fo is not None:
+      seen = cp_fo.ts_nanos["ACM_Status"]["ACM_Unkown1"]
+      if seen > 0 and cp_fo._last_update_nanos - seen < FRONT_OBJECT_STALE_NS:
+        self.acm_unknown1_fo = int(cp_fo.vl["ACM_Status"]["ACM_Unkown1"])
     self.eac_error_code = int(cp.vl["EPAS_AdasStatus"]["EPAS_EacErrorCode"])
     self.eac_status = int(cp.vl["EPAS_AdasStatus"]["EPAS_EacStatus"])
     self.hands_on_level = int(cp.vl["EPAS_SystemStatus"]["EPAS_HandsOnLevel"])
@@ -119,9 +145,12 @@ class CarState(CarStateBase, CarStateExt):
 
   @staticmethod
   def get_can_parsers(CP, CP_SP):
-    return {
+    parsers = {
       Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 0),
       Bus.adas: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 1),
       Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 2),
       **CarStateExt.get_parser(CP, CP_SP),
     }
+    if CP.flags & RivianFlags.ANGLE_HARNESS:
+      parsers[FRONT_OBJECT_PARSER] = OptionalParser(DBC[CP.carFingerprint][Bus.pt], [("ACM_Status", float("nan"))], FRONT_OBJECT_ACM_BUS)
+    return parsers
