@@ -24,6 +24,18 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 5: `fm-evp-lead`, EVPilot `lead` on the dual-intercept harness (built, not driven)
+
+Frankie asked to try EVPilot's `lead` (evpilotgo/openpilot `dbb6979e`) exactly as its users drive it, on his harness.
+EVPilot needs xnor's angle box (0x1310) and is dashcam-only without it. `fm-evp-lead` (`1eca1327`) = EVPilot `lead`
+plus only the red-panda plumbing from this branch (pandad USB/external panda, the `SECONDARY_TX` mirror mode in
+`rivian.h`, harness detection, the same 0x110/0x100 copied to bus 4, the mirror-panda controls-allowed fix). EVPilot's
+internal-panda safety and all its driving code are unchanged. Details, checks and install notes: `FM_EVP_LEAD.md` on that
+branch. Built in a separate worktree `~/fm-evp` with its own `.venv` (EVPilot's lockfile); local remote `evp` is a
+promisor remote (blob:none). Replay of `0000010f` --0..1: detection OK, copies identical, all pass the red panda's
+safety. EVPilot pins **AGNOS 19.9**: installing from FM flashes 19.9 (and back to 20.6 on return). Unverified: a drive,
+libusb in AGNOS 19.9's venv, EVPilot's own angle checks (3.45 m wheelbase) on this truck.
+
 ## Dec 4 morning: turns "better paths but jittery, not confident" (route `0000013d`, --0..--2, 09:03-09:05)
 
 Comma on `fm-sync/angle-turn-fixes` `638d3143`, Chronos, angle. Live params: Smooth Angle Steps on, Turn Lead on Angle 2,
