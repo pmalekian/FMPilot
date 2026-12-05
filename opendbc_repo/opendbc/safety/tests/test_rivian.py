@@ -280,6 +280,76 @@ class TestRivianStockSafetyEnhancedMads(TestRivianStockSafety):
   ENHANCED_MADS = True
 class TestRivianLongitudinalSafetyEnhancedMads(TestRivianLongitudinalSafety):
   ENHANCED_MADS = True
+class TestRivianSecondarySafety(unittest.TestCase):
+  """FM Pilot (fm-evp-lead): the dual-intercept harness's red panda (SECONDARY_TX) may send only 0x110/0x100 on its
+  bus 0 (the front-object network), with the angle in range, whatever its own state: its stream must match the internal
+  panda's."""
+
+  def setUp(self):
+    self.packer = common.CANPackerSafety("rivian_primary_actuator")
+    self.safety = libsafety_py.libsafety
+    self.safety.set_safety_hooks(CarParams.SafetyModel.rivian, RivianSafetyFlags.SECONDARY_TX)
+    self.safety.init_tests()
+
+  def _tx(self, msg):
+    return self.safety.safety_tx_hook(msg)
+
+  def _angle(self, angle, enabled, bus=0):
+    return self.packer.make_can_msg_safety("ACM_SteeringControl", bus, {"ACM_SteeringAngleRequest": angle, "ACM_EacEnabled": enabled})
+
+  def test_only_the_copies(self):
+    for controls_allowed in (True, False):
+      self.safety.set_controls_allowed(controls_allowed)
+      self.assertTrue(self._tx(self._angle(12.3, True)))
+      self.assertTrue(self._tx(self._angle(-200.0, False)))
+      self.assertTrue(self._tx(self.packer.make_can_msg_safety("ACM_Status", 0, {"ACM_FeatureStatus": 2})))
+      self.assertFalse(self._tx(self._angle(0, True, bus=2)))
+      self.assertFalse(self._tx(self.packer.make_can_msg_safety("ACM_lkaHbaCmd", 0, {"ACM_lkaStrToqReq": 10, "ACM_lkaActToi": 1})))
+      self.assertFalse(self._tx(self.packer.make_can_msg_safety("SCCM_WheelTouch", 2, {})))
+      self.assertFalse(self._tx(self.packer.make_can_msg_safety("VDM_AdasSts", 2, {})))
+      self.assertFalse(self._tx(self.packer.make_can_msg_safety("ACM_longitudinalRequest", 0, {})))
+
+  def test_no_state_dependent_checks(self):
+    # jumps the internal panda would refuse are passed: the copy follows the internal panda, not its own history
+    self.safety.set_controls_allowed(False)
+    for angle in (0, 400, -400, 3, 499.9, -499.9):
+      self.assertTrue(self._tx(self._angle(angle, True)), angle)
+
+  def test_angle_range(self):
+    self.assertFalse(self._tx(self._angle(500.1, True)))
+    self.assertFalse(self._tx(self._angle(-500.1, False)))
+    self.assertFalse(self._tx(self._angle(1600, True)))
+
+  def test_relay_malfunction(self):
+    # the stock ACM's 0x110 on the vehicle side means the front-object network isn't cut (e.g. M2 miswired)
+    self.safety.set_relay_malfunction(False)
+    self.safety.safety_rx_hook(self._angle(0, False))
+    self.assertTrue(self.safety.get_relay_malfunction())
+    self.assertFalse(self._tx(self._angle(0, False)))
+
+  def test_stock_copies_not_forwarded(self):
+    # the stock ACM's 0x110/0x100 from the module side (bus 2) never reach the EPAS side: ours replace them
+    for addr in (0x110, 0x100):
+      self.assertEqual(-1, self.safety.safety_fwd_hook(2, addr))
+    self.assertEqual(0, self.safety.safety_fwd_hook(2, 0x7a0))  # everything else passes through
+    self.assertEqual(2, self.safety.safety_fwd_hook(0, 0x110))
+
+  def test_long_flag_doesnt_widen_it(self):
+    self.safety.set_safety_hooks(CarParams.SafetyModel.rivian, RivianSafetyFlags.SECONDARY_TX | RivianSafetyFlags.LONG_CONTROL)
+    self.safety.init_tests()
+    self.safety.set_controls_allowed(True)
+    self.assertFalse(self._tx(self.packer.make_can_msg_safety("ACM_longitudinalRequest", 0, {})))
+    self.assertFalse(self._tx(self.packer.make_can_msg_safety("ACM_lkaHbaCmd", 0, {"ACM_lkaStrToqReq": 0, "ACM_lkaActToi": 0})))
+    self.assertTrue(self._tx(self._angle(100, True)))
+
+  def test_internal_panda_unchanged(self):
+    # without SECONDARY_TX the internal panda keeps EVPilot's angle checks: a jump with controls off is refused
+    self.safety.set_safety_hooks(CarParams.SafetyModel.rivian, 0)
+    self.safety.init_tests()
+    self.safety.set_controls_allowed(False)
+    self.assertFalse(self._tx(self._angle(100, True)))
+
+
 class TestRivianIgnition(common.SafetyTestBase):
   DBC = "rivian_primary_actuator"
   SAFETY_MODEL = None
