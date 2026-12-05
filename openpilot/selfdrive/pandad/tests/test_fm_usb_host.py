@@ -57,10 +57,10 @@ def test_failure_is_quiet(monkeypatch, tmp_path):
 
 
 def test_wanted_follows_jetlink(monkeypatch):
-  from openpilot.sunnypilot import jetlink_adapter
-  monkeypatch.setattr(jetlink_adapter, "link_holds_port", lambda: True)
+  from openpilot import jetlink_adapter
+  monkeypatch.setattr(jetlink_adapter, "link_on", lambda: True)
   assert not pandad.usb_host_wanted()
-  monkeypatch.setattr(jetlink_adapter, "link_holds_port", lambda: False)
+  monkeypatch.setattr(jetlink_adapter, "link_on", lambda: False)
   assert pandad.usb_host_wanted()
 
 
