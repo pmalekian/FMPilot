@@ -126,6 +126,46 @@ sections:
     widget: toggle
     title: Lane Guard
     description: Gently steers the body clear of lane lines and road edges. Pauses while you steer or signal.
+- id: queue_guard
+  title: Queue Guard
+  description: ''
+  items:
+  - key: FM_TurnQueueGuard
+    widget: toggle
+    title: Queue Guard
+    description: (FM Pilot) Waiting in a line of cars with the blinker on, the turn normally starts right away, so every
+      creep forward steers toward the turn. With this on, once you are stopped with a car within 8 m ahead, the turn
+      waits (no steering toward it, and the Turning alert goes away) until that car is more than 10 m ahead or gone, or
+      you reach 10 mph; then the turn starts fresh. A turn the truck has already started (10 degrees or more) is never
+      held.
+    sub_items:
+    - key: FM_TurnQueueGuardPullAway
+      widget: toggle
+      title: 'Queue Guard: Let Go When the Car Ahead Pulls Away'
+      description: Pulling away from the line, Queue Guard normally keeps the turn waiting until the car ahead is 10 m
+        away or you reach 10 mph, so a corner right after the stop line can start late. With this on, it also lets go
+        once you are rolling and the car ahead is doing at least 4.5 mph and pulling away from you (for half a second).
+        A creep at the same speed as the car ahead still waits.
+      enablement:
+      - {type: param, key: FM_TurnQueueGuard, equals: true}
+    - key: FM_TurnQueueGuardCreep
+      widget: toggle
+      title: 'Queue Guard: Catch Creeping Into a Queue'
+      description: Queue Guard normally starts waiting only once you have stopped, so rolling slowly up to a stopped car
+        with the blinker on, the turn can start steering before you stop. With this on (the default), it also waits while
+        you are rolling under 6 mph, once a stopped car is within 10 m ahead and the wheel isn't already turned more than
+        30 degrees into the turn; that wait lasts until the car is 12 m ahead (or pulls away, with the option above).
+      enablement:
+      - {type: param, key: FM_TurnQueueGuard, equals: true}
+    - key: FM_TurnQueueStraight
+      widget: toggle
+      title: 'Queue Guard: Keep Steering Straight During a Hold'
+      description: The model can still steer toward a turn while Queue Guard keeps it waiting. With this on, while it
+        waits (and if you cancel the blinker during a wait, while you are still behind the stopped car) steering toward
+        that side is limited to small corrections, about 25 degrees of wheel. If the wheel is already turned in it
+        eases back, and when the wait ends the limit lifts over half a second. Steering the other way isn't limited.
+      enablement:
+      - {type: param, key: FM_TurnQueueGuard, equals: true}
 - id: torque
   title: Torque Control
   description: Steering torque tuning and lateral control method

@@ -507,6 +507,8 @@ struct ModelDataV2SP @0xa1680744031fdb2d {
   blendfulLeftProb @7 :Float32;
   blendfulRightProb @8 :Float32;
   blendfulLaneWidth @9 :Float32;
+  fmQueueHold @10 :Bool;        # FM Pilot Queue Guard: the turn desire is withheld
+  fmQueueStraight @11 :Int8;    # FM Pilot Keep Steering Straight During a Hold: side to cap (+1 right, -1 left, 0 none)
 
   enum TurnDirection {
     none @0;
