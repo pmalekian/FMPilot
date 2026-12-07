@@ -89,7 +89,20 @@ lib_solver = lenv.SharedLibrary(f"{gen}/acados_ocp_solver_long",
                                 LIBS=['m', 'acados', 'hpipm', 'blasfeo', 'qpOASES_e'])
 
 # generate cython stuff
-acados_ocp_solver_pyx = acados_template_dir.File('acados_ocp_solver_pyx.pyx')
+# FM Pilot MPC picker: acados' C solver takes qp_iter_max at runtime (the generated solver sets it the same way at
+# creation), but the template's Cython options_set() only accepts a fixed list of fields. Build from a copy of the
+# template that also accepts qp_iter_max, so LongitudinalMpc.set_mode can run Default MPC at 10 iterations and OP MPC
+# at 20. Fails the build if the template's list ever changes shape.
+def _patch_acados_pyx(target, source, env):
+  src = open(str(source[0])).read()
+  old = "int_fields = ['print_level',"
+  if src.count(old) != 1:
+    raise Exception("FM Pilot: acados_ocp_solver_pyx.pyx options_set() changed, update the qp_iter_max patch")
+  with open(str(target[0]), 'w') as f:
+    f.write(src.replace(old, "int_fields = ['qp_iter_max', 'print_level',"))
+acados_ocp_solver_pyx = lenv.Command(File(f'{gen}/acados_ocp_solver_pyx.pyx'),
+                                     acados_template_dir.File('acados_ocp_solver_pyx.pyx'), _patch_acados_pyx)[0]
+lenv.Depends(acados_ocp_solver_pyx, generated_long)  # after the code generation, which writes into the same folder
 acados_ocp_solver_common = acados_template_dir.File('acados_solver_common.pxd')
 libacados_ocp_solver_pxd = File(f'{gen}/acados_solver.pxd')
 libacados_ocp_solver_c = File(f'{gen}/acados_ocp_solver_pyx.c')

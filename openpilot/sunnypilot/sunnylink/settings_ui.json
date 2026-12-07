@@ -719,6 +719,52 @@
               ]
             },
             {
+              "key": "FM_AccelBoostMode",
+              "widget": "multiple_button",
+              "title": "Accel",
+              "description": "How openpilot adds acceleration on top of the driving model (FM Pilot). EP Set Speed: EVPilot as it ships, its gas-pedal boost plus Set Speed Assist when that toggle is on. OP Boost: openpilot's personality boost instead (none on Relaxed, more on Standard and most on Aggressive), only while the road ahead is clear and not in curves. Can be changed while driving.",
+              "options": [
+                {
+                  "value": 3,
+                  "label": "EP: Set Speed"
+                },
+                {
+                  "value": 5,
+                  "label": "OP: Boost"
+                }
+              ],
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "has_longitudinal_control",
+                  "equals": true
+                }
+              ]
+            },
+            {
+              "key": "FM_LongMpcMode",
+              "widget": "multiple_button",
+              "title": "MPC",
+              "description": "How the lead planner predicts the car ahead (FM Pilot). EP MPC: EVPilot's, from the radar's speed and acceleration now. OP MPC: openpilot's retune, which follows the model's prediction of how the car ahead will speed up or slow over the next few seconds (used only while the camera is over 50% sure of it), and falls back to the radar's more cautious estimate when that one calls for hard braking. Both keep the stock 6 m stop distance. Can be changed while driving.",
+              "options": [
+                {
+                  "value": 0,
+                  "label": "EP MPC"
+                },
+                {
+                  "value": 1,
+                  "label": "OP MPC"
+                }
+              ],
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "has_longitudinal_control",
+                  "equals": true
+                }
+              ]
+            },
+            {
               "key": "IntelligentCruiseButtonManagement",
               "widget": "toggle",
               "title": "Intelligent Cruise Button Management (ICBM) (Alpha)",
