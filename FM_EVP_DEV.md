@@ -28,7 +28,18 @@ primary intercept and a red panda on the front-object network, instead of xnor's
   cherry-picked from upstream, plus `FM Pilot: port sunnypilot/EVPilot UI to raylib_nb` for the sunnypilot and
   EVPilot screens. The AGNOS manifest is identical to `fm-dev-sync-a`'s. Not taken: upstream's msgq and op.sh changes.
 
-Not taken from FM: anything that changes driving (tuning, Max Torque, FM's angle controller, settings, turns).
+- **FM additions Frankie asked for (Dec 7; all default off / EVPilot's):**
+  - Blendful down to 0.3 m/s (FM `a5a28b3b`) and a Blendful Lane Centering toggle in Sunnylink Models (sunnypilot's
+    `Blendful` param; EVPilot has no toggle for it).
+  - Sunnylink Cruise > **MPC** (`FM_LongMpcMode`): EP MPC (EVPilot's, default) or OP MPC (openpilot #39445).
+  - Sunnylink Cruise > **Accel** (`FM_AccelBoostMode`): EP: Set Speed (EVPilot's gas boost + Set Speed Assist per its
+    toggle, default, stored 3) or OP: Boost (openpilot #39248, stored 5). Same keys and values as FM Pilot, so a choice
+    carries across branches. Code: `sunnypilot/selfdrive/controls/lib/fm_evp_long_modes.py`.
+  - Checks: planner replay of `00000148` (`~/fm-evp-replay/plan_replay.py`, open loop, the drive's own params): EP/EP
+    reproduces the logged aTarget (mean |d| 0.012 m/s^2); OP MPC within +-0.46 of EP; OP Boost gives 0.1-1.0 m/s^2 less
+    accel than Set Speed Assist in 25% of frames (smaller boost), same minimum.
+
+Not taken from FM: other things that change driving (tuning, Max Torque, FM's angle controller, settings, turns).
 
 ## Checks (WSL, Dec 6, 2026)
 
