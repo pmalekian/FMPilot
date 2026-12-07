@@ -39,6 +39,15 @@ primary intercept and a red panda on the front-object network, instead of xnor's
     reproduces the logged aTarget (mean |d| 0.012 m/s^2); OP MPC within +-0.46 of EP; OP Boost gives 0.1-1.0 m/s^2 less
     accel than Set Speed Assist in 25% of frames (smaller boost), same minimum.
 
+- **Curb Guard** (Dec 7; `FM_AngleCurbGuard`, Sunnylink Vehicle > Rivian, default off): FM's front-ultrasonic guard
+  ported as `opendbc/car/rivian/fm_curb_guard.py`, ahead of EVPilot's angle limits; acts hands-off only. Park-assist
+  messages from FM's DBC (red panda bus 5, 50 Hz on 00000148). Tests `test_fm_curb_guard.py` (14). Open-loop replay
+  of 00000147/00000148 (`~/fm-evp-replay/curb_replay.py`): it would act on 27 frames, at most 2.3 deg; the 147 --2
+  +41 curb was at 12.5 mph, above its 10 mph limit.
+- **openpilot's OP MPC tests** (`test_op_mpc_maneuvers.py`, `maneuver_model.py`): openpilot #39445's maneuvers and
+  adversarial maneuvers for OP MPC + OP Boost, OP MPC + EP Set Speed, EP MPC + EP Set Speed: 708 passed. Closest gap
+  with OP MPC 1.61 m (either accel mode); `~/fm-evp-replay/adv_gap_report.py`.
+
 Not taken from FM: other things that change driving (tuning, Max Torque, FM's angle controller, settings, turns).
 
 ## Checks (WSL, Dec 6, 2026)
