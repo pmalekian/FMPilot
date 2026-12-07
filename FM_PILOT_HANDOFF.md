@@ -37,6 +37,14 @@ Added on fm-evp-dev: Blendful 0.3 m/s + Sunnylink toggle (Blendful on via SSH); 
 148 (`~/fm-evp-replay/plan_replay.py`): EP reproduces logged aTarget (mean |d| 0.012); OP Boost much smaller boost than
 Set Speed Assist. On the comma both pickers are at EP; FM's stored 5/1 were cleared by the EVP build (restore from the
 Dec 6 params backup when going back to FM).
+Later Dec 7 (Frankie's picks, set on the comma by SSH): OP MPC (`FM_LongMpcMode` 1) + OP Boost (`FM_AccelBoostMode` 5);
+openpilot #39445's maneuver/adversarial tests on fm-evp-dev pass for all three combos (closest gap 1.61 m with OP MPC).
+Pushed, **not yet installed** (he was driving; install when he says he's parked, then turn on Curb Guard):
+Curb Guard (`e28a199e`), quiet gray road-edge block (`f527f60c`), Queue Guard with all four options (`a33a0e35`, FM
+defaults; replay of 147/148: no hold), left-turn off-tracking gain (`1b842f88`, `FM_OfftrackSplit` / `FM_OfftrackLeftGain`).
+Note: 147/148 were driven with off-tracking on at gain 1.0 on both sides and rights were still too wide, so a lower left
+gain is the safer first step; leave the right gain alone until a drive shows rights tight.
+Head: `34df3ed4`.
 
 ## Dec 6: `fm-evp-dev`, EVPilot `dev` (v27 models) on the harness, AGNOS 20.6 (built, not driven)
 
