@@ -49,6 +49,29 @@ sections:
       - type: param
         key: RivianOfftrackCompensationEnabled
         equals: true
+    - key: FM_OfftrackSplit
+      widget: toggle
+      title: Separate Gain for Left Turns
+      description: (FM Pilot) Off uses the Compensation Gain on both sides. On, the Compensation Gain applies to right
+        turns only and Left Turn Gain to left turns, which sweep a wider arc and need less.
+      enablement:
+      - type: param
+        key: RivianOfftrackCompensationEnabled
+        equals: true
+    - key: FM_OfftrackLeftGain
+      widget: option
+      title: Left Turn Gain
+      description: 0 = off, 1 = full geometric compensation, on left turns.
+      min: 0.0
+      max: 1.0
+      step: 0.05
+      enablement:
+      - type: param
+        key: RivianOfftrackCompensationEnabled
+        equals: true
+      - type: param
+        key: FM_OfftrackSplit
+        equals: true
   - key: FM_AngleCurbGuard
     widget: toggle
     title: Curb Guard

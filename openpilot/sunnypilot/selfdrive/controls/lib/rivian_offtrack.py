@@ -11,3 +11,9 @@ def offtrack_curvature(curvature: float, wheelbase: float, gain: float) -> float
     return curvature
   cut = x * x / (1. + math.sqrt(1. - x * x))
   return curvature / (1. + gain * cut)
+
+
+def offtrack_side_gain(curvature: float, right_gain: float, left_gain: float) -> float:
+  """FM Pilot (Dec 7 2026): the gain for this turn's side. Curvature is positive to the right, so a left is negative.
+  Without FM_OfftrackSplit both gains are RivianOfftrackCompensationGain."""
+  return left_gain if curvature < 0. else right_gain

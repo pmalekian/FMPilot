@@ -25,7 +25,7 @@ from openpilot.sunnypilot.modeld_v2.modeld_base import get_lat_smooth_seconds
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 
 from openpilot.sunnypilot.selfdrive.controls.controlsd_ext import ControlsExt
-from openpilot.sunnypilot.selfdrive.controls.lib.rivian_offtrack import offtrack_curvature
+from openpilot.sunnypilot.selfdrive.controls.lib.rivian_offtrack import offtrack_curvature, offtrack_side_gain
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_queue_straight import FmQueueStraight
 
 State = log.SelfdriveState.OpenpilotState
@@ -57,6 +57,7 @@ class Controls(ControlsExt):
     self.curvature = 0.0
     self.desired_curvature = 0.0
     self.offtrack_gain = 0.0
+    self.offtrack_left_gain = 0.0  # FM Pilot: off-tracking gain on lefts (the same as offtrack_gain unless split)
     self.fm_queue_straight = FmQueueStraight(self.params)  # FM Pilot: Keep Steering Straight During a Hold
     self.lane_guard = LaneGuard(TUNES.get(self.CP.brand, STOCK))
     self.lane_guard_enabled = self.left_hand_traffic = False
@@ -97,6 +98,8 @@ class Controls(ControlsExt):
     if self.CP.brand == 'rivian':
       on = self.params.get_bool("RivianOfftrackCompensationEnabled")
       self.offtrack_gain = float(self.params.get("RivianOfftrackCompensationGain", return_default=True)) if on else 0.
+      split = on and self.params.get_bool("FM_OfftrackSplit")
+      self.offtrack_left_gain = float(self.params.get("FM_OfftrackLeftGain", return_default=True)) if split else self.offtrack_gain
 
   def state_control(self):
     CS = self.sm['carState']
@@ -169,7 +172,8 @@ class Controls(ControlsExt):
     else:
       new_desired_curvature = model_v2.action.desiredCurvature + lane_guard_curvature if CC.latActive else self.curvature
     if CC.latActive:
-      new_desired_curvature = offtrack_curvature(new_desired_curvature, self.CP.wheelbase, self.offtrack_gain)
+      gain = offtrack_side_gain(new_desired_curvature, self.offtrack_gain, self.offtrack_left_gain)
+      new_desired_curvature = offtrack_curvature(new_desired_curvature, self.CP.wheelbase, gain)
     # FM Pilot Keep Steering Straight During a Hold (FM_TurnQueueStraight, off by default): after off-tracking
     side = int(self.sm['modelDataV2SP'].fmQueueStraight) if self.sm.seen['modelDataV2SP'] else 0
     new_desired_curvature = self.fm_queue_straight.update(new_desired_curvature, side, CC.latActive, self.curvature)

@@ -314,6 +314,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_TurnQueueGuardPullAway", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"FM_TurnQueueGuardCreep", {PERSISTENT | BACKUP, BOOL, "1"}},
     {"FM_TurnQueueStraight", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"FM_OfftrackSplit", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: separate off-tracking gain on lefts
+    {"FM_OfftrackLeftGain", {PERSISTENT | BACKUP, FLOAT, "0.5"}},
     {"FM_LongMpcMode", {PERSISTENT | BACKUP, INT, "0"}},  // FM Pilot MPC: 0 EP MPC (EVPilot's), 1 OP MPC (openpilot #39445)
     {"FM_AccelBoostMode", {PERSISTENT | BACKUP, INT, "3"}},  // FM Pilot Accel: 3 EP: Set Speed (EVPilot's), 5 OP: Boost (openpilot #39248)
 
