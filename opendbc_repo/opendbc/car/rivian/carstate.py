@@ -20,6 +20,15 @@ FRONT_OBJECT_ACM_BUS = 6
 FRONT_OBJECT_STALE_NS = 50_000_000  # older than this (e.g. the red panda is gone): the field falls back to 0
 # its parser's slot: Bus.alt is the longitudinal kit's park-assist parser (carstate_ext), so not that one
 FRONT_OBJECT_PARSER = Bus.chassis
+# FM Pilot Curb Guard (from FM Pilot): the park-assist ultrasonics on the red panda's park-assist tap (bus 5)
+PARK_ASSIST_TAP_BUS = 5
+PARK_ASSIST_PARSER = Bus.body
+PARK_ASSIST_STALE_NS = 100_000_000  # 50 Hz: older than this (the red panda gone) reads as no data
+# all 12 sensors, Frankie's Dec 3 map (laser + blanking each by hand)
+PARK_SIGNALS = {"PAM_FrontLeft": ("PAM_FrontLeftSide", "PAM_FrontLeftCorner", "PAM_FrontLeftMiddle"),
+                "PAM_FrontRight": ("PAM_FrontRightMiddle", "PAM_FrontRightCorner", "PAM_FrontRightSide"),
+                "PAM_RearLeft": ("PAM_RearLeftMiddle", "PAM_RearLeftCorner", "PAM_RearLeftSide"),
+                "PAM_RearRight": ("PAM_RearRightSide", "PAM_RearRightCorner", "PAM_RearRightMiddle")}
 
 
 class OptionalParser(CANParser):
@@ -46,6 +55,8 @@ class CarState(CarStateBase, CarStateExt):
     self.eac_status = 0
     self.eac_error_code = 0
     self.acm_unknown1_fo = 0  # FM Pilot: the stock ACM's ACM_Unkown1 on front-object (bus 6), 0 when not fresh
+    # FM Pilot Curb Guard: ultrasonic distances in m by signal name (5.1 = nothing), fresh messages only; None without data
+    self.park_sensors: dict | None = None
     self.acm_fault_supervisor_state = 0  # not 0 while the ACM can't take ACC yet, e.g. the first ~60 s after waking
     self.cruise_enabled_prev = False
     self.frames_since_driver_exit_input = ACM_SELF_EXIT_LOOKBACK_FRAMES
@@ -155,6 +166,15 @@ class CarState(CarStateBase, CarStateExt):
       seen = cp_fo.ts_nanos["ACM_Status"]["ACM_Unkown1"]
       if seen > 0 and cp_fo._last_update_nanos - seen < FRONT_OBJECT_STALE_NS:
         self.acm_unknown1_fo = int(cp_fo.vl["ACM_Status"]["ACM_Unkown1"])
+    cp_pa = can_parsers.get(PARK_ASSIST_PARSER)
+    self.park_sensors = None
+    if cp_pa is not None:
+      sensors = {}
+      for msg, sigs in PARK_SIGNALS.items():
+        seen = cp_pa.ts_nanos[msg][sigs[0]]
+        if seen > 0 and cp_pa._last_update_nanos - seen < PARK_ASSIST_STALE_NS:
+          sensors.update({k: float(cp_pa.vl[msg][k]) for k in sigs})
+      self.park_sensors = sensors or None
     self.eac_error_code = int(cp.vl["EPAS_AdasStatus"]["EPAS_EacErrorCode"])
     self.eac_status = int(cp.vl["EPAS_AdasStatus"]["EPAS_EacStatus"])
     self.hands_on_level = int(cp.vl["EPAS_SystemStatus"]["EPAS_HandsOnLevel"])
@@ -173,4 +193,6 @@ class CarState(CarStateBase, CarStateExt):
     }
     if CP.flags & RivianFlags.ANGLE_HARNESS:
       parsers[FRONT_OBJECT_PARSER] = OptionalParser(DBC[CP.carFingerprint][Bus.pt], [("ACM_Status", float("nan"))], FRONT_OBJECT_ACM_BUS)
+      parsers[PARK_ASSIST_PARSER] = OptionalParser(DBC[CP.carFingerprint][Bus.alt], [(m, float("nan")) for m in PARK_SIGNALS],
+                                                   PARK_ASSIST_TAP_BUS)
     return parsers

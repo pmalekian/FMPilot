@@ -51,6 +51,26 @@ BO_ 848 BSM_BlindSpotIndicator: 4 XXX
  SG_ BSM_BlindSpotIndicator_Left : 29|2@0+ (1,0) [0|3] "" XXX
  SG_ BSM_BlindSpotIndicator_Right : 30|2@1+ (1,0) [0|3] "" XXX
 
+BO_ 1590 PAM_RearLeft: 8 XXX
+ SG_ PAM_RearLeftMiddle : 23|8@0+ (0.02,0) [0|5.1] "m" XXX
+ SG_ PAM_RearLeftCorner : 39|8@0+ (0.02,0) [0|5.1] "m" XXX
+ SG_ PAM_RearLeftSide : 55|8@0+ (0.02,0) [0|5.1] "m" XXX
+
+BO_ 1591 PAM_RearRight: 8 XXX
+ SG_ PAM_RearRightSide : 23|8@0+ (0.02,0) [0|5.1] "m" XXX
+ SG_ PAM_RearRightCorner : 39|8@0+ (0.02,0) [0|5.1] "m" XXX
+ SG_ PAM_RearRightMiddle : 55|8@0+ (0.02,0) [0|5.1] "m" XXX
+
+BO_ 1592 PAM_FrontRight: 8 XXX
+ SG_ PAM_FrontRightMiddle : 23|8@0+ (0.02,0) [0|5.1] "m" XXX
+ SG_ PAM_FrontRightCorner : 39|8@0+ (0.02,0) [0|5.1] "m" XXX
+ SG_ PAM_FrontRightSide : 55|8@0+ (0.02,0) [0|5.1] "m" XXX
+
+BO_ 1593 PAM_FrontLeft: 8 XXX
+ SG_ PAM_FrontLeftSide : 23|8@0+ (0.02,0) [0|5.1] "m" XXX
+ SG_ PAM_FrontLeftCorner : 39|8@0+ (0.02,0) [0|5.1] "m" XXX
+ SG_ PAM_FrontLeftMiddle : 55|8@0+ (0.02,0) [0|5.1] "m" XXX
+
 BO_ 4890 WheelButtons_Fwd: 7 XXX
  SG_ LeftButton_ScrollClick : 19|2@0+ (1,0) [0|3] "" XXX
  SG_ LeftButton_RightClick : 21|2@0+ (1,0) [0|3] "" XXX
@@ -71,3 +91,7 @@ VAL_ 848 BSM_BlindSpotIndicator_Left 0 "OFF" 1 "OBJECT_DETECTED" 2 "ACTIVE_WARNI
 VAL_ 848 BSM_BlindSpotIndicator_Right 0 "OFF" 1 "OBJECT_DETECTED" 2 "ACTIVE_WARNING" ;
 VAL_ 4944 BSM_BlindSpotIndicator_Left 0 "OFF" 1 "OBJECT_DETECTED" 2 "ACTIVE_WARNING" ;
 VAL_ 4944 BSM_BlindSpotIndicator_Right 0 "OFF" 1 "OBJECT_DETECTED" 2 "ACTIVE_WARNING" ;
+CM_ BO_ 1590 "FM Pilot: park-assist ultrasonics, as the red panda's park-assist tap (bus 5) receives them, 50 Hz. 2 cm per step, 255 (5.1 m) = nothing. Each message walks one half bumper; all 12 mapped Dec 3, 2026 from 29 laser readings and blanking each sensor by hand (FM_PILOT_HANDOFF.md). Front corners read 0.15-0.36 m short of a flat wall, sides -0.21 to +0.45 m.";
+CM_ BO_ 1591 "FM Pilot: park-assist rear-right (passenger) ultrasonics, as PAM_RearLeft.";
+CM_ BO_ 1592 "FM Pilot: park-assist front-right (passenger) ultrasonics, as PAM_RearLeft.";
+CM_ BO_ 1593 "FM Pilot: park-assist front-left (driver) ultrasonics, as PAM_RearLeft.";

@@ -33,6 +33,15 @@ class CarController(CarControllerBase, MadsCarController):
     self.acm_not_ready = self.acm_low_speed = False
     self.erc = ExternalController()
     self.angle_harness = bool(CP.flags & RivianFlags.ANGLE_HARNESS)
+    # FM Pilot Curb Guard toggle (FM_AngleCurbGuard), polled once a second. Lazy openpilot import: opendbc must stay
+    # importable on its own (safety tests); None outside a device or without the harness (no ultrasonics then).
+    self._params = None
+    if self.angle_harness:
+      try:
+        from openpilot.common.params import Params
+        self._params = Params()
+      except Exception:
+        self._params = None
 
   def update(self, CC, CC_SP, CS, now_nanos):
     MadsCarController.update(self, CC, CC_SP, CS)
@@ -43,6 +52,8 @@ class CarController(CarControllerBase, MadsCarController):
     steer_max = round(float(np.interp(CS.out.vEgoRaw, CarControllerParams.STEER_MAX_LOOKUP[0],
                                       CarControllerParams.STEER_MAX_LOOKUP[1])))
 
+    if self._params is not None and self.frame % 100 == 0:
+      self.erc.curb_guard.enabled = self._params.get_bool("FM_AngleCurbGuard")
     self.erc.update(CS, self.mads.lat_active, actuators)
     apply_torque = self.erc.apply_torque_last
 

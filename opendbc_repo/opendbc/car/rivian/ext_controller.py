@@ -7,6 +7,7 @@ from opendbc.car.lateral import (
   apply_steer_angle_limits_vm, get_max_angle_delta_vm, get_max_angle_vm,
 )
 from opendbc.car.rivian.values import CarControllerParams as CCP
+from opendbc.car.rivian.fm_curb_guard import CurbGuard
 from opendbc.car.vehicle_model import VehicleModel
 
 # EPAS angle envelope (EPAS_High_Angle_Cmd_Err)
@@ -89,6 +90,8 @@ class ExternalController:
     self.apply_angle_last = 0.0
     self.angle_active = False
     self.rate_budget = _RateBudget()
+    # FM Pilot Curb Guard (FM_AngleCurbGuard, off by default; fm_curb_guard.py)
+    self.curb_guard = CurbGuard()
 
     # cooperative torque
     self.apply_torque_last = 0
@@ -200,7 +203,9 @@ class ExternalController:
   def _update_angle(self, CS, lat_active: bool, desired_angle: float):
     self.angle_active = lat_active and not self.torque_active
 
-    apply_angle = desired_angle
+    # FM Pilot Curb Guard: no further into a slow turn than when the inside front ultrasonics saw something close
+    # (passes the angle through unchanged while off); EVPilot's limits below apply after it
+    apply_angle = self.curb_guard.update(CS, self.angle_active, desired_angle, self.apply_angle_last)
 
     # use future v_ego so the jerk limit ramps the angle down before the lat-accel envelope shrinks
     v_lookahead = max(CS.out.vEgoRaw + max(CS.out.aEgo, 0.0), 1.0)
