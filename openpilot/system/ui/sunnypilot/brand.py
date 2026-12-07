@@ -2,7 +2,7 @@
 rx-wb branding: the EVPILOT logos replace the sunnypilot ones on the device screens.
 """
 import math
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.system.ui.lib.application import gui_app
 
