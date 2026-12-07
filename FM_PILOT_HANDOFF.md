@@ -24,6 +24,20 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 7: first `fm-evp-dev` drive (00000147, 00000148) and FM additions (`0784ce74`, installed)
+
+Frankie: smoother than his FM drives; turns not perfect, one curb, a few interventions. Logs (Chronos, lateral only in
+turns, EVP hybrid angle/torque): hands-off lefts clean (wheel within 12-29 deg of request, lag 0.05-0.10 s, no
+oscillation); rights too wide (Chronos radius 18-22 m where 8-11 m needed), he steered in (147 --1 +33, --2 +41, --5 +39,
+148 --1 +14, --5 +3). Curb candidates: 147 --2 +40.8 (hands-off right, wide) or 148 --5 +3.7 (his hand cutting the
+inside). One openpilot over-tighten: 148 --4 +23 (radius 11 -> 8 m in 0.4 s). Wobble in turns 0.64-0.72 deg RMS vs FM
+angle-turn-fixes 0.82-1.50. Scripts: /tmp/evpturns/ (not in repo).
+Added on fm-evp-dev: Blendful 0.3 m/s + Sunnylink toggle (Blendful on via SSH); Sunnylink Cruise MPC (EP / OP MPC,
+`FM_LongMpcMode`) and Accel (EP: Set Speed / OP: Boost, `FM_AccelBoostMode` 3/5), defaults EVPilot's. Planner replay of
+148 (`~/fm-evp-replay/plan_replay.py`): EP reproduces logged aTarget (mean |d| 0.012); OP Boost much smaller boost than
+Set Speed Assist. On the comma both pickers are at EP; FM's stored 5/1 were cleared by the EVP build (restore from the
+Dec 6 params backup when going back to FM).
+
 ## Dec 6: `fm-evp-dev`, EVPilot `dev` (v27 models) on the harness, AGNOS 20.6 (built, not driven)
 
 `fm-evp-dev` (`49cbacf7`) = EVPilot `dev` `5dd526ea` (lead merged in, v27 model list, ACC-off alert, OSM Around Me, navd
