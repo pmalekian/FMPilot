@@ -47,8 +47,16 @@ primary intercept and a red panda on the front-object network, instead of xnor's
 - **openpilot's OP MPC tests** (`test_op_mpc_maneuvers.py`, `maneuver_model.py`): openpilot #39445's maneuvers and
   adversarial maneuvers for OP MPC + OP Boost, OP MPC + EP Set Speed, EP MPC + EP Set Speed: 708 passed. Closest gap
   with OP MPC 1.61 m (either accel mode); `~/fm-evp-replay/adv_gap_report.py`.
+- **Quiet road-edge block** (Dec 7): `laneChangeRoadEdge` is a gray message with no sound.
+- **Queue Guard** (Dec 7; Sunnylink Steering > Queue Guard; `FM_TurnQueueGuard`, `...PullAway`, `FM_TurnQueueStraight`
+  off, `...Creep` on): FM's `fm_queue_guard.py` / `fm_queue_straight.py` unchanged. The hold withholds the lane turn
+  desire in `desire_helper.py` (both modelds now subscribe to radarState); `modelDataV2SP.fmQueueHold` /
+  `fmQueueStraight` (new fields @10, @11); controlsd caps steering toward the held side after off-tracking. Replayed on
+  00000147/00000148 with every option on (`~/fm-evp-replay/queue_replay.py`): no hold (no queue matched).
+- **Left-turn off-tracking gain** (Dec 7; `FM_OfftrackSplit` off, `FM_OfftrackLeftGain` 0.5; sub-items of Rear-Axle
+  Off-Tracking Compensation): with the split on, the stock gain applies to rights, the left gain to lefts.
 
-Not taken from FM: other things that change driving (tuning, Max Torque, FM's angle controller, settings, turns).
+Not taken from FM: other things that change driving (tuning, Max Torque, FM's angle controller, settings, other turn features).
 
 ## Checks (WSL, Dec 6, 2026)
 
