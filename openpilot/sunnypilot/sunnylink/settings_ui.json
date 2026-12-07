@@ -2297,6 +2297,12 @@
               ]
             },
             {
+              "key": "Blendful",
+              "widget": "toggle",
+              "title": "Blendful Lane Centering",
+              "description": "sunnypilot's Blendful (FM Pilot): blends the model's path with the lane lines it is sure of, to keep centered in the lane. Works from 0.3 m/s (FM Pilot; sunnypilot's is 5 m/s), so it centers in slow traffic too. Not during lane changes or turn desires."
+            },
+            {
               "key": "LagdToggle",
               "widget": "toggle",
               "title": "Live Learning Steer Delay",
