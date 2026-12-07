@@ -1,7 +1,9 @@
-# fm-evp-lead: EVPilot `lead` on FM's dual-intercept angle harness
+# fm-evp-dev: EVPilot `dev` on FM's dual-intercept angle harness, AGNOS 20.6
 
-EVPilot's `lead` branch (evpilotgo/openpilot, base `dbb6979e`, Nov 24, 2026) with only the plumbing that FM Pilot's
-dual-intercept angle harness needs. The aim is to drive EVPilot exactly as its `lead` users do (models, planner, Set
+EVPilot's `dev` branch (evpilotgo/openpilot, base `5dd526ea`, Dec 2026: the v27 model list, ACC-off alert, OSM
+"Around Me", navd lanes, models/tinygrad bump, and `lead` merged in) with only the plumbing that FM Pilot's
+dual-intercept angle harness needs, moved from EVPilot's AGNOS 19.9 to 20.6. The aim is to drive EVPilot exactly as its
+`dev` users do (models, planner, Set
 Speed Assist, lead sensitivity, angle and torque steering, settings, UI), on Frankie's 2022 R1S with the comma 4 on the
 primary intercept and a red panda on the front-object network, instead of xnor's angle box.
 
@@ -21,38 +23,46 @@ primary intercept and a red panda on the front-object network, instead of xnor's
   `ACM_Unkown1` (read from bus 6).
 - **selfdrived/MADS**: the red panda's mirror config doesn't count in the controls-allowed checks (FM `f405e9e1`).
 
+- **AGNOS 20.6** (so the comma, already on 20.6, doesn't reflash): openpilot's AGNOS 20.1-20.6 commits and the UI
+  changes 20.4 needs (CPU rendering, nanobind `raylib_nb`, shared CameraView, polygon instead of the shader polygon)
+  cherry-picked from upstream, plus `FM Pilot: port sunnypilot/EVPilot UI to raylib_nb` for the sunnypilot and
+  EVPilot screens. The AGNOS manifest is identical to `fm-dev-sync-a`'s. Not taken: upstream's msgq and op.sh changes.
+
 Not taken from FM: anything that changes driving (tuning, Max Torque, FM's angle controller, settings, turns).
 
-## Checks (WSL, Dec 5, 2026)
+## Checks (WSL, Dec 6, 2026)
 
 - Full `scons` build clean (pandad with libusb).
-- Rivian panda safety: 307 passed, 110 skipped (7 new `TestRivianSecondarySafety`).
+- Rivian panda safety, car, MADS, USB/hardware and UI tests: 413 passed, 110 skipped (7 new
+  `TestRivianSecondarySafety`). `test_raylib_api.py` (every `rl.*` name exists in raylib_nb) passes. ruff clean.
+- UI renders headless from real rlogs (`~/fm-evp-replay/ui_onroad.py`, comma 4 / mici): offroad, settings, and
+  onroad engaged on `00000110--776324fe5b--3` (path, lanes, DM icon, wheel, confidence ball). Disengaged, EVPilot's
+  onroad screen hides the DM icon (EVPilot's design, not a port issue).
 - `opendbc/car/rivian` + sunnypilot Rivian + MADS + USB/host tests: all pass, including `test_fm_evp_harness.py` (9) and
   `test_fm_mirror_panda.py` (3). pandad C++: `test_external_panda`, `test_pandad_canprotocol`, `test_rivian_keepalive`.
 - Replay of the real angle drive `0000010f--485e6740c6--0..1` (12,120 frames): detected as the harness (configs rivian
   1 + rivian 2, long box kept), not dashcam-only; every 0x110 copy byte-identical, every 0x100 copy differs only in
   `ACM_Unkown1`; all 24,240 copies pass the red panda's safety. Script: `~/fm-evp-replay/replay.py` (outside the repo).
 
-**Not verified:** any drive on this branch; EVPilot's own internal-panda angle checks on this truck (its safety vehicle
-model uses a 3.45 m wheelbase, as EVPilot ships it); that AGNOS 19.9 (EVPilot's pin) has comma-deps-libusb for the
-pandad build on the device.
+**Not verified:** any drive on this branch; the UI on the device itself; EVPilot's v27 models under this tinygrad
+on the device; EVPilot's own internal-panda angle checks on this truck (its safety vehicle model uses a 3.45 m
+wheelbase, as EVPilot ships it).
 
 ## Install notes
 
-- EVPilot pins AGNOS 19.9. Coming from FM (20.6) the first start flashes 19.9 (several minutes, a reboot; keep it
-  parked and online). Going back to FM flashes 20.6 again. If Wi-Fi shows no networks afterwards, reboot.
+- AGNOS 20.6, same as FM: no flash either way. (`fm-evp-lead` still pins EVPilot's 19.9.)
 - After install, check the build saw libusb: `ls /usr/local/venv/lib/python3*/site-packages | grep -i libusb`, and
   that onroad `pandaStates` has two entries. Without the red panda EVPilot is dashcam-only on this truck.
 - FM settings don't apply here; EVPilot's settings start at their defaults.
 
 ## Updating from EVPilot
 
-`git fetch evp lead` (remote `https://github.com/evpilotgo/openpilot.git`), merge into `fm-evp-lead`, re-run the checks
-above and the replay.
+`git fetch evp dev` (remote `https://github.com/evpilotgo/openpilot.git`), merge into `fm-evp-dev`, re-run the checks
+above and the replay. If EVPilot moves to AGNOS 20.x itself, drop the AGNOS commits here in favour of theirs.
 
 ## Credits
 
 EVPilot (evpilotgo/openpilot; Gerry / gerrylum, Lukas Lötkolben and contributors, MIT): everything except the list
 above. openpilot USB comms before #37217 (comma.ai, MIT). The dual-panda idea and the red panda's mirror config after
 AdventurePilot's archived `unified-4h` (Uncle-Tony / AdventurePilotDev, MIT). The rest of the harness plumbing is FM
-Pilot's own (Frankie Malekian).
+Pilot's own (Frankie Malekian). AGNOS 20.x and the raylib_nb UI port: openpilot (comma.ai, MIT) and sunnypilot (MIT).
