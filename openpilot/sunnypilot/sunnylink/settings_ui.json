@@ -402,6 +402,12 @@
                       "equals": true
                     }
                   ]
+                },
+                {
+                  "key": "FM_TurnFollowPlan",
+                  "widget": "toggle",
+                  "title": "Follow the Plan in Turns",
+                  "description": "In a blinker turn under 20 mph (fading out between 15 and 20), keeps the steering close to the path the model plans 1 second ahead, so a turn starts when the planned path starts curving instead of late and then sharp. Where the steering and the plan already agree nothing changes. Off by default."
                 }
               ]
             }

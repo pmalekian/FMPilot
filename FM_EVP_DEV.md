@@ -53,6 +53,12 @@ primary intercept and a red panda on the front-object network, instead of xnor's
   desire in `desire_helper.py` (both modelds now subscribe to radarState); `modelDataV2SP.fmQueueHold` /
   `fmQueueStraight` (new fields @10, @11); controlsd caps steering toward the held side after off-tracking. Replayed on
   00000147/00000148 with every option on (`~/fm-evp-replay/queue_replay.py`): no hold (no queue matched).
+- **Follow the Plan in Turns** (Dec 8; Sunnylink Steering; `FM_TurnFollowPlan` off): FM's 58daffc9 standalone in
+  `fm_follow_plan.py` (EVPilot has no Turn Assist), plan read 1 s ahead instead of 0.3 s. In controlsd the model's request
+  is kept within 20 % + 0.01 1/m of the plan's curve during a blinker turn (laneTurnDirection), full under 15 mph, gone by
+  20, before Lane Guard and off-tracking. Replayed on every EVPilot blinker turn with rlogs (147-14f): hands-off turns
+  change by at most 0.011 1/m; in the 12 turns it changes by more than 0.03 (all ones Frankie took over) the guarded peak
+  is at or below the curve he then drove. At 0.3 s it changed nothing (plan as late as the request).
 - **Left-turn off-tracking gain** (Dec 7; `FM_OfftrackSplit` off, `FM_OfftrackLeftGain` 0.5; sub-items of Rear-Axle
   Off-Tracking Compensation): with the split on, the stock gain applies to rights, the left gain to lefts.
 

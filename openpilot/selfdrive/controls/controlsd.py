@@ -2,7 +2,7 @@
 import math
 from numbers import Number
 
-from openpilot.cereal import log
+from openpilot.cereal import custom, log
 from opendbc.car.structs import car
 import openpilot.cereal.messaging as messaging
 from openpilot.common.constants import CV
@@ -27,9 +27,11 @@ from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 from openpilot.sunnypilot.selfdrive.controls.controlsd_ext import ControlsExt
 from openpilot.sunnypilot.selfdrive.controls.lib.rivian_offtrack import offtrack_curvature, offtrack_side_gain
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_queue_straight import FmQueueStraight
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_follow_plan import FmFollowPlan
 
 State = log.SelfdriveState.OpenpilotState
 LaneChangeState = log.LaneChangeState
+TurnDirection = custom.ModelDataV2SP.TurnDirection
 LaneChangeDirection = log.LaneChangeDirection
 
 ACTUATOR_FIELDS = tuple(car.CarControl.Actuators.schema.fields.keys())
@@ -59,6 +61,7 @@ class Controls(ControlsExt):
     self.offtrack_gain = 0.0
     self.offtrack_left_gain = 0.0  # FM Pilot: off-tracking gain on lefts (the same as offtrack_gain unless split)
     self.fm_queue_straight = FmQueueStraight(self.params)  # FM Pilot: Keep Steering Straight During a Hold
+    self.fm_follow_plan = FmFollowPlan(self.params)  # FM Pilot: Follow the Plan in Turns
     self.lane_guard = LaneGuard(TUNES.get(self.CP.brand, STOCK))
     self.lane_guard_enabled = self.left_hand_traffic = False
 
@@ -170,7 +173,13 @@ class Controls(ControlsExt):
     if self.sm.valid['lateralManeuverPlan']:
       new_desired_curvature = self.sm['lateralManeuverPlan'].desiredCurvature if CC.latActive else self.curvature
     else:
-      new_desired_curvature = model_v2.action.desiredCurvature + lane_guard_curvature if CC.latActive else self.curvature
+      # FM Pilot Follow the Plan in Turns (FM_TurnFollowPlan, off by default): the model's request kept near its own
+      # plan's curve 1 s ahead during a blinker turn under 20 mph
+      ltd = self.sm['modelDataV2SP'].laneTurnDirection if self.sm.seen['modelDataV2SP'] else TurnDirection.none
+      turn_sign = 1 if ltd == TurnDirection.turnRight else (-1 if ltd == TurnDirection.turnLeft else 0)
+      model_curvature = self.fm_follow_plan.update(model_v2.action.desiredCurvature, turn_sign, CS.vEgo, CC.latActive,
+                                                   model_v2.meta.laneChangeState != LaneChangeState.off, model_v2)
+      new_desired_curvature = model_curvature + lane_guard_curvature if CC.latActive else self.curvature
     if CC.latActive:
       gain = offtrack_side_gain(new_desired_curvature, self.offtrack_gain, self.offtrack_left_gain)
       new_desired_curvature = offtrack_curvature(new_desired_curvature, self.CP.wheelbase, gain)
