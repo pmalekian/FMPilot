@@ -24,6 +24,19 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 9 afternoon: upstream fixes on `fm-sync/evp-rivian-sensors` `90a8aa5f` (installed, Repeat the Turn Desire on)
+
+Installed ~11:35 CST over comma prime (`ssh comma-prime`: the comma was on LTE only, no Wi-Fi, after the Wi-Fi
+tests), rebooted, then `FM_TurnDesireRepeat` = 1 at Frankie's request. Commits on top of `af42decf`:
+sunnypilot #2168 lead parsing (`leadsV3` stds were garbage: 00000157 --8 xStd max 59874 m, median ~319 m; radard
+matches radar tracks with them); openpilot #39525 (hasLead counts leadTwo; UI only); openpilot #39549 (a wheel press
+held through engage isn't a lane-change nudge); sunnypilot #2097's turn-desire repeat as `FM_TurnDesireRepeat`
+(Sunnylink Steering, after No Swing-Out; turn desire drops one model frame every 98, ~4.9 s, so modeld re-pulses it;
+laneTurnDirection unchanged). Lean checks: 151 targeted tests, ruff, settings validate, full scons. Next drive: check
+the lead xStd/vStd are a few m (not 1e4), and compare long blinker turns with the repeat on against Dec 7-9 turns.
+Unverified: closed-loop effect of the repeat on Chronos turns. Comma Wi-Fi: `Winnie Winnie` is pinned to 2.4 GHz
+(band bg + BSSID D8:B3:70:CD:7B:A2, nmcli); `Winnie Winnie 5G` untouched; the comma was on neither at install.
+
 ## Dec 9 morning drive: first on the sensor build (00000156--85aa196382, 09:01-09:09 CST, 8 segs)
 
 `fm-sync/evp-rivian-sensors` `241ccce4`, Chronos, toggles as installed (initData). Pulled via comma connect (comma on
