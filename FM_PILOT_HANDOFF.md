@@ -35,9 +35,9 @@ Lateral (MADS) on almost throughout; openpilot long only --3 +5.6 s to --5 +31.4
   Frankie steered left at +44.4 s. Follow the Plan didn't cause it (sent = model request until his override).
   Blendful 0 throughout (no lines): it is Chronos's own output, jumping right within 0.1 s of the desire while its
   plan's heading was still ~0 deg (the plan turned right only after the truck did). Not Queue Guard-specific: of 9
-  slow left-turn starts in the local Dec 7-9 logs, the 4 that began rolling (3-10 mph) all swung right first
-  (00000147 --1 +49.5 s 23 deg, 00000148 --0 +40.3 s 44 deg, 00000149 --2 +5.7 s 17 deg, this one 67 deg); lefts begun
-  stopped and all 7 rights didn't. Scan: `/tmp/fm156/onset.py`. Idea (not built): cap the request's pull away from the
+  slow left-turn starts in the local Dec 7-9 logs, 4 of the 6 begun rolling swung right first (00000147 --1 +49.5 s
+  23 deg, 00000148 --0 +40.3 s 44 deg, 00000149 --2 +5.7 s 17 deg, this one 67 deg; 00000156 --1 +54.0 s at 1.3 mph and
+  --6 +32.4 s at 6.2 mph didn't); begun stopped, at most 7 deg; none of the 7 rights. Scan: `/tmp/fm156/onset.py`. Idea (not built): cap the request's pull away from the
   turn for the first ~2 s of a slow blinker turn.
 - **Rolling up to a crawling queue (--5 +40.7-44.5 s):** left blinker at 19 mph, car ahead 10-27 m at 1.5-2.9 m/s;
   Chronos turned the wheel to 85 deg left by 1 mph; Frankie held it straight/right. Catch Rolling Up to a Queue didn't
