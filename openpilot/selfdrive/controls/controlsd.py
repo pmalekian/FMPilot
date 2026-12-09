@@ -177,8 +177,10 @@ class Controls(ControlsExt):
       # plan's curve 1 s ahead during a blinker turn under 20 mph
       ltd = self.sm['modelDataV2SP'].laneTurnDirection if self.sm.seen['modelDataV2SP'] else TurnDirection.none
       turn_sign = 1 if ltd == TurnDirection.turnRight else (-1 if ltd == TurnDirection.turnLeft else 0)
+      lead = self.sm['radarState'].leadOne if self.sm.seen['radarState'] else None
       model_curvature = self.fm_follow_plan.update(model_v2.action.desiredCurvature, turn_sign, CS.vEgo, CC.latActive,
-                                                   model_v2.meta.laneChangeState != LaneChangeState.off, model_v2)
+                                                   model_v2.meta.laneChangeState != LaneChangeState.off, model_v2, lead,
+                                                   CS.steeringAngleDeg)
       new_desired_curvature = model_curvature + lane_guard_curvature if CC.latActive else self.curvature
     if CC.latActive:
       gain = offtrack_side_gain(new_desired_curvature, self.offtrack_gain, self.offtrack_left_gain)
