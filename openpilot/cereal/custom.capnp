@@ -408,6 +408,7 @@ struct CarControlSP @0xa5cd762cd951a455 {
   leadTwo @3 :LeadData;
   intelligentCruiseButtonManagement @4 :IntelligentCruiseButtonManagement;
   laneGuard @5 :LaneGuardState;
+  fmTurnStartCut @6 :Float32;  # FM Pilot No Swing-Out at the Start of a Turn: 1/m taken off the request, positive right
 
   # EVPilot lane guard (selfdrive/controls/lib/lane_guard.py), for the opview app
   struct LaneGuardState {

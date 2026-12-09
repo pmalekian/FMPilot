@@ -196,6 +196,14 @@ sections:
       description: In a blinker turn under 20 mph (fading out between 15 and 20), keeps the steering close to the path
         the model plans 1 second ahead, so a turn starts when the planned path starts curving instead of late and then
         sharp. Where the steering and the plan already agree nothing changes. Off by default.
+    - key: FM_TurnNoSwingOut
+      widget: toggle
+      title: No Swing-Out at the Start of a Turn
+      description: At the start of a slow blinker turn the model sometimes steers the other way first (right before a
+        left), up to about 65 degrees of wheel. With this on, from the start of a blinker turn under 20 mph (fading out
+        between 15 and 20) until the truck has gone 10 m or the wheel is 30 degrees into the turn, steering away from the
+        turn is held to what it was doing just before the turn began, plus about 8 degrees of wheel. Steering into the
+        turn is never limited, and once the turn is under way nothing changes. Off by default.
 - id: torque
   title: Torque Control
   description: Steering torque tuning and lateral control method
