@@ -76,6 +76,60 @@ primary intercept and a red panda on the front-object network, instead of xnor's
 - **Left-turn off-tracking gain** (Dec 7; `FM_OfftrackSplit` off, `FM_OfftrackLeftGain` 0.5; sub-items of Rear-Axle
   Off-Tracking Compensation): with the split on, the stock gain applies to rights, the left gain to lefts.
 
+- **Rivian sensors** (Dec 9; branch `fm-sync/evp-rivian-sensors`, every feature off by default):
+  - **Groundwork:** `rivian_front_object.dbc` (from FM's `fm-sync/rivian-sensors`) with the near lines' offset,
+    heading, curvature (~2.2e-6 1/m per bit, to about an 80 m radius, ~0 below 50 m) and range, and the AUTOSAR E2E P4
+    header on every message: opendbc checks the CRC-32/AUTOSAR, the data ID and the counter, so a bad frame is dropped
+    (every 0x210-0x2a4 frame of 0000014e --2 passes). carstate parses 0x2a3/0x2a4 from bus 4 (harness only, never
+    makes CAN invalid); card publishes `fmCarState` (log @142, FM's struct id and fields 0-27, plus offsets,
+    curvatures, ranges @28-33 and the side ultrasonics' closest reading in the last 60 ms @34-37).
+  - **Yellow Line Lane Change Block** (Sunnylink Steering > lane change, `FM_YellowLineLaneChangeBlock`): FM's
+    `fm_yellow_line.py` (ada6602e) in both modelds. From 20 mph, a solid/double yellow left line makes a left lane
+    change act like one toward a road edge: alert, an automatic one waits, a nudge still goes; not while slowing
+    0.5 m/s^2. Dec 7-9: 24 left-blinker episodes above 20 mph, on at the start of 4 (left-turn lanes begun by nudge).
+  - **Curb Guard: Watch the Rear Wheels** (sub-item of Curb Guard, `FM_AngleCurbGuardRear`): at 60 deg or more into a
+    slow turn the inside rear sensors count like the front ones, and the outside rear (which swings toward a curb on
+    the far side) is only watched then too, so it can't release the front guard early. Dec 7-9: no frame changed;
+    the inside rear never read under 0.74 m in 76 tight turns.
+  - **Soft Final Stop** (Sunnylink Vehicle > Rivian, `FM_SoftFinalStop`): in the stopping state, while the wheels
+    still turn under 0.5 m/s and the truck is still slowing (aEgo under -0.1, so not on a creep the plan stops, and a
+    stalled stop hands back to the ramp), the request is held (at most 1 s, plan above -0.5) instead of ramping to
+    stopAccel -0.2; once stopped it ramps as before. Replay of the 3 Dec 7-9 stops: -0.01 instead of -0.21 for the
+    last ~0.6-0.7 s, handing back ~0.1 s before standstill.
+  - **Low-Speed Blind Spot** (Sunnylink Models, under Lane Turn Desire, `FM_ParkBlindspot`): under 20 mph in drive,
+    the side ultrasonics (1.3-3.0 m, inside the model's road edge, rear first then front within 3 s, or both 1 s) hold
+    the start of a turn desire toward that side. 5.8 h replay: vs Rivian's flag at 16-30 mph recall 0.68, precision
+    0.80; 0 of 208 blinker turns under 20 mph held before starting. No alert when it holds. A car alongside no longer
+    cancels a Queue Guard hold (the turn direction is read from the lane turn controller, which Queue Guard blanks).
+  - **Camera Curve Speed** (Sunnylink Cruise > Smart Cruise Control, `FM_CameraCurveSpeed`): `fm_camera_curve.py`, a
+    planner candidate. From 40 mph with long active and no gas: the lane centre's curvature (both lines, within
+    4e-4) stops acceleration at v^2|k| >= 1.5 m/s^2 and eases toward 2.0 past it (no harder than -0.5); releases 1 s
+    under 1.2, then +0.5 m/s^2 for 2 s; held through blinkers and lane changes. Logged in
+    `longitudinalPlanSP.fmCameraCurve`. 68 min of highway: 4 episodes, all real curves; the one that changes the
+    plan is 00000123 --20 +47 s (+0.2-0.3 m/s^2 asked in a 1.3-1.5 m/s^2 curve, capped to 0 for ~7 s). It sees the
+    curve the truck is in (~0.1 s preview), so it can't slow before one. No Experimental Mode switch on this branch,
+    so no such gate. The study's headline gain (00000123 --20 +54-60 s) was the driver's gas pedal, not openpilot.
+    `fmCameraCurve` is `LongitudinalPlanSP` @9 (FM's line has `accelerationControlBoostRequestedDEPRECATED` at @8).
+  - **Lane Guard: Watch the Side Sensors** (Sunnylink Steering, under Lane Guard, `FM_LaneGuardUltrasonics`):
+    `fm_lane_guard_ultrasonic.py`. Something within 0.7 m of the body on one side for 0.3 s (front or rear side sensor;
+    misses up to 0.15 s bridged; about 0.25 s of real echo) is guarded by EVPilot's Lane Guard like a road edge with a
+    0.7 m margin, at its near lookahead points, through its own low-pass, jerk limit and 0.4 m/s^2 cap. The object is
+    taken to run along that side's line (else edge, else the plan), so the gap ahead grows as the plan moves away and
+    shrinks as it drifts in. The push never takes more than the room the model sees on the other side (trusted line
+    less 0.25 m, edge less 0.15 m), 0.15 m when it sees neither; the other side's line never pushes the body toward
+    the object, its edge only to within 0.15 m of it. Paused with the lines (blinker, lane change); Lane Guard's own
+    speed (18 mph) and driver-steering pauses apply. Logged in `carControlSP.laneGuard` (`leftObjectGap`/
+    `rightObjectGap`, source `ultrasonic`). Real-path replay (bus 5 -> park DBC -> fmCarState -> Lane Guard, Rivian
+    tune, on the logged model): of 374 Dec 1-9 segments only 3 read under 0.75 m above 18 mph; it acts once,
+    00000112 --1 +3.4 s (0.66 m on the right for 0.3 s at 20 mph, 0.8e-4 1/m, 0.01 m/s^2). A backstop for a barrier
+    or a car drifting in, not a bias. An independent review found no bugs; its three design points (the other line
+    could still push toward the object, the filter passed ~0.1 s echoes, the gap ignored the plan) are fixed.
+  - Checks: tests `test_fm_front_object.py`, `test_fm_car_state.py`, `test_fm_yellow_line.py`, `test_fm_curb_guard.py`
+    (+7), `test_fm_soft_stop.py`, `test_fm_park_blindspot.py`, `test_fm_camera_curve.py`,
+    `test_fm_lane_guard_ultrasonic.py`. Replays (open loop) of each on Dec 1-9 logs, scripts outside the repo.
+    **Not verified on the truck:** any of it; the VDM's response to the held stop request; a real rear-wheel curb
+    approach; closed-loop curve speed; Lane Guard pushing away from a real object (none in the logs).
+
 Not taken from FM: other things that change driving (tuning, Max Torque, FM's angle controller, settings, other turn features).
 
 ## Checks (WSL, Dec 6, 2026)
@@ -114,3 +168,7 @@ EVPilot (evpilotgo/openpilot; Gerry / gerrylum, Lukas Lötkolben and contributor
 above. openpilot USB comms before #37217 (comma.ai, MIT). The dual-panda idea and the red panda's mirror config after
 AdventurePilot's archived `unified-4h` (Uncle-Tony / AdventurePilotDev, MIT). The rest of the harness plumbing is FM
 Pilot's own (Frankie Malekian). AGNOS 20.x and the raylib_nb UI port: openpilot (comma.ai, MIT) and sunnypilot (MIT).
+The Rivian sensor features: FM Pilot's own decodes and code (`fm-sync/rivian-sensors`, `fm-dev-sync-a`); the E2E
+check follows the AUTOSAR E2E Protocol Specification (Profile 4, CRC-32/AUTOSAR); Camera Curve Speed follows the
+state-machine pattern of sunnypilot's Smart Cruise Control Vision (MIT); Watch the Side Sensors feeds EVPilot's Lane
+Guard (evpilotgo/openpilot, MIT) and uses its guard, margins and limits.
