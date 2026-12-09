@@ -90,6 +90,17 @@ primary intercept and a red panda on the front-object network, instead of xnor's
   `~/fm-evp-replay/swing_replay.py` (outside the repo). Not verified: closed loop (how Chronos steers once the truck isn't
   swung out: whether the turn then starts later or cuts tighter); turns not in the local logs.
 
+- **Upstream fixes** (Dec 9; branch `fm-sync/evp-rivian-sensors`):
+  - **Lead parsing** (sunnypilot #2168): modeld_v2 read the 144-element lead output with the wrong layout, so
+    `leadsV3` stds were garbage (00000157 --8, Smoked Cheddar: xStd max 59874 m, median ~319 m); radard matches radar
+    tracks to the model's lead with them. Unit tests only; not yet checked on a new drive's logs.
+  - **hasLead counts leadTwo** (openpilot #39525): feeds `leadVisible` and the comma four's lead indicator only.
+  - **No lane-change nudge from a press held through engage** (openpilot #39549), FM test `test_fm_lane_change_nudge.py`.
+  - **Repeat the Turn Desire** (sunnypilot #2097's desire part; Sunnylink Steering, after No Swing-Out;
+    `FM_TurnDesireRepeat`, off): modeld only pulses a desire when it turns on; with this on the turn desire drops for
+    one model frame every 98 (~4.9 s) so Chronos gets it again in a long turn. `laneTurnDirection` is unchanged.
+    Not verified: any effect on Chronos turns (needs a drive; can't be replayed from rlogs).
+
 - **Rivian sensors** (Dec 9; branch `fm-sync/evp-rivian-sensors`, every feature off by default):
   - **Groundwork:** `rivian_front_object.dbc` (from FM's `fm-sync/rivian-sensors`) with the near lines' offset,
     heading, curvature (~2.2e-6 1/m per bit, to about an 80 m radius, ~0 below 50 m) and range, and the AUTOSAR E2E P4
@@ -186,3 +197,5 @@ The Rivian sensor features: FM Pilot's own decodes and code (`fm-sync/rivian-sen
 check follows the AUTOSAR E2E Protocol Specification (Profile 4, CRC-32/AUTOSAR); Camera Curve Speed follows the
 state-machine pattern of sunnypilot's Smart Cruise Control Vision (MIT); Watch the Side Sensors feeds EVPilot's Lane
 Guard (evpilotgo/openpilot, MIT) and uses its guard, margins and limits.
+Upstream ports (Dec 9): sunnypilot #2168 lead parsing and #2097's turn-desire repeat (Discountchubbs, MIT); openpilot
+#39525 (Armand du Parc Locmaria) and #39549 (ferb-comma) (comma.ai, MIT).
