@@ -24,6 +24,15 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 9: Park Sensors icon on `fm-sync/evp-rivian-sensors` `7122b530` (pushed, not installed, off)
+
+`FM_ParkSensorsUI` (Sunnylink Visuals > Park Sensors (Rivian Ultrasonics)): a top-down truck in the comma 4 HUD's
+top-right corner, one arc per ultrasonic (new `fmCarState.parkSensors`, all 12 in FDS..RPS order): amber <= 1.5 m,
+orange < 0.9, red < 0.4; no number (Frankie's choice). Below 15 km/h (off above 18) or in reverse; 0.2 s closer /
+0.5 s farther; fades. Display only. Checked: unit tests (zones, delays, gate, parkSensors fill), raylib render at
+536x240 (arcs on the right sides). Unverified: on the comma, with live sensors; whether cars beside you at a light
+(side sensors ~1-1.5 m) make it show too often.
+
 ## Dec 9 afternoon: upstream fixes on `fm-sync/evp-rivian-sensors` `90a8aa5f` (installed, Repeat the Turn Desire on)
 
 Installed ~11:35 CST over comma prime (`ssh comma-prime`: the comma was on LTE only, no Wi-Fi, after the Wi-Fi
