@@ -16,6 +16,15 @@ LANE_CHANGE_SPEED_MIN = 20 * CV.MPH_TO_MS
 LANE_CHANGE_TIME_MAX = 10.
 LANE_CHANGE_START_TIME = 0.5
 
+# FM Pilot Repeat the Turn Desire (FM_TurnDesireRepeat, off by default), sunnypilot #2097 (Discountchubbs, Nov 28, 2026,
+# MIT): modeld feeds the model a desire only on the frame it turns on, so a held turn desire is one pulse at the start.
+# With this on, the desire drops to none for one frame every TURN_REPULSE_FRAMES (98 model frames, ~4.9 s) so the
+# model gets the pulse again during a long turn. Only the model's input changes: laneTurnDirection (the alerts, FM's
+# turn features) does not.
+FM_TURN_REPEAT_PARAM = "FM_TurnDesireRepeat"
+TURN_REPULSE_FRAMES = 98
+FM_PARAMS_PERIOD_FRAMES = 50
+
 TURN_DESIRES = {
   TurnDirection.none: log.Desire.none,
   TurnDirection.turnLeft: log.Desire.turnLeft,
@@ -39,6 +48,18 @@ class DesireHelper:
     self.fm_park_bs_left = self.fm_park_bs_right = False
     self.fm_queue_hold = False
     self.fm_queue_straight = 0
+    self.turn_frames = 0
+    self.fm_turn_repeat = False
+    self.fm_params = None
+    self.fm_params_frame = 0
+
+  def fm_read_params(self) -> None:
+    if self.fm_params_frame % FM_PARAMS_PERIOD_FRAMES == 0:
+      if self.fm_params is None:
+        from openpilot.common.params import Params
+        self.fm_params = Params()
+      self.fm_turn_repeat = self.fm_params.get_bool(FM_TURN_REPEAT_PARAM)
+    self.fm_params_frame += 1
 
   @staticmethod
   def get_lane_change_direction(CS):
@@ -51,6 +72,7 @@ class DesireHelper:
     (roadEdges[0].y[0], roadEdges[1].y[0]); for FM Pilot's Low-Speed Blind Spot."""
     self.alc.update_params()
     self.lane_turn_controller.update_params()
+    self.fm_read_params()
     v_ego = carstate.vEgo
     one_blinker = carstate.leftBlinker != carstate.rightBlinker
     below_lane_change_speed = v_ego < LANE_CHANGE_SPEED_MIN
@@ -140,8 +162,11 @@ class DesireHelper:
     self.prev_one_blinker = one_blinker and lateral_active
 
     if self.lane_turn_direction != TurnDirection.none:
-      self.desire = TURN_DESIRES[self.lane_turn_direction]
+      self.turn_frames += 1
+      repulse = self.fm_turn_repeat and self.turn_frames % TURN_REPULSE_FRAMES == 0
+      self.desire = log.Desire.none if repulse else TURN_DESIRES[self.lane_turn_direction]
     else:
+      self.turn_frames = 0
       self.desire = log.Desire.none
       if self.lane_change_state == LaneChangeState.laneChangeStarting:
         if self.lane_change_direction == LaneChangeDirection.left:

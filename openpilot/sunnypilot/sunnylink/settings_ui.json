@@ -449,6 +449,12 @@
                   "widget": "toggle",
                   "title": "No Swing-Out at the Start of a Turn",
                   "description": "At the start of a slow blinker turn the model sometimes steers the other way first (right before a left), up to about 65 degrees of wheel. With this on, from the start of a blinker turn under 20 mph (fading out between 15 and 20) until the truck has gone 10 m or the wheel is 30 degrees into the turn, steering away from the turn is held to what it was doing just before the turn began, plus about 8 degrees of wheel. Steering into the turn is never limited, and once the turn is under way nothing changes. Off by default."
+                },
+                {
+                  "key": "FM_TurnDesireRepeat",
+                  "widget": "toggle",
+                  "title": "Repeat the Turn Desire",
+                  "description": "The model is only told about a blinker turn at the moment the turn desire starts. With this on, the turn desire is sent to the model again about every 5 seconds while the turn lasts, so it isn't forgotten in a long turn (from sunnypilot). Alerts and FM Pilot's other turn features are unaffected. Off by default."
                 }
               ]
             }
