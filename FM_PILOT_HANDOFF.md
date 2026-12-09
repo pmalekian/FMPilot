@@ -24,7 +24,13 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
-## Dec 9 overnight: Rivian sensor features on `fm-sync/evp-rivian-sensors` (pushed, not installed, all off)
+## Dec 9: Rivian sensor features on `fm-sync/evp-rivian-sensors` (installed, all on except Camera Curve Speed)
+
+**Installed Dec 9 ~13:55** (`241ccce4`, parked at home) at Frankie's request; on the comma `FM_YellowLineLaneChangeBlock`,
+`FM_AngleCurbGuardRear`, `FM_SoftFinalStop`, `FM_ParkBlindspot`, `FM_LaneGuardUltrasonics` = 1, `FM_CameraCurveSpeed` = 0
+(parents already on: `FM_AngleCurbGuard`, `LaneTurnDesire`, `LaneGuardEnabled`). The first build after the update
+takes a few minutes; on this line `IsOnroad` is not a Params key. Next drive: check each feature in the logs.
+The research doc has the curvature correction, the E2E check and the side-sensor-at-speed numbers.
 
 Frankie's overnight go-ahead (build and test while he slept). Branch `fm-sync/evp-rivian-sensors` (`241ccce4`) = `fm-evp-dev`
 `09557586` + 8 commits, every feature off by default; details and numbers in `FM_EVP_DEV.md` on the branch:
@@ -54,7 +60,8 @@ Findings that matter next session:
 - Yellow Line block holds only automatic lane changes; a nudge still goes (sunnypilot's road-edge semantics). He uses
   Nudge, so in practice it is an alert.
 Not verified on the truck: everything; Soft Final Stop's effect depends on how the VDM answers a ~0 request at crawl.
-Next: if he wants it, install the branch parked, turn on one feature at a time, and check the next drive's logs.
+Next: check the first drive on it (Soft Final Stop at each stop, Yellow Line alerts, Side Sensors and rear Curb
+Guard events, Low-Speed Blind Spot holds).
 
 ## Dec 9: `fm-evp-dev` `c39e1d9c` installed (Follow the Plan gate, Queue Guard rolling approach)
 
