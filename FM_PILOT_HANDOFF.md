@@ -24,6 +24,18 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 9: `fm-evp-dev` `c39e1d9c` installed (Follow the Plan gate, Queue Guard rolling approach)
+
+From the Dec 8 drives (00000154/155; bookmark 2 = 00000154 --11 +42.4 s: Follow the Plan pulled the wheel to 102 deg
+toward a car stopped 19-25 m ahead on a left-blinker approach at 9 mph). Follow the Plan now skips the boost while a
+stopped/crawling car is within 30 m in the path (seen 0.3 s, wheel under 30 deg into the turn; 1.5 s hold) and does
+nothing when the plan's speed 1 s ahead nears zero (stopped mid-turn it unwound the wheel: 00000148 --1). New Queue
+Guard option Catch Rolling Up to a Queue (`FM_TurnQueueGuardApproach`, default off): 2-15 mph, stopped car seen by radar
+and model within 30 m. Replay details in `FM_EVP_DEV.md` on fm-evp-dev; open-loop only. Installed Dec 9 06:40 UTC (parked)
+with `FM_TurnFollowPlan`, `FM_TurnQueueGuard`, `...Approach`, `...PullAway` on; `...Creep` and `FM_TurnQueueStraight`
+off (Frankie's settings, left as they were). Next: check his next drive's turns behind stopped cars, and whether any
+approach hold fired where it shouldn't.
+
 ## Dec 7: first `fm-evp-dev` drive (00000147, 00000148) and FM additions (`0784ce74`, installed)
 
 Frankie: smoother than his FM drives; turns not perfect, one curb, a few interventions. Logs (Chronos, lateral only in
