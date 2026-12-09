@@ -81,7 +81,18 @@ sections:
       read clear, easing back onto the path. If the outside sensors also see something within 1 m (a narrow gate or
       garage entrance), it lets openpilot steer, since a wider turn only moves you toward the other side. It never turns
       the wheel back out, and it does nothing while you hold the wheel. Front sensors only (the inside rear wheel isn't
-      watched), and low curbs often don't show up on them. Needs the red panda's park-assist tap.
+      watched unless the option below is on), and low curbs often don't show up on them. Needs the red panda's
+      park-assist tap.
+    sub_items:
+    - key: FM_AngleCurbGuardRear
+      widget: toggle
+      title: 'Curb Guard: Watch the Rear Wheels'
+      description: The inside rear wheel cuts inside the front wheels' path in a tight turn. With this on, once the
+        wheel is turned 60 degrees or more into the turn, the rear parking sensors on the inside count too, the same
+        way as the front ones (slower from 1 m, no further in within half a meter), and the outside rear sensors count
+        for the narrow-gate check. Off by default.
+      enablement:
+      - {type: param, key: FM_AngleCurbGuard, equals: true}
 - id: subaru
   title: Subaru Settings
   description: ''

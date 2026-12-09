@@ -9,7 +9,11 @@ the command turns further in only by a share of the path's own step, falling fro
 CURB_STOP_M. Squeeze: when the outside side or corner is also within CURB_SQUEEZE_M (a narrow gate) it neither slows nor
 holds. It never unwinds the wheel, and EVPilot's limits (lat-accel, EPAS envelope and rate, panda step) apply after it.
 Leaving a hold or the slow zone, the command eases back onto the path at RETURN_RATE instead of jumping.
-Front sensors only: the inside rear wheel, which cuts further in, isn't watched.
+Rear (FM_AngleCurbGuardRear, a sub-option, off by default, Dec 2026): the inside rear wheel cuts inside the front's path
+(off-tracking), so with it on the inside rear side and corner sensors count too, once the turn is under way (the angle
+sent at least REAR_MIN_ANGLE into the turn: before that the rear sensors see the straight curb beside the truck, which
+the rear wheel isn't cutting toward yet). Same response as the front (slow from CURB_SLOW_REAR_M, hold at CURB_STOP_M,
+the closer of front and rear decides); from that angle the outside rear sensors also join the squeeze check.
 
 Differences from FM Pilot: EVPilot hands steering to cooperative torque as soon as the driver holds the wheel, so the guard
 only ever acts hands-off (FM's "driver's push into the turn is never held back" is automatic here). The turn side comes
@@ -34,6 +38,9 @@ RETURN_DONE_DEG = 0.5
 RETURN_MAX_FRAMES = 400
 DT = 0.01
 CURB_INSIDE = {1: ("PAM_FrontLeftSide", "PAM_FrontLeftCorner"), -1: ("PAM_FrontRightSide", "PAM_FrontRightCorner")}
+CURB_INSIDE_REAR = {1: ("PAM_RearLeftSide", "PAM_RearLeftCorner"), -1: ("PAM_RearRightSide", "PAM_RearRightCorner")}
+CURB_SLOW_REAR_M = 1.0
+REAR_MIN_ANGLE = 60.0    # deg sent into the turn before the rear sensors count
 
 
 def turn_sign(CS, desired_angle: float) -> int:
@@ -49,6 +56,7 @@ def turn_sign(CS, desired_angle: float) -> int:
 class CurbGuard:
   def __init__(self):
     self.enabled = False
+    self.rear = False          # FM_AngleCurbGuardRear: watch the inside rear sensors too
     self.limit = None          # the angle the command may not pass into the turn while holding
     self.sign = 0
     self.clear_frames = 0
@@ -83,6 +91,11 @@ class CurbGuard:
           self.returning = False
     return apply_angle
 
+  @staticmethod
+  def _share(near: float, slow_m: float) -> float:
+    """How much of the path's step into the turn is allowed: 1 at the slow line or beyond, 0 at CURB_STOP_M."""
+    return float(np.clip((near - CURB_STOP_M) / (slow_m - CURB_STOP_M), 0.0, 1.0))
+
   def _guard(self, CS, angle_active, desired_angle, apply_angle_last, path_step) -> float:
     self.limiting = False
     s = turn_sign(CS, desired_angle)
@@ -98,6 +111,13 @@ class CurbGuard:
       return min((d for d in (sensors.get(k, math.inf) for k in keys) if d >= CURB_MIN_VALID_M), default=math.inf)
 
     near, far_side = nearest(CURB_INSIDE[s]), nearest(CURB_INSIDE[-s])
+    share = self._share(near, CURB_SLOW_LEFT_M if s > 0 else CURB_SLOW_M)
+    if self.rear and s * apply_angle_last >= REAR_MIN_ANGLE:
+      # the outside rear joins the squeeze check only once the rear counts (else a car parked alongside would release
+      # the front guard too)
+      far_side = min(far_side, nearest(CURB_INSIDE_REAR[-s]))
+      near_rear = nearest(CURB_INSIDE_REAR[s])
+      near, share = min(near, near_rear), min(share, self._share(near_rear, CURB_SLOW_REAR_M))
     if far_side < CURB_SQUEEZE_M:  # squeezed between two things: a wider turn is no better
       self._release(angle_active)
       self.sign = s
@@ -117,13 +137,11 @@ class CurbGuard:
         return self.limit
       return desired_angle
     # slow zone: further in only by a share of the path's own step this frame; turning out is never held back
-    slow_m = CURB_SLOW_LEFT_M if s > 0 else CURB_SLOW_M
-    if near < slow_m and s * (desired_angle - apply_angle_last) > 0.0:
-      share = float(np.clip((near - CURB_STOP_M) / (slow_m - CURB_STOP_M), 0.0, 1.0))
+    if share < 1.0 and s * (desired_angle - apply_angle_last) > 0.0:
       self.shaped = True
       step_in = min(max(s * path_step, 0.0) * share, s * (desired_angle - apply_angle_last))
       return apply_angle_last + s * step_in
-    if self.shaped and near >= slow_m:
+    if self.shaped and share >= 1.0:
       self.returning, self.return_frames = True, 0
     self.shaped = False
     return desired_angle

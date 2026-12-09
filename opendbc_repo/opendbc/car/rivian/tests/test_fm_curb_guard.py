@@ -127,3 +127,70 @@ def test_blinker_sets_the_side():
   g = guard_on()
   sent = run(g, 20, cs(right=True, PAM_FrontRightSide=0.3), start=0.0, rate=0.2)
   assert sent[-1] == pytest.approx(sent[0])
+
+
+# Rear (FM_AngleCurbGuardRear)
+def rear_on():
+  g = guard_on()
+  g.rear = True
+  return g
+
+
+def cs_rear(v=2.0, left=False, right=False, **sensors):
+  base = {"PAM_RearLeftSide": FAR, "PAM_RearLeftCorner": FAR, "PAM_RearRightSide": FAR, "PAM_RearRightCorner": FAR}
+  base.update(sensors)
+  state = cs(v, left, right)
+  state.park_sensors.update(base)
+  return state
+
+
+def test_rear_ignored_unless_on():
+  from opendbc.car.rivian.fm_curb_guard import REAR_MIN_ANGLE
+  start = -(REAR_MIN_ANGLE + 10)
+  assert run(guard_on(), 30, cs_rear(right=True, PAM_RearRightSide=0.3), start=start) == [start - (i + 1) for i in range(30)]
+
+
+def test_rear_holds_once_the_turn_is_under_way():
+  from opendbc.car.rivian.fm_curb_guard import REAR_MIN_ANGLE
+  start = -(REAR_MIN_ANGLE + 10)
+  sent = run(rear_on(), 30, cs_rear(right=True, PAM_RearRightCorner=0.3), start=start)
+  assert all(a == start for a in sent)  # held where it was, never unwound
+
+
+def test_rear_not_before_the_turn_is_under_way():
+  # the straight curb beside the rear at the start of a turn isn't what the rear wheel cuts toward
+  sent = run(rear_on(), 30, cs_rear(right=True, PAM_RearRightSide=0.3), start=-10.0)
+  assert sent == [-10.0 - (i + 1) for i in range(30)]
+
+
+def test_rear_slow_zone_scales_the_step():
+  from opendbc.car.rivian.fm_curb_guard import REAR_MIN_ANGLE
+  start = -(REAR_MIN_ANGLE + 10)
+  sent = run(rear_on(), 10, cs_rear(right=True, PAM_RearRightSide=0.75), start=start)  # halfway between 1.0 and 0.5
+  steps = [b - a for a, b in zip(sent, sent[1:], strict=False)]
+  assert all(s == pytest.approx(-0.5) for s in steps)
+
+
+def test_rear_outside_sensor_counts_for_squeeze():
+  from opendbc.car.rivian.fm_curb_guard import REAR_MIN_ANGLE
+  start = -(REAR_MIN_ANGLE + 10)
+  sent = run(rear_on(), 20, cs_rear(right=True, PAM_RearRightSide=0.3, PAM_RearLeftSide=0.6), start=start)
+  assert sent == [start - (i + 1) for i in range(20)]
+
+
+def test_outside_rear_does_not_release_the_front_guard_early_in_a_turn():
+  # a car parked alongside the outside rear, front sensor on the curb, wheel under REAR_MIN_ANGLE: the front guard still
+  # holds, as with the rear option off (independent review, Dec 9)
+  state = cs_rear(right=True, PAM_FrontRightSide=0.3, PAM_RearLeftSide=0.6)
+  assert run(rear_on(), 30, state, start=-20.0) == run(guard_on(), 30, state, start=-20.0)
+  sent = run(rear_on(), 30, state, start=-20.0)
+  assert sent[-1] == pytest.approx(sent[0])
+
+
+def test_rear_left_turn_uses_the_left_rear():
+  from opendbc.car.rivian.fm_curb_guard import REAR_MIN_ANGLE
+  start = REAR_MIN_ANGLE + 10
+  sent = run(rear_on(), 20, cs_rear(left=True, PAM_RearLeftSide=0.3), start=start, sign=1)
+  assert all(a == start for a in sent)
+  sent = run(rear_on(), 20, cs_rear(left=True, PAM_RearRightSide=0.3), start=start, sign=1)
+  assert sent == [start + (i + 1) for i in range(20)]
