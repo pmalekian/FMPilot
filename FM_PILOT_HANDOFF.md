@@ -39,7 +39,7 @@ Lateral (MADS) on almost throughout; openpilot long only --3 +5.6 s to --5 +31.4
   23 deg, 00000148 --0 +40.3 s 44 deg, 00000149 --2 +5.7 s 17 deg, this one 67 deg; 00000156 --1 +54.0 s at 1.3 mph and
   --6 +32.4 s at 6.2 mph didn't); begun stopped, at most 7 deg; none of the 7 rights. Scan: `~/fm-evp-replay/onset.py`.
   **Built (Frankie asked): No Swing-Out at the Start of a Turn** (`FM_TurnNoSwingOut`, off by default, Sunnylink Steering
-  after Follow the Plan), `fm-sync/evp-rivian-sensors` `af42decf` (pushed, not installed). From the turn desire until
+  after Follow the Plan), `fm-sync/evp-rivian-sensors` `af42decf`, installed (the comma updated itself; running ~11:01 CST Dec 9, toggle 0). From the turn desire until
   10 m or the wheel 30 deg into the turn, the request away from the turn is held to the approach's own steering
   (low-passed before the desire) + 0.003 1/m (~8 deg); into the turn never limited. Open-loop replay vs the logged
   request on all 75 blinker turns in the local Dec 7-9 rlogs (`~/fm-evp-replay/swing_replay.py`): this turn 65 -> ~8 deg,
