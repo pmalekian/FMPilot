@@ -114,6 +114,37 @@ def create_adas_status(packer, vdm_adas_status, interface_status, driver_overrid
   return packer.make_can_msg("VDM_AdasSts", 2, values)
 
 
+# FM Pilot: CRC-32/AUTOSAR (poly 0xF4ACFB13 reflected, init and xorout 0xFFFFFFFF) for the front-object network's
+# AUTOSAR E2E Profile 4 header (rivian_front_object.dbc): bytes 4-7 the data ID (= the CAN ID), bytes 8-11 the CRC,
+# big-endian, over bytes 0-7 and 12-63.
+def _crc32_autosar_table() -> list[int]:
+  table = []
+  for i in range(256):
+    c = i
+    for _ in range(8):
+      c = (c >> 1) ^ 0xC8DF352F if c & 1 else c >> 1
+    table.append(c)
+  return table
+
+
+CRC32_AUTOSAR = _crc32_autosar_table()
+
+
+def crc32_autosar(data: bytes | bytearray) -> int:
+  crc = 0xFFFFFFFF
+  for byte in data:
+    crc = CRC32_AUTOSAR[(crc ^ byte) & 0xFF] ^ (crc >> 8)
+  return crc ^ 0xFFFFFFFF
+
+
+def rivian_e2e_crc(address: int, sig, d: bytearray) -> int:
+  crc = crc32_autosar(bytes(d[0:8]) + bytes(d[12:64]))
+  # a frame whose data ID isn't its own CAN ID fails too
+  if int.from_bytes(d[4:8], "big") != address:
+    crc ^= 0xFFFFFFFF
+  return crc
+
+
 def rivian_checksum(address: int, sig, d: bytearray) -> int:
   # CRC-8 with the little-endian CAN address prepended to the payload.
   crc = 0

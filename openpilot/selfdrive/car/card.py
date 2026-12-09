@@ -21,6 +21,7 @@ from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
 from openpilot.selfdrive.car.helpers import convert_carControlSP, convert_to_capnp
+from openpilot.selfdrive.car.fm_car_state import ParkSideWindow, fill_park, fill_rivian_lanes
 
 from openpilot.sunnypilot.mads.helpers import set_alternative_experience, set_car_specific_params
 from openpilot.sunnypilot.selfdrive.car import interfaces as sunnypilot_interfaces
@@ -72,9 +73,10 @@ class Car:
   def __init__(self, CI=None, RI=None) -> None:
     self.can_sock = messaging.sub_sock('can', timeout=20)
     self.sm = messaging.SubMaster(['pandaStates', 'carControl', 'onroadEvents'] + ['carControlSP', 'longitudinalPlanSP'])
-    self.pm = messaging.PubMaster(['sendcan', 'carState', 'carParams', 'carOutput', 'radarTracks'] + ['carParamsSP', 'carStateSP'])
+    self.pm = messaging.PubMaster(['sendcan', 'carState', 'carParams', 'carOutput', 'radarTracks'] + ['carParamsSP', 'carStateSP', 'fmCarState'])
 
     self.can_rcv_cum_timeout_counter = 0
+    self.fm_park_sides = ParkSideWindow()  # FM Pilot: the side ultrasonics' closest recent reading (fmCarState)
 
     self.CC_prev = car.CarControl.new_message()
     self.CS_prev = car.CarState.new_message()
@@ -267,6 +269,14 @@ class Car:
     cs_sp_send.valid = CS.canValid
     cs_sp_send.carStateSP = CS_SP
     self.pm.send('carStateSP', cs_sp_send)
+
+    # FM Pilot: Rivian's camera lane lines and ultrasonics (red panda), all zero/false on other cars or without it
+    fm_send = messaging.new_message('fmCarState', valid=CS.canValid)
+    if self.CP.brand == 'rivian':
+      fill_rivian_lanes(fm_send.fmCarState, getattr(self.CI.CS, 'front_camera', None) or {})
+      park = getattr(self.CI.CS, 'park_sensors', None)
+      fill_park(fm_send.fmCarState, park, self.fm_park_sides.update(park))
+    self.pm.send('fmCarState', fm_send)
 
   def controls_update(self, CS: car.CarState, CC: car.CarControl, CC_SP: custom.CarControlSP):
     """control update loop, driven by carControl"""

@@ -535,7 +535,54 @@ struct CustomReserved14 @0xb057204d7deadf3f {
 struct CustomReserved15 @0xbd443b539493bc68 {
 }
 
-struct CustomReserved16 @0xfc6241ed8877b611 {
+# FM Pilot (fm-evp-dev): fmCarState (card, 100 Hz), Rivian data the red panda brings in. Same struct id and fields 0-27
+# as FM Pilot's fm-dev-sync-a line so the FM log tools read both; fields 0-3 and 25-27 are not filled here.
+struct FmCarState @0xfc6241ed8877b611 {
+  epasToiActive @0 :Bool;
+  steerCap @1 :Int16;
+  maxTorque @2 :Int16;
+  angleActive @3 :Bool;
+  # Rivian's windshield camera (front-object 0x2a3/0x2a4 via the red panda, rivian_front_object.dbc, frames passing
+  # the E2E CRC). All zero/false when not fresh (no red panda). Types: 0 dashed, 1 solid, 4 double; colors: 1 white,
+  # 2 yellow, 0 none (on the outer boundary, 0 = a road edge).
+  rivianLanesFresh @4 :Bool;
+  rivianLeftSeen @5 :Bool;
+  rivianLeftType @6 :UInt8;
+  rivianLeftColor @7 :UInt8;
+  rivianRightSeen @8 :Bool;
+  rivianRightType @9 :UInt8;
+  rivianRightColor @10 :UInt8;
+  rivianOuterFresh @11 :Bool;
+  rivianOuterLeftSeen @12 :Bool;
+  rivianOuterLeftColor @13 :UInt8;
+  rivianOuterLeftOffset @14 :Float32;  # m, positive right
+  rivianOuterLeftRange @15 :Float32;   # m ahead it is seen (inferred)
+  rivianOuterRightSeen @16 :Bool;
+  rivianOuterRightColor @17 :UInt8;
+  rivianOuterRightOffset @18 :Float32;
+  rivianOuterRightRange @19 :Float32;
+  # the park-assist ultrasonics (bus 5 via the red panda), the closer of side and corner per bumper corner, m; 5.1 = nothing
+  parkFresh @20 :Bool;
+  parkFrontLeft @21 :Float32;
+  parkFrontRight @22 :Float32;
+  parkRearLeft @23 :Float32;
+  parkRearRight @24 :Float32;
+  rivianMergeCaution @25 :Bool;
+  rivianMergeDist @26 :Float32;
+  rivianMergeSide @27 :Int8;
+  # fm-evp-dev additions (Dec 2026)
+  rivianLeftOffset @28 :Float32;      # m, positive right (Rivian's frame sits ~0.25 m left of openpilot's)
+  rivianRightOffset @29 :Float32;
+  rivianLeftCurvature @30 :Float32;   # 1/m, positive right (~10% scale; to about an 80 m radius, ~0 below 50 m)
+  rivianRightCurvature @31 :Float32;
+  rivianLeftRange @32 :Float32;       # m ahead the line is seen (inferred)
+  rivianRightRange @33 :Float32;
+  # the side ultrasonics alone, the closest reading in the last 60 ms (so a 20 Hz reader misses no 50 Hz echo), m;
+  # 5.1 = nothing. For the Low-Speed Blind Spot (sunnypilot/selfdrive/controls/lib/fm_park_blindspot.py).
+  parkFrontLeftSide @34 :Float32;
+  parkRearLeftSide @35 :Float32;
+  parkFrontRightSide @36 :Float32;
+  parkRearRightSide @37 :Float32;
 }
 
 struct CustomReserved17 @0xa30662f84033036c {

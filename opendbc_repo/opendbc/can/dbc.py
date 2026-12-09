@@ -18,7 +18,7 @@ from opendbc.car.tesla.teslacan import tesla_checksum
 from opendbc.car.body.bodycan import body_checksum
 from opendbc.car.byd.bydcan import byd_checksum
 from opendbc.car.psa.psacan import psa_checksum
-from opendbc.car.rivian.riviancan import rivian_checksum
+from opendbc.car.rivian.riviancan import rivian_checksum, rivian_e2e_crc
 from opendbc.car.ford.fordcan import FORD_CHECKSUM_FIELDS, ford_checksum
 from opendbc.car.mg.mgcan import mg_checksum
 
@@ -42,6 +42,7 @@ class SignalType:
   RIVIAN_CHECKSUM = 15
   FORD_CHECKSUM = 16
   MG_CHECKSUM = 17
+  RIVIAN_E2E_CHECKSUM = 18  # FM Pilot: Rivian front-object AUTOSAR E2E Profile 4
 
 
 @dataclass
@@ -202,6 +203,11 @@ def tesla_setup_signal(sig: Signal, dbc_name: str, line_num: int) -> None:
     sig.calc_checksum = tesla_checksum
 
 
+def rivian_e2e_setup_signal(sig: Signal, dbc_name: str, line_num: int) -> None:
+  if sig.name.endswith("_E2eCounter"):
+    sig.type = SignalType.COUNTER
+
+
 def ford_setup_signal(sig: Signal, dbc_name: str, line_num: int) -> None:
   if sig.name in ("VehVActlBrk_No_Cnt", "VehVActlEng_No_Cnt", "VehRollYaw_No_Cnt"):
     sig.type = SignalType.COUNTER
@@ -253,6 +259,8 @@ def get_checksum_state(dbc_name: str) -> ChecksumState | None:
     return ChecksumState(SignalType.MG_CHECKSUM, mg_checksum, checksum_pattern=r"Chksm|^ChLKARespToqPVHSC2$")
   elif dbc_name == "rivian_primary_actuator":
     return ChecksumState(SignalType.RIVIAN_CHECKSUM, rivian_checksum, checksum_pattern=r"_Checksum$")
+  elif dbc_name == "rivian_front_object":
+    return ChecksumState(SignalType.RIVIAN_E2E_CHECKSUM, rivian_e2e_crc, rivian_e2e_setup_signal, checksum_pattern=r"_E2eCrc$")
   return None
 
 

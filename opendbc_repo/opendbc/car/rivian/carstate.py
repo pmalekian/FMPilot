@@ -24,6 +24,14 @@ FRONT_OBJECT_PARSER = Bus.chassis
 PARK_ASSIST_TAP_BUS = 5
 PARK_ASSIST_PARSER = Bus.body
 PARK_ASSIST_STALE_NS = 100_000_000  # 50 Hz: older than this (the red panda gone) reads as no data
+# FM Pilot: Rivian's windshield camera lane lines on the red panda's front-object tap (bus 4, camera side), checked
+# with the frames' AUTOSAR E2E CRC and counter (rivian_front_object.dbc). Only the lane messages: the object list is
+# 7 more 64-byte frames at 33 Hz that no feature here reads.
+FRONT_CAMERA_BUS = 4
+FRONT_CAMERA_PARSER = Bus.party
+FRONT_CAMERA_DBC = "rivian_front_object"
+FRONT_CAMERA_STALE_NS = 150_000_000  # 33 Hz: older than this (the red panda gone, or frames failing the CRC) = no data
+FRONT_CAMERA_MSGS = {"FO_LaneLines": "FO_LaneLeftDetected", "FO_LaneOuter": "FO_OuterLeftDetected"}
 # all 12 sensors, Frankie's Dec 3 map (laser + blanking each by hand)
 PARK_SIGNALS = {"PAM_FrontLeft": ("PAM_FrontLeftSide", "PAM_FrontLeftCorner", "PAM_FrontLeftMiddle"),
                 "PAM_FrontRight": ("PAM_FrontRightMiddle", "PAM_FrontRightCorner", "PAM_FrontRightSide"),
@@ -57,6 +65,8 @@ class CarState(CarStateBase, CarStateExt):
     self.acm_unknown1_fo = 0  # FM Pilot: the stock ACM's ACM_Unkown1 on front-object (bus 6), 0 when not fresh
     # FM Pilot Curb Guard: ultrasonic distances in m by signal name (5.1 = nothing), fresh messages only; None without data
     self.park_sensors: dict | None = None
+    # FM Pilot: Rivian's camera lane lines, {message: {signal: value}} for the fresh ones (FRONT_CAMERA_MSGS)
+    self.front_camera: dict = {}
     self.acm_fault_supervisor_state = 0  # not 0 while the ACM can't take ACC yet, e.g. the first ~60 s after waking
     self.cruise_enabled_prev = False
     self.frames_since_driver_exit_input = ACM_SELF_EXIT_LOOKBACK_FRAMES
@@ -175,6 +185,13 @@ class CarState(CarStateBase, CarStateExt):
         if seen > 0 and cp_pa._last_update_nanos - seen < PARK_ASSIST_STALE_NS:
           sensors.update({k: float(cp_pa.vl[msg][k]) for k in sigs})
       self.park_sensors = sensors or None
+    cp_fc = can_parsers.get(FRONT_CAMERA_PARSER)
+    self.front_camera = {}
+    if cp_fc is not None:
+      for msg, sig in FRONT_CAMERA_MSGS.items():
+        seen = cp_fc.ts_nanos[msg][sig]
+        if seen > 0 and cp_fc._last_update_nanos - seen < FRONT_CAMERA_STALE_NS:
+          self.front_camera[msg] = copy.copy(cp_fc.vl[msg])
     self.eac_error_code = int(cp.vl["EPAS_AdasStatus"]["EPAS_EacErrorCode"])
     self.eac_status = int(cp.vl["EPAS_AdasStatus"]["EPAS_EacStatus"])
     self.hands_on_level = int(cp.vl["EPAS_SystemStatus"]["EPAS_HandsOnLevel"])
@@ -195,4 +212,6 @@ class CarState(CarStateBase, CarStateExt):
       parsers[FRONT_OBJECT_PARSER] = OptionalParser(DBC[CP.carFingerprint][Bus.pt], [("ACM_Status", float("nan"))], FRONT_OBJECT_ACM_BUS)
       parsers[PARK_ASSIST_PARSER] = OptionalParser(DBC[CP.carFingerprint][Bus.alt], [(m, float("nan")) for m in PARK_SIGNALS],
                                                    PARK_ASSIST_TAP_BUS)
+      parsers[FRONT_CAMERA_PARSER] = OptionalParser(FRONT_CAMERA_DBC, [(m, float("nan")) for m in FRONT_CAMERA_MSGS],
+                                                    FRONT_CAMERA_BUS)
     return parsers
