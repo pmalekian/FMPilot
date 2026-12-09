@@ -28,6 +28,7 @@ from openpilot.sunnypilot.selfdrive.controls.controlsd_ext import ControlsExt
 from openpilot.sunnypilot.selfdrive.controls.lib.rivian_offtrack import offtrack_curvature, offtrack_side_gain
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_queue_straight import FmQueueStraight
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_follow_plan import FmFollowPlan
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_lane_guard_ultrasonic import PARAM as FM_LG_US_PARAM, UltrasonicObjects
 
 State = log.SelfdriveState.OpenpilotState
 LaneChangeState = log.LaneChangeState
@@ -51,7 +52,7 @@ class Controls(ControlsExt):
 
     self.sm = messaging.SubMaster(['lateralDelay', 'vehicleParameters', 'lateralTorqueParameters', 'modelV2', 'selfdriveState',
                                    'extrinsicsCalibration', 'deviceMotion', 'longitudinalPlan', 'lateralManeuverPlan', 'carState', 'carOutput',
-                                   'driverMonitoringState', 'onroadEvents', 'driverAssistance'] + self.sm_services_ext,
+                                   'driverMonitoringState', 'onroadEvents', 'driverAssistance', 'fmCarState'] + self.sm_services_ext,
                                   poll='selfdriveState')
     self.pm = messaging.PubMaster(['carControl', 'controlsState'] + self.pm_services_ext)
 
@@ -64,6 +65,8 @@ class Controls(ControlsExt):
     self.fm_follow_plan = FmFollowPlan(self.params)  # FM Pilot: Follow the Plan in Turns
     self.lane_guard = LaneGuard(TUNES.get(self.CP.brand, STOCK))
     self.lane_guard_enabled = self.left_hand_traffic = False
+    self.fm_lane_guard_us = False  # FM Pilot Lane Guard: Watch the Side Sensors (Rivian)
+    self.fm_lane_guard_objects = UltrasonicObjects()
 
     self.pose_calibrator = PoseCalibrator()
     self.calibrated_pose: Pose | None = None
@@ -104,6 +107,7 @@ class Controls(ControlsExt):
       split = on and self.params.get_bool("FM_OfftrackSplit")
       self.offtrack_left_gain = float(self.params.get("FM_OfftrackLeftGain", return_default=True)) if split else self.offtrack_gain
       self.LoC.soft_stop = self.params.get_bool("FM_SoftFinalStop")  # FM Pilot Soft Final Stop (longcontrol.py)
+      self.fm_lane_guard_us = self.params.get_bool(FM_LG_US_PARAM)
 
   def state_control(self):
     CS = self.sm['carState']
@@ -168,9 +172,16 @@ class Controls(ControlsExt):
     # Reset desired curvature to current to avoid violating the limits on engage
     if self.sm.frame % int(1. / DT_CTRL) == 0:
       self.update_params_1hz()
+    # FM Pilot Lane Guard: Watch the Side Sensors (FM_LaneGuardUltrasonics, Rivian, off by default): what the side
+    # ultrasonics see beside the body, guarded like a road edge (fm_lane_guard_ultrasonic.py)
+    objects = (None, None)
+    if self.fm_lane_guard_us:
+      objects = self.fm_lane_guard_objects.update(self.sm['fmCarState'], self.sm.seen['fmCarState'] and self.sm.alive['fmCarState'])
+    else:
+      self.fm_lane_guard_objects.reset()
     lane_guard_curvature = self.lane_guard.update(CS.vEgo, model_v2, self.lane_guard_enabled and CC.latActive,
                                                   CS.leftBlinker or CS.rightBlinker, self.left_hand_traffic,
-                                                  driver_steering=CS.steeringPressed)
+                                                  driver_steering=CS.steeringPressed, objects=objects)
     if self.sm.valid['lateralManeuverPlan']:
       new_desired_curvature = self.sm['lateralManeuverPlan'].desiredCurvature if CC.latActive else self.curvature
     else:

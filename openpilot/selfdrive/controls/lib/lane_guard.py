@@ -7,6 +7,7 @@ from openpilot.cereal import log
 from openpilot.common.realtime import DT_CTRL
 from openpilot.selfdrive.controls.lib.ldw import CAMERA_OFFSET
 from openpilot.selfdrive.modeld.constants import ModelConstants
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_lane_guard_ultrasonic import BLIND_ROOM, OBJECT_MARGIN
 
 LaneChangeState = log.LaneChangeState
 
@@ -56,6 +57,7 @@ def get_lane_curvature(v_ego, lines):
 
 
 LINE, EDGE = "line", "edge"
+OBJECT = "object"  # FM Pilot: something the side ultrasonics see beside the body (fm_lane_guard_ultrasonic.py)
 
 
 def _push_of(gap, margin):
@@ -72,6 +74,33 @@ def _strongest(gaps):
   return max(gaps, key=lambda g: _push_of(g[0], g[1]))[2] if _push(gaps) > 0.0 else None
 
 
+def _room(line_gap, edge_gap, tune):
+  # FM Pilot: how far the body can move toward this side before Lane Guard's own margins (m); BLIND_ROOM when unseen
+  rooms = ([line_gap - tune.line_margin] if line_gap is not None else []) + ([edge_gap - MARGIN] if edge_gap is not None else [])
+  return max(min(rooms), 0.0) if rooms else BLIND_ROOM
+
+
+def _object_gaps(objects, refs, now, x, car_y):
+  # FM Pilot: the ultrasonic gaps (measured now, beside the body) at plan point x. Each object is taken to run along its
+  # side's reference (trusted line, else edge, else the plan itself), so the gap grows as the plan moves away from it.
+  car_y0, ref0 = now
+  out = []
+  for i, (gap, ref) in enumerate(zip(objects, refs, strict=True)):
+    if gap is None:
+      out.append(None)
+      continue
+    right = (car_y - car_y0) - ((np.interp(x, *ref) - ref0[i]) if ref is not None else (car_y - car_y0))
+    out.append(gap + right if i == 0 else gap - right)
+  return out
+
+
+def _toward_object(gaps, obj_gap):
+  # FM Pilot: the other side's pushes never move the body toward a guarded object: a line's not at all inside
+  # OBJECT_MARGIN, an edge's only to within MARGIN of it
+  rooms = {LINE: max(obj_gap - OBJECT_MARGIN, 0.0), EDGE: max(obj_gap - MARGIN, 0.0)}
+  return [(max(g, m - rooms[k]), m, k) for g, m, k in gaps]
+
+
 @dataclass
 class GuardInfo:
   # what lane guard is looking at, for the opview app. Gaps are body to the nearest guarded line or edge on that side over
@@ -82,11 +111,13 @@ class GuardInfo:
   right_edge: bool = False
   left_gap: float = 0.0
   right_gap: float = 0.0
-  source: str | None = None  # LINE or EDGE: what the push is away from
+  source: str | None = None  # LINE or EDGE (or FM's OBJECT): what the push is away from
+  left_object: float = 0.0  # FM Pilot: m, body to what the side ultrasonics see, 0 when nothing is guarded
+  right_object: float = 0.0
 
 
 def get_lane_guard_curvature(v_ego, path_x, path_y, left, right, left_edge, right_edge, left_hand_traffic=False, tune=STOCK,
-                             info: GuardInfo | None = None):
+                             info: GuardInfo | None = None, objects=(None, None)):
   # left, right, left_edge, right_edge are (x, y), or None when not trusted. Without the curb line (right, left in
   # left-hand traffic) the other one is often only the imagined middle of the road, so lines need the curb line.
   # info, when given, is filled in with what was guarded and what the push is away from.
@@ -97,6 +128,10 @@ def get_lane_guard_curvature(v_ego, path_x, path_y, left, right, left_edge, righ
   curvature = 0.0
   left_gaps: list[float] = []
   right_gaps: list[float] = []
+  has_objects = objects[0] is not None or objects[1] is not None
+  if has_objects:  # FM Pilot: what each side's object runs along, and where the body and those are now
+    refs = (left if left is not None else left_edge, right if right is not None else right_edge)
+    now = (path_y[0] - CAMERA_OFFSET, [float(np.interp(0.0, *r)) if r is not None else 0.0 for r in refs])
   for t in LOOKAHEAD_T:
     x = np.interp(t, ModelConstants.T_IDXS, path_x)
     car_y = np.interp(t, ModelConstants.T_IDXS, path_y) - CAMERA_OFFSET
@@ -116,13 +151,6 @@ def get_lane_guard_curvature(v_ego, path_x, path_y, left, right, left_edge, righ
         if "right" in y and (not left_hand_traffic or not wide):
           rights.append((y["right"] - body_right, tune.line_margin, LINE))
 
-    # pure pursuit: the curvature that moves the path by the push at distance x
-    point = 2 / max(x, MIN_LOOKAHEAD_DIST) ** 2 * (_push(lefts) - _push(rights))
-    if abs(point) > abs(curvature):
-      curvature = point
-      if info is not None:
-        info.source = _strongest(lefts if point > 0.0 else rights)
-
     if info is not None:
       left_gaps += [g[0] for g in lefts]
       right_gaps += [g[0] for g in rights]
@@ -131,9 +159,35 @@ def get_lane_guard_curvature(v_ego, path_x, path_y, left, right, left_edge, righ
       info.left_edge |= any(g[2] == EDGE for g in lefts)
       info.right_edge |= any(g[2] == EDGE for g in rights)
 
+    # FM Pilot Lane Guard: Watch the Side Sensors: objects (left, right) are body-to-object gaps (m) from the side
+    # ultrasonics, or None. Guarded like an edge with OBJECT_MARGIN; the push is capped by the room on the other side,
+    # and the other side's pushes don't move the body toward the object (_toward_object).
+    if has_objects:
+      obj_left, obj_right = _object_gaps(objects, refs, now, x, car_y)
+      room_left = _room(body_left - y["left"] if "left" in y else None, body_left - y["left_edge"] if "left_edge" in y else None, tune)
+      room_right = _room(y["right"] - body_right if "right" in y else None,
+                         y["right_edge"] - body_right if "right_edge" in y else None, tune)
+      if obj_left is not None:
+        rights = _toward_object(rights, obj_left)
+      if obj_right is not None:
+        lefts = _toward_object(lefts, obj_right)
+      if near and obj_left is not None:
+        lefts.append((max(obj_left, OBJECT_MARGIN - room_right), OBJECT_MARGIN, OBJECT))
+      if near and obj_right is not None:
+        rights.append((max(obj_right, OBJECT_MARGIN - room_left), OBJECT_MARGIN, OBJECT))
+
+    # pure pursuit: the curvature that moves the path by the push at distance x
+    point = 2 / max(x, MIN_LOOKAHEAD_DIST) ** 2 * (_push(lefts) - _push(rights))
+    if abs(point) > abs(curvature):
+      curvature = point
+      if info is not None:
+        info.source = _strongest(lefts if point > 0.0 else rights)
+
   if info is not None:
     info.left_gap = float(min(left_gaps, default=0.0))
     info.right_gap = float(min(right_gaps, default=0.0))
+    info.left_object = float(objects[0]) if objects[0] is not None else 0.0
+    info.right_object = float(objects[1]) if objects[1] is not None else 0.0
   max_curvature = tune.max_lat_accel / max(v_ego, MIN_SPEED) ** 2
   return float(np.clip(curvature, -max_curvature, max_curvature))
 
@@ -161,9 +215,10 @@ class LaneGuard:
     self.line_valid = [False, False]  # left, right
     self.status = LaneGuardStatus()
 
-  def update(self, v_ego, model_v2, active, blinker=False, left_hand_traffic=False, driver_steering=False):
+  def update(self, v_ego, model_v2, active, blinker=False, left_hand_traffic=False, driver_steering=False, objects=(None, None)):
     # active: openpilot is steering with lane guard on. driver_steering pauses it like active=False, but is reported as a pause.
     # a blinker means the driver is about to leave the lane, also below the lane change speed. Road edges stay guarded.
+    # objects: FM Pilot's side-ultrasonic gaps (left, right) or None, paused with the lines.
     steering = active
     active = active and not driver_steering
     lane_change = blinker or model_v2.meta.laneChangeState != LaneChangeState.off
@@ -183,8 +238,10 @@ class LaneGuard:
        len(road_edges) == 2 and len(model_v2.roadEdgeStds) == 2:
       left, right = ((lane_lines[idx].x, lane_lines[idx].y) if self.line_valid[i] else None for i, idx in enumerate((1, 2)))
       left_edge, right_edge = ((e.x, e.y) if std < MAX_EDGE_STD else None for e, std in zip(road_edges, model_v2.roadEdgeStds, strict=True))
+      if self.lane_change_timer > 0.0:
+        objects = (None, None)
       target = get_lane_guard_curvature(v_ego, model_v2.position.x, model_v2.position.y, left, right, left_edge, right_edge,
-                                        left_hand_traffic, self.tune, info)
+                                        left_hand_traffic, self.tune, info, objects)
 
     if self.tune.target_tau > 0.0:
       self.target += (target - self.target) * min(self.dt / self.tune.target_tau, 1.0)
@@ -216,7 +273,7 @@ class LaneGuard:
     return self.curvature
 
 
-_SOURCES = {None: "none", LINE: "laneLine", EDGE: "roadEdge"}
+_SOURCES = {None: "none", LINE: "laneLine", EDGE: "roadEdge", OBJECT: "ultrasonic"}
 
 
 def fill_lane_guard_state(out, enabled: bool, status: LaneGuardStatus) -> None:
@@ -229,3 +286,4 @@ def fill_lane_guard_state(out, enabled: bool, status: LaneGuardStatus) -> None:
   out.leftLineGuarded, out.rightLineGuarded = status.info.left_line, status.info.right_line
   out.leftEdgeGuarded, out.rightEdgeGuarded = status.info.left_edge, status.info.right_edge
   out.leftGap, out.rightGap = status.info.left_gap, status.info.right_gap
+  out.leftObjectGap, out.rightObjectGap = status.info.left_object, status.info.right_object

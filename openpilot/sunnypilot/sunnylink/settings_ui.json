@@ -349,7 +349,29 @@
               "key": "LaneGuardEnabled",
               "widget": "toggle",
               "title": "Lane Guard",
-              "description": "Gently steers the body clear of lane lines and road edges. Pauses while you steer or signal."
+              "description": "Gently steers the body clear of lane lines and road edges. Pauses while you steer or signal.",
+              "sub_items": [
+                {
+                  "key": "FM_LaneGuardUltrasonics",
+                  "widget": "toggle",
+                  "title": "Lane Guard: Watch the Side Sensors (Rivian)",
+                  "description": "(FM Pilot) Also uses the truck's side parking sensors. When something stays within 0.7 m (2.3 ft) of the side of the body for 0.3 s, such as a barrier, a parked car or a car drifting in, Lane Guard gently steers away from it, never further than the room the camera sees on the other side. Above 18 mph, like Lane Guard; pauses with the blinker and lane changes. Short echoes like posts and mailboxes are ignored.",
+                  "visibility": [
+                    {
+                      "type": "capability",
+                      "field": "brand",
+                      "equals": "rivian"
+                    }
+                  ],
+                  "enablement": [
+                    {
+                      "type": "param",
+                      "key": "LaneGuardEnabled",
+                      "equals": true
+                    }
+                  ]
+                }
+              ]
             }
           ]
         },

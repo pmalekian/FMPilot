@@ -422,6 +422,9 @@ struct CarControlSP @0xa5cd762cd951a455 {
     rightEdgeGuarded @8 :Bool;
     leftGap @9 :Float32;        # m, body to the nearest guarded line or edge, negative is over it, 0 when nothing is guarded
     rightGap @10 :Float32;
+    # FM Pilot Lane Guard: Watch the Side Sensors: m, body to what the side ultrasonics see, 0 when nothing is guarded
+    leftObjectGap @11 :Float32;
+    rightObjectGap @12 :Float32;
 
     enum PausedReason {
       none @0;
@@ -434,6 +437,7 @@ struct CarControlSP @0xa5cd762cd951a455 {
       none @0;
       laneLine @1;
       roadEdge @2;
+      ultrasonic @3;   # FM Pilot: something the side ultrasonics see beside the body
     }
   }
 
