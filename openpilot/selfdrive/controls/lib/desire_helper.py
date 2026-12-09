@@ -3,7 +3,7 @@ from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_MDL
 from openpilot.sunnypilot.selfdrive.controls.lib.auto_lane_change import AutoLaneChangeController, AutoLaneChangeMode
 from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_desire import LaneTurnController
-from openpilot.sunnypilot.selfdrive.controls.lib.fm_queue_guard import FmQueueGuard
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_queue_guard import FmQueueGuard, APPROACH_MODEL_PROB
 
 LaneChangeState = log.LaneChangeState
 LaneChangeDirection = log.LaneChangeDirection
@@ -58,7 +58,9 @@ class DesireHelper:
     self.fm_queue_hold = self.fm_queue_guard.update(turn_sign, v_ego, float(curvature), DT_MDL, lead_present,
                                                     float(lead.dRel) if lead_present else float('inf'),
                                                     float(getattr(lead, 'vLead', float('nan'))) if lead_present else float('nan'),
-                                                    float(getattr(carstate, 'steeringAngleDeg', 0.0)))
+                                                    float(getattr(carstate, 'steeringAngleDeg', 0.0)),
+                                                    lead_present and bool(getattr(lead, 'radar', False))
+                                                    and float(getattr(lead, 'modelProb', 0.0)) >= APPROACH_MODEL_PROB)
     self.fm_queue_straight = self.fm_queue_guard.straight_sign
     if self.fm_queue_hold:
       self.lane_turn_direction = TurnDirection.none

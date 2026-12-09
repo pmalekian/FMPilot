@@ -68,6 +68,28 @@ CREEP_WHEEL = 30.0         # deg toward the turn: the wheel isn't already turnin
 CREEP_TIME = 0.3           # s
 CREEP_CLEAR = 10.0 + 2.0   # m: holding ends once the car ahead is farther (2 m above where it starts)
 
+# Option "Catch Rolling Up to a Queue" (PARAM_APPROACH, off by default, Dec 9 2026): 00000154 --11 +42.4 s (Dec 8 21:18,
+# Chronos on angle, Follow the Plan on): rolling up at 9-15 mph with the left blinker on to a car stopped 19-25 m ahead,
+# the turn desire was live and the wheel went to 102 deg toward that car at 9 mph; the creep hold (under 6 mph, car within
+# 10 m) never applied. With it, a hold also starts while the truck rolls under APPROACH_SPEED once a car in its path within
+# APPROACH_LEAD is stopped (under APPROACH_LEAD_STOPPED) and the wheel is less than CREEP_WHEEL into the turn, for
+# APPROACH_TIME, with the truck rolling (over APPROACH_MIN_SPEED) and that car seen by both the radar and the model
+# (radar track, model lead probability APPROACH_MODEL_PROB or more). The replay over the Nov-Dec drives held falsely without
+# that: 00000155 --0 +36.6 s (the clean right turn bookmarked Dec 8) and 00000147 --1 +111.5 s saw a model-only car moving
+# 0.7-2 m/s, and radar-only stationary objects (model probability 0) show up around the corner as the wheel turns.
+# Such a hold ignores the 10 mph limit up to APPROACH_SPEED, rides out radar dropouts up to APPROACH_LOST,
+# and ends once that car is APPROACH_CLEAR away (or pulls away, with that option); once the truck is creeping close
+# behind it (the creep hold's own conditions) it carries on as a creep hold, with the 12 m clear and 10 mph limit.
+PARAM_APPROACH = "FM_TurnQueueGuardApproach"
+APPROACH_SPEED = 15 * 0.44704  # m/s (15 mph)
+APPROACH_LEAD = 30.0           # m
+APPROACH_LEAD_STOPPED = 0.5    # m/s (Dec 8: -0.3 to +0.4)
+APPROACH_TIME = 0.5            # s
+APPROACH_MIN_SPEED = 1.0       # m/s: stopped further back is not this option's case
+APPROACH_MODEL_PROB = 0.3      # Dec 8: 0.42-0.91 on that car
+APPROACH_CLEAR = 30.0 + 2.0    # m
+APPROACH_LOST = 1.5            # s: the car ahead may drop out of the radar this long (it did for 1.0 s at --11 +42.3 s)
+
 # Keep Steering Straight During a Hold (controlsd, fm_queue_straight.py) caps steering toward this side. It is the held turn
 # while Queue Guard holds; if the blinker is cancelled during a hold, it stays on that side while the truck is still in
 # the queue (under CREEP_SPEED, the car ahead within CREEP_CLEAR and not pulling away): 0000013e --4 +3.5..+7.5 s, after
@@ -90,6 +112,10 @@ class FmQueueGuard:
     self.creep = False
     self.creep_s = 0.0  # how long the creep conditions have held
     self.creep_hold = False  # the current hold was started by Catch Creeping Into a Queue
+    self.approach = False
+    self.approach_s = 0.0  # how long the approach conditions have held
+    self.approach_hold = False  # the current hold was started by Catch Rolling Up to a Queue
+    self.lost_s = 0.0  # during an approach hold: how long the car ahead has been out of the radar
     self.straight_sign = 0  # Keep Steering Straight During a Hold: the side to cap, 0 none
     self.straight_pull_s = 0.0  # how long the car ahead has been pulling away after a cancelled hold
     self.read_params()
@@ -98,17 +124,20 @@ class FmQueueGuard:
     self.enabled = self.params.get_bool(PARAM)
     self.pull_away = self.params.get_bool(PARAM_PULL_AWAY)
     self.creep = self.params.get_bool(PARAM_CREEP)
+    self.approach = self.params.get_bool(PARAM_APPROACH)
 
   def update(self, sign: int, v_ego: float, curvature: float, dt: float, lead_present: bool, lead_distance: float,
-             lead_speed: float = math.nan, steering_angle_deg: float = 0.0) -> bool:
+             lead_speed: float = math.nan, steering_angle_deg: float = 0.0, lead_confirmed: bool = False) -> bool:
     """True while the turn must wait. sign: the turn desire this frame (+1 right, -1 left, 0 none); curvature: the
     truck's own (controlsState.curvature, positive to the right); lead_speed: the car ahead's speed (m/s), for the
-    pull-away option; steering_angle_deg: the wheel (positive left), for Catch Creeping Into a Queue."""
+    pull-away option; steering_angle_deg: the wheel (positive left), for Catch Creeping Into a Queue; lead_confirmed: that
+    car is a radar track the model also sees, for Catch Rolling Up to a Queue."""
     self.frame += 1
     if self.frame % PARAMS_PERIOD_FRAMES == 0:
       self.read_params()
     held_sign = self.sign if self.holding else 0
-    holding = self._update(sign, v_ego, curvature, dt, lead_present, lead_distance, lead_speed, steering_angle_deg)
+    holding = self._update(sign, v_ego, curvature, dt, lead_present, lead_distance, lead_speed, steering_angle_deg,
+                           lead_confirmed)
     if holding:
       self.straight_sign = self.sign
     elif sign == 0 and (held_sign != 0 or self.straight_sign != 0) and self.enabled:
@@ -127,18 +156,20 @@ class FmQueueGuard:
     return holding
 
   def _update(self, sign: int, v_ego: float, curvature: float, dt: float, lead_present: bool, lead_distance: float,
-              lead_speed: float, steering_angle_deg: float) -> bool:
+              lead_speed: float, steering_angle_deg: float, lead_confirmed: bool = False) -> bool:
     if not self.enabled or sign == 0:
       self.holding, self.sign, self.turned = False, 0, 0.0
       self.creep_s, self.creep_hold, self.pull_away_s = 0.0, False, 0.0
+      self.approach_s, self.approach_hold, self.lost_s = 0.0, False, 0.0
       return False
     if sign != self.sign:
       self.sign, self.turned, self.holding = sign, 0.0, False
     self.turned += sign * curvature * max(v_ego, 0.0) * dt
     lead_close = lead_present and math.isfinite(lead_distance)
-    if v_ego >= QUEUE_SPEED or self.turned >= TURNED_LIMIT:
+    speed_limit = APPROACH_SPEED if (self.approach_hold or (self.approach and not self.holding)) else QUEUE_SPEED
+    if v_ego >= speed_limit or self.turned >= TURNED_LIMIT:
       self.holding = False
-      self.creep_s = 0.0
+      self.creep_s = self.approach_s = 0.0
     elif not self.holding:
       self.holding = (v_ego < STOP_SPEED and lead_close and lead_distance < LEAD_CLOSE and self.turned < TURNED_LIMIT)
       creeping = (self.creep and v_ego < CREEP_SPEED and lead_close and lead_distance < CREEP_LEAD
@@ -146,15 +177,29 @@ class FmQueueGuard:
                   and -sign * steering_angle_deg < CREEP_WHEEL)  # wheel toward the turn (angle is positive left)
       self.creep_s = self.creep_s + dt if creeping else 0.0
       self.creep_hold = not self.holding and self.creep_s >= CREEP_TIME - 1e-6
-      self.holding = self.holding or self.creep_hold
+      approaching = (self.approach and APPROACH_MIN_SPEED < v_ego < APPROACH_SPEED and lead_close and lead_confirmed
+                     and lead_distance < APPROACH_LEAD
+                     and math.isfinite(lead_speed) and lead_speed < APPROACH_LEAD_STOPPED
+                     and -sign * steering_angle_deg < CREEP_WHEEL)
+      self.approach_s = self.approach_s + dt if approaching else 0.0
+      self.approach_hold = not self.holding and not self.creep_hold and self.approach_s >= APPROACH_TIME - 1e-6
+      self.holding = self.holding or self.creep_hold or self.approach_hold
+      self.lost_s = 0.0
     else:
-      clear = CREEP_CLEAR if self.creep_hold else LEAD_CLEAR
-      self.holding = lead_close and lead_distance < clear and not self._pulled_away(v_ego, lead_speed, dt)
+      if self.approach_hold and lead_close and v_ego < CREEP_SPEED and lead_distance < CREEP_LEAD:
+        self.approach_hold, self.creep_hold = False, True  # in the queue now: the creep hold's rules from here
+      if self.approach_hold:
+        self.lost_s = 0.0 if lead_close else self.lost_s + dt
+        self.holding = (self.lost_s < APPROACH_LOST - 1e-6 and (not lead_close or lead_distance < APPROACH_CLEAR)
+                        and not self._pulled_away(v_ego, lead_speed, dt))
+      else:
+        clear = CREEP_CLEAR if self.creep_hold else LEAD_CLEAR
+        self.holding = lead_close and lead_distance < clear and not self._pulled_away(v_ego, lead_speed, dt)
     if not self.holding:
-      self.pull_away_s = 0.0
-      self.creep_hold = False
+      self.pull_away_s = self.lost_s = 0.0
+      self.creep_hold = self.approach_hold = False
     else:
-      self.creep_s = 0.0
+      self.creep_s = self.approach_s = 0.0
     return self.holding
 
   def _pulled_away(self, v_ego: float, lead_speed: float, dt: float) -> bool:

@@ -391,6 +391,19 @@
                   ]
                 },
                 {
+                  "key": "FM_TurnQueueGuardApproach",
+                  "widget": "toggle",
+                  "title": "Queue Guard: Catch Rolling Up to a Queue",
+                  "description": "Rolling up to a stopped car with the blinker on, faster than a creep, the turn can start steering toward that car before you stop. With this on (off by default), Queue Guard also waits while you are rolling at 2-15 mph, once a stopped car both the radar and the model see has been within 30 m ahead for half a second and the wheel isn't already turned more than 30 degrees into the turn; that wait rides out a radar dropout of up to 1.5 s and lasts until the car is 32 m ahead (or pulls away, with that option). Once you are creeping close behind it, the creep wait above takes over.",
+                  "enablement": [
+                    {
+                      "type": "param",
+                      "key": "FM_TurnQueueGuard",
+                      "equals": true
+                    }
+                  ]
+                },
+                {
                   "key": "FM_TurnQueueStraight",
                   "widget": "toggle",
                   "title": "Queue Guard: Keep Steering Straight During a Hold",

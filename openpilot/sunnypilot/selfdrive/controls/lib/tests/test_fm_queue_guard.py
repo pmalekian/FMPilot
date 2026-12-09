@@ -180,3 +180,74 @@ def test_modeld_wiring():
     assert "lead=sm['radarState'].leadOne if sm.seen['radarState'] else None, curvature=sm['controlsState'].curvature" in src
     assert "modelDataV2SP.fmQueueHold = DH.fm_queue_hold" in src
     assert "modelDataV2SP.fmQueueStraight = DH.fm_queue_straight" in src
+
+
+class TestCatchRollingUpToAQueue:
+  """Dec 9 2026, from 00000154 --11 +42.4 s: rolling up at 9-15 mph to a car stopped 19-25 m ahead, left blinker on."""
+
+  @staticmethod
+  def guard(approach=True, creep=False):
+    from openpilot.sunnypilot.selfdrive.controls.lib.fm_queue_guard import PARAM_APPROACH, PARAM_CREEP
+    p = FakeParams()
+    p.values[PARAM_APPROACH] = approach
+    p.values[PARAM_CREEP] = creep
+    return FmQueueGuard(p)
+
+  @staticmethod
+  def roll(g, v, lead, lead_speed=0.0, wheel=0.0, n=1, sign=-1, confirmed=True):
+    out = None
+    for _ in range(n):
+      out = g.update(sign, v, 0.0, DT_MDL, lead is not None, lead if lead is not None else math.inf, lead_speed, wheel,
+                     confirmed and lead is not None)
+    return out
+
+  def test_param_declared_off(self):
+    text = (Path(__file__).parents[5] / "common" / "params_keys.h").read_text()
+    assert re.search(r'"FM_TurnQueueGuardApproach", \{PERSISTENT \| BACKUP, BOOL, "0"\}', text)
+
+  def test_off_never_holds_while_rolling(self):
+    assert not self.roll(self.guard(approach=False), 4.0, 20.0, n=40)
+
+  def test_holds_after_0_5_s(self):
+    g = self.guard()
+    assert not self.roll(g, 4.0, 20.0, n=9)  # 0.45 s
+    assert self.roll(g, 4.0, 20.0, n=1)
+
+  @pytest.mark.parametrize("v, lead, lead_speed, wheel", [
+    (7.0, 20.0, 0.0, 0.0),    # over 15 mph
+    (4.0, 31.0, 0.0, 0.0),    # car too far
+    (4.0, 20.0, 0.8, 0.0),    # car moving (00000155 --0 +36.6 s: 0.7-2 m/s)
+    (0.5, 20.0, 0.0, 0.0),    # stopped further back
+    (4.0, 20.0, 0.0, 35.0),   # already turning left (angle positive left)
+    (4.0, None, 0.0, 0.0),    # no car
+  ])
+  def test_does_not_start(self, v, lead, lead_speed, wheel):
+    assert not self.roll(self.guard(), v, lead, lead_speed, wheel, n=40)
+
+  def test_car_only_the_radar_or_only_the_model_sees_does_not_count(self):
+    assert not self.roll(self.guard(), 4.0, 20.0, n=40, confirmed=False)
+
+  def test_rides_out_a_short_radar_dropout_then_lets_go(self):
+    g = self.guard()
+    assert self.roll(g, 4.0, 20.0, n=10)
+    assert self.roll(g, 3.0, None, n=25)  # 1.25 s gone
+    assert self.roll(g, 3.0, 18.0)
+    assert self.roll(g, 3.0, None, n=29)
+    assert not self.roll(g, 3.0, None, n=2)  # 1.5 s gone
+
+  def test_lets_go_when_the_car_is_32_m_ahead_or_at_15_mph(self):
+    g = self.guard()
+    assert self.roll(g, 4.0, 25.0, n=10)
+    assert self.roll(g, 4.0, 31.5)
+    assert not self.roll(g, 4.0, 32.5)
+    g = self.guard()
+    assert self.roll(g, 6.0, 25.0, n=10)  # 13 mph: held past the 10 mph limit
+    assert not self.roll(g, 15 * 0.44704 + 0.1, 25.0)
+
+  def test_hands_over_to_the_creep_rules_in_the_queue(self):
+    g = self.guard()
+    assert self.roll(g, 4.0, 20.0, n=10)
+    assert self.roll(g, 1.0, 8.0)  # creeping close behind it
+    assert g.creep_hold and not g.approach_hold
+    assert self.roll(g, 1.0, 11.5)
+    assert not self.roll(g, 1.0, 12.5)  # 12 m clear now, not 32 m

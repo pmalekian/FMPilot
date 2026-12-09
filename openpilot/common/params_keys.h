@@ -313,6 +313,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_TurnQueueGuard", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Queue Guard
     {"FM_TurnQueueGuardPullAway", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"FM_TurnQueueGuardCreep", {PERSISTENT | BACKUP, BOOL, "1"}},
+    {"FM_TurnQueueGuardApproach", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"FM_TurnQueueStraight", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"FM_TurnFollowPlan", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"FM_OfftrackSplit", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: separate off-tracking gain on lefts
