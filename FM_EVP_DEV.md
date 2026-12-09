@@ -126,6 +126,11 @@ primary intercept and a red panda on the front-object network, instead of xnor's
     the start of a turn desire toward that side. 5.8 h replay: vs Rivian's flag at 16-30 mph recall 0.68, precision
     0.80; 0 of 208 blinker turns under 20 mph held before starting. No alert when it holds. A car alongside no longer
     cancels a Queue Guard hold (the turn direction is read from the lane turn controller, which Queue Guard blanks).
+  - **Park Sensors icon** (Sunnylink Visuals, `FM_ParkSensorsUI`): `sunnypilot/onroad/park_sensors.py` on the comma 4
+    HUD. A small top-down truck in the top-right corner (above the right blind-spot icon), one arc per ultrasonic
+    (`fmCarState.parkSensors`, all 12 in FDS..RPS order): amber <= 1.5 m, orange < 0.9, red < 0.4, closer arcs drawn
+    nearer the truck and thicker; no number. Shown below 15 km/h (off above 18) or in reverse, only while something is
+    close; a sensor goes closer after 0.2 s and back out after 0.5 s; fades in/out. Display only.
   - **Camera Curve Speed** (Sunnylink Cruise > Smart Cruise Control, `FM_CameraCurveSpeed`): `fm_camera_curve.py`, a
     planner candidate. From 40 mph with long active and no gas: the lane centre's curvature (both lines, within
     4e-4) stops acceleration at v^2|k| >= 1.5 m/s^2 and eases toward 2.0 past it (no harder than -0.5); releases 1 s
