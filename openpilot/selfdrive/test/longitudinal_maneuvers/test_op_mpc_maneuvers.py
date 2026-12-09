@@ -270,8 +270,8 @@ def create_adv_maneuvers(kwargs):
 
 SETTINGS = {
   "op_mpc_op_boost": {"FM_LongMpcMode": 1, "FM_AccelBoostMode": 5},
-  "op_mpc_ep_set_speed": {"FM_LongMpcMode": 1, "FM_AccelBoostMode": 3, "SetSpeedAssist": True},
-  "ep_mpc_ep_set_speed": {"FM_LongMpcMode": 0, "FM_AccelBoostMode": 3, "SetSpeedAssist": True},
+  "op_mpc_ep_set_speed": {"FM_LongMpcMode": 1, "FM_AccelBoostMode": 3},
+  "ep_mpc_ep_set_speed": {"FM_LongMpcMode": 0, "FM_AccelBoostMode": 3},
 }
 
 

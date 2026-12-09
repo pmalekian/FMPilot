@@ -308,7 +308,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"MapTargetVelocities", {CLEAR_ON_ONROAD_TRANSITION, STRING}},
     {"SmartCruiseControlMap", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"SmartCruiseControlVision", {PERSISTENT | BACKUP, BOOL, "0"}},
-    {"SetSpeedAssist", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"SetSpeedAssist", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: no longer read, FM_AccelBoostMode replaces it
     {"FM_AngleCurbGuard", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Curb Guard (front ultrasonics, angle)
     {"FM_TurnQueueGuard", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Queue Guard
     {"FM_TurnQueueGuardPullAway", {PERSISTENT | BACKUP, BOOL, "0"}},
@@ -319,7 +319,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_OfftrackSplit", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: separate off-tracking gain on lefts
     {"FM_OfftrackLeftGain", {PERSISTENT | BACKUP, FLOAT, "0.5"}},
     {"FM_LongMpcMode", {PERSISTENT | BACKUP, INT, "0"}},  // FM Pilot MPC: 0 EP MPC (EVPilot's), 1 OP MPC (openpilot #39445)
-    {"FM_AccelBoostMode", {PERSISTENT | BACKUP, INT, "3"}},  // FM Pilot Accel: 3 EP: Set Speed (EVPilot's), 5 OP: Boost (openpilot #39248)
+    {"FM_AccelBoostMode", {PERSISTENT | BACKUP, INT, "3"}},  // FM Pilot Accel: 0 Off, 3 EP: Set Speed (EVPilot's gas boost + Set Speed Assist), 5 OP: Boost (openpilot #39248)
 
     // Custom Lead Sensitivity
     {"CustomLeadSensitivity", {PERSISTENT | BACKUP, BOOL, "0"}},

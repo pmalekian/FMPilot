@@ -1,7 +1,6 @@
 import numpy as np
 
 from openpilot.common.constants import CV
-from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 
 MAX_BOOST = (0.7, 0.5, 0.3)  # m/s^2 above the model, by driving personality: aggressive, standard, relaxed
@@ -13,20 +12,17 @@ GRACE, GRACE_MARGIN, GRACE_JERK = 3., 0.5, 1.2  # s, m/s^2 of extra model brakin
 
 
 class SetSpeedAssist:
-  """Raises only the model's accel toward the cruise ramp, which tapers to 0 at the set speed. Lead MPC and cruise stay in the min(), model braking wins."""
+  """Raises only the model's accel toward the cruise ramp, which tapers to 0 at the set speed. Lead MPC and cruise stay in the min(), model braking wins.
+  FM Pilot: runs whenever the planner calls it (Accel picker EP: Set Speed); EVPilot's SetSpeedAssist toggle is not read."""
   def __init__(self):
-    self.params, self.enabled, self.frame, self.boost = Params(), False, 0, 0.
+    self.boost = 0.
     self.engaged, self.lead, self.grace, self.floor, self.ramp, self.v_min = False, False, 0., 0., 0., MIN_SPEED
 
   def update(self, sm, a_e2e: float, a_cruise: float) -> float:
-    if self.frame % int(1. / DT_MDL) == 0:
-      self.enabled = self.params.get_bool("SetSpeedAssist")
-    self.frame += 1
-
     cs, action, engaged, lead = sm['carState'], sm['modelV2'].action, sm['selfdriveState'].enabled, sm['radarState'].leadOne.present
     v, a_ego = cs.vEgo, cs.aEgo
     lat_accel = abs(action.desiredCurvature) * v ** 2
-    ok = self.enabled and engaged and not action.shouldStop and lat_accel < MAX_LAT_ACCEL
+    ok = engaged and not action.shouldStop and lat_accel < MAX_LAT_ACCEL
     allowed = ok and v > MIN_SPEED
 
     # Grace: the model carries a slowdown in progress at an engage, or when a lead we braked for leaves, forward and deepens it

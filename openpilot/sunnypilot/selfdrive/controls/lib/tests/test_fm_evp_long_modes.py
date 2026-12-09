@@ -9,7 +9,7 @@ from openpilot.common.params import Params
 from openpilot.common.prefix import OpenpilotPrefix
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LongitudinalMpc, MPC_MODE_DEFAULT, MPC_MODE_OP
-from openpilot.sunnypilot.selfdrive.controls.lib.fm_evp_long_modes import (ACCEL_EP_SET_SPEED, ACCEL_OP_BOOST, PARAM_ACCEL,
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_evp_long_modes import (ACCEL_EP_SET_SPEED, ACCEL_OFF, ACCEL_OP_BOOST, PARAM_ACCEL,
                                                                           PARAM_MPC, READ_PERIOD, FmEvpLongModes, OpBoost)
 
 
@@ -31,10 +31,10 @@ def test_mpc_values(stored, mpc):
   assert FmEvpLongModes().mpc_mode == mpc
 
 
-@pytest.mark.parametrize("stored, accel", [(0, ACCEL_EP_SET_SPEED), (2, ACCEL_EP_SET_SPEED), (3, ACCEL_EP_SET_SPEED),
+@pytest.mark.parametrize("stored, accel", [(0, ACCEL_OFF), (2, ACCEL_EP_SET_SPEED), (3, ACCEL_EP_SET_SPEED),
                                            (4, ACCEL_EP_SET_SPEED), (5, ACCEL_OP_BOOST)])
 def test_accel_values_from_fm(stored, accel):
-  """FM's other picker values (Off, Sunny Boost, AP Accel Control) read as EVPilot's own here."""
+  """FM's Off and OP Personality read the same here; its other boosts (Sunny Boost, AP Accel Control) read as EP: Set Speed."""
   Params().put(PARAM_ACCEL, stored, block=True)
   assert FmEvpLongModes().accel_mode == accel
 

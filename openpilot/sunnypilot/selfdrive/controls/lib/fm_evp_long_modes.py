@@ -10,8 +10,10 @@ MPC (FM_LongMpcMode):
              at the stock 6 m (FM's 5.5 m floor for OP MPC is not needed here).
 
 Accel (FM_AccelBoostMode):
-  EP: Set Speed  EVPilot as shipped (every value but 5, the default): its gas-override boost (openpilot #39015) and Set Speed
-                 Assist (on with its own SetSpeedAssist toggle). Stored as 3, FM's "EVP Set Speed".
+  Off            0, FM's "Off": no boost, the model's acceleration as it comes.
+  EP: Set Speed  EVPilot's two boosts together (the default, and every value but 0 and 5): its gas-override boost
+                 (openpilot #39015) and Set Speed Assist. Stored as 3, FM's "EVP Set Speed". EVPilot's own SetSpeedAssist
+                 toggle is gone: this picker replaces it.
   OP: Boost      5, FM's "OP Personality": openpilot #39248's per-personality AccelBoost (op_accel_boost.py, unchanged),
                  fed as openpilot feeds it, instead of both EVPilot boosts (openpilot #39248 replaced #39015 the same way).
                  Held off in curves through openpilot's CurveSpeed, as openpilot; the curve offset itself is not added.
@@ -25,7 +27,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.op_accel_boost import AccelBoos
 
 PARAM_MPC = "FM_LongMpcMode"
 PARAM_ACCEL = "FM_AccelBoostMode"
-ACCEL_EP_SET_SPEED, ACCEL_OP_BOOST = 3, 5
+ACCEL_OFF, ACCEL_EP_SET_SPEED, ACCEL_OP_BOOST = 0, 3, 5
 READ_PERIOD = 0.5  # s
 
 
@@ -42,7 +44,7 @@ def parse_mpc_mode(value) -> int:
 
 
 def parse_accel_mode(value) -> int:
-  return ACCEL_OP_BOOST if value == ACCEL_OP_BOOST else ACCEL_EP_SET_SPEED
+  return value if value in (ACCEL_OFF, ACCEL_OP_BOOST) else ACCEL_EP_SET_SPEED
 
 
 class FmEvpLongModes:

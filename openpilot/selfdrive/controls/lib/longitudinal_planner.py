@@ -17,7 +17,7 @@ from openpilot.common.swaglog import cloudlog
 
 from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerSP
 from openpilot.sunnypilot.selfdrive.controls.lib.set_speed_assist import SetSpeedAssist
-from openpilot.sunnypilot.selfdrive.controls.lib.fm_evp_long_modes import ACCEL_OP_BOOST, FmEvpLongModes, OpBoost
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_evp_long_modes import ACCEL_OFF, ACCEL_OP_BOOST, FmEvpLongModes, OpBoost
 
 J_CRUISE_VALS = [1.6, 1.2, 0.8, 0.6]
 J_CRUISE_BP = [0., 10.0, 25., 40.]
@@ -42,7 +42,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     self.dt = dt
     self.accel_boost = AccelBoost()
     self.set_speed_assist = SetSpeedAssist()
-    # FM Pilot: Sunnylink MPC (EP / OP MPC) and Accel (EP: Set Speed / OP: Boost) pickers, fm_evp_long_modes.py
+    # FM Pilot: Sunnylink MPC (EP / OP MPC) and Accel (Off / EP: Set Speed / OP: Boost) pickers, fm_evp_long_modes.py
     self.fm_modes = FmEvpLongModes()
     self.op_boost = OpBoost()
     self.accel_mode = self.fm_modes.accel_mode
@@ -121,7 +121,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     self.a_cruise = get_cruise_accel(v_cruise, v_ego, self.a_cruise, self.dt)
     cruise_should_stop = should_stop(v_ego, self.a_cruise)
 
-    # FM Pilot Accel picker: EP: Set Speed runs EVPilot's two boosts as shipped; OP: Boost runs openpilot #39248 instead.
+    # FM Pilot Accel picker: Off adds nothing; EP: Set Speed runs EVPilot's two boosts; OP: Boost runs openpilot #39248 instead.
     # A switch starts the picked mode clean.
     if self.fm_modes.accel_mode != self.accel_mode:
       self.accel_mode = self.fm_modes.accel_mode
@@ -130,7 +130,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
       self.op_boost.reset()
     if self.accel_mode == ACCEL_OP_BOOST:
       output_a_target_e2e = self.op_boost.update(sm, output_a_target_e2e)
-    else:
+    elif self.accel_mode != ACCEL_OFF:
       output_a_target_e2e = self.accel_boost.update(sm, output_a_target_e2e, output_a_target_mpc, self.a_cruise)
       output_a_target_e2e = self.set_speed_assist.update(sm, output_a_target_e2e, self.a_cruise)
 
@@ -165,6 +165,8 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     longitudinalPlan.aTarget = float(self.output_a_target)
     if self.accel_mode == ACCEL_OP_BOOST:
       longitudinalPlan.accelBoost = float(self.op_boost.applied)
+    elif self.accel_mode == ACCEL_OFF:
+      longitudinalPlan.accelBoost = 0.
     else:
       longitudinalPlan.accelBoost = float(self.accel_boost.total_boost + self.set_speed_assist.boost)
     longitudinalPlan.shouldStop = bool(self.output_should_stop)
