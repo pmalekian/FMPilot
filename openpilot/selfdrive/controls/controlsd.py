@@ -103,6 +103,7 @@ class Controls(ControlsExt):
       self.offtrack_gain = float(self.params.get("RivianOfftrackCompensationGain", return_default=True)) if on else 0.
       split = on and self.params.get_bool("FM_OfftrackSplit")
       self.offtrack_left_gain = float(self.params.get("FM_OfftrackLeftGain", return_default=True)) if split else self.offtrack_gain
+      self.LoC.soft_stop = self.params.get_bool("FM_SoftFinalStop")  # FM Pilot Soft Final Stop (longcontrol.py)
 
   def state_control(self):
     CS = self.sm['carState']
