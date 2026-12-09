@@ -75,6 +75,20 @@ primary intercept and a red panda on the front-object network, instead of xnor's
   spots (00000148 --0, --1) and 0000014e --6 +408 s (0.016 at 7 mph).
 - **Left-turn off-tracking gain** (Dec 7; `FM_OfftrackSplit` off, `FM_OfftrackLeftGain` 0.5; sub-items of Rear-Axle
   Off-Tracking Compensation): with the split on, the stock gain applies to rights, the left gain to lefts.
+- **No Swing-Out at the Start of a Turn** (Dec 9; Sunnylink Steering, after Follow the Plan; `FM_TurnNoSwingOut`, off;
+  `fm_turn_start.py`, logged in `carControlSP.fmTurnStartCut`): Chronos sometimes steers the other way at the start of a
+  slow blinker turn (00000156 --1 +43 s: right to 0.025 1/m, 65 deg, within 0.1 s of a left desire, its plan still
+  straight; 4 of 6 rolling left starts Dec 7-9). From the turn desire until 10 m or the wheel 30 deg into the turn, the
+  request away from the turn is held to the approach's own steering (low-passed 0.3 s before the desire) + 0.003 1/m
+  (~8 deg); into the turn never limited; eases in from where it is, lifts over 0.5 s; full under 15 mph, gone by 20.
+  Open-loop replay on all 75 blinker turns in the local Dec 7-9 rlogs vs the logged request (the build with it off):
+  00000156 --1 +43 s cut to 0.003 for 2.0 s (max 0.025, ~65 deg; est. 0.5 m / 5.5 deg less swing-out by the end),
+  00000148 --0 +40.3 s 0.016 -> ~0.007 (23 deg off), 00000149 --2 +5.7 s 8 deg off; 5 others under 5 deg for under 0.5 s;
+  no change in any of the 19 hands-off turns (15 lefts, 4 of them begun stopped, and 4 rights; incl. 00000147 --1
+  +49.5 s, whose right lean began before the desire); the time the request first reaches 0.01 1/m into the turn
+  unchanged in all 75. Script
+  `~/fm-evp-replay/swing_replay.py` (outside the repo). Not verified: closed loop (how Chronos steers once the truck isn't
+  swung out: whether the turn then starts later or cuts tighter); turns not in the local logs.
 
 - **Rivian sensors** (Dec 9; branch `fm-sync/evp-rivian-sensors`, every feature off by default):
   - **Groundwork:** `rivian_front_object.dbc` (from FM's `fm-sync/rivian-sensors`) with the near lines' offset,
