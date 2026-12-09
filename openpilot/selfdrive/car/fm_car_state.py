@@ -6,6 +6,11 @@ PARK_CORNERS = {"parkFrontLeft": ("PAM_FrontLeftSide", "PAM_FrontLeftCorner"),
                 "parkRearRight": ("PAM_RearRightSide", "PAM_RearRightCorner")}
 PARK_SIDES = {"parkFrontLeftSide": "PAM_FrontLeftSide", "parkRearLeftSide": "PAM_RearLeftSide",
               "parkFrontRightSide": "PAM_FrontRightSide", "parkRearRightSide": "PAM_RearRightSide"}
+# all 12 in Frankie's order (FDS FDC FDM FPM FPC FPS RDS RDC RDM RPM RPC RPS), for fmCarState.parkSensors
+PARK_ALL = ("PAM_FrontLeftSide", "PAM_FrontLeftCorner", "PAM_FrontLeftMiddle",
+            "PAM_FrontRightMiddle", "PAM_FrontRightCorner", "PAM_FrontRightSide",
+            "PAM_RearLeftSide", "PAM_RearLeftCorner", "PAM_RearLeftMiddle",
+            "PAM_RearRightMiddle", "PAM_RearRightCorner", "PAM_RearRightSide")
 PARK_NONE_M = 5.1
 PARK_MIN_VALID_M = 0.1  # a raw 0 (blocked or faulted sensor) is not a reading
 SIDE_WINDOW_FRAMES = 6  # card frames (100 Hz): 60 ms covers every 50 Hz ultrasonic frame for a 20 Hz reader
@@ -52,7 +57,7 @@ class ParkSideWindow:
 
 def fill_park(fm, sensors: dict | None, sides: dict[str, float] | None = None) -> None:
   """The ultrasonics (carstate.park_sensors) into fmCarState: the closer of side and corner per bumper corner, and the
-  side sensors (ParkSideWindow's closest recent reading, else the current one)."""
+  side sensors (ParkSideWindow's closest recent reading, else the current one), and all 12 as they are."""
   if not sensors:
     return
   fm.parkFresh = True
@@ -60,3 +65,4 @@ def fill_park(fm, sensors: dict | None, sides: dict[str, float] | None = None) -
     setattr(fm, field, min(park_reading(sensors, k) for k in keys))
   for field, key in PARK_SIDES.items():
     setattr(fm, field, sides[field] if sides else park_reading(sensors, key))
+  fm.parkSensors = [park_reading(sensors, k) for k in PARK_ALL]

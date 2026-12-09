@@ -4,7 +4,7 @@ import math
 from opendbc.can import CANParser
 from opendbc.car.rivian.carstate import FRONT_CAMERA_BUS, FRONT_CAMERA_DBC, FRONT_CAMERA_MSGS
 from openpilot.cereal import messaging
-from openpilot.selfdrive.car.fm_car_state import PARK_NONE_M, SIDE_WINDOW_FRAMES, ParkSideWindow, fill_park, fill_rivian_lanes
+from openpilot.selfdrive.car.fm_car_state import PARK_ALL, PARK_NONE_M, SIDE_WINDOW_FRAMES, ParkSideWindow, fill_park, fill_rivian_lanes
 
 # a real 0x2a3 frame, both lines seen (route 0000014a --3, Dec 7, 2026)
 FRAME = bytes.fromhex("004039de000002a3b153dce900396765e16b80ac027bbb0324000017000000003761903978834a00000001997100000003000f10000000000000000000000000")
@@ -43,6 +43,24 @@ def test_park_corners_and_sides():
   assert math.isclose(fm.parkFrontLeft, 0.8, abs_tol=1e-6) and math.isclose(fm.parkFrontLeftSide, 1.2, abs_tol=1e-6)
   assert math.isclose(fm.parkRearLeftSide, PARK_NONE_M, abs_tol=1e-6)  # a raw 0 is a blocked sensor, not a reading
   assert math.isclose(fm.parkRearRightSide, 2.0, abs_tol=1e-6)
+
+
+def test_park_all_twelve_in_code_order():
+  # FDS FDC FDM FPM FPC FPS RDS RDC RDM RPM RPC RPS; a missing or 0 reading is nothing (5.1)
+  sensors = {"PAM_FrontLeftMiddle": 0.6, "PAM_FrontRightSide": 1.4, "PAM_RearRightMiddle": 0.3, "PAM_RearLeftSide": 0.0}
+  msg = messaging.new_message('fmCarState')
+  fill_park(msg.fmCarState, sensors)
+  got = list(msg.fmCarState.parkSensors)
+  assert len(got) == len(PARK_ALL) == 12
+  want = [PARK_NONE_M] * 12
+  want[2], want[5], want[9] = 0.6, 1.4, 0.3
+  assert all(math.isclose(g, w, abs_tol=1e-6) for g, w in zip(got, want, strict=True))
+
+
+def test_park_all_empty_without_sensors():
+  msg = messaging.new_message('fmCarState')
+  fill_park(msg.fmCarState, None)
+  assert len(msg.fmCarState.parkSensors) == 0
 
 
 def test_side_window_keeps_a_short_echo():

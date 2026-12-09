@@ -605,6 +605,9 @@ struct FmCarState @0xfc6241ed8877b611 {
   parkRearLeftSide @35 :Float32;
   parkFrontRightSide @36 :Float32;
   parkRearRightSide @37 :Float32;
+  # all 12 ultrasonics, m, 5.1 = nothing, in Frankie's order: FDS FDC FDM FPM FPC FPS RDS RDC RDM RPM RPC RPS
+  # (Front/Rear, Driver/Passenger, Side/Corner/Middle). Empty without the red panda. For the Park Sensors icon.
+  parkSensors @38 :List(Float32);
 }
 
 struct CustomReserved17 @0xa30662f84033036c {
