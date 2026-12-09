@@ -387,6 +387,9 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
   openpilot +0.05/+0.03) as while openpilot drives (Blendful, camera offset 0.02 m, which shifts the model's lines
   only 2 cm); after removing that, the two
   centers agree within 0.03 m median (p90 0.08) and Rivian's **lags openpilot's by ~0.25 s** (r 0.85 -> 0.945).
+  *Corrected Dec 9 (FMPilot Tuner `lanes.py`, 96 min of Dec 1-9 drives, Rivian lanes decoded from bus-4 CAN):* with
+  slow wander filtered out, Rivian is only ~0.05 s behind openpilot (match flat 0-0.1 s), and both trail the truck's
+  gyro-measured motion by ~0.15 s; the 0.25 s above was likely the unfiltered comparison.
   **`0x2a4` (partial):** same layout without the quality field, flags set ~59%; the next boundaries out, matched
   against openpilot's outer lines and road edges (`rivian_research/outer.py` caches them) on the Dec 3 drives. The
   side is fixed per slot, so read the offset as unsigned u10 (s10 wraps past +-5.12 m): **slot A = next line out on
@@ -477,6 +480,18 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
   as solid yellow; so right-side color is unreliable. **Parked (Frankie, Dec 3)** candidate feature (not built, off by
   default; use only a left double yellow or one held a few seconds, never right-side color): block a left lane change (and guard like an edge in Lane Guard) at a
   left solid/double yellow; needs FM Pilot to read front-object `0x2a3` on the comma.
+- **Which camera places the truck in its lane better (Dec 9, FMPilot Tuner `~/fmpilot_tuner/fmtuner/lanes.py`,
+  DECISIONS #25-26 there):** the Dec 3 work checked Rivian against openpilot, so openpilot was the reference by
+  construction; it never measured accuracy. The tuner now does, without ground truth: over each 2 s the truck's
+  sideways motion follows from the gyro (start position, heading and road curve refitted per window, which removes
+  the bias that sank the Dec 3 gyro attempt), and a better source follows it more closely. 96 min with both valid
+  (Dec 1-9; Chronos, CCM, SCM, OPM16D): Rivian follows the motion better in 78 % of 3764 paired windows (residual 0.9 vs
+  1.2 cm, lane-width wobble 2.8 vs 3.5 cm), sees both lines more often while openpilot steers (53 % vs 41 %), and reads
+  lanes 12.5 % wider (3.42 vs 3.05 m; the Dec 3 highway check already put Rivian at a standard 12 ft lane). Real
+  disagreements (> 0.3 m for 0.5 s, not near a blinker): 2 per 10 min, mostly Rivian taking a far line (its lane 4.4-5 m
+  wide) or stopped in a queue. The motion check scores short-term noise, not slow bias; the width question needs a
+  tape-measured lane. Frankie's call (Dec 9): the comma stays the primary lane source in the tuner, Rivian the backup,
+  every result tagged by the model driving.
 - **Rivian's lanes as a fallback (Dec 3, `rivian_research/fallback.py`, Dec 2-3 drives, 70 min of calm driving: > 5 m/s,
   no blinker, |steer| < 30 deg):** where openpilot is confident in a line, Rivian flags it 97-99% of the time (the
   reverse, Rivian missing a line openpilot is sure of: 1-3%). Where openpilot **lost** a line (prob < 0.3: left 10.8
@@ -485,7 +500,7 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
   place (left -1.94 m, right +1.53 m vs -1.97/+1.44 when both agree), few jumps (0.4% of samples), and the other line
   agrees with openpilot to 0.04-0.05 m. Gain: ~9 min of 70 (left 171 s, right 391 s), mostly right lines in town at
   19-31 mph; on the highway openpilot rarely loses a line (left 53 s, Rivian had 93%; right 64 s, 41%). Not checked
-  against ground truth; Rivian runs ~0.25 s behind. Longest examples: Dec 2 09:23:55 (route `00000114`--3, right,
+  against ground truth; Rivian runs ~0.25 s behind (Dec 9: ~0.05 s, see above). Longest examples: Dec 2 09:23:55 (route `00000114`--3, right,
   15 s), 16:10:48 (`0000011d`--6), 15:47:17 (`0000011b`--8). Verdict: a modest town-only gain; not worth a feature
   unless Frankie sees Lane Guard/Blendful drop out there.
 - **Object list decoded (Dec 3 afternoon, all Dec 3 drives `00000123`-`00000129`, `rivian_research/objrec.py`):**
