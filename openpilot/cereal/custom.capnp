@@ -206,9 +206,24 @@ struct LongitudinalPlanSP @0xf35cc4560bbf6ec2 {
   aTarget @5 :Float32;
   events @6 :List(OnroadEventSP.Event);
   e2eAlerts @7 :E2eAlerts;
+  # FM Pilot: @8 is the FM line's (fm-dev-sync-a) field, kept so one schema reads logs from both lines; unused here
+  accelerationControlBoostRequestedDEPRECATED @8 :Float32;
+  fmCameraCurve @9 :FmCameraCurve;  # FM Pilot
 
   deprecated :group {
     dec @0 :DynamicExperimentalControlDEPRECATED;
+  }
+
+  # FM Pilot Camera Curve Speed (sunnypilot/selfdrive/controls/lib/fm_camera_curve.py)
+  struct FmCameraCurve {
+    state @0 :UInt8;          # 0 off, 1 watching, 2 capping, 3 leaving
+    enabled @1 :Bool;         # FM_CameraCurveSpeed
+    active @2 :Bool;          # a cap is applied
+    aCap @3 :Float32;         # m/s^2 (0 when not active)
+    curvature @4 :Float32;    # 1/m, the filtered lane-centre curvature, positive right (0 = none)
+    lateralAccel @5 :Float32; # m/s^2, v^2 |curvature|
+    vTarget @6 :Float32;      # m/s, the speed that gives 2.0 m/s^2 (100 = none)
+    holding @7 :Bool;         # holding the pre-lane-change value
   }
 
   struct DynamicExperimentalControlDEPRECATED {

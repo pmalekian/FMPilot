@@ -24,13 +24,15 @@ def main():
 
   gps_location_service = get_gps_location_service(params)
   # FM Pilot: vehicleParameters (roll) is read only by OP Boost's curve check; it never changes plan validity
-  ignore_services = ["liveMapDataSP", "carStateSP", "selfdriveStateSP", gps_location_service, "vehicleParameters"]
+  # FM Pilot: fmCarState (Rivian's camera, for Camera Curve Speed) is only sent on a Rivian; it never changes plan validity
+  ignore_services = ["liveMapDataSP", "carStateSP", "selfdriveStateSP", gps_location_service, "vehicleParameters", "fmCarState"]
 
   ldw = LaneDepartureWarning()
   longitudinal_planner = LongitudinalPlanner(CP, CP_SP)
   pm = messaging.PubMaster(['longitudinalPlan', 'driverAssistance', 'longitudinalPlanSP'])
   sm = messaging.SubMaster(['carControl', 'carState', 'controlsState', 'radarState', 'modelV2', 'selfdriveState',
-                            'liveMapDataSP', 'carStateSP', 'selfdriveStateSP', gps_location_service, 'vehicleParameters'],
+                            'liveMapDataSP', 'carStateSP', 'selfdriveStateSP', gps_location_service, 'vehicleParameters',
+                            'fmCarState'],
                            poll='modelV2', ignore_alive=ignore_services, ignore_avg_freq=ignore_services, ignore_valid=ignore_services)
 
   while True:
