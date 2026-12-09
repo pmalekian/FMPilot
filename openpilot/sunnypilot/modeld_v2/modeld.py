@@ -54,6 +54,7 @@ from openpilot.sunnypilot.modeld_v2.model_adapters import get_model_adapter
 from openpilot.sunnypilot.models.helpers import get_active_bundle
 from openpilot.sunnypilot.selfdrive.controls.lib.relc import RoadEdgeLaneChangeController
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_yellow_line import FmYellowLineBlock
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_park_blindspot import road_edges_at_truck
 
 PROCESS_NAME = "openpilot.selfdrive.modeld.modeld_tinygrad"
 BIG_MODEL_TIMEOUT = 60
@@ -543,13 +544,17 @@ def main(demo=False):
         left_edge = True
         mdv2sp_send.modelDataV2SP.leftLaneChangeEdgeBlock = True
       DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, left_edge, right_edge,
-                lead=sm['radarState'].leadOne if sm.seen['radarState'] else None, curvature=sm['controlsState'].curvature)
+                lead=sm['radarState'].leadOne if sm.seen['radarState'] else None, curvature=sm['controlsState'].curvature,
+                fm_car_state=sm['fmCarState'], fm_fresh=fm_fresh,
+                road_edges=road_edges_at_truck(modelv2_send.modelV2))
       modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
       mdv2sp_send.valid = modelv2_send.valid
       mdv2sp_send.modelDataV2SP.laneTurnDirection = DH.lane_turn_direction
       mdv2sp_send.modelDataV2SP.fmQueueHold = DH.fm_queue_hold
       mdv2sp_send.modelDataV2SP.fmQueueStraight = DH.fm_queue_straight
+      mdv2sp_send.modelDataV2SP.fmParkBlindspotLeft = DH.fm_park_bs_left
+      mdv2sp_send.modelDataV2SP.fmParkBlindspotRight = DH.fm_park_bs_right
       mdv2sp_send.modelDataV2SP.blendfulCurvature = blendful.curvature
       mdv2sp_send.modelDataV2SP.blendfulTrust = float(blendful.trust)
       mdv2sp_send.modelDataV2SP.modelCurvature = float(blendful.model_curvature)

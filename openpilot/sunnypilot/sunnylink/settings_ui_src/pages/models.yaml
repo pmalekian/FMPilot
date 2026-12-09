@@ -32,6 +32,20 @@ sections:
       key: LaneTurnDesire
       equals: true
     - $ref: '#/macros/advanced_only'
+  - key: FM_ParkBlindspot
+    widget: toggle
+    title: 'Lane Turn Desire: Low-Speed Blind Spot (Rivian Ultrasonics)'
+    description: (FM Pilot) Rivian's blind-spot warning is off below about 16 mph, so a turn desire can start toward a
+      car beside you. With this on, under 20 mph the side parking sensors count as a blind spot too, and a turn desire
+      toward that side waits until it clears (1 s after); a turn already under way is never stopped. To ignore curbs
+      and parked cars it counts only something 1.3-3 m away and well inside the road (the model's road edge further
+      out), seen by the rear sensor first and then the front (a car coming up beside you) or by both for a second, and
+      it doesn't start while the wheel is turned more than 45 degrees. It can't see a car coming from behind until it
+      is beside you, and there is no alert. Needs the red panda. Off by default.
+    enablement:
+    - type: param
+      key: LaneTurnDesire
+      equals: true
   - key: Blendful
     widget: toggle
     title: Blendful Lane Centering
