@@ -27,7 +27,7 @@ The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36
 ## Dec 9 morning drive: first on the sensor build (00000156--85aa196382, 09:01-09:09 CST, 8 segs)
 
 `fm-sync/evp-rivian-sensors` `241ccce4`, Chronos, toggles as installed (initData). Pulled via comma connect (comma on
-LTE, Tailscale node offline 2 d). Read with `~/fm-evp-rs`'s schema; scripts in `/tmp/fm156/` (not in repo).
+LTE, Tailscale node offline 2 d). Read with `~/fm-evp-rs`'s schema; scripts in `/tmp/fm156/` (the replay ones copied to `~/fm-evp-replay/`).
 Lateral (MADS) on almost throughout; openpilot long only --3 +5.6 s to --5 +31.4 s (he braked at 43 mph before a left).
 - **Swing-out after a Queue Guard release (--1 +43.0 s):** hold on --1 +25.8-43.0 s (stopped, left blinker), released
   rolling at 3 mph behind a car pulling away. Turn desire went 0 -> 1 in one frame; with no lane lines Chronos's path ran
@@ -37,8 +37,16 @@ Lateral (MADS) on almost throughout; openpilot long only --3 +5.6 s to --5 +31.4
   plan's heading was still ~0 deg (the plan turned right only after the truck did). Not Queue Guard-specific: of 9
   slow left-turn starts in the local Dec 7-9 logs, 4 of the 6 begun rolling swung right first (00000147 --1 +49.5 s
   23 deg, 00000148 --0 +40.3 s 44 deg, 00000149 --2 +5.7 s 17 deg, this one 67 deg; 00000156 --1 +54.0 s at 1.3 mph and
-  --6 +32.4 s at 6.2 mph didn't); begun stopped, at most 7 deg; none of the 7 rights. Scan: `/tmp/fm156/onset.py`. Idea (not built): cap the request's pull away from the
-  turn for the first ~2 s of a slow blinker turn.
+  --6 +32.4 s at 6.2 mph didn't); begun stopped, at most 7 deg; none of the 7 rights. Scan: `~/fm-evp-replay/onset.py`.
+  **Built (Frankie asked): No Swing-Out at the Start of a Turn** (`FM_TurnNoSwingOut`, off by default, Sunnylink Steering
+  after Follow the Plan), `fm-sync/evp-rivian-sensors` `af42decf` (pushed, not installed). From the turn desire until
+  10 m or the wheel 30 deg into the turn, the request away from the turn is held to the approach's own steering
+  (low-passed before the desire) + 0.003 1/m (~8 deg); into the turn never limited. Open-loop replay vs the logged
+  request on all 75 blinker turns in the local Dec 7-9 rlogs (`~/fm-evp-replay/swing_replay.py`): this turn 65 -> ~8 deg,
+  00000148 --0 43 -> ~20 deg, 00000149 --2 17 -> ~9 deg, 5 others under 5 deg; none of the 19 hands-off turns changed;
+  when the request first reaches 0.01 1/m into the turn unchanged in all 75. Unit tests 10 (+ Follow the Plan and
+  Queue Straight: 32 passed), ruff, scons, Sunnylink PASS; full suite not run. Not verified: closed loop (a later or
+  tighter turn-in once the truck isn't swung out). Details in `FM_EVP_DEV.md` on the branch.
 - **Rolling up to a crawling queue (--5 +40.7-44.5 s):** left blinker at 19 mph, car ahead 10-27 m at 1.5-2.9 m/s;
   Chronos turned the wheel to 85 deg left by 1 mph; Frankie held it straight/right. Catch Rolling Up to a Queue didn't
   hold because `APPROACH_LEAD_STOPPED` is 0.5 m/s (by design). Hypothesis, not tested: ~2 m/s (Follow the Plan's
