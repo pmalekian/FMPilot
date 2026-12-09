@@ -53,6 +53,7 @@ from openpilot.sunnypilot.modeld_v2.frame_fusion import fused_with_warp
 from openpilot.sunnypilot.modeld_v2.model_adapters import get_model_adapter
 from openpilot.sunnypilot.models.helpers import get_active_bundle
 from openpilot.sunnypilot.selfdrive.controls.lib.relc import RoadEdgeLaneChangeController
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_yellow_line import FmYellowLineBlock
 
 PROCESS_NAME = "openpilot.selfdrive.modeld.modeld_tinygrad"
 BIG_MODEL_TIMEOUT = 60
@@ -355,7 +356,7 @@ def main(demo=False):
   pub_socks = ["modelV2", "drivingModelData", "cameraOdometry", "modelDataV2SP"] + (["chestnutGpuState"] if CHESTNUT else [])
   pm = PubMaster(pub_socks)
   sm = SubMaster(["deviceState", "carState", "narrowRoadCameraState", "extrinsicsCalibration", "driverMonitoringState",
-                  "carControl", "controlsState", "lateralDelay", "radarState"])
+                  "carControl", "controlsState", "lateralDelay", "radarState", "fmCarState"])
 
   publish_state = PublishState()
   chestnut_state = ChestnutGpuState(pm, model.chestnut) if CHESTNUT else None
@@ -392,6 +393,7 @@ def main(demo=False):
     DH.turn_repulse = min(desire_frames) - 2
   meta_constants = load_meta_constants()
   RELC = RoadEdgeLaneChangeController()
+  FM_YELLOW = FmYellowLineBlock()  # FM Pilot: Yellow Line Lane Change Block (Rivian camera)
   blendful = Blendful()
   blendful_enabled = False
 
@@ -534,6 +536,12 @@ def main(demo=False):
       r_lane_change_prob = desire_state[log.Desire.laneChangeRight]
       lane_change_prob = l_lane_change_prob + r_lane_change_prob
       left_edge, right_edge = RELC.update_and_fill(modelv2_send.modelV2, mdv2sp_send.modelDataV2SP, v_ego)
+      # FM Pilot: Yellow Line Lane Change Block (Rivian's camera via fmCarState, red panda), the same quiet block as a
+      # road edge
+      fm_fresh = bool(sm.seen['fmCarState'] and sm.alive['fmCarState'])
+      if FM_YELLOW.update(sm['fmCarState'], fm_fresh, v_ego, a_ego=sm['carState'].aEgo):
+        left_edge = True
+        mdv2sp_send.modelDataV2SP.leftLaneChangeEdgeBlock = True
       DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, left_edge, right_edge,
                 lead=sm['radarState'].leadOne if sm.seen['radarState'] else None, curvature=sm['controlsState'].curvature)
       modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state

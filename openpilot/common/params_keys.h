@@ -311,6 +311,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"SetSpeedAssist", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: no longer read, FM_AccelBoostMode replaces it
     {"FM_AngleCurbGuard", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Curb Guard (front ultrasonics, angle)
     {"FM_TurnQueueGuard", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Queue Guard
+    {"FM_YellowLineLaneChangeBlock", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: Rivian camera's yellow line blocks a left lane change
     {"FM_TurnQueueGuardPullAway", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"FM_TurnQueueGuardCreep", {PERSISTENT | BACKUP, BOOL, "1"}},
     {"FM_TurnQueueGuardApproach", {PERSISTENT | BACKUP, BOOL, "0"}},

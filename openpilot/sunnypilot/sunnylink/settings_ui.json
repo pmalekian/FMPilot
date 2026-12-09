@@ -710,6 +710,12 @@
               "description": "Blocks lane change when the model sees a road edge on the side you signal."
             },
             {
+              "key": "FM_YellowLineLaneChangeBlock",
+              "widget": "toggle",
+              "title": "Block Lane Change: Yellow Line (Rivian Camera)",
+              "description": "(FM Pilot) From 20 mph, while Rivian's windshield camera reads the left lane line as a solid or double yellow (an oncoming lane, or the highway's left edge), a left lane change is treated like one toward a road edge - the alert says road edge, an automatic lane change (Auto Lane Change timer) waits, and a nudge on the wheel still changes lanes. Dashed yellow and white lines don't count. Not while you are slowing (moving into a left-turn lane off a double yellow). Needs the red panda."
+            },
+            {
               "key": "AutoLaneChangeBsmDelay",
               "widget": "toggle",
               "title": "Auto Lane Change: Delay with Blind Spot",
