@@ -24,6 +24,38 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 9 overnight: Rivian sensor features on `fm-sync/evp-rivian-sensors` (pushed, not installed, all off)
+
+Frankie's overnight go-ahead (build and test while he slept). Branch `fm-sync/evp-rivian-sensors` (`241ccce4`) = `fm-evp-dev`
+`09557586` + 8 commits, every feature off by default; details and numbers in `FM_EVP_DEV.md` on the branch:
+groundwork (E2E-checked `rivian_front_object.dbc` from bus 4 -> `fmCarState` @142), Yellow Line Lane Change Block
+(`FM_YellowLineLaneChangeBlock`), Curb Guard rear wheels (`FM_AngleCurbGuardRear`), Soft Final Stop
+(`FM_SoftFinalStop`), Low-Speed Blind Spot from the side ultrasonics (`FM_ParkBlindspot`), Camera Curve Speed
+(`FM_CameraCurveSpeed`), and his late add: Lane Guard: Watch the Side Sensors (`FM_LaneGuardUltrasonics`, under
+EVPilot's Lane Guard: something within 0.7 m beside the body for 0.3 s is guarded like a road edge, the push capped
+by the room on the other side). Not built (his call): smoother angle handover (EVPilot has one), phantom-braking veto (Ignore
+Stationary Radar Ghosts covers it). Baseline for every replay: `fm-evp-dev` `09557586` (the branch with toggles off).
+Findings that matter next session:
+- 0x2a3 curvature tracks curves to about an 80 m radius and reads ~0 below 50 m (the earlier "220 m" came from reading
+  12 of its 15 bits); an undetected line keeps its old values. In 45 mph curves the two lines disagree ~10%, so ~13%
+  of frames fail Camera Curve Speed's 4e-4 agreement check (the filter rides through it).
+- The curve study's "main gain" (00000123 --20 +55-59 s, accelerating in the curve) was Frankie's gas pedal
+  (longActive 0), not openpilot. With openpilot in control the cap changes the plan in one curve of 68 min
+  (00000123 --20 +47 s, +0.2-0.3 -> 0 m/s^2 for ~7 s).
+- fm-evp-dev has no Experimental Mode switch (the model is always a planner candidate).
+- Side ultrasonics above 18 mph: of 374 Dec 1-9 segments only 3 read under 0.75 m; Watch the Side Sensors acts once
+  in replay (00000112 --1 +3.4 s, 0.3 s, 0.01 m/s^2). It is a backstop, not a bias.
+- Checks: full CLAUDE.md suite 1288 passed, 155 skipped, 0 failed (it hangs after the summary on hardware-test threads, as
+  before); after the last Lane Guard review fixes, sunnypilot + controls 891 passed. ruff clean; Sunnylink PASS. No
+  tools/fm on this line.
+- A review pass fixed three things before push: Soft Final Stop only holds while the truck is still slowing (aEgo
+  under -0.1), Curb Guard's outside rear only counts in a turn (it could release the front guard early), and a car
+  alongside no longer cancels a Queue Guard hold (Low-Speed Blind Spot read a turn direction Queue Guard blanks).
+- Yellow Line block holds only automatic lane changes; a nudge still goes (sunnypilot's road-edge semantics). He uses
+  Nudge, so in practice it is an alert.
+Not verified on the truck: everything; Soft Final Stop's effect depends on how the VDM answers a ~0 request at crawl.
+Next: if he wants it, install the branch parked, turn on one feature at a time, and check the next drive's logs.
+
 ## Dec 9: `fm-evp-dev` `c39e1d9c` installed (Follow the Plan gate, Queue Guard rolling approach)
 
 From the Dec 8 drives (00000154/155; bookmark 2 = 00000154 --11 +42.4 s: Follow the Plan pulled the wheel to 102 deg
@@ -273,6 +305,9 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
   curvature (quadratic through its lane points at 0/7/19/37 m), and in `00000125` it beats ego curvature (0.97 vs 0.80),
   so it is road, not ego. City routes: r 0.0-0.67, with values near +-1600 (3.7% of flagged samples): the field's range
   ends around a 220 m radius, so tight town curves saturate or read invalid. Scale rests on openpilot's lane fit (~10%).
+  **Correction (Dec 9):** read as the full s15 from bit 145/297 (table below), the field tracks curves to about an 80 m
+  radius and reads ~0 below 50 m; the 220 m limit was an artifact of reading 12 of the 15 bits. An undetected line
+  keeps its old values.
 - **Lane lines decoded (Dec 3 afternoon, Dec 2-3 drives, `rivian_research/lanes.py`):** front-object `0x2a3` (33 Hz,
   64 bytes) carries the **left line** (record A) and the **right line** (record B) from the windshield camera. Motorola
   bit numbers in the 64-byte frame; checked against openpilot's near lines (cubic through its points at 0/7/19/37 m,
