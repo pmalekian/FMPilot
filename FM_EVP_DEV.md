@@ -53,12 +53,25 @@ primary intercept and a red panda on the front-object network, instead of xnor's
   desire in `desire_helper.py` (both modelds now subscribe to radarState); `modelDataV2SP.fmQueueHold` /
   `fmQueueStraight` (new fields @10, @11); controlsd caps steering toward the held side after off-tracking. Replayed on
   00000147/00000148 with every option on (`~/fm-evp-replay/queue_replay.py`): no hold (no queue matched).
+  Dec 9: **Catch Rolling Up to a Queue** (`FM_TurnQueueGuardApproach` off): also holds while rolling at 2-15 mph once a
+  stopped car (under 0.5 m/s) that the radar tracks and the model sees (lead probability 0.3+) has been within 30 m for
+  0.5 s, wheel under 30 deg into the turn; rides out 1.5 s radar dropouts, ends at 32 m (or pull-away), hands over to the
+  creep hold once creeping within 10 m. From 00000154 --11 +42.4 s. Replayed on every local EVPilot rlog (147-155,
+  `~/fm-scratch/dec9/both_replay.py`): holds there from +41.0 s (13 mph, car at 24 m) and at 00000148 --0 +43.5 s (a
+  queue); without the radar+model and 0.5 m/s rules it also held falsely at 00000155 --0 +36.6 s (Dec 8's clean right
+  turn) and 00000147 --1 +111.5 s.
 - **Follow the Plan in Turns** (Dec 8; Sunnylink Steering; `FM_TurnFollowPlan` off): FM's 58daffc9 standalone in
   `fm_follow_plan.py` (EVPilot has no Turn Assist), plan read 1 s ahead instead of 0.3 s. In controlsd the model's request
   is kept within 20 % + 0.01 1/m of the plan's curve during a blinker turn (laneTurnDirection), full under 15 mph, gone by
   20, before Lane Guard and off-tracking. Replayed on every EVPilot blinker turn with rlogs (147-14f): hands-off turns
   change by at most 0.011 1/m; in the 12 turns it changes by more than 0.03 (all ones Frankie took over) the guarded peak
   is at or below the curve he then drove. At 0.3 s it changed nothing (plan as late as the request).
+  Dec 9: **queued car gate**: no change while a car under 2 m/s is within 30 m in the path (seen 0.3 s with the wheel
+  under 30 deg into the turn), and for 1.5 s after (00000154 --11 +42.4 s: it pulled the wheel to 102 deg toward a car
+  stopped 19-25 m ahead). **Stopped mid-turn**: it scales out as the plan's speed 1 s ahead drops from 2 to 1 m/s (the
+  plan's curve reads straight at a stop; 00000148 --1 +69-73 s it would have unwound 0.068 to 0.011 at 0 mph). Replayed
+  vs the installed version on every local EVPilot rlog: changes only at 00000154 --11 (0.041), the two stopped-mid-turn
+  spots (00000148 --0, --1) and 0000014e --6 +408 s (0.016 at 7 mph).
 - **Left-turn off-tracking gain** (Dec 7; `FM_OfftrackSplit` off, `FM_OfftrackLeftGain` 0.5; sub-items of Rear-Axle
   Off-Tracking Compensation): with the split on, the stock gain applies to rights, the left gain to lefts.
 
