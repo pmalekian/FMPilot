@@ -24,6 +24,27 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 9 morning drive: first on the sensor build (00000156--85aa196382, 09:01-09:09 CST, 8 segs)
+
+`fm-sync/evp-rivian-sensors` `241ccce4`, Chronos, toggles as installed (initData). Pulled via comma connect (comma on
+LTE, Tailscale node offline 2 d). Read with `~/fm-evp-rs`'s schema; scripts in `/tmp/fm156/` (not in repo).
+Lateral (MADS) on almost throughout; openpilot long only --3 +5.6 s to --5 +31.4 s (he braked at 43 mph before a left).
+- **Swing-out after a Queue Guard release (--1 +43.0 s):** hold on --1 +25.8-43.0 s (stopped, left blinker), released
+  rolling at 3 mph behind a car pulling away. Turn desire went 0 -> 1 in one frame; with no lane lines Chronos's path ran
+  ~0.6 m right over the first 5 m then hard left, and its request went right (0.024 1/m, wheel -65 deg) for ~1.4 s.
+  Frankie steered left at +44.4 s. Follow the Plan didn't cause it (sent = model request until his override).
+- **Rolling up to a crawling queue (--5 +40.7-44.5 s):** left blinker at 19 mph, car ahead 10-27 m at 1.5-2.9 m/s;
+  Chronos turned the wheel to 85 deg left by 1 mph; Frankie held it straight/right. Catch Rolling Up to a Queue didn't
+  hold because `APPROACH_LEAD_STOPPED` is 0.5 m/s (by design). Hypothesis, not tested: ~2 m/s (Follow the Plan's
+  gate) would have caught it; replay on Dec 1-9 logs before changing.
+- Rights still wide: --0 +36-40 s (his wheel -270 vs request -108 deg) and --6 +19-22 s (-224 vs -118); --2 +41-50 s
+  right was near hands-off. Destination maneuvers --6 +30-60 s were his.
+- New features: Soft Final Stop never exercised (all 9 stops with long off). Yellow Line block on once (--2 +33 s,
+  41 mph, ~3 s, no left blinker: no effect); the "Road Edge" alert at --2 +36.6 s was a right lane change (the model's
+  right edge), nudged through. Low-Speed Blind Spot: 2 right onsets at 0-1 mph (--1 +7.6, +24.2 s), no blinker, held
+  nothing. Lane Guard side sensors: never. Rear Curb Guard: inside rear never under 2.0 m in tight turns.
+Next: same drive again with long on through stops to see Soft Final Stop; decide on the queue-approach threshold.
+
 ## Dec 9: Rivian sensor features on `fm-sync/evp-rivian-sensors` (installed, all on except Camera Curve Speed)
 
 **Installed Dec 9 ~13:55** (`241ccce4`, parked at home) at Frankie's request; on the comma `FM_YellowLineLaneChangeBlock`,
