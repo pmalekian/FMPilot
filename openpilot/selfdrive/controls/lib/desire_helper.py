@@ -18,11 +18,12 @@ LANE_CHANGE_START_TIME = 0.5
 
 # FM Pilot Repeat the Turn Desire (FM_TurnDesireRepeat, off by default), sunnypilot #2097 (Discountchubbs, Nov 28, 2026,
 # MIT): modeld feeds the model a desire only on the frame it turns on, so a held turn desire is one pulse at the start.
-# With this on, the desire drops to none for one frame every TURN_REPULSE_FRAMES (98 model frames, ~4.9 s) so the
-# model gets the pulse again during a long turn. Only the model's input changes: laneTurnDirection (the alerts, FM's
-# turn features) does not.
+# sunnypilot's lines (turn_frames / turn_repulse below) drop the desire to none for one frame every turn_repulse model
+# frames (98 = ~4.9 s; modeld_v2 sets it from the model's desire history), so the model gets the pulse again during a
+# long turn. They are kept exactly as upstream so a sunnypilot sync merges cleanly; with the toggle off, update() holds
+# turn_frames at 0 so the drop never comes. Only the model's input changes: laneTurnDirection (the alerts, FM's turn
+# features) does not.
 FM_TURN_REPEAT_PARAM = "FM_TurnDesireRepeat"
-TURN_REPULSE_FRAMES = 98
 FM_PARAMS_PERIOD_FRAMES = 50
 
 TURN_DESIRES = {
@@ -33,6 +34,15 @@ TURN_DESIRES = {
 
 class DesireHelper:
   def __init__(self):
+    # FM Pilot state (kept apart from upstream's lines so syncs merge cleanly)
+    self.fm_queue_guard = FmQueueGuard()  # FM Pilot: a turn waits while stopped close behind a car
+    self.fm_park_bs = FmParkBlindspot()  # FM Pilot Low-Speed Blind Spot (side ultrasonics)
+    self.fm_park_bs_left = self.fm_park_bs_right = False
+    self.fm_queue_hold = False
+    self.fm_queue_straight = 0
+    self.fm_turn_repeat = False
+    self.fm_params = None
+    self.fm_params_frame = 0
     self.lane_change_state = LaneChangeState.off
     self.lane_change_direction = LaneChangeDirection.none
     self.lane_change_timer = 0.0
@@ -43,23 +53,8 @@ class DesireHelper:
     self.alc = AutoLaneChangeController(self)
     self.lane_turn_controller = LaneTurnController(self)
     self.lane_turn_direction = TurnDirection.none
-    self.fm_queue_guard = FmQueueGuard()  # FM Pilot: a turn waits while stopped close behind a car
-    self.fm_park_bs = FmParkBlindspot()  # FM Pilot Low-Speed Blind Spot (side ultrasonics)
-    self.fm_park_bs_left = self.fm_park_bs_right = False
-    self.fm_queue_hold = False
-    self.fm_queue_straight = 0
     self.turn_frames = 0
-    self.fm_turn_repeat = False
-    self.fm_params = None
-    self.fm_params_frame = 0
-
-  def fm_read_params(self) -> None:
-    if self.fm_params_frame % FM_PARAMS_PERIOD_FRAMES == 0:
-      if self.fm_params is None:
-        from openpilot.common.params import Params
-        self.fm_params = Params()
-      self.fm_turn_repeat = self.fm_params.get_bool(FM_TURN_REPEAT_PARAM)
-    self.fm_params_frame += 1
+    self.turn_repulse = 98
 
   @staticmethod
   def get_lane_change_direction(CS):
@@ -73,6 +68,8 @@ class DesireHelper:
     self.alc.update_params()
     self.lane_turn_controller.update_params()
     self.fm_read_params()
+    if not self.fm_turn_repeat:
+      self.turn_frames = 0  # FM Pilot: Repeat the Turn Desire off, sunnypilot's turn desire drop never comes
     v_ego = carstate.vEgo
     one_blinker = carstate.leftBlinker != carstate.rightBlinker
     below_lane_change_speed = v_ego < LANE_CHANGE_SPEED_MIN
@@ -108,7 +105,7 @@ class DesireHelper:
     if self.fm_queue_hold:
       self.lane_turn_direction = TurnDirection.none
 
-    # only count steering presses that start after engaging (openpilot #39549)
+    # only count steering presses that start after engaging
     self.steering_pressed = lateral_active and carstate.steeringPressed and (self.steering_pressed or not self.prev_steering_pressed)
     self.prev_steering_pressed = carstate.steeringPressed
 
@@ -163,8 +160,7 @@ class DesireHelper:
 
     if self.lane_turn_direction != TurnDirection.none:
       self.turn_frames += 1
-      repulse = self.fm_turn_repeat and self.turn_frames % TURN_REPULSE_FRAMES == 0
-      self.desire = log.Desire.none if repulse else TURN_DESIRES[self.lane_turn_direction]
+      self.desire = TURN_DESIRES[self.lane_turn_direction] if self.turn_frames % self.turn_repulse else log.Desire.none
     else:
       self.turn_frames = 0
       self.desire = log.Desire.none
@@ -175,3 +171,11 @@ class DesireHelper:
           self.desire = log.Desire.laneChangeRight
 
     self.alc.update_state()
+
+  def fm_read_params(self) -> None:
+    if self.fm_params_frame % FM_PARAMS_PERIOD_FRAMES == 0:
+      if self.fm_params is None:
+        from openpilot.common.params import Params
+        self.fm_params = Params()
+      self.fm_turn_repeat = self.fm_params.get_bool(FM_TURN_REPEAT_PARAM)
+    self.fm_params_frame += 1
