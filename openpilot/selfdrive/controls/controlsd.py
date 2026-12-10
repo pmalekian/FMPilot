@@ -30,7 +30,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.fm_queue_straight import FmQueu
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_follow_plan import FmFollowPlan
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn_start import FmTurnStart
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_lane_guard_ultrasonic import PARAM as FM_LG_US_PARAM, UltrasonicObjects
-from openpilot.sunnypilot.selfdrive.controls.lib.fm_soft_stop_fb import PARAM as FM_SOFT_FB_PARAM, NO_LEAD_GAP, BrakeFeedback
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_soft_stop_fb import PARAM as FM_SOFT_FB_PARAM, BrakeFeedback, Lead
 
 State = log.SelfdriveState.OpenpilotState
 LaneChangeState = log.LaneChangeState
@@ -172,8 +172,8 @@ class Controls(ControlsExt):
     fm = self.sm['fmCarState']
     fm_ok = self.sm.seen['fmCarState'] and self.sm.alive['fmCarState'] and self.sm.valid['fmCarState'] and fm.brakeFeedbackFresh
     self.LoC.fm_brake_fb = BrakeFeedback.from_fm_car_state(fm) if fm_ok else None
-    fm_lead = self.sm['radarState'].leadOne if self.sm.seen['radarState'] else None
-    self.LoC.fm_lead = (bool(fm_lead.present), float(fm_lead.dRel)) if fm_lead is not None and fm_lead.present else (False, NO_LEAD_GAP)
+    rs_ok = self.sm.seen['radarState'] and self.sm.alive['radarState'] and self.sm.valid['radarState']
+    self.LoC.fm_lead = Lead.from_radar(self.sm['radarState'].leadOne) if rs_ok else None  # stale: the normal path
 
     # accel PID loop
     pid_accel_limits = self.CI.get_pid_accel_limits(self.CP, self.CP_SP, CS.vEgo, CS.vCruise * CV.KPH_TO_MS)

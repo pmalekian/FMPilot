@@ -14,21 +14,22 @@ Soft Final Stop holds the request at min(last, 0), 0 when the PID ended above 0:
 Either way the VDM's standstill hold (type 2) comes ~0.5-0.6 s after the wheels stop.
 
 The candidate eases the final ramp only while the truck is already slowing adequately, and never above EASE_MAX (the VDM
-dropped its friction request at +0.05 in 0000015a --6 +23.1 s, kept it at 0..+0.02 in 0000014a --6 +49.3 s). The VDM's type 0 is
-regen-only braking, not a release: the candidate eases through it while the truck slows. Every stop starts easing (under
-MAX_SPEED, the request above stopAccel); any of these sends it to the normal path (the stock ramp) for the rest of the stop:
-  stale feedback (0x152/0x208 not fresh), a stronger braking request (the plan under MIN_PLAN; a request already at
-  stopAccel is untouched, as stock), a closing gap (the lead closer than MIN_GAP beyond where the truck stops at its measured
-  decel), the VDM asking for strong friction (VDM_STRONG_TORQUE: the truck braking harder than the eased request implies, so
-  the known stock path), a stalled stop (not slowing by MIN_DECEL, or time to stop over MAX_TTS, for SLOW_TIME), or easing
-  longer than MAX_TIME.
+dropped its friction request at +0.05 in 0000015a --6 +23.1 s, kept it at 0..+0.02 in 0000014a --6 +49.3 s). The VDM's
+type 0 is regen-only braking, not a release: the candidate eases through it while the truck slows. Its strong friction
+request (VDM_STRONG_TORQUE) is logged only (vdmStrong): the VDM's normal pre-hold ramp reaches -528..-1010 Nm in stock stops,
+and ramping our request then would add to the squeeze. Every stop starts easing (under MAX_SPEED, the request above
+stopAccel); any of these sends it to the normal path (the stock ramp) for the rest of the stop:
+  stale 0x152/0x208 feedback or a radarState that isn't alive/valid; a stronger braking request (the plan under MIN_PLAN;
+  a request already at stopAccel when the stop begins is untouched, as stock); a closing gap (the lead, less how far it
+  rolls back meanwhile, closer than MIN_GAP beyond where the truck stops at its measured decel); a stalled stop (aEgo above
+  -MIN_DECEL, at once, as today's soft; or a time to stop over MAX_TTS for SLOW_TIME); or easing longer than MAX_TIME.
 Once the wheels stop it ramps as stock and watches for the VDM's hold (type 2, applied friction >= HOLD_RATIO of the request)
 to log the time to a confirmed hold.
 
 FM Pilot's own. The stock and today's soft values are logged alongside from the same start for comparison (today's soft
 from longcontrol's soft_stop_hold(), so it is what longcontrol sends with FM_SoftFinalStop on).
 """
-from collections import deque
+import math
 from dataclasses import dataclass
 
 from openpilot.common.realtime import DT_CTRL
@@ -37,21 +38,23 @@ PARAM = "FM_SoftFinalStopFeedback"  # hidden: no Sunnylink entry until longitudi
 
 # state
 OFF, EASING, NORMAL, STOPPED, HELD = range(5)
-# why the normal path
-NONE, STALE, STRONGER, GAP, STALLED, VDM_STRONG, TIMEOUT, SPEED = range(8)
+# why the normal path. 5 is retired (was the VDM's strong friction request; now only logged, vdmStrong)
+NONE, STALE, STRONGER, GAP, STALLED = range(5)
+TIMEOUT, SPEED, RAMPED, RADAR_STALE = range(6, 10)
 
 STOP_RATE = 1.0        # m/s^2 per s: the stock stopping ramp (longcontrol.py)
-MAX_SPEED = 0.5        # m/s: as today's Soft Final Stop
+MAX_SPEED = 0.5        # m/s: as today's Soft Final Stop (longcontrol SOFT_STOP_MAX_SPEED)
 EASE_MAX = -0.05       # m/s^2: never eased above this, so the VDM keeps its brake request
-MIN_PLAN = -0.5        # m/s^2: the plan braking harder is a stronger request
-MIN_DECEL = 0.15       # m/s^2: slowing at least this ...
-MAX_TTS = 1.5          # s: ... and stopping within this at that decel
-SLOW_TIME = 0.2        # s the truck must be not slowing adequately before it counts (aEgo is noisy at a crawl)
-DECEL_WINDOW = 0.5     # s: the speed drop over this window is the steadier decel (wheel speed is coarse at a crawl)
-MIN_GAP = 2.5          # m: the lead's distance less the distance to stop at the measured decel
+MIN_PLAN = -0.5        # m/s^2: the plan braking harder is a stronger request (longcontrol SOFT_STOP_MIN_PLAN_ACCEL)
+MIN_DECEL = 0.1        # m/s^2: aEgo above -MIN_DECEL is a stall at once, as today's soft (longcontrol SOFT_STOP_MAX_AEGO)
+MAX_TTS = 1.5          # s: slowing, but stopping later than this at the current aEgo ...
+SLOW_TIME = 0.2        # s: ... for this long is a stall too (aEgo is noisy at a crawl)
+GAP_DECEL = 0.05       # m/s^2: the least decel the gap at the stop assumes
+MIN_GAP = 2.5          # m: the gap at the stop
 NO_LEAD_GAP = 100.0    # m logged with no lead
-VDM_STRONG_TORQUE = -700.0  # Nm: the VDM's friction request beyond this while rolling (the squeeze is the truck's own call)
+VDM_STRONG_TORQUE = -700.0  # Nm: the VDM's friction request beyond this while rolling, logged (vdmStrong)
 MAX_TIME = 1.5         # s of easing
+NOT_SLOWING = -1.0     # logged timeToStop when not slowing (0 = stopped)
 HOLD_TYPE = 2          # VDM_LfcRequestType standstill hold
 HOLD_RATIO = 0.8       # applied friction at least this share of the hold request: the hold is confirmed
 HOLD_MIN_TORQUE = -100.0  # Nm
@@ -70,6 +73,21 @@ class BrakeFeedback:
     return cls(int(fm.vdmLfcRequestType), bool(fm.vdmLfcActive), float(fm.vdmBrakeTorqueRequest), float(fm.espBrakeTorque))
 
 
+@dataclass(frozen=True)
+class Lead:
+  """radarState's lead one. None in its place: radarState not alive/valid (stale)."""
+  present: bool
+  dist: float = NO_LEAD_GAP  # m
+  v: float = 0.0             # m/s, the lead's own speed (negative = rolling back)
+
+  @classmethod
+  def from_radar(cls, lead):
+    return cls(True, float(lead.dRel), float(lead.vLead)) if lead.present else NO_LEAD
+
+
+NO_LEAD = Lead(False)
+
+
 def stock_step(accel: float, stop_accel: float, dt: float = DT_CTRL) -> float:
   """longcontrol's stopping state: never above 0, ramping toward stopAccel (one step past it, as stock)."""
   if accel > stop_accel:
@@ -79,30 +97,28 @@ def stock_step(accel: float, stop_accel: float, dt: float = DT_CTRL) -> float:
 
 class FmSoftStopFb:
   def __init__(self):
-    self.v_hist: deque[float] = deque(maxlen=int(round(DECEL_WINDOW / DT_CTRL)) + 1)
     self.reset()
 
   def reset(self) -> None:
-    """A new stop (the speed history is kept: it spans the frames before the stop too)."""
+    """A new stop."""
     self.state = OFF
     self.reason = NONE
     self.accel = self.stock = self.soft = 0.0
     self.time = 0.0         # s in the stopping state
     self.ease_time = 0.0    # s easing
-    self.slow_time = 0.0    # s not slowing adequately
+    self.slow_time = 0.0    # s too slow to stop within MAX_TTS
     self.latched = False    # the normal path for the rest of this stop
     self.still_time: float | None = None  # s since the wheels stopped
     self.hold_time = 0.0
-    self.time_to_stop = 0.0
+    self.vdm_strong = False
+    self.time_to_stop = math.inf
     self.stop_gap = NO_LEAD_GAP
 
   def update(self, stopping: bool, last_output: float, stop_accel: float, v_ego: float, a_ego: float, standstill: bool,
-             a_target: float, soft_hold: bool, fb: BrakeFeedback | None, lead_present: bool = False,
-             lead_dist: float = NO_LEAD_GAP, dt: float = DT_CTRL) -> float:
+             a_target: float, soft_hold: bool, fb: BrakeFeedback | None, lead: Lead | None, dt: float = DT_CTRL) -> float:
     """The candidate's request this frame; call it every frame. last_output: what longcontrol sent last frame (the start,
     on the first stopping frame); soft_hold: longcontrol's soft_stop_hold() this frame (today's Soft Final Stop, for the
-    logged reference); fb: the brakes' feedback, None when not fresh."""
-    self.v_hist.append(v_ego)
+    logged reference); fb: the brakes' feedback, None when not fresh; lead: None when radarState is stale."""
     if not stopping:
       if self.state != OFF:
         self.reset()
@@ -110,21 +126,28 @@ class FmSoftStopFb:
       return last_output
     if self.state == OFF:
       self.accel = self.stock = self.soft = last_output
+      if last_output <= stop_accel:  # already braking at least stopAccel when the stop begins: untouched, as stock
+        self.state, self.reason, self.latched = NORMAL, STRONGER, True
     self.time += dt
 
     # the stock ramp and today's Soft Final Stop (longcontrol's own hold test) from the same start, for the log
     self.stock = stock_step(self.stock, stop_accel, dt)
     self.soft = min(self.soft, 0.0) if (soft_hold and self.soft > stop_accel) else stock_step(self.soft, stop_accel, dt)
 
-    # measured decel: the larger of aEgo and the speed drop over the window (wheel speed is coarse at a crawl)
-    window_decel = (self.v_hist[0] - v_ego) / ((len(self.v_hist) - 1) * dt) if len(self.v_hist) > 1 else 0.0
-    decel = max(-a_ego, window_decel)
-    self.time_to_stop = v_ego / decel if decel > 1e-3 else 0.0
-    self.stop_gap = (lead_dist - v_ego ** 2 / (2 * max(decel, 0.05))) if lead_present else NO_LEAD_GAP
+    # measured decel from aEgo alone, so a stall shows as soon as in today's soft (a speed window would lag it)
+    decel = -a_ego
+    self.time_to_stop = v_ego / decel if decel > 1e-3 else math.inf
+    if lead is not None and lead.present:
+      # the lead's distance, less how far it rolls back meanwhile (moving away isn't counted), less the truck's stop
+      t_gap = v_ego / max(decel, GAP_DECEL)
+      self.stop_gap = lead.dist + min(lead.v, 0.0) * t_gap - v_ego * t_gap / 2
+    else:
+      self.stop_gap = NO_LEAD_GAP
 
     if standstill or self.still_time is not None:
       # stopped: the stock ramp; log when the VDM's standstill hold is confirmed
       self.still_time = 0.0 if self.still_time is None else self.still_time + dt
+      self.time_to_stop = 0.0
       if self.state != HELD:
         self.state = STOPPED
         if (fb is not None and fb.request_type == HOLD_TYPE and fb.request_torque <= HOLD_MIN_TORQUE and
@@ -133,11 +156,13 @@ class FmSoftStopFb:
       self.accel = stock_step(self.accel, stop_accel, dt)
       return self.accel
 
-    if not self.latched and self.accel <= stop_accel:  # already braking at least stopAccel: untouched, as stock
-      self.state, self.reason, self.latched = NORMAL, STRONGER, True
+    if fb is not None and fb.request_torque < VDM_STRONG_TORQUE:
+      self.vdm_strong = True  # logged only: the VDM's normal pre-hold ramp, our ramp would add to it
+    if not self.latched and v_ego >= MAX_SPEED and self.accel <= stop_accel:
+      self.state, self.reason, self.latched = NORMAL, RAMPED, True  # the stock ramp got there above the soft speed
     if not self.latched and v_ego < MAX_SPEED:
-      self.slow_time = self.slow_time + dt if (decel < MIN_DECEL or self.time_to_stop > MAX_TTS) else 0.0
-      reason = self._fallback(a_target, fb, lead_present)
+      self.slow_time = self.slow_time + dt if self.time_to_stop > MAX_TTS else 0.0
+      reason = self._fallback(a_target, fb, lead, decel)
       if reason != NONE:
         self.state, self.reason, self.latched = NORMAL, reason, True
 
@@ -154,16 +179,16 @@ class FmSoftStopFb:
         self.accel = max(min(self.accel, 0.0) - STOP_RATE * dt, EASE_MAX)
     return self.accel
 
-  def _fallback(self, a_target: float, fb: BrakeFeedback | None, lead_present: bool) -> int:
+  def _fallback(self, a_target: float, fb: BrakeFeedback | None, lead: Lead | None, decel: float) -> int:
     if fb is None:
       return STALE
+    if lead is None:
+      return RADAR_STALE
     if a_target < MIN_PLAN:
       return STRONGER
-    if lead_present and self.stop_gap < MIN_GAP:
+    if lead.present and self.stop_gap < MIN_GAP:
       return GAP
-    if fb.request_torque < VDM_STRONG_TORQUE:
-      return VDM_STRONG
-    if self.slow_time >= SLOW_TIME - 1e-9:
+    if decel < MIN_DECEL or self.slow_time >= SLOW_TIME - 1e-9:
       return STALLED
     if self.ease_time >= MAX_TIME - 1e-9:
       return TIMEOUT
@@ -177,6 +202,7 @@ class FmSoftStopFb:
     out.stockAccel = float(self.stock)
     out.softAccel = float(self.soft)
     out.active = bool(active and self.state != OFF)
-    out.timeToStop = float(self.time_to_stop)
+    out.timeToStop = NOT_SLOWING if math.isinf(self.time_to_stop) else float(self.time_to_stop)
     out.stopGap = float(self.stop_gap)
     out.holdTime = float(self.hold_time)
+    out.vdmStrong = self.vdm_strong

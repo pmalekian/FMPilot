@@ -1,6 +1,7 @@
 """FM Pilot Soft Final Stop feedback candidate (fm_soft_stop_fb.py): eases the final ramp only while the truck is already
-slowing adequately; stale feedback, a stronger braking request, a closing gap, the VDM asking for strong friction, a
-stalled stop or the time limit take the normal (stock) ramp; shadow unless FM_SoftFinalStopFeedback is on."""
+slowing adequately; stale feedback or radar, a stronger braking request, a closing gap, a stalled stop or the time limit
+take the normal (stock) ramp; the VDM's strong friction request is logged only; shadow unless FM_SoftFinalStopFeedback is
+on."""
 import json
 import re
 from pathlib import Path
@@ -12,29 +13,36 @@ from opendbc.car.rivian.interface import CarInterface
 from opendbc.car.rivian.values import CAR
 from openpilot.cereal import custom, messaging
 from openpilot.common.realtime import DT_CTRL
-from openpilot.selfdrive.controls.lib.longcontrol import (SOFT_STOP_MAX_SPEED, SOFT_STOP_MIN_PLAN_ACCEL, LongControl, LongCtrlState,
-                                                          soft_stop_hold)
+from openpilot.selfdrive.controls.lib.longcontrol import (SOFT_STOP_MAX_AEGO, SOFT_STOP_MAX_SPEED, SOFT_STOP_MIN_PLAN_ACCEL,
+                                                          LongControl, LongCtrlState, soft_stop_hold)
 from openpilot.sunnypilot.selfdrive.controls.lib import fm_soft_stop_fb as fb_mod
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_soft_stop_fb import (
-  EASE_MAX, EASING, GAP, HELD, MAX_SPEED, MAX_TIME, NONE, NORMAL, OFF, SLOW_TIME, SPEED, STALE, STALLED,
-  STOPPED, STRONGER, TIMEOUT, VDM_STRONG, BrakeFeedback, FmSoftStopFb, stock_step)
+  EASE_MAX, EASING, GAP, HELD, MAX_SPEED, MAX_TIME, NO_LEAD, NONE, NORMAL, NOT_SLOWING, OFF, RADAR_STALE, RAMPED, SLOW_TIME,
+  SPEED, STALE, STALLED, STOPPED, STRONGER, TIMEOUT, BrakeFeedback, FmSoftStopFb, Lead, stock_step)
 
 REPO = Path(__file__).resolve().parents[6]
 STOP_ACCEL = -0.2
 REGEN = BrakeFeedback(1, True, -300.0, 0.0)  # rolling in: friction asked, regen does it (0000014a --6)
+STRONG = BrakeFeedback(1, True, -900.0, -700.0)  # the VDM's pre-hold ramp in a stock stop (0000014a --6 +50.4 s)
 
 
-def run(c, frames, v=0.3, a=-0.3, plan=-0.25, fb=REGEN, last=0.08, lead=(False, 100.0), standstill=False, decel=None):
+def run(c, frames, v=0.3, a=-0.3, plan=-0.25, fb=REGEN, last=0.08, lead=NO_LEAD, standstill=False, decel=None):
   """frames of the stopping state; v falls at `decel` (default -a) unless decel=0."""
   out = []
   d = -a if decel is None else decel
   for _ in range(frames):
     vv = v(len(out)) if callable(v) else v
     hold = soft_stop_hold(SimpleNamespace(vEgo=vv, aEgo=a, standstill=standstill), plan, int(round(c.time / DT_CTRL)))
-    out.append(c.update(True, last, STOP_ACCEL, vv, a, standstill, plan, hold, fb, *lead))
+    out.append(c.update(True, last, STOP_ACCEL, vv, a, standstill, plan, hold, fb, lead))
     if not callable(v):
       v = max(v - d * DT_CTRL, 0.0)
   return out
+
+
+def logged(c, active=False):
+  msg = messaging.new_message('carControlSP')
+  c.fill(msg.carControlSP.fmSoftStopFb, active)
+  return msg.carControlSP.fmSoftStopFb
 
 
 def test_eases_to_ease_max_and_holds_while_slowing():
@@ -70,18 +78,28 @@ def test_stale_feedback_takes_the_stock_ramp():
   assert out == pytest.approx(ref)
 
 
+def test_stale_radar_takes_the_stock_ramp():
+  c = FmSoftStopFb()
+  run(c, 5, lead=None)
+  assert c.state == NORMAL and c.reason == RADAR_STALE
+
+
 def test_stronger_plan_braking():
   c = FmSoftStopFb()
   run(c, 5, plan=-0.6)
   assert c.reason == STRONGER
 
 
-@pytest.mark.parametrize("dist, reason", [(2.6, GAP), (5.0, NONE)])
-def test_closing_gap(dist, reason):
+@pytest.mark.parametrize("lead, reason", [(Lead(True, 2.6), GAP), (Lead(True, 5.0), NONE),
+                                          (Lead(True, 4.0, -1.5), GAP),  # a lead rolling back counts
+                                          (Lead(True, 4.0, 1.0), NONE)])  # one moving away isn't credited
+def test_closing_gap(lead, reason):
   c = FmSoftStopFb()
-  run(c, 5, lead=(True, dist))  # 0.3 m/s at 0.3 m/s^2 stops in 0.15 m
+  run(c, 5, lead=lead)  # 0.3 m/s at 0.3 m/s^2 stops in 0.15 m, 1 s
   assert c.reason == reason
-  assert c.stop_gap == pytest.approx(dist - 0.15, abs=0.02)
+  v = 0.3 - 4 * 0.3 * DT_CTRL
+  t = v / 0.3
+  assert c.stop_gap == pytest.approx(lead.dist + min(lead.v, 0.0) * t - v * t / 2)
 
 
 def test_regen_only_braking_keeps_easing_while_slowing():
@@ -91,47 +109,44 @@ def test_regen_only_braking_keeps_easing_while_slowing():
   assert c.state == EASING and c.reason == NONE and out[-1] == pytest.approx(EASE_MAX)
 
 
-def test_regen_only_and_not_slowing_is_stalled():
+def test_the_vdms_strong_friction_request_is_logged_only():
+  # the VDM's pre-hold ramp passes -700 Nm in most stock stops: our ramp would add to the squeeze
   c = FmSoftStopFb()
-  run(c, int(round(SLOW_TIME / DT_CTRL)) + 2, a=-0.05, decel=0.0, fb=BrakeFeedback(0, False, 0.0, 0.0))
-  assert c.state == NORMAL and c.reason == STALLED
-
-
-def test_the_vdm_asking_for_strong_friction():
-  c = FmSoftStopFb()
-  run(c, 3, fb=BrakeFeedback(1, True, -800.0, -500.0))
-  assert c.reason == VDM_STRONG == 5
-  msg = messaging.new_message('carControlSP')
-  c.fill(msg.carControlSP.fmSoftStopFb, False)  # every reason fits the log's UInt8
-  assert msg.carControlSP.fmSoftStopFb.reason == 5
+  out = run(c, 60, fb=STRONG)
+  assert c.state == EASING and c.reason == NONE and out[-1] == pytest.approx(EASE_MAX)
+  assert logged(c).vdmStrong
+  run(c, 1, fb=REGEN)
+  assert c.vdm_strong  # kept for the stop
+  c.reset()
+  assert not c.vdm_strong
 
 
 def test_states_and_reasons_are_distinct_small_codes():
   assert (OFF, EASING, NORMAL, STOPPED, HELD) == tuple(range(5))
-  assert (NONE, STALE, STRONGER, GAP, STALLED, VDM_STRONG, TIMEOUT, SPEED) == tuple(range(8))
-
-
-def test_stalled_stop_after_slow_time():
+  reasons = (NONE, STALE, STRONGER, GAP, STALLED, TIMEOUT, SPEED, RAMPED, RADAR_STALE)
+  assert reasons == (0, 1, 2, 3, 4, 6, 7, 8, 9)  # 5 retired (the VDM's strong request, now log only)
   c = FmSoftStopFb()
-  n = int(round(SLOW_TIME / DT_CTRL))
-  run(c, n - 2, a=-0.05, decel=0.0)  # speed not falling, aEgo barely negative
-  assert c.state == EASING
-  run(c, 3, a=-0.05, decel=0.0)
+  for r in reasons:
+    c.reason = r
+    assert logged(c).reason == r  # every reason fits the log's UInt8
+
+
+def test_a_stall_shows_at_once_as_in_todays_soft():
+  c = FmSoftStopFb()
+  run(c, 1, a=-0.09, decel=0.0)  # aEgo above -0.1: today's soft lets go this frame
   assert c.state == NORMAL and c.reason == STALLED
-
-
-def test_noisy_aego_rides_on_the_speed_drop():
-  # aEgo reads ~0 for a moment at a crawl (coarse wheel speed) while the speed keeps falling at 0.3 m/s^2
   c = FmSoftStopFb()
-  run(c, 60, decel=0.3)  # the window fills
-  run(c, int(round(SLOW_TIME / DT_CTRL)) + 5, v=c.v_hist[-1], a=-0.02, decel=0.3)
+  run(c, 1, a=-0.11, decel=0.0)
   assert c.state == EASING
 
 
 def test_too_slow_to_stop_in_time():
   c = FmSoftStopFb()
-  run(c, 40, v=0.45, a=-0.2, decel=0.2)  # 2.2 s to stop
-  assert c.reason == STALLED
+  n = int(round(SLOW_TIME / DT_CTRL))
+  run(c, n - 1, v=0.45, a=-0.2, decel=0.0)  # 2.25 s to stop at this aEgo
+  assert c.state == EASING
+  run(c, 2, v=0.45, a=-0.2, decel=0.0)
+  assert c.state == NORMAL and c.reason == STALLED
 
 
 def test_time_limit():
@@ -148,10 +163,26 @@ def test_above_the_soft_speed_ramps_without_latching():
   assert c.state == EASING and out2[-1] == pytest.approx(out[-1])  # held where the ramp got to (below EASE_MAX)
 
 
+def test_the_ramp_reaching_stop_accel_above_the_soft_speed():
+  c = FmSoftStopFb()
+  run(c, 40, v=0.7, decel=0.0)
+  assert c.state == NORMAL and c.reason == RAMPED and c.latched  # not "stronger": nothing asked for more
+  out = run(c, 10, v=0.3)
+  assert c.reason == RAMPED and out[-1] <= STOP_ACCEL + 1e-9
+
+
 def test_reason_kept_after_the_ramp_passes_stop_accel():
   c = FmSoftStopFb()
-  run(c, 60, fb=BrakeFeedback(1, True, -800.0, -500.0))
-  assert c.accel < STOP_ACCEL and c.reason == VDM_STRONG
+  run(c, 60, fb=None)
+  assert c.accel < STOP_ACCEL and c.reason == STALE
+
+
+def test_time_to_stop_tells_not_slowing_from_stopped():
+  c = FmSoftStopFb()
+  run(c, 1, a=0.05, decel=0.0)
+  assert logged(c).timeToStop == NOT_SLOWING
+  run(c, 1, v=0.0, standstill=True)
+  assert logged(c).timeToStop == 0.0
 
 
 def test_stopped_then_hold_confirmed():
@@ -168,21 +199,18 @@ def test_stopped_then_hold_confirmed():
 def test_leaving_the_stopping_state_resets():
   c = FmSoftStopFb()
   run(c, 30)
-  assert c.update(False, 0.3, STOP_ACCEL, 1.0, 0.2, False, 0.5, False, REGEN) == 0.3
+  assert c.update(False, 0.3, STOP_ACCEL, 1.0, 0.2, False, 0.5, False, REGEN, NO_LEAD) == 0.3
   assert c.state == OFF and c.reason == NONE and not c.latched
 
 
 def test_fill_logs_every_field():
   c = FmSoftStopFb()
-  run(c, 30, lead=(True, 6.0))
-  msg = messaging.new_message('carControlSP')
-  c.fill(msg.carControlSP.fmSoftStopFb, False)
-  log = msg.carControlSP.fmSoftStopFb
+  run(c, 30, lead=Lead(True, 6.0))
+  log = logged(c)
   assert log.state == EASING and log.accel == pytest.approx(EASE_MAX) and not log.active
   assert log.stockAccel < log.accel < log.softAccel + 1e-6
-  assert 0.5 < log.timeToStop < 1.5 and 5.0 < log.stopGap < 6.0
-  c.fill(log, True)
-  assert log.active
+  assert 0.5 < log.timeToStop < 1.5 and 5.0 < log.stopGap < 6.0 and not log.vdmStrong
+  assert logged(c, True).active
 
 
 # --- longcontrol: shadow by default, sent only with the hidden param
@@ -223,7 +251,9 @@ def test_param_hidden_and_off():
   assert re.search(r'"FM_SoftFinalStopFeedback", \{PERSISTENT \| BACKUP, BOOL, "0"\}', keys)
   ui = (REPO / "openpilot" / "sunnypilot" / "sunnylink" / "settings_ui.json").read_text()
   assert fb_mod.PARAM not in ui and json.loads(ui)
-  assert MAX_SPEED == SOFT_STOP_MAX_SPEED and fb_mod.MIN_PLAN == SOFT_STOP_MIN_PLAN_ACCEL  # the same bounds as today's soft
+  # the same bounds as today's soft
+  assert MAX_SPEED == SOFT_STOP_MAX_SPEED and fb_mod.MIN_PLAN == SOFT_STOP_MIN_PLAN_ACCEL
+  assert fb_mod.MIN_DECEL == -SOFT_STOP_MAX_AEGO
 
 
 def test_logged_soft_is_what_longcontrol_sends_with_soft_final_stop_on():
@@ -240,3 +270,31 @@ def test_logged_soft_is_what_longcontrol_sends_with_soft_final_stop_on():
     assert lc.fm_soft_fb.soft == pytest.approx(outs[-1], abs=1e-9)
   assert outs[29] == 0.0 and outs[34] < outs[29] and outs[60] == outs[34]  # the holds and the let-go are all exercised
   assert outs[-1] <= STOP_ACCEL + 1e-9
+
+
+@pytest.mark.parametrize("a_after", [0.0, -0.05, -0.1])
+def test_a_stall_leaves_easing_no_later_than_todays_soft(a_after):
+  # rolling in at 0.3 m/s^2 before the stop (history full), then 0.3 s into it the truck stops slowing as much; aEgo
+  # follows with a 0.15 s lag. Today's soft sends (FM_SoftFinalStop on), the candidate runs in shadow alongside.
+  lc = loc(False, True)
+  for _ in range(300):
+    lc.update(True, cs(v=1.0, a=-0.45), -0.15, False, (-3.5, 2.0))
+  v, a_meas = 0.53, -0.3
+  for _ in range(60):
+    lc.update(True, cs(v=v), -0.25, False, (-3.5, 2.0))
+    v -= 0.3 * DT_CTRL
+  t_cand = t_soft = None
+  prev = None
+  for i in range(150):
+    t = i * DT_CTRL
+    a_true = -0.3 if t < 0.3 else a_after
+    a_meas += (a_true - a_meas) * DT_CTRL / 0.15
+    out = lc.update(True, cs(v=v, a=a_meas), -0.25, True, (-3.5, 2.0))
+    if t_cand is None and lc.fm_soft_fb.state == NORMAL:
+      t_cand = t
+    if t_soft is None and prev is not None and out < prev - 1e-9:
+      t_soft = t
+    prev = out
+    v = max(v + a_true * DT_CTRL, 0.05)
+  assert t_cand is not None and t_soft is not None
+  assert lc.fm_soft_fb.reason == STALLED and t_cand <= t_soft

@@ -415,16 +415,19 @@ struct CarControlSP @0xa5cd762cd951a455 {
   # only with the hidden FM_SoftFinalStopFeedback param (no Sunnylink entry until longitudinal-active logs check it)
   struct FmSoftStopFb {
     state @0 :UInt8;         # 0 off (not stopping), 1 easing, 2 normal path, 3 stopped (ramping, hold not confirmed), 4 hold confirmed
-    reason @1 :UInt8;        # why the normal path: 0 none, 1 stale feedback, 2 stronger braking (plan or request), 3 closing
-                             # gap, 4 stalled / not slowing, 5 VDM friction strong, 6 time limit, 7 above the soft speed
-                             # (not latched)
+    reason @1 :UInt8;        # why the normal path: 0 none, 1 stale 0x152/0x208 feedback, 2 stronger braking (the plan, or a
+                             # request at stopAccel when the stop begins), 3 closing gap, 4 stalled / too slow, 5 retired
+                             # (was the VDM's strong request: now vdmStrong, log only), 6 time limit, 7 above the soft speed
+                             # (not latched), 8 the ramp reached stopAccel above the soft speed, 9 radarState stale
     accel @2 :Float32;       # m/s^2, what the candidate sends / would send
     stockAccel @3 :Float32;  # m/s^2, the stock stopping ramp from the same start
     softAccel @4 :Float32;   # m/s^2, today's Soft Final Stop (FM_SoftFinalStop) from the same start
     active @5 :Bool;         # the candidate's value was sent (FM_SoftFinalStopFeedback on)
-    timeToStop @6 :Float32;  # s, speed / measured decel (0 when not slowing)
-    stopGap @7 :Float32;     # m, the lead's distance less the distance to stop at the measured decel (100 = no lead)
+    timeToStop @6 :Float32;  # s, speed / -aEgo; -1 = not slowing, 0 = stopped
+    stopGap @7 :Float32;     # m, the lead's distance less how far it rolls back meanwhile, less the truck's stop at -aEgo
+                             # (100 = no lead)
     holdTime @8 :Float32;    # s from standstill to the VDM's confirmed hold (0 until confirmed)
+    vdmStrong @9 :Bool;      # the VDM asked for more than 700 Nm of friction while rolling in this stop (logged only)
   }
 
   # EVPilot lane guard (selfdrive/controls/lib/lane_guard.py), for the opview app
