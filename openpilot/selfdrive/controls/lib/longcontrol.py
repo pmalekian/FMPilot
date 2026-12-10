@@ -24,6 +24,13 @@ SOFT_STOP_MAX_AEGO = -0.1         # m/s^2
 SOFT_STOP_MAX_TIME = 1.0          # s
 
 
+def soft_stop_hold(CS, a_target, stop_frames):
+  """FM Pilot Soft Final Stop: whether it holds the request this frame (the caller checks the setting). Also the soft
+  reference the Soft Final Stop feedback candidate logs (fm_soft_stop_fb.py)."""
+  return (not CS.standstill and CS.vEgo < SOFT_STOP_MAX_SPEED and CS.aEgo < SOFT_STOP_MAX_AEGO and
+          a_target > SOFT_STOP_MIN_PLAN_ACCEL and stop_frames * DT_CTRL < SOFT_STOP_MAX_TIME)
+
+
 def long_control_state_trans(CP_SP, active, long_control_state,
                              should_stop, brake_pressed, cruise_standstill):
   # Gas Interceptor
@@ -84,9 +91,10 @@ class LongControl:
                                                        CS.cruiseState.standstill)
     if self.long_control_state != LongCtrlState.stopping:
       self.stop_frames = 0
+    soft_hold = soft_stop_hold(CS, a_target, self.stop_frames)
     soft_fb_accel = self.fm_soft_fb.update(self.long_control_state == LongCtrlState.stopping, float(self.last_output_accel),
-                                           self.CP.stopAccel, CS.vEgo, CS.aEgo, CS.standstill, a_target, self.fm_brake_fb,
-                                           *self.fm_lead)
+                                           self.CP.stopAccel, CS.vEgo, CS.aEgo, CS.standstill, a_target, soft_hold,
+                                           self.fm_brake_fb, *self.fm_lead)
     if self.long_control_state == LongCtrlState.off:
       self.reset()
       output_accel = 0.
@@ -100,9 +108,7 @@ class LongControl:
       output_accel = self.last_output_accel
       if output_accel > self.CP.stopAccel:
         output_accel = min(output_accel, 0.0)
-        soft_hold = (self.soft_stop and not CS.standstill and CS.vEgo < SOFT_STOP_MAX_SPEED and CS.aEgo < SOFT_STOP_MAX_AEGO and
-                     a_target > SOFT_STOP_MIN_PLAN_ACCEL and self.stop_frames * DT_CTRL < SOFT_STOP_MAX_TIME)
-        if not soft_hold:
+        if not (self.soft_stop and soft_hold):
           # TODO: can we just go straight to stopAccel?
           output_accel -= 1.0 * DT_CTRL  # m/s^2/s while trying to stop
       self.stop_frames += 1

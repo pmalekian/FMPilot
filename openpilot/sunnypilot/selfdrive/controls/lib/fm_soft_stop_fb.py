@@ -25,7 +25,8 @@ MAX_SPEED, the request above stopAccel); any of these sends it to the normal pat
 Once the wheels stop it ramps as stock and watches for the VDM's hold (type 2, applied friction >= HOLD_RATIO of the request)
 to log the time to a confirmed hold.
 
-FM Pilot's own. The stock and today's soft values are logged alongside from the same start for comparison.
+FM Pilot's own. The stock and today's soft values are logged alongside from the same start for comparison (today's soft
+from longcontrol's soft_stop_hold(), so it is what longcontrol sends with FM_SoftFinalStop on).
 """
 from collections import deque
 from dataclasses import dataclass
@@ -96,10 +97,11 @@ class FmSoftStopFb:
     self.stop_gap = NO_LEAD_GAP
 
   def update(self, stopping: bool, last_output: float, stop_accel: float, v_ego: float, a_ego: float, standstill: bool,
-             a_target: float, fb: BrakeFeedback | None, lead_present: bool = False, lead_dist: float = NO_LEAD_GAP,
-             dt: float = DT_CTRL) -> float:
+             a_target: float, soft_hold: bool, fb: BrakeFeedback | None, lead_present: bool = False,
+             lead_dist: float = NO_LEAD_GAP, dt: float = DT_CTRL) -> float:
     """The candidate's request this frame; call it every frame. last_output: what longcontrol sent last frame (the start,
-    on the first stopping frame); fb: the brakes' feedback, None when not fresh."""
+    on the first stopping frame); soft_hold: longcontrol's soft_stop_hold() this frame (today's Soft Final Stop, for the
+    logged reference); fb: the brakes' feedback, None when not fresh."""
     self.v_hist.append(v_ego)
     if not stopping:
       if self.state != OFF:
@@ -110,8 +112,7 @@ class FmSoftStopFb:
       self.accel = self.stock = self.soft = last_output
     self.time += dt
 
-    # the stock ramp and today's Soft Final Stop from the same start, for the log
-    soft_hold = not standstill and v_ego < MAX_SPEED and a_ego < -0.1 and a_target > MIN_PLAN and self.time - dt < 1.0 - 1e-9
+    # the stock ramp and today's Soft Final Stop (longcontrol's own hold test) from the same start, for the log
     self.stock = stock_step(self.stock, stop_accel, dt)
     self.soft = min(self.soft, 0.0) if (soft_hold and self.soft > stop_accel) else stock_step(self.soft, stop_accel, dt)
 

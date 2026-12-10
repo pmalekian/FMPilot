@@ -12,7 +12,8 @@ from opendbc.car.rivian.interface import CarInterface
 from opendbc.car.rivian.values import CAR
 from openpilot.cereal import custom, messaging
 from openpilot.common.realtime import DT_CTRL
-from openpilot.selfdrive.controls.lib.longcontrol import LongControl, LongCtrlState
+from openpilot.selfdrive.controls.lib.longcontrol import (SOFT_STOP_MAX_SPEED, SOFT_STOP_MIN_PLAN_ACCEL, LongControl, LongCtrlState,
+                                                          soft_stop_hold)
 from openpilot.sunnypilot.selfdrive.controls.lib import fm_soft_stop_fb as fb_mod
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_soft_stop_fb import (
   EASE_MAX, EASING, GAP, HELD, MAX_SPEED, MAX_TIME, NONE, NORMAL, OFF, SLOW_TIME, SPEED, STALE, STALLED,
@@ -29,7 +30,8 @@ def run(c, frames, v=0.3, a=-0.3, plan=-0.25, fb=REGEN, last=0.08, lead=(False, 
   d = -a if decel is None else decel
   for _ in range(frames):
     vv = v(len(out)) if callable(v) else v
-    out.append(c.update(True, last, STOP_ACCEL, vv, a, standstill, plan, fb, *lead))
+    hold = soft_stop_hold(SimpleNamespace(vEgo=vv, aEgo=a, standstill=standstill), plan, int(round(c.time / DT_CTRL)))
+    out.append(c.update(True, last, STOP_ACCEL, vv, a, standstill, plan, hold, fb, *lead))
     if not callable(v):
       v = max(v - d * DT_CTRL, 0.0)
   return out
@@ -166,7 +168,7 @@ def test_stopped_then_hold_confirmed():
 def test_leaving_the_stopping_state_resets():
   c = FmSoftStopFb()
   run(c, 30)
-  assert c.update(False, 0.3, STOP_ACCEL, 1.0, 0.2, False, 0.5, REGEN) == 0.3
+  assert c.update(False, 0.3, STOP_ACCEL, 1.0, 0.2, False, 0.5, False, REGEN) == 0.3
   assert c.state == OFF and c.reason == NONE and not c.latched
 
 
@@ -221,4 +223,20 @@ def test_param_hidden_and_off():
   assert re.search(r'"FM_SoftFinalStopFeedback", \{PERSISTENT \| BACKUP, BOOL, "0"\}', keys)
   ui = (REPO / "openpilot" / "sunnypilot" / "sunnylink" / "settings_ui.json").read_text()
   assert fb_mod.PARAM not in ui and json.loads(ui)
-  assert MAX_SPEED == 0.5
+  assert MAX_SPEED == SOFT_STOP_MAX_SPEED and fb_mod.MIN_PLAN == SOFT_STOP_MIN_PLAN_ACCEL  # the same bounds as today's soft
+
+
+def test_logged_soft_is_what_longcontrol_sends_with_soft_final_stop_on():
+  lc = loc(False, True)
+  for _ in range(300):  # rolling in under the PID, the request ends above 0 (as logged)
+    lc.update(True, cs(v=1.0, a=-0.45), -0.15, False, (-3.5, 2.0))
+  # held while slowing, let go while aEgo is above -0.1, held again, the 1 s limit while still rolling, then standstill
+  frames = ([cs(v=0.3 - 0.003 * i) for i in range(30)] + [cs(v=0.21, a=-0.05)] * 5 +
+            [cs(v=0.2 - 0.002 * i) for i in range(80)] + [cs(v=0.0, standstill=True, a=0.0)] * 60)
+  outs = []
+  for f in frames:
+    outs.append(lc.update(True, f, -0.3, True, (-3.5, 2.0)))
+    assert lc.long_control_state == LongCtrlState.stopping
+    assert lc.fm_soft_fb.soft == pytest.approx(outs[-1], abs=1e-9)
+  assert outs[29] == 0.0 and outs[34] < outs[29] and outs[60] == outs[34]  # the holds and the let-go are all exercised
+  assert outs[-1] <= STOP_ACCEL + 1e-9
