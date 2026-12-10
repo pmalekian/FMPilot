@@ -24,6 +24,21 @@ def test_lanes_fill_from_parser():
   assert 2.5 < fm.rivianRightOffset - fm.rivianLeftOffset < 4.5  # a lane width
   assert abs(fm.rivianLeftCurvature) < 0.01 and abs(fm.rivianRightCurvature) < 0.01
   assert math.isclose(fm.rivianLeftCurvature, cp.vl["FO_LaneLines"]["FO_LaneLeftCurvature"], rel_tol=1e-6)
+  assert fm.rivianLeftDetected == 3 and fm.rivianRightDetected == 3  # raw: 3 seen now (2 coasting, 0 none)
+  assert math.isclose(fm.rivianLeftHeading, -0.021, abs_tol=1e-6) and math.isclose(fm.rivianRightHeading, -0.008, abs_tol=1e-6)
+
+
+def test_lanes_coasting_line_keeps_seen():
+  # FO_LaneLeftDetected 2 (a coasting, predicted line) is still "seen" for the other features; the raw value says which
+  msg = messaging.new_message('fmCarState')
+  near = {"FO_LaneLeftDetected": 2.0, "FO_LaneRightDetected": 0.0, "FO_LaneLeftType": 1.0, "FO_LaneLeftColor": 1.0,
+          "FO_LaneRightType": 0.0, "FO_LaneRightColor": 0.0, "FO_LaneLeftOffset": -1.8, "FO_LaneRightOffset": 0.0,
+          "FO_LaneLeftCurvature": 0.0, "FO_LaneRightCurvature": 0.0, "FO_LaneLeftRange": 16.0, "FO_LaneRightRange": 0.0,
+          "FO_LaneLeftHeading": 0.004, "FO_LaneRightHeading": 0.0}
+  fill_rivian_lanes(msg.fmCarState, {"FO_LaneLines": near})
+  fm = msg.fmCarState
+  assert fm.rivianLeftSeen and not fm.rivianRightSeen
+  assert fm.rivianLeftDetected == 2 and fm.rivianRightDetected == 0
 
 
 def test_nothing_fresh_leaves_zeros():

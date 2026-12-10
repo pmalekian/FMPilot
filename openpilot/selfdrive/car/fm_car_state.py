@@ -33,6 +33,8 @@ def fill_rivian_lanes(fm, cam: dict) -> None:
     fm.rivianLeftOffset, fm.rivianRightOffset = float(near["FO_LaneLeftOffset"]), float(near["FO_LaneRightOffset"])
     fm.rivianLeftCurvature, fm.rivianRightCurvature = float(near["FO_LaneLeftCurvature"]), float(near["FO_LaneRightCurvature"])
     fm.rivianLeftRange, fm.rivianRightRange = float(near["FO_LaneLeftRange"]), float(near["FO_LaneRightRange"])
+    fm.rivianLeftHeading, fm.rivianRightHeading = float(near["FO_LaneLeftHeading"]), float(near["FO_LaneRightHeading"])
+    fm.rivianLeftDetected, fm.rivianRightDetected = int(near["FO_LaneLeftDetected"]), int(near["FO_LaneRightDetected"])
   if outer is not None:
     fm.rivianOuterFresh = True
     fm.rivianOuterLeftSeen, fm.rivianOuterRightSeen = outer["FO_OuterLeftDetected"] >= 1, outer["FO_OuterRightDetected"] >= 1

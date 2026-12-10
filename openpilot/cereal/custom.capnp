@@ -655,11 +655,14 @@ struct FmCarState @0xfc6241ed8877b611 {
   # move between slots from cycle to cycle: match them by position, not slot. For Queue Guard (FM_TurnQueueGuardRivian).
   rivianObjectsFresh @39 :Bool;
   rivianObjects @40 :List(RivianObject);
-  # @41-@44: spare (capnp ordinals must be contiguous)
-  spare41 @41 :Bool;
-  spare42 @42 :Bool;
-  spare43 @43 :Bool;
-  spare44 @44 :Bool;
+  # more of Rivian's near lines (0x2a3, as rivianLeftOffset above), for Borrow a Missing Lane Line (fm_lane_borrow.py).
+  # Heading: the line's angle to the truck, rad, positive right (0.001 rad steps, +-0.064; both lines read ~0.02 rad left
+  # of the comma's on average, so compare left with right). Detected, raw FO_Lane*Detected: 0 none, 3 seen now, 2
+  # coasting (a predicted line: its range is frozen in 97 % of frames); rivianLeftSeen/rivianRightSeen are >= 1.
+  rivianLeftHeading @41 :Float32;
+  rivianRightHeading @42 :Float32;
+  rivianLeftDetected @43 :UInt8;
+  rivianRightDetected @44 :UInt8;
   # FM Pilot Soft Final Stop feedback (Dec 2026): what the truck's own brakes do at the end of a stop, primary bus (comma
   # bus 0), checksums checked (no counters in this DBC). All zero/false when not fresh. Seen in the Dec 7-9 logs: during a stop the VDM
   # asks the ESP for friction torque (type 1, -200..-450 Nm while regen still slows the truck, applied torque 0); under
