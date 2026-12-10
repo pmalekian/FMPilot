@@ -563,13 +563,15 @@ struct ModelDataV2SP @0xa1680744031fdb2d {
   fmQueueRivianLat @17 :Float32;   # m positive right, the matched camera object
   # FM Pilot Borrow a Missing Lane Line (sunnypilot/modeld_v2/fm_lane_borrow.py; FM_BlendfulBorrowLine). Computed
   # whenever Blendful is on; it only drives Blendful with the toggle on.
-  fmBorrowSide @18 :Int8;              # the comma line being borrowed: -1 left, +1 right, 0 none
+  fmBorrowSide @18 :Int8;              # the comma line being borrowed: -1 left, +1 right, 0 none (kept while that
+                                       # side stays missing, so one dropout gets one 3 s cap)
   fmBorrowWeight @19 :Float32;         # 0-1, the fade
   fmBorrowWidth @20 :Float32;          # m, the lane width from Rivian (scaled to the comma's) the borrowed line sits at
-  fmBorrowShift @21 :Float32;          # m, comma minus Rivian on the shared stripe at its last check
+  fmBorrowShift @21 :Float32;          # m, comma minus Rivian on the shared stripe this frame (NaN: not measured)
   fmBorrowReason @22 :UInt8;           # 0 borrowing, 1 off, 2 both seen, 3 no confident line, 4 suppressed (turn,
                                        # hold, lane change), 5 slow, 6 Rivian stale, 7 Rivian lines, 8 no recent width,
-                                       # 9 width, 10 shared stripe, 11 width moving, 12 capped
+                                       # 9 width, 10 shared stripe, 11 width moving, 12 capped, 13 Rivian's lines
+                                       # diverge (split, taper), 14 settling (the entry debounce)
   fmBorrowAltCurvature @23 :Float32;   # 1/m, Blendful's correction from the variant not driving (with the borrow while
                                        # the toggle is off, without it while on); blendfulCurvature is the one driving
   fmBorrowOn @24 :Bool;                # FM_BlendfulBorrowLine

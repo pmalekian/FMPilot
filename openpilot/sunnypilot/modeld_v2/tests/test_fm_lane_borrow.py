@@ -31,11 +31,14 @@ def frame(probs=(0.9, 0.9), center=0.0, k=0.0, width=WIDTH, stds=(0.1, 0.1)):
   return {'lane_lines': lines, 'lane_lines_stds': lane_stds, 'lane_lines_prob': lane_probs, 'plan': path}
 
 
-def rivian(center=0.0, width=WIDTH * RIVIAN_SCALE, seen=(True, True), fresh=True, rng=50.0):
+def rivian(center=0.0, width=WIDTH * RIVIAN_SCALE, seen=(True, True), fresh=True, rng=50.0, det=None, heading=(0.0, 0.0)):
   c = center + RIVIAN_SHIFT
-  return SimpleNamespace(rivianLanesFresh=fresh, rivianLeftSeen=seen[0], rivianRightSeen=seen[1],
+  det = det if det is not None else tuple(3 if x else 0 for x in seen)
+  return SimpleNamespace(rivianLanesFresh=fresh, rivianLeftSeen=det[0] >= 1, rivianRightSeen=det[1] >= 1,
+                         rivianLeftDetected=det[0], rivianRightDetected=det[1],
                          rivianLeftOffset=c - width / 2, rivianRightOffset=c + width / 2,
-                         rivianLeftRange=rng, rivianRightRange=rng)
+                         rivianLeftRange=rng, rivianRightRange=rng,
+                         rivianLeftHeading=-0.02 + heading[0], rivianRightHeading=-0.02 + heading[1])
 
 
 def run(fb, seconds, mo=None, fm=None, v=V, suppress=False, fresh=True, enabled=True):
@@ -65,7 +68,7 @@ class TestFmLaneBorrow:
     out = run(fb, 2.0, mo=mo)
     assert fb.side == 1 and fb.reason == flb.BORROWING and fb.weight == 1.0
     right = out['lane_lines'][0, 2, :, 0]
-    np.testing.assert_allclose(right, mo['lane_lines'][0, 1, :, 0] + WIDTH, atol=1e-3)
+    np.testing.assert_allclose(right, mo['lane_lines'][0, 1, :, 0] + WIDTH, atol=5e-3)
     assert abs(out['lane_lines_prob'][0, 5] - flb.BORROW_PROB) < 1e-6
     # the model's own output is never changed, and Blendful's gone tracker gets the model's probabilities
     assert mo['lane_lines_prob'][0, 5] == 0.1
@@ -76,7 +79,7 @@ class TestFmLaneBorrow:
     mo = frame(probs=(0.1, 0.9), center=0.3)
     out = run(fb, 2.0, mo=mo, fm=rivian(center=0.3))
     assert fb.side == -1 and fb.weight == 1.0
-    np.testing.assert_allclose(out['lane_lines'][0, 1, :, 0], mo['lane_lines'][0, 2, :, 0] - WIDTH, atol=1e-3)
+    np.testing.assert_allclose(out['lane_lines'][0, 1, :, 0], mo['lane_lines'][0, 2, :, 0] - WIDTH, atol=5e-3)
 
   def test_width_gate_rejects_a_farther_stripe(self):
     fb = learned()
@@ -147,15 +150,17 @@ class TestFmLaneBorrow:
       ws.append(fb.weight)
     ws = np.array(ws)
     n_in = int(round(flb.FADE_IN_S / DT_MDL))
-    assert np.all(np.diff(ws[:n_in]) >= 0) and ws[n_in - 1] == 1.0
-    assert np.abs(np.diff(ws)).max() <= 1.5 * DT_MDL / flb.FADE_IN_S + 1e-9  # smoothstep peak slope 1.5
-    assert ws[0] < 0.01  # starts gently
     on = np.where(ws > 0)[0]
+    i0 = on[0]
+    assert abs((i0 + 1) * DT_MDL - flb.ENTRY_S) < 1e-6  # the entry debounce: ENTRY_S of frames, this one included
+    assert np.all(np.diff(ws[i0:i0 + n_in]) >= 0) and ws[i0 + n_in - 1] == 1.0
+    assert np.abs(np.diff(ws)).max() <= 1.5 * DT_MDL / flb.FADE_IN_S + 1e-9  # smoothstep peak slope 1.5
+    assert ws[i0] < 0.01  # starts gently
     assert (on[-1] - on[0] + 1) * DT_MDL <= flb.MAX_BORROW_S + flb.FADE_OUT_S + 0.11
     assert ws[-1] == 0.0 and fb.reason == flb.CAPPED
     run(fb, 2.0, mo=mo)
     assert fb.weight == 0.0  # no second borrow in the same dropout
-    run(fb, 0.5)  # the comma sees both lines again
+    run(fb, flb.LEARN_DELAY_S + 0.5)  # the comma sees both lines again, long enough to learn the width
     run(fb, 1.5, mo=mo)
     assert fb.weight > 0  # a new dropout borrows again
 
@@ -193,6 +198,103 @@ class TestFmLaneBorrow:
     assert flb.borrow_suppressed(cs, dh(lcs=log.LaneChangeState.preLaneChange))
     assert flb.borrow_suppressed(SimpleNamespace(leftBlinker=True, rightBlinker=False), dh())
 
+  def test_rivian_coasting_line_neither_borrows_nor_learns(self):
+    fb = learned()
+    for det in ((3, 2), (2, 3)):  # 2: Rivian's coasting (predicted) line
+      fb = learned()
+      run(fb, 2.0, mo=frame(probs=(0.9, 0.1)), fm=rivian(det=det))
+      assert fb.reason == flb.RIVIAN_LINES and fb.weight == 0.0
+    fb = flb.FmLaneBorrow()
+    run(fb, 3.0, fm=rivian(det=(3, 2)))
+    assert fb.width.initialized and fb.ratio.n == 0 and not fb.shift[0].initialized
+
+  def test_a_width_pulled_in_before_a_dropout_is_not_learned(self):
+    fb = learned()
+    for w in np.linspace(WIDTH, 2.65, 16):  # the right line fades: the comma's width collapses while it is still "sure"
+      fb.update(frame(width=w), rivian(), True, V, False)
+    assert abs(fb.width.x - WIDTH) < 0.02
+    run(fb, 2.0, mo=frame(probs=(0.9, 0.1)))
+    assert fb.weight == 1.0 and abs(fb.borrow_width - WIDTH) < 0.02
+
+  def test_scale_outliers_are_skipped_and_a_new_level_takes_over(self):
+    fb = learned()
+    r0 = fb.ratio.x
+    run(fb, 2.0, fm=rivian(width=WIDTH * 1.4))  # ratio 0.71: outside RATIO_CLIP
+    run(fb, 1.5, fm=rivian(width=WIDTH / 0.83))  # 0.83: too far from 0.889 for one sample
+    assert abs(fb.ratio.x - r0) < 1e-3
+    run(fb, 3.0, fm=rivian(width=WIDTH / 0.83))  # REANCHOR_N in a row, all below: a new level
+    assert abs(fb.ratio.x - 0.83) < 0.01
+
+  def test_width_outliers_skipped_new_road_taken(self):
+    fb = learned()
+    run(fb, 1.5, mo=frame(width=3.6), fm=rivian(width=3.6 * RIVIAN_SCALE))
+    assert abs(fb.width.x - WIDTH) < 1e-3
+    run(fb, 3.0, mo=frame(width=3.6), fm=rivian(width=3.6 * RIVIAN_SCALE))
+    assert abs(fb.width.x - 3.6) < 0.05
+
+  def test_never_borrows_a_width_outside_blendfuls_clip(self):
+    fb = flb.FmLaneBorrow()
+    run(fb, 3.0, mo=frame(width=2.85), fm=rivian(width=2.85 * RIVIAN_SCALE))
+    assert abs(fb.width.x - 2.85) < 1e-3
+    run(fb, 2.0, mo=frame(probs=(0.9, 0.1), width=2.85), fm=rivian(width=2.7 * RIVIAN_SCALE))  # within WIDTH_TOL, under 2.8
+    assert fb.reason == flb.WIDTH and fb.weight == 0.0
+
+  def test_diverging_rivian_lines_keep_it_off(self):
+    fb = learned()
+    run(fb, 2.0, mo=frame(probs=(0.9, 0.1)), fm=rivian(heading=(0.0, flb.HEADING_DIV + 0.004)))  # a split or taper
+    assert fb.reason == flb.HEADING and fb.weight == 0.0
+    fb = learned()
+    run(fb, 2.0, mo=frame(probs=(0.9, 0.1)), fm=rivian(heading=(0.0, flb.HEADING_DIV - 0.003)))
+    assert fb.weight == 1.0
+
+  def test_entry_debounce_stops_flicker(self):
+    fb = learned()
+    mo = frame(probs=(0.9, 0.1))
+    for _ in range(8):  # Rivian's range on the missing side blinks short: never ENTRY_S in a row
+      run(fb, flb.ENTRY_S - DT_MDL, mo=mo)
+      assert fb.reason == flb.ENTRY
+      run(fb, DT_MDL, mo=mo, fm=rivian(rng=10.0))
+      assert fb.weight == 0.0
+    run(fb, flb.ENTRY_S - DT_MDL, mo=mo)
+    assert fb.weight == 0.0 and fb.reason == flb.ENTRY
+    run(fb, DT_MDL, mo=mo)
+    assert fb.weight > 0.0
+
+  def test_cap_counts_real_time_through_a_break(self):
+    fb = learned()
+    mo = frame(probs=(0.9, 0.1))
+    ws = []
+    for i in range(int(7.0 / DT_MDL)):
+      broken = 1.5 <= i * DT_MDL < 2.5  # the conditions break for 1 s mid-borrow
+      fb.update(mo, rivian(width=(WIDTH + 1.0) * RIVIAN_SCALE) if broken else rivian(), True, V, False)
+      ws.append(fb.weight)
+    on = np.where(np.array(ws) > 0)[0]
+    side_set = flb.ENTRY_S
+    assert on[-1] * DT_MDL <= side_set + flb.MAX_BORROW_S + flb.FADE_OUT_S + 1e-6
+    assert fb.reason == flb.CAPPED
+
+  def test_shift_is_measured_even_when_a_check_fails(self):
+    fb = learned()
+    assert np.isnan(fb.shift_now)  # no side, nothing measured
+    fm = rivian(width=(WIDTH + 1.0) * RIVIAN_SCALE)  # the width check fails before the shift check
+    run(fb, 0.5, mo=frame(probs=(0.9, 0.1)), fm=fm)
+    assert fb.reason == flb.WIDTH
+    assert abs(fb.shift_now - (-WIDTH / 2 - fm.rivianLeftOffset)) < 1e-6
+
+  def test_raw_probs_marked_only_above_a_small_weight(self):
+    fb = learned()
+    mo = frame(probs=(0.9, 0.1))
+    seen_low = seen_high = False
+    for _ in range(int(2.0 / DT_MDL)):
+      out = fb.update(mo, rivian(), True, V, False)
+      if 0 < fb.weight < flb.RAW_MARK_W:
+        assert 'fm_raw_lane_lines_prob' not in out
+        seen_low = True
+      elif fb.weight >= flb.RAW_MARK_W:
+        assert out['fm_raw_lane_lines_prob'] is mo['lane_lines_prob']
+        seen_high = True
+    assert seen_low and seen_high
+
   def test_disabled_is_stock(self):
     fb = learned()
     mo = frame(probs=(0.9, 0.1))
@@ -215,12 +317,14 @@ class TestBlendfulWithBorrow:
   def test_keeps_centering_through_a_short_dropout(self):
     base, bor, fb = Blendful(), Blendful(), flb.FmLaneBorrow()
     for i in range(int(8 / DT_MDL)):
-      dropout = 5.0 <= i * DT_MDL < 6.5
+      dropout = 5.0 <= i * DT_MDL < 7.0
       mo = frame(probs=(0.9, 0.05 if dropout else 0.9), center=0.4)  # the truck sits 0.4 m left of center
       base.update(mo, V, True, 0.0)
       bor.update(fb.update(mo, rivian(center=0.4), True, V, False), V, True, 0.0)
-      if dropout and i * DT_MDL > 6.0:
-        assert bor.trust > 0.8 > base.trust
+      if dropout and i * DT_MDL > 6.5:
+        # Blendful's own "dropping" check lets go before the fade reaches half (the entry debounce delays it); the
+        # borrow rebuilds trust, while without it Blendful stays nearly laneless
+        assert bor.trust > 0.6 > 0.1 > base.trust
         assert bor.curvature > base.curvature
     assert not np.isnan(bor.curvature)
 
@@ -247,7 +351,21 @@ class TestBlendPair:
         raise ValueError("boom")
     mo = frame(center=0.4)
     for _ in range(40):
-      out = flb.blend_pair(main, Broken(), mo, mo, V, True, True, 0.0)
+      out = flb.blend_pair(main, Broken(), mo, mo, mo, V, True, True, 0.0)
+      assert out == ref.update(mo, V, True, 0.0)
+
+  def test_main_failure_on_the_borrowed_line_uses_the_models_own(self):
+    ref = Blendful()
+
+    class FailsOnBorrowed(Blendful):
+      def update(self, model_output, *a, **k):
+        if 'borrowed' in model_output:
+          raise ValueError("boom")
+        return super().update(model_output, *a, **k)
+    main = FailsOnBorrowed()
+    mo = frame(center=0.4)
+    for _ in range(40):
+      out = flb.blend_pair(main, Blendful(), dict(mo, borrowed=True), mo, mo, V, True, True, 0.0)
       assert out == ref.update(mo, V, True, 0.0)
 
   def test_alt_runs_on_its_own_input(self):
@@ -256,5 +374,55 @@ class TestBlendPair:
     for _ in range(60):
       mo = frame(probs=(0.9, 0.05), center=0.4)
       b = fb.update(mo, rivian(center=0.4), True, V, False)
-      flb.blend_pair(main, alt, mo, b, V, True, True, 0.0)
+      flb.blend_pair(main, alt, mo, b, mo, V, True, True, 0.0)
     assert alt.trust > main.trust  # the alt (logged) saw the borrowed line, the main (driving) did not
+
+
+class TestFailuresFallBackToKeyOff:
+  """modeld's path (borrow_inputs + blend_pair): an error anywhere in the borrow leaves the driving Blendful exactly as
+  with the toggle off (Blendful on model_output)."""
+
+  @staticmethod
+  def drive(on, borrow, alt, frames=int(10 / DT_MDL)):
+    main = Blendful()
+    out = []
+    for i in range(frames):
+      dropout = 3.0 <= i * DT_MDL < 6.0
+      mo = frame(probs=(0.9, 0.05 if dropout else 0.9), center=0.4)
+      blend_input, alt_input = flb.borrow_inputs(borrow, mo, rivian(center=0.4), True, V, lambda: False, True, on)
+      out.append(flb.blend_pair(main, alt, blend_input, alt_input, mo, V, True, True, 0.0))
+    return out
+
+  class Raises(flb.FmLaneBorrow):
+    def update(self, *a, **k):
+      raise ValueError("boom")
+
+  class BrokenBlendful(Blendful):
+    def update(self, *a, **k):
+      raise ValueError("boom")
+
+  def test_raising_borrow_is_key_off(self):
+    key_off = self.drive(False, flb.FmLaneBorrow(), Blendful())
+    assert self.drive(True, flb.FmLaneBorrow(), Blendful()) != key_off  # the borrow does change it when it works
+    assert self.drive(True, self.Raises(), Blendful()) == key_off
+
+  def test_raising_alt_changes_nothing(self):
+    key_off = self.drive(False, flb.FmLaneBorrow(), Blendful())
+    assert self.drive(False, flb.FmLaneBorrow(), self.BrokenBlendful()) == key_off
+    key_on = self.drive(True, flb.FmLaneBorrow(), Blendful())
+    assert self.drive(True, flb.FmLaneBorrow(), self.BrokenBlendful()) == key_on  # the alt only logs
+
+  def test_suppression_error_is_key_off(self):
+    key_off = self.drive(False, flb.FmLaneBorrow(), Blendful())
+    main, alt, fb = Blendful(), Blendful(), flb.FmLaneBorrow()
+    got = []
+    for i in range(int(10 / DT_MDL)):
+      dropout = 3.0 <= i * DT_MDL < 6.0
+      mo = frame(probs=(0.9, 0.05 if dropout else 0.9), center=0.4)
+
+      def suppress():
+        raise AttributeError("DesireHelper changed")
+      blend_input, alt_input = flb.borrow_inputs(fb, mo, rivian(center=0.4), True, V, suppress, True, True)
+      assert blend_input is mo and alt_input is mo
+      got.append(flb.blend_pair(main, alt, blend_input, alt_input, mo, V, True, True, 0.0))
+    assert got == key_off

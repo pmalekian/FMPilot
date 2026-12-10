@@ -42,7 +42,8 @@ from openpilot.selfdrive.modeld.modeld import ChestnutGpuState
 from openpilot.sunnypilot.modeld_v2.fill_model_msg import fill_model_msg, fill_pose_msg, PublishState, get_curvature_from_output
 from openpilot.sunnypilot.modeld_v2.parse_model_outputs import Parser
 from openpilot.sunnypilot.modeld_v2.blendful import Blendful
-from openpilot.sunnypilot.modeld_v2.fm_lane_borrow import FmLaneBorrow, blend_pair, borrow_suppressed, PARAM as FM_BORROW_PARAM
+from openpilot.sunnypilot.modeld_v2.fm_lane_borrow import FmLaneBorrow, blend_pair, borrow_inputs, borrow_suppressed, \
+  PARAM as FM_BORROW_PARAM
 from openpilot.sunnypilot.modeld_v2.constants import ModelConstants, Plan
 from openpilot.sunnypilot.modeld_v2.meta_helper import load_meta_constants
 from openpilot.sunnypilot.modeld_v2.camera_offset_helper import CameraOffsetHelper
@@ -532,20 +533,17 @@ def main(demo=False):
         prev_action.desiredCurvature = sm['controlsState'].curvature
       blendful_active = desire == log.Desire.none and DH.lane_change_state == log.LaneChangeState.off
       # FM Pilot Borrow a Missing Lane Line: Blendful's input with a line built from Rivian's lane width (a copy;
-      # model_output itself is never changed). Never during a signaled turn, Queue Guard hold or lane change.
+      # model_output itself is never changed). Never during a signaled turn, Queue Guard hold or lane change; DH.update
+      # runs further down, so borrow_suppressed reads the DesireHelper's state from the previous frame (the blinkers
+      # are this frame's carState).
       fm_fresh = bool(sm.seen['fmCarState'] and sm.alive['fmCarState'])
-      borrow_input = model_output
-      try:
-        borrow_input = FM_BORROW.update(model_output, sm['fmCarState'], fm_fresh, v_ego, borrow_suppressed(sm['carState'], DH),
-                                        enabled=blendful_enabled)
-      except Exception:
-        cloudlog.exception("FM Pilot lane borrow failed")
-        FM_BORROW.reset()
-        borrow_input = model_output
-      blend_input, alt_input = (borrow_input, model_output) if fm_borrow_on else (model_output, borrow_input)
+      # Any error in the borrow or the alternate Blendful (and the driving one on a borrowed line) falls back to Blendful
+      # on model_output, as with the toggle off (borrow_inputs, blend_pair).
+      blend_input, alt_input = borrow_inputs(FM_BORROW, model_output, sm['fmCarState'], fm_fresh, v_ego,
+                                             partial(borrow_suppressed, sm['carState'], DH), blendful_enabled, fm_borrow_on)
       action = model.get_action_from_model(model_output, prev_action, lat_action_t, long_action_t, v_ego, lat_smooth_seconds,
-                                           partial(blend_pair, blendful, blendful_alt, blend_input, alt_input, v_ego,
-                                                   blendful_active, blendful_enabled))
+                                           partial(blend_pair, blendful, blendful_alt, blend_input, alt_input, model_output,
+                                                   v_ego, blendful_active, blendful_enabled))
       prev_action = action
       fill_model_msg(drivingdata_send, modelv2_send, model_output, action,
                      publish_state, meta_main.frame_id, meta_extra.frame_id, frame_id,
