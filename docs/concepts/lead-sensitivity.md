@@ -11,7 +11,7 @@ Custom Lead Sensitivity controls when sunnypilot starts following a car ahead, a
 3. **Smooth Lead Handoffs** (on/off): keeps the same car steady when radard switches between radar and camera, or between radar points.
 4. **Ignore Stationary Radar Ghosts** (on/off): refuses to pair a moving car with a radar point that is standing still, like a guardrail.
 
-Everything ships off, with both sliders at 50%. All of them apply only with openpilot longitudinal control. The code is in `openpilot/sunnypilot/selfdrive/controls/lib/lead_sensitivity.py` and `get_lead_custom` in `openpilot/selfdrive/controls/radard.py`.
+Custom Lead Sensitivity ships off. Once it is turned on, both sliders start at 50% (stock) and Smooth Lead Handoffs and Ignore Stationary Radar Ghosts start on. All of them apply only with openpilot longitudinal control. The code is in `openpilot/sunnypilot/selfdrive/controls/lib/lead_sensitivity.py` and `get_lead_custom` in `openpilot/selfdrive/controls/radard.py`.
 
 ## How stock radard picks a lead
 
@@ -30,8 +30,8 @@ Two weak spots follow from this. A real car at 40-50% confidence is ignored even
 | --- | --- | --- | --- |
 | Camera-only Lead Confidence | 25-50%, 50% | Cutoff for following a car the radar can't confirm | Lower picks up cars sooner, but a camera-only false lead can brake you |
 | Radar-matched Lead Confidence | 25-50%, 50% | Cutoff for trying to pair the camera's car with a radar point | Lower gets radar distance and speed sooner; radar confirmation limits false leads |
-| Smooth Lead Handoffs | On/off, off | Keeps one car steady through source switches and short dropouts | Can hold a lost car up to 0.5 s |
-| Ignore Stationary Radar Ghosts | On/off, off | Blocks a standing-still radar point from pairing with a moving car | A real stopped car is still caught when the camera sees it braking |
+| Smooth Lead Handoffs | On/off, on | Keeps one car steady through source switches and short dropouts | Can hold a lost car up to 0.5 s |
+| Ignore Stationary Radar Ghosts | On/off, on | Blocks a standing-still radar point from pairing with a moving car | A real stopped car is still caught when the camera sees it braking |
 
 **Radar-matched should be at or below Camera-only.** Radar pairing starts at the lower of the two. If you set Radar-matched higher, it has no effect.
 
