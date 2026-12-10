@@ -35,7 +35,8 @@ FRONT_CAMERA_STALE_NS = 150_000_000  # 33 Hz: older than this (the red panda gon
 FRONT_CAMERA_MSGS = {"FO_LaneLines": "FO_LaneLeftDetected", "FO_LaneOuter": "FO_OuterLeftDetected"}
 # FM Pilot Soft Final Stop feedback: the VDM's friction-brake request and hold phase (0x152 VDM_OutputSignals, 100 Hz) and
 # the ESP's applied friction torque (0x208 ESP_Status, 50 Hz) on the primary bus, read in their own parser so a missing
-# frame never makes CAN invalid (checksum and counter still checked: a bad frame is dropped). Any Rivian.
+# frame never makes CAN invalid (the checksum is still checked, a bad frame is dropped; this DBC sets up no counters).
+# Any Rivian.
 BRAKE_FEEDBACK_PARSER = Bus.main
 BRAKE_FEEDBACK_MSGS = {"VDM_OutputSignals": "VDM_LfcRequestType", "ESP_Status": "ESP_BrkTrq"}
 BRAKE_FEEDBACK_STALE_NS = 100_000_000  # older than this = not fresh

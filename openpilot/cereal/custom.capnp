@@ -660,7 +660,7 @@ struct FmCarState @0xfc6241ed8877b611 {
   spare43 @43 :Bool;
   spare44 @44 :Bool;
   # FM Pilot Soft Final Stop feedback (Dec 2026): what the truck's own brakes do at the end of a stop, primary bus (comma
-  # bus 0), checksums and counters checked. All zero/false when not fresh. Seen in the Dec 7-9 logs: during a stop the VDM
+  # bus 0), checksums checked (no counters in this DBC). All zero/false when not fresh. Seen in the Dec 7-9 logs: during a stop the VDM
   # asks the ESP for friction torque (type 1, -200..-450 Nm while regen still slows the truck, applied torque 0); under
   # ~0.25 m/s, or once stopped, friction takes over (applied torque follows the request with ~0.1-0.2 s lag); ~0.5-0.6 s
   # after the wheels stop the VDM switches to the standstill hold (type 2), the request frozen at the hold torque.
