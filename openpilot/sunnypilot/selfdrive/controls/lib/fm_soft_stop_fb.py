@@ -23,8 +23,10 @@ stopAccel); any of these sends it to the normal path (the stock ramp) for the re
   a request already at stopAccel when the stop begins is untouched, as stock); a closing gap (the lead, less how far it
   rolls back meanwhile, closer than MIN_GAP beyond where the truck stops at its measured decel); a stalled stop (aEgo above
   -MIN_DECEL, at once, as today's soft; or a time to stop over MAX_TTS for SLOW_TIME); or easing longer than MAX_TIME.
-Once the wheels stop it ramps as stock and watches for the VDM's hold (type 2, applied friction >= HOLD_RATIO of the request)
-to log the time to a confirmed hold.
+Once the wheels stop it ramps as stock and logs the time until the applied friction reaches HOLD_RATIO of the VDM's
+request (any type), the time to its confirmed hold (type 2 with that friction) and any roll after the stop. In both soft-on
+stops there was no friction for 0.45-0.6 s after standstill and vEgo briefly read -0.03; in 0000015b --6 +59.3 s about
+-730..-800 Nm was applied from +0.8 s but type 2 only came at +2.55 s.
 
 FM Pilot's own. The stock and today's soft values are logged alongside from the same start for comparison (today's soft
 from longcontrol's soft_stop_hold(), so it is what longcontrol sends with FM_SoftFinalStop on).
@@ -58,6 +60,8 @@ NOT_SLOWING = -1.0     # logged timeToStop when not slowing (0 = stopped)
 HOLD_TYPE = 2          # VDM_LfcRequestType standstill hold
 HOLD_RATIO = 0.8       # applied friction at least this share of the hold request: the hold is confirmed
 HOLD_MIN_TORQUE = -100.0  # Nm
+ROLL_SETTLED = 0.02    # m/s: after standstill, vEgo (filtered, it lags the stop) counts for the roll once it gets this low
+ROLL_SETTLE_TIME = 0.3  # s: ... or this long after standstill
 
 
 @dataclass
@@ -110,6 +114,9 @@ class FmSoftStopFb:
     self.latched = False    # the normal path for the rest of this stop
     self.still_time: float | None = None  # s since the wheels stopped
     self.hold_time = 0.0
+    self.friction_time = 0.0  # s from standstill until the applied friction reaches HOLD_RATIO of the request
+    self.roll_settled = False
+    self.roll_speed = 0.0     # m/s, vEgo of largest size after standstill (negative = rolling back)
     self.vdm_strong = False
     self.time_to_stop = math.inf
     self.stop_gap = NO_LEAD_GAP
@@ -148,6 +155,12 @@ class FmSoftStopFb:
       # stopped: the stock ramp; log when the VDM's standstill hold is confirmed
       self.still_time = 0.0 if self.still_time is None else self.still_time + dt
       self.time_to_stop = 0.0
+      self.roll_settled = self.roll_settled or v_ego <= ROLL_SETTLED or self.still_time >= ROLL_SETTLE_TIME - 1e-9
+      if self.roll_settled and abs(v_ego) > abs(self.roll_speed):
+        self.roll_speed = v_ego
+      if (not self.friction_time and fb is not None and fb.request_torque <= HOLD_MIN_TORQUE and
+          fb.applied_torque <= HOLD_RATIO * fb.request_torque):
+        self.friction_time = max(self.still_time, dt)
       if self.state != HELD:
         self.state = STOPPED
         if (fb is not None and fb.request_type == HOLD_TYPE and fb.request_torque <= HOLD_MIN_TORQUE and
@@ -206,3 +219,5 @@ class FmSoftStopFb:
     out.stopGap = float(self.stop_gap)
     out.holdTime = float(self.hold_time)
     out.vdmStrong = self.vdm_strong
+    out.frictionTime = float(self.friction_time)
+    out.rollSpeed = float(self.roll_speed)

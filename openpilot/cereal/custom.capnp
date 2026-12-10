@@ -428,6 +428,9 @@ struct CarControlSP @0xa5cd762cd951a455 {
                              # (100 = no lead)
     holdTime @8 :Float32;    # s from standstill to the VDM's confirmed hold (0 until confirmed)
     vdmStrong @9 :Bool;      # the VDM asked for more than 700 Nm of friction while rolling in this stop (logged only)
+    frictionTime @10 :Float32;  # s from standstill until the applied friction (0x208) reaches 80 % of the VDM's request
+                                # (>= 100 Nm, any type; 0 until then), next to holdTime (type 2 confirmed)
+    rollSpeed @11 :Float32;  # m/s, vEgo of largest size after standstill, once vEgo has settled (negative = rolling back)
   }
 
   # EVPilot lane guard (selfdrive/controls/lib/lane_guard.py), for the opview app

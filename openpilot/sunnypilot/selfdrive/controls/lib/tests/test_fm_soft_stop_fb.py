@@ -196,11 +196,29 @@ def test_stopped_then_hold_confirmed():
   assert c.state == HELD and c.hold_time == pytest.approx(55 * DT_CTRL, abs=DT_CTRL)
 
 
+def test_friction_time_and_roll_after_standstill():
+  # 0000015b --6 +59.3 s: no friction for ~0.5 s after standstill, vEgo briefly -0.03, friction at the hold level before type 2
+  c = FmSoftStopFb()
+  run(c, 30)
+  vs = [0.08, 0.05, 0.03, 0.01, -0.03, -0.01] + [0.0] * 44
+  run(c, 50, v=lambda i: vs[i], standstill=True)  # regen's feedback: friction asked, none applied
+  assert c.friction_time == 0.0 and c.state == STOPPED
+  assert c.roll_speed == pytest.approx(-0.03)  # the filtered vEgo coming down from 0.08 isn't a roll
+  run(c, 5, v=0.0, standstill=True, fb=BrakeFeedback(1, True, -900.0, -500.0))
+  assert c.friction_time == 0.0
+  run(c, 30, v=0.0, standstill=True, fb=BrakeFeedback(1, True, -900.0, -760.0))  # friction there, still type 1
+  assert c.friction_time == pytest.approx(55 * DT_CTRL, abs=DT_CTRL) and c.state == STOPPED
+  run(c, 1, v=0.0, standstill=True, fb=BrakeFeedback(2, True, -900.0, -760.0))
+  assert c.state == HELD and c.hold_time == pytest.approx(85 * DT_CTRL, abs=DT_CTRL)
+  log = logged(c)
+  assert log.frictionTime == pytest.approx(c.friction_time) and log.rollSpeed == pytest.approx(-0.03)
+
+
 def test_leaving_the_stopping_state_resets():
   c = FmSoftStopFb()
   run(c, 30)
   assert c.update(False, 0.3, STOP_ACCEL, 1.0, 0.2, False, 0.5, False, REGEN, NO_LEAD) == 0.3
-  assert c.state == OFF and c.reason == NONE and not c.latched
+  assert c.state == OFF and c.reason == NONE and not c.latched and c.friction_time == 0.0 and c.roll_speed == 0.0
 
 
 def test_fill_logs_every_field():
