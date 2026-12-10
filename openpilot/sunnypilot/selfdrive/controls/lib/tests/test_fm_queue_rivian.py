@@ -1,7 +1,8 @@
 """FM Pilot: Queue Guard's Catch a Crawling Queue (Rivian's camera): the matcher (fm_queue_rivian.py), the crawl hold in
 fm_queue_guard.py, and its wiring (DesireHelper, modeld, the params key and Sunnylink entry). Situations from the Dec 7-10
 drives: 00000149 --1 +50 s (a left, rolling up behind a car slowing 2.2 -> 0.1 m/s 12 -> 6 m ahead) and 0000015a --2
-+23.5 s (a right, the car ahead in the turn at 0.6 m/s, then speeding up)."""
++23.5 s (a right, the car ahead in the turn at 0.6 m/s, then speeding up), and the Dec 10 review's gap sims
+(~/fm-evp-replay/dec10/review-queue/sim_gap.py)."""
 import math
 import random
 import re
@@ -159,11 +160,31 @@ class TestCrawlHold:
   def test_does_not_start(self, v, d, lead_v, wheel, confirmed):
     assert not drive(guard(), n=40, v=v, d=d, lead_v=lead_v, wheel=wheel, confirmed=confirmed)
 
-  def test_lead_moving_aside_lets_go(self):
+  def test_lead_moving_aside_with_nothing_behind_lets_go_after_the_window(self):
     g = guard()
     assert drive(g, n=10, d=10.0, v=3.0)
-    assert drive(g, n=5, d=10.0, v=3.0, y=-2.2, objs=[obj(10.0, 2.2, 1.5)])  # 0.25 s out of the path
-    assert not drive(g, n=1, d=10.0, v=3.0, y=-2.2, objs=[obj(10.0, 2.2, 1.5)])  # 0.3 s
+    assert drive(g, n=19, d=10.0, v=3.0, y=2.2, objs=[obj(10.0, -2.2, 1.5)])  # out of the path (turning left), 0.95 s
+    assert not drive(g, n=1, d=10.0, v=3.0, y=2.2, objs=[obj(10.0, -2.2, 1.5)])  # 1 s: no car behind it to wait for
+
+  def test_lead_moving_aside_hands_over_to_a_stopped_car_behind_without_a_gap(self):
+    # review sim 4: the radar follows the car turning off for 0.6 s, then jumps to a stopped car 14 m ahead that the
+    # camera leaves out; it used to let go for 0.8 s (14x8, 00x16, 13...)
+    g = guard()
+    rules = [(drive(g, d=9.0, v=3.0), g.rule) for _ in range(12)]
+    rules += [(drive(g, d=9.0, v=2.0, y=2.5, objs=[obj(9.0, -2.5, 1.5)]), g.rule) for _ in range(12)]
+    rules += [(drive(g, d=14.0, v=2.0, lead_v=0.0, objs=[]), g.rule) for _ in range(20)]
+    assert all(h for h, _ in rules[9:])
+    assert [r for _, r in rules[9:]] == [4] * 15 + [3] * 20  # today's approach hold the frame the radar jumps
+
+  def test_weak_match_hands_over_without_a_gap(self):
+    # review sim 1: crawl hold, then the truck stops 6 m behind a car still inching at 0.8 m/s that the camera drops;
+    # the hold used to let go for one frame (14 14 00 11 11), which is a new turn-desire pulse in modeld
+    for creep in (False, True):
+      g = guard(**{PARAM_CREEP: creep})
+      rules = [(drive(g, d=9.0, v=3.0), g.rule) for _ in range(12)]
+      rules += [(drive(g, d=6.0, v=0.1, lead_v=0.8, objs=[]), g.rule) for _ in range(30)]
+      assert all(h for h, _ in rules[9:])
+      assert [r for _, r in rules[9:]] == [4] * 22 + [1] * 11  # 1 s unconfirmed, then today's stopped-in-a-queue hold
 
   def test_short_slip_out_of_the_path_keeps_holding(self):
     g = guard()
@@ -187,8 +208,10 @@ class TestCrawlHold:
   def test_revealed_stopped_car_falls_back_to_the_approach_hold(self):
     g = guard()
     assert drive(g, n=10, d=8.0, v=2.0, lead_v=1.0)
-    assert drive(g, n=20, d=16.0, v=2.0, lead_v=0.0, objs=[])  # stopped: the camera leaves it out
+    assert drive(g, d=16.0, v=2.0, lead_v=0.0, objs=[])  # stopped: the camera leaves it out; today's rule takes it at once
     assert g.rule == 3 and g.approach_hold
+    assert drive(g, n=20, d=16.0, v=2.0, lead_v=0.0, objs=[])
+    assert g.rule == 3
 
   def test_camera_dropping_the_car_as_it_stops_falls_back(self):
     g = guard()
@@ -206,18 +229,51 @@ class TestCrawlHold:
 
   def test_queue_pulling_away_lets_go(self):
     g = guard()
-    assert drive(g, n=10, d=10.0, v=2.0, lead_v=2.5)
-    assert drive(g, n=9, d=10.0, v=2.0, lead_v=4.0)  # 0.45 s at 4 m/s
-    assert not drive(g, n=1, d=10.0, v=2.0, lead_v=4.0)
-
-  def test_car_speeding_up_lets_go_and_is_not_taken_again(self):
-    # 0000015a --2 +23.5 s: the car ahead at 0.6 m/s in its own right turn, then speeding up
+    assert drive(g, n=10, d=10.0, v=2.0, lead_v=2.0)
+    assert drive(g, n=9, d=10.0, v=3.8, lead_v=4.0)  # 0.45 s at 4 m/s (the truck keeping pace)
+    assert not drive(g, n=1, d=10.0, v=3.8, lead_v=4.0)
     g = guard()
-    assert drive(g, n=10, d=10.0, v=4.0, lead_v=0.6, sign=1)
-    assert drive(g, n=9, d=8.0, v=3.0, lead_v=1.9, sign=1)  # 1.3 m/s faster, but not yet really moving
-    assert drive(g, n=9, d=8.0, v=3.0, lead_v=2.1, sign=1)
-    assert not drive(g, n=1, d=8.0, v=3.0, lead_v=2.1, sign=1)  # 0.5 s really moving and 1.5 m/s above its slowest
-    assert not drive(g, n=40, d=8.0, v=3.0, lead_v=2.1, sign=1)
+    assert drive(g, n=10, d=10.0, v=2.0, lead_v=1.5)
+    assert drive(g, n=9, d=10.0, v=1.8, lead_v=2.4)  # today's pull-away: 2+ m/s and 0.5+ m/s faster than the truck
+    assert not drive(g, n=1, d=10.0, v=1.8, lead_v=2.4)
+
+  def test_pulled_away_car_is_not_taken_again_until_it_slows(self):
+    g = guard()
+    assert drive(g, n=10, d=10.0, v=2.0, lead_v=1.5)
+    assert not drive(g, n=10, d=10.0, v=1.8, lead_v=2.4)  # pulled away
+    assert not drive(g, n=40, d=10.0, v=2.5, lead_v=2.0)  # slows to a 2 m/s crawl, the truck behind it: not taken again
+    assert not drive(g, n=9, d=9.0, v=2.0, lead_v=0.8)  # under 1 m/s: taken again after 0.5 s
+    assert drive(g, d=9.0, v=2.0, lead_v=0.8)
+    assert g.rule == 4
+
+  def test_stop_and_go_crawl_stays_held(self):
+    # a queue inching 0-1.8 m/s with the truck 0.4 s behind it; the camera drops the car whenever it is under 0.5 m/s
+    for creep in (False, True):
+      g = guard(**{PARAM_CREEP: creep})
+      assert drive(g, n=10, d=12.0, v=3.0, lead_v=1.5)
+      d, held, rules = 12.0 - 2.5 * 0.5, [], set()
+      lag = int(0.4 / DT_MDL)
+      lead = [0.9 + 0.9 * math.sin(2 * math.pi * i * DT_MDL / 4.0) for i in range(lag + 400)]  # 20 s, 4 s cycles
+      for i in range(400):
+        lv, v = lead[i + lag], lead[i]
+        held.append(g.update(-1, v, 0.0, DT_MDL, True, d, lv, 0.0, True, 0.0, [obj(d, 0.0, lv)] if lv >= 0.5 else []))
+        rules.add(g.rule)
+        d += (lv - v) * DT_MDL
+      assert all(held), held.index(False)
+      assert 4 in rules
+
+  def test_rights_never_crawl(self):
+    # 0000015a --2 +23.5 s: a right behind a car in its own right turn at 0.6 m/s, confirmed by the camera
+    g = guard()
+    assert not drive(g, n=40, d=10.0, v=4.0, lead_v=0.6, sign=1)
+    assert g.rivian_match == OFF
+
+  def test_car_coming_toward_the_truck_is_not_a_crawl(self):
+    assert not FmQueueGuard._crawl_speed(-4.0) and not FmQueueGuard._crawl_speed(-0.5) and FmQueueGuard._crawl_speed(-0.4)
+    g = guard()
+    assert drive(g, n=10, d=12.0, v=3.0, lead_v=1.0)
+    assert drive(g, n=19, d=12.0, v=3.0, lead_v=-4.0)  # a crossing car the camera also sees: not taken as the crawl
+    assert g.rule == 4 and g.crawl_unconfirmed_s > 0.9
 
   def test_car_slowing_from_a_crawl_keeps_holding(self):
     # 00000149 --1: 2.2 -> 0.1 m/s; a hold started at 2.5 m/s doesn't let go at 3 m/s noise
@@ -237,6 +293,13 @@ class TestCrawlHold:
     bend = path_offset(-0.05, 12.0)  # the car follows the truck's path round the bend, so the camera keeps it in the path
     assert drive(g, n=23, v=3.0, k=-0.05, y=-bend, objs=[obj(12.0, bend, 1.5)])  # 3 m/s at 0.05 1/m: 9.9 deg
     assert not drive(g, n=1, v=3.0, k=-0.05, y=-bend, objs=[obj(12.0, bend, 1.5)])  # 10.3 deg turned
+
+  def test_keep_straight_only_under_creep_speed(self):
+    g = guard()
+    assert drive(g, n=10, v=5.0, d=14.0)  # 11 mph, following a crawling car
+    assert g.rule == 4 and g.straight_sign == 0
+    assert drive(g, n=2, v=2.0, d=11.0)
+    assert g.straight_sign == -1
 
   def test_logging_fields(self):
     g = guard()
@@ -325,4 +388,4 @@ def test_modeld_logs_the_rule_and_match():
 def test_constants_tie_to_the_approach_rule():
   assert qg.CRAWL_LEAD_SPEED > qg.APPROACH_LEAD_STOPPED
   assert qg.CRAWL_RELEASE_SPEED > qg.CRAWL_LEAD_SPEED
-  assert qg.PULL_AWAY_LEAD + 0.0 < qg.CRAWL_LEAD_SPEED  # so the speed-up part needs CRAWL_SPEEDUP, not 2 m/s alone
+  assert qg.APPROACH_LEAD_STOPPED < qg.CRAWL_REARM_SPEED < qg.PULL_AWAY_LEAD

@@ -557,7 +557,8 @@ struct ModelDataV2SP @0xa1680744031fdb2d {
   # FM Pilot Queue Guard, Catch a Crawling Queue (FM_TurnQueueGuardRivian): what holds and what Rivian's camera says
   fmQueueRule @14 :UInt8;          # 0 none, 1 stopped behind a car, 2 creep, 3 rolling up (approach), 4 crawl (camera-confirmed)
   fmQueueRivianMatch @15 :UInt8;   # the camera vs the radar lead: 0 not checked, 1 no fresh list, 2 no match, 3 two candidates,
-                                   # 4 matched but out of the path, 5 confirmed in the path (fm_queue_rivian.py)
+                                   # 4 matched but out of the path, 5 confirmed in the path; checked on left turns
+                                   # only (fm_queue_rivian.py)
   fmQueueRivianDist @16 :Float32;  # m, the matched camera object (0 none)
   fmQueueRivianLat @17 :Float32;   # m positive right, the matched camera object
   # FM Pilot Borrow a Missing Lane Line (sunnypilot/modeld_v2/fm_lane_borrow.py; FM_BlendfulBorrowLine). Computed
