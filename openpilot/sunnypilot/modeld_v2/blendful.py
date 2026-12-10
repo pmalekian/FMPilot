@@ -7,6 +7,9 @@ See the LICENSE.md file in the root directory for more details.
 FM Pilot (fm-evp-dev): turned on by sunnypilot's Blendful param, as in EVPilot. One FM change: MIN_SPEED 0.3 m/s
 instead of 5.0 (Nov 24 2026, the value Blendful's author James Vecellio-Grant /
 Discountchubbs runs himself, per his Discord note in the sunnypilot Fairy Tale thread), so it centers in slow traffic.
+FM Pilot Borrow a Missing Lane Line (fm_lane_borrow.py, Dec 2026): a borrowed model output carries the model's own line
+probabilities as 'fm_raw_lane_lines_prob'; the "line gone" tracker reads those, and the lane width isn't learned from a
+borrowed line. Without that key nothing changes.
 """
 import numpy as np
 
@@ -72,7 +75,8 @@ class Blendful:
     lone_weight = np.interp(abs(model_curvature) * v_ego ** 2, [0.18, 0.53], [0.5, 1.0])  # 0.5 on straights, 1.0 in curves
     probs = self.line_probs.update(model_output['lane_lines_prob'][0, 1::2][1:3])
     absent = (probs < 0.3) & (lone_weight > 0.5)
-    gone = self.line_gone.update((model_output['lane_lines_prob'][0, 1::2][1:3] < 0.3).astype(float))
+    raw_probs = model_output.get('fm_raw_lane_lines_prob', model_output['lane_lines_prob'])  # FM Pilot: the model's own
+    gone = self.line_gone.update((raw_probs[0, 1::2][1:3] < 0.3).astype(float))
     missing = np.where(absent, 1.0, gone)
     dropping = bool(np.any((probs < 0.6 * self.line_probs_slow.update(model_output['lane_lines_prob'][0, 1::2][1:3])) & ~absent))
     l_prob = float(probs[0] * np.interp(np.interp(0.5 * lookahead, X_IDXS, stds[1]), LINE_STD, [1.0, 0.0]))
@@ -102,7 +106,8 @@ class Blendful:
     half_width = self.lane_width.x / 2
     if l_prob * r_prob > 0.5:
       width = np.interp(lookahead, X_IDXS, lines[2]) - np.interp(lookahead, X_IDXS, lines[1])
-      self.lane_width.update(float(np.clip(width, *LANE_WIDTH_CLIP)))
+      if 'fm_raw_lane_lines_prob' not in model_output:  # FM Pilot: not from a borrowed line
+        self.lane_width.update(float(np.clip(width, *LANE_WIDTH_CLIP)))
       half_width = np.clip(lines[2, win] - lines[1, win], *LANE_WIDTH_CLIP) / 2
     l_var = stds[1, win] ** 2 / max(l_prob, 1e-4)
     r_var = stds[2, win] ** 2 / max(r_prob, 1e-4)

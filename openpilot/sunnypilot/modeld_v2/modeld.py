@@ -42,6 +42,7 @@ from openpilot.selfdrive.modeld.modeld import ChestnutGpuState
 from openpilot.sunnypilot.modeld_v2.fill_model_msg import fill_model_msg, fill_pose_msg, PublishState, get_curvature_from_output
 from openpilot.sunnypilot.modeld_v2.parse_model_outputs import Parser
 from openpilot.sunnypilot.modeld_v2.blendful import Blendful
+from openpilot.sunnypilot.modeld_v2.fm_lane_borrow import FmLaneBorrow, blend_pair, borrow_suppressed, PARAM as FM_BORROW_PARAM
 from openpilot.sunnypilot.modeld_v2.constants import ModelConstants, Plan
 from openpilot.sunnypilot.modeld_v2.meta_helper import load_meta_constants
 from openpilot.sunnypilot.modeld_v2.camera_offset_helper import CameraOffsetHelper
@@ -397,6 +398,11 @@ def main(demo=False):
   FM_YELLOW = FmYellowLineBlock()  # FM Pilot: Yellow Line Lane Change Block (Rivian camera)
   blendful = Blendful()
   blendful_enabled = False
+  # FM Pilot Borrow a Missing Lane Line (fm_lane_borrow.py): a second Blendful runs on the other input (without the
+  # borrow while the toggle is on, with it while off) so every drive logs both
+  FM_BORROW = FmLaneBorrow()
+  blendful_alt = Blendful()
+  fm_borrow_on = False
 
   while True:
     # Keep receiving frames until we are at least 1 frame ahead of previous extra frame
@@ -441,6 +447,7 @@ def main(demo=False):
       model.PLANPLUS_CONTROL = params.get("PlanplusControl", return_default=True)
       camera_offset_helper.load_offset(params)
       blendful_enabled = params.get_bool("Blendful")
+      fm_borrow_on = params.get_bool(FM_BORROW_PARAM)
     lat_smooth_seconds = get_lat_smooth_seconds(v_ego, model.LAT_SMOOTH_SECONDS)
     lat_delay = model.lat_delay + lat_smooth_seconds
     if sm.updated["extrinsicsCalibration"] and sm.seen['narrowRoadCameraState'] and sm.seen['deviceState']:
@@ -524,8 +531,21 @@ def main(demo=False):
       if not sm['carControl'].latActive:
         prev_action.desiredCurvature = sm['controlsState'].curvature
       blendful_active = desire == log.Desire.none and DH.lane_change_state == log.LaneChangeState.off
+      # FM Pilot Borrow a Missing Lane Line: Blendful's input with a line built from Rivian's lane width (a copy;
+      # model_output itself is never changed). Never during a signaled turn, Queue Guard hold or lane change.
+      fm_fresh = bool(sm.seen['fmCarState'] and sm.alive['fmCarState'])
+      borrow_input = model_output
+      try:
+        borrow_input = FM_BORROW.update(model_output, sm['fmCarState'], fm_fresh, v_ego, borrow_suppressed(sm['carState'], DH),
+                                        enabled=blendful_enabled)
+      except Exception:
+        cloudlog.exception("FM Pilot lane borrow failed")
+        FM_BORROW.reset()
+        borrow_input = model_output
+      blend_input, alt_input = (borrow_input, model_output) if fm_borrow_on else (model_output, borrow_input)
       action = model.get_action_from_model(model_output, prev_action, lat_action_t, long_action_t, v_ego, lat_smooth_seconds,
-                                           partial(blendful.update, model_output, v_ego, blendful_active, enabled=blendful_enabled))
+                                           partial(blend_pair, blendful, blendful_alt, blend_input, alt_input, v_ego,
+                                                   blendful_active, blendful_enabled))
       prev_action = action
       fill_model_msg(drivingdata_send, modelv2_send, model_output, action,
                      publish_state, meta_main.frame_id, meta_extra.frame_id, frame_id,
@@ -539,7 +559,6 @@ def main(demo=False):
       left_edge, right_edge = RELC.update_and_fill(modelv2_send.modelV2, mdv2sp_send.modelDataV2SP, v_ego)
       # FM Pilot: Yellow Line Lane Change Block (Rivian's camera via fmCarState, red panda), the same quiet block as a
       # road edge
-      fm_fresh = bool(sm.seen['fmCarState'] and sm.alive['fmCarState'])
       if FM_YELLOW.update(sm['fmCarState'], fm_fresh, v_ego, a_ego=sm['carState'].aEgo):
         left_edge = True
         mdv2sp_send.modelDataV2SP.leftLaneChangeEdgeBlock = True
@@ -568,6 +587,13 @@ def main(demo=False):
       mdv2sp_send.modelDataV2SP.blendfulLeftProb = blendful.l_prob
       mdv2sp_send.modelDataV2SP.blendfulRightProb = blendful.r_prob
       mdv2sp_send.modelDataV2SP.blendfulLaneWidth = float(blendful.lane_width.x)
+      mdv2sp_send.modelDataV2SP.fmBorrowSide = FM_BORROW.side
+      mdv2sp_send.modelDataV2SP.fmBorrowWeight = float(FM_BORROW.weight)
+      mdv2sp_send.modelDataV2SP.fmBorrowWidth = float(FM_BORROW.borrow_width)
+      mdv2sp_send.modelDataV2SP.fmBorrowShift = float(FM_BORROW.shift_now)
+      mdv2sp_send.modelDataV2SP.fmBorrowReason = int(FM_BORROW.reason)
+      mdv2sp_send.modelDataV2SP.fmBorrowAltCurvature = float(blendful_alt.curvature)
+      mdv2sp_send.modelDataV2SP.fmBorrowOn = fm_borrow_on
       drivingdata_send.drivingModelData.meta.laneChangeState = DH.lane_change_state
       drivingdata_send.drivingModelData.meta.laneChangeDirection = DH.lane_change_direction
 

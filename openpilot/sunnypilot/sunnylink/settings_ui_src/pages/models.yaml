@@ -52,6 +52,21 @@ sections:
     description: 'sunnypilot''s Blendful (FM Pilot): blends the model''s path with the lane lines it is sure of, to keep
       centered in the lane. Works from 0.3 m/s (FM Pilot; sunnypilot''s is 5 m/s), so it centers in slow traffic too.
       Not during lane changes or turn desires.'
+  - key: FM_BlendfulBorrowLine
+    widget: toggle
+    title: 'Blendful: Borrow a Missing Lane Line'
+    description: When the comma loses one lane line but still sees the other clearly, Blendful normally lets go of the
+      lines for about 3 seconds (the model drives on its own path) before it centers on the one line. With this on
+      (off by default), Blendful keeps centering through a short dropout with the missing line put back from Rivian's
+      camera, at Rivian's lane width matched to the comma's, for up to 3 seconds, fading in and out over a second. Only
+      while Rivian's camera sees both lines, the width matches what the comma saw in the last 3 seconds, and the line
+      Rivian sees on the other side sits where it usually does; never during a turn or a Queue Guard hold, a lane change
+      or 2 seconds after, below 10 mph, or with both comma lines gone. With it off the same thing is worked out and
+      logged without steering, for comparison. Needs the red panda.
+    enablement:
+    - type: param
+      key: Blendful
+      equals: true
   - key: LagdToggle
     widget: toggle
     title: Live Learning Steer Delay
