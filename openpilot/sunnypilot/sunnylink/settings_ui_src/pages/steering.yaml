@@ -181,6 +181,20 @@ sections:
         that option). Once you are creeping close behind it, the creep wait above takes over.
       enablement:
       - {type: param, key: FM_TurnQueueGuard, equals: true}
+    - key: FM_TurnQueueGuardRivian
+      widget: toggle
+      title: "Queue Guard: Catch a Crawling Queue (Rivian's Camera)"
+      description: Rolling up behind a car that is still crawling (or slowing for the light) under 7 mph, the wait above
+        doesn't start until it stops. With this on (off by default, needs Catch Rolling Up to a Queue), Queue Guard also
+        waits for a car the radar and the model see within 30 m ahead, moving under 7 mph, once Rivian's own windshield
+        camera shows that same car in your path for half a second. It lets go when that car moves on for half a second
+        (past 9 mph, or past 4.5 mph and 2 mph faster than its slowest), moves out of your path, or is 32 m ahead, and
+        when the camera can't confirm it (stopped cars often drop out of its list) the waits above take over. Needs the
+        red panda.
+      enablement:
+      - {type: capability, field: brand, equals: rivian}
+      - {type: param, key: FM_TurnQueueGuard, equals: true}
+      - {type: param, key: FM_TurnQueueGuardApproach, equals: true}
     - key: FM_TurnQueueStraight
       widget: toggle
       title: 'Queue Guard: Keep Steering Straight During a Hold'

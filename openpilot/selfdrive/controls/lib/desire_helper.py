@@ -95,12 +95,17 @@ class DesireHelper:
     # withheld from everything (the model, the "Turning" alert) until that car pulls away; then it comes back as a fresh turn.
     turn_sign = 1 if self.lane_turn_direction == TurnDirection.turnRight else (-1 if self.lane_turn_direction == TurnDirection.turnLeft else 0)
     lead_present = bool(lead is not None and lead.present)
+    # Catch a Crawling Queue: Rivian's camera objects confirm the radar's lead (None when not fresh: the guard falls back)
+    rivian_objects = (fm_car_state.rivianObjects if fm_car_state is not None and fm_fresh
+                      and getattr(fm_car_state, 'rivianObjectsFresh', False) else None)
     self.fm_queue_hold = self.fm_queue_guard.update(turn_sign, v_ego, float(curvature), DT_MDL, lead_present,
                                                     float(lead.dRel) if lead_present else float('inf'),
                                                     float(getattr(lead, 'vLead', float('nan'))) if lead_present else float('nan'),
                                                     float(getattr(carstate, 'steeringAngleDeg', 0.0)),
                                                     lead_present and bool(getattr(lead, 'radar', False))
-                                                    and float(getattr(lead, 'modelProb', 0.0)) >= APPROACH_MODEL_PROB)
+                                                    and float(getattr(lead, 'modelProb', 0.0)) >= APPROACH_MODEL_PROB,
+                                                    float(getattr(lead, 'yRel', 0.0)) if lead_present else 0.0,
+                                                    rivian_objects)
     self.fm_queue_straight = self.fm_queue_guard.straight_sign
     if self.fm_queue_hold:
       self.lane_turn_direction = TurnDirection.none

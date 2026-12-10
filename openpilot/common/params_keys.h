@@ -321,6 +321,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_TurnQueueGuardPullAway", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"FM_TurnQueueGuardCreep", {PERSISTENT | BACKUP, BOOL, "1"}},
     {"FM_TurnQueueGuardApproach", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"FM_TurnQueueGuardRivian", {PERSISTENT | BACKUP, BOOL, "0"}},  // Catch a Crawling Queue (Rivian's camera)
     {"FM_TurnQueueStraight", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"FM_TurnFollowPlan", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"FM_TurnNoSwingOut", {PERSISTENT | BACKUP, BOOL, "0"}},

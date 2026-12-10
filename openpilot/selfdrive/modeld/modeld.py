@@ -513,6 +513,12 @@ def main(demo=False):
       mdv2sp_send.modelDataV2SP.fmQueueStraight = DH.fm_queue_straight
       mdv2sp_send.modelDataV2SP.fmParkBlindspotLeft = DH.fm_park_bs_left
       mdv2sp_send.modelDataV2SP.fmParkBlindspotRight = DH.fm_park_bs_right
+      fm_qg = DH.fm_queue_guard
+      mdv2sp_send.modelDataV2SP.fmQueueRule = fm_qg.rule
+      mdv2sp_send.modelDataV2SP.fmQueueRivianMatch = fm_qg.rivian_match
+      if fm_qg.rivian_obj is not None:
+        mdv2sp_send.modelDataV2SP.fmQueueRivianDist = float(fm_qg.rivian_obj.distance)
+        mdv2sp_send.modelDataV2SP.fmQueueRivianLat = float(fm_qg.rivian_obj.lateral)
 
       fill_driving_model_data(drivingdata_send, modelv2_send)
       fill_pose_msg(posenet_send, model_output, meta_main.frame_id, vipc_dropped_frames, meta_main.timestamp_eof, extrinsics_calibration_seen)

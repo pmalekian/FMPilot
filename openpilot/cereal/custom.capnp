@@ -531,6 +531,12 @@ struct ModelDataV2SP @0xa1680744031fdb2d {
   fmQueueStraight @11 :Int8;    # FM Pilot Keep Steering Straight During a Hold: side to cap (+1 right, -1 left, 0 none)
   fmParkBlindspotLeft @12 :Bool;   # FM Pilot Low-Speed Blind Spot (side ultrasonics), with the toggle on
   fmParkBlindspotRight @13 :Bool;
+  # FM Pilot Queue Guard, Catch a Crawling Queue (FM_TurnQueueGuardRivian): what holds and what Rivian's camera says
+  fmQueueRule @14 :UInt8;          # 0 none, 1 stopped behind a car, 2 creep, 3 rolling up (approach), 4 crawl (camera-confirmed)
+  fmQueueRivianMatch @15 :UInt8;   # the camera vs the radar lead: 0 not checked, 1 no fresh list, 2 no match, 3 two candidates,
+                                   # 4 matched but out of the path, 5 confirmed in the path (fm_queue_rivian.py)
+  fmQueueRivianDist @16 :Float32;  # m, the matched camera object (0 none)
+  fmQueueRivianLat @17 :Float32;   # m positive right, the matched camera object
 
   enum TurnDirection {
     none @0;

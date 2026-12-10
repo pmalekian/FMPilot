@@ -35,6 +35,8 @@ in desire_helper and the straight side reaches controlsd in modelDataV2SP.fmQueu
 """
 import math
 
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_queue_rivian import OFF, CONFIRMED, OUT_OF_PATH, match_lead
+
 PARAM = "FM_TurnQueueGuard"
 STOP_SPEED = 0.3  # m/s: it only starts holding with the truck stopped (controlsd's standstill line)
 QUEUE_SPEED = 10 * 0.44704  # m/s (10 mph): never holds at or above this
@@ -90,6 +92,41 @@ APPROACH_MODEL_PROB = 0.3      # Dec 8: 0.42-0.91 on that car
 APPROACH_CLEAR = 30.0 + 2.0    # m
 APPROACH_LOST = 1.5            # s: the car ahead may drop out of the radar this long (it did for 1.0 s at --11 +42.3 s)
 
+# Sub-option "Catch a Crawling Queue (Rivian's Camera)" (PARAM_RIVIAN, under Catch Rolling Up to a Queue, off by default,
+# Dec 10 2026). The approach hold only takes a car under 0.5 m/s, so a queue that is still crawling (or a car slowing to a
+# stop at the light) isn't caught until it stops: 00000149 --1 +49-52 s (Dec 7, Chronos, left blinker): rolling up at
+# 3-7 m/s behind a car slowing 3.3 -> 0.3 m/s 14 -> 8 m ahead, the turn desire wound the wheel 33 deg left at +51.5 s and
+# Frankie took over at +52.0 s; the 0.5 m/s rule would start at ~+52.0 s. A higher speed threshold alone would also take
+# radar ghosts and the model's misplaced leads, so a crawling car needs a second sensor: Rivian's windshield camera
+# (fmCarState.rivianObjects, fm_queue_rivian.match_lead) must show exactly one car at the radar lead's distance, speed and
+# side, in the truck's path. With it on, a hold also starts while the truck rolls inside the approach window
+# (APPROACH_MIN_SPEED-APPROACH_SPEED, wheel under CREEP_WHEEL into the turn) once the lead the radar tracks and the model
+# sees (the approach rule's own check) is within APPROACH_LEAD and slower than CRAWL_LEAD_SPEED, and the camera has
+# confirmed that same car (no jump in its distance) for APPROACH_TIME, and that car isn't speeding up again (below).
+# Weak corroboration (no fresh list, no match, two candidates, the car not in the path) starts nothing, so today's rules
+# decide. A crawl hold ends when:
+# - the queue moves again: for PULL_AWAY_S the lead is at CRAWL_RELEASE_SPEED, or really moving (PULL_AWAY_LEAD) and
+#   CRAWL_SPEEDUP faster than the slowest it went (its own rule, with or without the pull-away option, whose 2 m/s alone
+#   would end a hold on any crawl). Without the speed-up part a car that was itself turning the same way held the turn
+#   2.9 s: 0000015a --2 +23.5 s (Dec 9, a right, the car ahead in the turn at 0.6 m/s then speeding up to 3 m/s); with it
+#   1.9 s. A car speeding up is never taken (the slowest speed is kept after a release, so it isn't taken again);
+# - the car moves aside: the camera puts it out of the path for CRAWL_ASIDE_S, or the radar lead jumps to another car
+#   (LEAD_JUMP from where the held one should be) that isn't confirmed as a crawling car in the path within CRAWL_REACQUIRE;
+#   a car revealed behind it that the camera confirms keeps the hold going;
+# - corroboration stays weak for CRAWL_UNCONFIRMED (the camera mostly drops stopped cars from its list): the hold then
+#   falls back to today's rules, i.e. it carries on as an approach hold if the radar+model car is stopped within
+#   APPROACH_LEAD (which hands over to the creep hold in the queue as before), and otherwise ends;
+# - the approach hold's own limits: the car APPROACH_CLEAR away or out of the radar APPROACH_LOST, the truck at
+#   APPROACH_SPEED or turned TURNED_LIMIT.
+PARAM_RIVIAN = "FM_TurnQueueGuardRivian"
+CRAWL_LEAD_SPEED = 3.0         # m/s: slower than this is a crawl (00000149 --1: 3.3 -> 0.3 m/s slowing into the queue)
+CRAWL_RELEASE_SPEED = 4.0      # m/s: the queue is moving again
+CRAWL_SPEEDUP = 1.0            # m/s above the slowest the car went (and at least PULL_AWAY_LEAD): it is moving on
+CRAWL_ASIDE_S = 0.3            # s
+CRAWL_REACQUIRE = 1.0          # s
+CRAWL_UNCONFIRMED = 1.0        # s
+LEAD_JUMP = 3.0                # m: the radar lead is this far from where the held car should be: another car
+
 # Keep Steering Straight During a Hold (controlsd, fm_queue_straight.py) caps steering toward this side. It is the held turn
 # while Queue Guard holds; if the blinker is cancelled during a hold, it stays on that side while the truck is still in
 # the queue (under CREEP_SPEED, the car ahead within CREEP_CLEAR and not pulling away): 0000013e --4 +3.5..+7.5 s, after
@@ -116,6 +153,18 @@ class FmQueueGuard:
     self.approach_s = 0.0  # how long the approach conditions have held
     self.approach_hold = False  # the current hold was started by Catch Rolling Up to a Queue
     self.lost_s = 0.0  # during an approach hold: how long the car ahead has been out of the radar
+    self.rivian = False  # Catch a Crawling Queue (Rivian's camera)
+    self.crawl_s = 0.0  # how long the crawl conditions have held, camera-confirmed, on the same car
+    self.crawl_hold = False  # the current hold was started by Catch a Crawling Queue
+    self.crawl_pred_d = math.nan  # where the car the crawl watches/holds for should be now, m
+    self.crawl_unconfirmed_s = 0.0  # during a crawl hold: how long the camera hasn't confirmed it
+    self.crawl_aside_s = 0.0  # during a crawl hold: how long the camera has put it out of the path
+    self.crawl_reacquire_s = -1.0  # during a crawl hold: time since the radar lead jumped to another car (-1: none)
+    self.crawl_pull_s = 0.0  # during a crawl hold: how long the queue has been pulling away
+    self.crawl_min_v = math.inf  # the slowest the car the crawl watches/holds for has gone, m/s
+    self.rivian_match = OFF  # fm_queue_rivian status for the radar lead this frame (logged)
+    self.rivian_obj = None  # the matched camera record (logged)
+    self.rule = 0  # what holds: 0 none, 1 stopped, 2 creep, 3 approach, 4 crawl (logged)
     self.straight_sign = 0  # Keep Steering Straight During a Hold: the side to cap, 0 none
     self.straight_pull_s = 0.0  # how long the car ahead has been pulling away after a cancelled hold
     self.read_params()
@@ -125,19 +174,27 @@ class FmQueueGuard:
     self.pull_away = self.params.get_bool(PARAM_PULL_AWAY)
     self.creep = self.params.get_bool(PARAM_CREEP)
     self.approach = self.params.get_bool(PARAM_APPROACH)
+    self.rivian = self.params.get_bool(PARAM_RIVIAN)
 
   def update(self, sign: int, v_ego: float, curvature: float, dt: float, lead_present: bool, lead_distance: float,
-             lead_speed: float = math.nan, steering_angle_deg: float = 0.0, lead_confirmed: bool = False) -> bool:
+             lead_speed: float = math.nan, steering_angle_deg: float = 0.0, lead_confirmed: bool = False,
+             lead_y: float = 0.0, rivian_objects=None) -> bool:
     """True while the turn must wait. sign: the turn desire this frame (+1 right, -1 left, 0 none); curvature: the
     truck's own (controlsState.curvature, positive to the right); lead_speed: the car ahead's speed (m/s), for the
     pull-away option; steering_angle_deg: the wheel (positive left), for Catch Creeping Into a Queue; lead_confirmed: that
-    car is a radar track the model also sees, for Catch Rolling Up to a Queue."""
+    car is a radar track the model also sees, for Catch Rolling Up to a Queue; lead_y: its side (radarState yRel, m
+    positive left) and rivian_objects: Rivian's camera objects (fmCarState.rivianObjects, None when not fresh), for
+    Catch a Crawling Queue."""
     self.frame += 1
     if self.frame % PARAMS_PERIOD_FRAMES == 0:
       self.read_params()
     held_sign = self.sign if self.holding else 0
+    self.rivian_match, self.rivian_obj = OFF, None
+    if self.enabled and self.approach and self.rivian and sign != 0 and lead_present:
+      self.rivian_match, self.rivian_obj = match_lead(rivian_objects, lead_distance, lead_y, lead_speed, curvature)
     holding = self._update(sign, v_ego, curvature, dt, lead_present, lead_distance, lead_speed, steering_angle_deg,
                            lead_confirmed)
+    self.rule = 0 if not holding else 4 if self.crawl_hold else 3 if self.approach_hold else 2 if self.creep_hold else 1
     if holding:
       self.straight_sign = self.sign
     elif sign == 0 and (held_sign != 0 or self.straight_sign != 0) and self.enabled:
@@ -161,15 +218,18 @@ class FmQueueGuard:
       self.holding, self.sign, self.turned = False, 0, 0.0
       self.creep_s, self.creep_hold, self.pull_away_s = 0.0, False, 0.0
       self.approach_s, self.approach_hold, self.lost_s = 0.0, False, 0.0
+      self._crawl_reset()
       return False
     if sign != self.sign:
       self.sign, self.turned, self.holding = sign, 0.0, False
+      self.crawl_hold = False
     self.turned += sign * curvature * max(v_ego, 0.0) * dt
     lead_close = lead_present and math.isfinite(lead_distance)
-    speed_limit = APPROACH_SPEED if (self.approach_hold or (self.approach and not self.holding)) else QUEUE_SPEED
+    speed_limit = APPROACH_SPEED if (self.approach_hold or self.crawl_hold or (self.approach and not self.holding)) else QUEUE_SPEED
     if v_ego >= speed_limit or self.turned >= TURNED_LIMIT:
       self.holding = False
       self.creep_s = self.approach_s = 0.0
+      self.crawl_s = 0.0
     elif not self.holding:
       self.holding = (v_ego < STOP_SPEED and lead_close and lead_distance < LEAD_CLOSE and self.turned < TURNED_LIMIT)
       creeping = (self.creep and v_ego < CREEP_SPEED and lead_close and lead_distance < CREEP_LEAD
@@ -183,8 +243,12 @@ class FmQueueGuard:
                      and -sign * steering_angle_deg < CREEP_WHEEL)
       self.approach_s = self.approach_s + dt if approaching else 0.0
       self.approach_hold = not self.holding and not self.creep_hold and self.approach_s >= APPROACH_TIME - 1e-6
-      self.holding = self.holding or self.creep_hold or self.approach_hold
+      self.crawl_hold = (not self.holding and not self.creep_hold and not self.approach_hold
+                         and self._crawl_start(v_ego, dt, lead_close, lead_distance, lead_speed, steering_angle_deg, lead_confirmed))
+      self.holding = self.holding or self.creep_hold or self.approach_hold or self.crawl_hold
       self.lost_s = 0.0
+    elif self.crawl_hold:
+      self.holding = self._crawl_keep(v_ego, dt, lead_close, lead_distance, lead_speed, lead_confirmed)
     else:
       if self.approach_hold and lead_close and v_ego < CREEP_SPEED and lead_distance < CREEP_LEAD:
         self.approach_hold, self.creep_hold = False, True  # in the queue now: the creep hold's rules from here
@@ -198,9 +262,87 @@ class FmQueueGuard:
     if not self.holding:
       self.pull_away_s = self.lost_s = 0.0
       self.creep_hold = self.approach_hold = False
+      self.crawl_hold = False
     else:
       self.creep_s = self.approach_s = 0.0
+      self.crawl_s = 0.0
+    if not self.crawl_hold:
+      if self.holding:
+        self.crawl_pred_d, self.crawl_min_v = math.nan, math.inf
+      self.crawl_unconfirmed_s = self.crawl_aside_s = self.crawl_pull_s = 0.0
+      self.crawl_reacquire_s = -1.0
     return self.holding
+
+  def _crawl_reset(self) -> None:
+    self.crawl_s, self.crawl_hold, self.crawl_pred_d, self.crawl_min_v = 0.0, False, math.nan, math.inf
+    self.crawl_unconfirmed_s = self.crawl_aside_s = self.crawl_pull_s = 0.0
+    self.crawl_reacquire_s = -1.0
+
+  def _crawl_same_car(self, v_ego: float, dt: float, lead_distance: float, lead_speed: float) -> bool:
+    """Whether the radar lead is still the car the crawl rule watches (no jump from where it should be), and tracks it."""
+    pred = self.crawl_pred_d
+    same = not math.isfinite(pred) or abs(lead_distance - pred) < LEAD_JUMP
+    self.crawl_pred_d = lead_distance + (lead_speed - v_ego) * dt if math.isfinite(lead_speed) else lead_distance
+    return same
+
+  def _crawl_start(self, v_ego: float, dt: float, lead_close: bool, lead_distance: float, lead_speed: float,
+                   steering_angle_deg: float, lead_confirmed: bool) -> bool:
+    """Catch a Crawling Queue: a camera-confirmed car in the path, slower than CRAWL_LEAD_SPEED, for APPROACH_TIME."""
+    if not (self.approach and self.rivian):
+      self.crawl_s, self.crawl_pred_d = 0.0, math.nan
+      return False
+    crawling = (APPROACH_MIN_SPEED < v_ego < APPROACH_SPEED and lead_close and lead_confirmed
+                and lead_distance < APPROACH_LEAD and math.isfinite(lead_speed) and lead_speed < CRAWL_LEAD_SPEED
+                and -self.sign * steering_angle_deg < CREEP_WHEEL and self.rivian_match == CONFIRMED)
+    same = self._crawl_same_car(v_ego, dt, lead_distance, lead_speed) if lead_close else False
+    if not lead_close:
+      self.crawl_pred_d = math.nan
+    if not crawling:
+      self.crawl_s, self.crawl_min_v = 0.0, math.inf
+      return False
+    if not same:
+      self.crawl_s, self.crawl_min_v = 0.0, math.inf  # another car: start over on it
+    self.crawl_min_v = min(self.crawl_min_v, lead_speed)
+    self.crawl_s = 0.0 if self._crawl_speeding_up(lead_speed) else self.crawl_s + dt
+    return self.crawl_s >= APPROACH_TIME - 1e-6
+
+  def _crawl_speeding_up(self, lead_speed: float) -> bool:
+    return lead_speed >= CRAWL_RELEASE_SPEED or (lead_speed >= PULL_AWAY_LEAD and lead_speed >= self.crawl_min_v + CRAWL_SPEEDUP)
+
+  def _crawl_keep(self, v_ego: float, dt: float, lead_close: bool, lead_distance: float, lead_speed: float,
+                  lead_confirmed: bool) -> bool:
+    """Whether a crawl hold goes on (see Catch a Crawling Queue above); may hand it to the approach hold."""
+    if not lead_close:
+      self.lost_s += dt
+      self.crawl_pred_d = math.nan
+      return self.lost_s < APPROACH_LOST - 1e-6
+    self.lost_s = 0.0
+    if lead_distance >= APPROACH_CLEAR:
+      return False
+    if not self._crawl_same_car(v_ego, dt, lead_distance, lead_speed):
+      self.crawl_reacquire_s = 0.0  # the radar went to another car: it has CRAWL_REACQUIRE to be confirmed
+      self.crawl_min_v = math.inf  # and its own slowest speed
+    if math.isfinite(lead_speed):
+      self.crawl_min_v = min(self.crawl_min_v, lead_speed)
+    confirmed = lead_confirmed and math.isfinite(lead_speed) and lead_speed < CRAWL_RELEASE_SPEED and self.rivian_match == CONFIRMED
+    going = math.isfinite(lead_speed) and self._crawl_speeding_up(lead_speed)
+    self.crawl_pull_s = self.crawl_pull_s + dt if going else 0.0
+    if self.crawl_pull_s >= PULL_AWAY_S - 1e-6:
+      return False
+    self.crawl_aside_s = self.crawl_aside_s + dt if self.rivian_match == OUT_OF_PATH else 0.0
+    self.crawl_unconfirmed_s = 0.0 if confirmed else self.crawl_unconfirmed_s + dt
+    if self.crawl_reacquire_s >= 0.0:
+      self.crawl_reacquire_s = -1.0 if confirmed and lead_speed < CRAWL_LEAD_SPEED else self.crawl_reacquire_s + dt
+    weak = (self.crawl_aside_s >= CRAWL_ASIDE_S - 1e-6 or self.crawl_unconfirmed_s >= CRAWL_UNCONFIRMED - 1e-6
+            or self.crawl_reacquire_s >= CRAWL_REACQUIRE - 1e-6)
+    if not weak:
+      return True
+    # fall back to today's rules: an approach hold if that car is one it would hold for, else let go
+    if (lead_confirmed and math.isfinite(lead_speed) and lead_speed < APPROACH_LEAD_STOPPED and lead_distance < APPROACH_LEAD
+        and self.crawl_aside_s < CRAWL_ASIDE_S - 1e-6):
+      self.crawl_hold, self.approach_hold = False, True
+      return True
+    return False
 
   def _pulled_away(self, v_ego: float, lead_speed: float, dt: float) -> bool:
     """With the option on: the car ahead has been pulling away while the truck rolls, for PULL_AWAY_S."""
