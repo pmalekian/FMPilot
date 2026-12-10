@@ -312,6 +312,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_AngleCurbGuard", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Curb Guard (front ultrasonics, angle)
     {"FM_AngleCurbGuardRear", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Curb Guard: also the inside rear ultrasonics
     {"FM_SoftFinalStop", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: hold the request through the last ~0.7 s of a stop (Rivian)
+    {"FM_SoftFinalStopFeedback", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: send the Soft Final Stop feedback candidate (Rivian; hidden, off until long-active logs check it)
     {"FM_TurnQueueGuard", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Queue Guard
     {"FM_YellowLineLaneChangeBlock", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: Rivian camera's yellow line blocks a left lane change
     {"FM_ParkBlindspot", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Low-Speed Blind Spot (side ultrasonics hold a turn's start)

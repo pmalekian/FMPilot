@@ -409,6 +409,23 @@ struct CarControlSP @0xa5cd762cd951a455 {
   intelligentCruiseButtonManagement @4 :IntelligentCruiseButtonManagement;
   laneGuard @5 :LaneGuardState;
   fmTurnStartCut @6 :Float32;  # FM Pilot No Swing-Out at the Start of a Turn: 1/m taken off the request, positive right
+  fmSoftStopFb @7 :FmSoftStopFb;  # FM Pilot Soft Final Stop feedback candidate (fm_soft_stop_fb.py), logged every frame
+
+  # FM Pilot Soft Final Stop feedback candidate: shadow by default (it only logs what it would send); it is what is sent
+  # only with the hidden FM_SoftFinalStopFeedback param (no Sunnylink entry until longitudinal-active logs check it)
+  struct FmSoftStopFb {
+    state @0 :UInt8;         # 0 off (not stopping), 1 easing, 2 normal path, 3 stopped (ramping, hold not confirmed), 4 hold confirmed
+    reason @1 :UInt8;        # why the normal path: 0 none, 1 stale feedback, 2 stronger braking (plan or request), 3 closing
+                             # gap, 4 stalled / not slowing, 5 VDM friction strong, 6 time limit, 7 above the soft speed
+                             # (not latched)
+    accel @2 :Float32;       # m/s^2, what the candidate sends / would send
+    stockAccel @3 :Float32;  # m/s^2, the stock stopping ramp from the same start
+    softAccel @4 :Float32;   # m/s^2, today's Soft Final Stop (FM_SoftFinalStop) from the same start
+    active @5 :Bool;         # the candidate's value was sent (FM_SoftFinalStopFeedback on)
+    timeToStop @6 :Float32;  # s, speed / measured decel (0 when not slowing)
+    stopGap @7 :Float32;     # m, the lead's distance less the distance to stop at the measured decel (100 = no lead)
+    holdTime @8 :Float32;    # s from standstill to the VDM's confirmed hold (0 until confirmed)
+  }
 
   # EVPilot lane guard (selfdrive/controls/lib/lane_guard.py), for the opview app
   struct LaneGuardState {

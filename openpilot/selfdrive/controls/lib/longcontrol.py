@@ -4,6 +4,7 @@ from openpilot.common.realtime import DT_CTRL
 from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N
 from openpilot.common.pid import PIDController
 from openpilot.selfdrive.modeld.constants import ModelConstants
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_soft_stop_fb import FmSoftStopFb, NO_LEAD_GAP
 
 CONTROL_N_T_IDX = ModelConstants.T_IDXS[:CONTROL_N]
 
@@ -62,6 +63,13 @@ class LongControl:
     self.last_output_accel = 0.0
     self.soft_stop = False  # FM Pilot Soft Final Stop, set by controlsd (Rivian)
     self.stop_frames = 0
+    # FM Pilot Soft Final Stop feedback candidate (fm_soft_stop_fb.py): runs on every stop and logs what it would send; it
+    # is sent only with fm_soft_fb_active (the hidden FM_SoftFinalStopFeedback param, Rivian). controlsd sets the inputs
+    # each frame: fm_brake_fb (fmCarState's 0x152/0x208 while fresh, else None) and fm_lead (present, distance).
+    self.fm_soft_fb = FmSoftStopFb()
+    self.fm_soft_fb_active = False
+    self.fm_brake_fb = None
+    self.fm_lead = (False, NO_LEAD_GAP)
 
   def reset(self):
     self.pid.reset()
@@ -76,9 +84,17 @@ class LongControl:
                                                        CS.cruiseState.standstill)
     if self.long_control_state != LongCtrlState.stopping:
       self.stop_frames = 0
+    soft_fb_accel = self.fm_soft_fb.update(self.long_control_state == LongCtrlState.stopping, float(self.last_output_accel),
+                                           self.CP.stopAccel, CS.vEgo, CS.aEgo, CS.standstill, a_target, self.fm_brake_fb,
+                                           *self.fm_lead)
     if self.long_control_state == LongCtrlState.off:
       self.reset()
       output_accel = 0.
+
+    elif self.long_control_state == LongCtrlState.stopping and self.fm_soft_fb_active:
+      output_accel = soft_fb_accel
+      self.stop_frames += 1
+      self.reset()
 
     elif self.long_control_state == LongCtrlState.stopping:
       output_accel = self.last_output_accel

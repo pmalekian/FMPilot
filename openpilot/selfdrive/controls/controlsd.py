@@ -30,6 +30,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.fm_queue_straight import FmQueu
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_follow_plan import FmFollowPlan
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn_start import FmTurnStart
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_lane_guard_ultrasonic import PARAM as FM_LG_US_PARAM, UltrasonicObjects
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_soft_stop_fb import PARAM as FM_SOFT_FB_PARAM, NO_LEAD_GAP, BrakeFeedback
 
 State = log.SelfdriveState.OpenpilotState
 LaneChangeState = log.LaneChangeState
@@ -109,6 +110,7 @@ class Controls(ControlsExt):
       split = on and self.params.get_bool("FM_OfftrackSplit")
       self.offtrack_left_gain = float(self.params.get("FM_OfftrackLeftGain", return_default=True)) if split else self.offtrack_gain
       self.LoC.soft_stop = self.params.get_bool("FM_SoftFinalStop")  # FM Pilot Soft Final Stop (longcontrol.py)
+      self.LoC.fm_soft_fb_active = self.params.get_bool(FM_SOFT_FB_PARAM)  # its feedback candidate (hidden, off)
       self.fm_lane_guard_us = self.params.get_bool(FM_LG_US_PARAM)
 
   def state_control(self):
@@ -165,6 +167,13 @@ class Controls(ControlsExt):
       self.LaC.reset()
     if not CC.longActive:
       self.LoC.reset()
+
+    # FM Pilot Soft Final Stop feedback candidate (fm_soft_stop_fb.py): the brakes' feedback and the lead, every frame
+    fm = self.sm['fmCarState']
+    fm_ok = self.sm.seen['fmCarState'] and self.sm.alive['fmCarState'] and self.sm.valid['fmCarState'] and fm.brakeFeedbackFresh
+    self.LoC.fm_brake_fb = BrakeFeedback.from_fm_car_state(fm) if fm_ok else None
+    fm_lead = self.sm['radarState'].leadOne if self.sm.seen['radarState'] else None
+    self.LoC.fm_lead = (bool(fm_lead.present), float(fm_lead.dRel)) if fm_lead is not None and fm_lead.present else (False, NO_LEAD_GAP)
 
     # accel PID loop
     pid_accel_limits = self.CI.get_pid_accel_limits(self.CP, self.CP_SP, CS.vEgo, CS.vCruise * CV.KPH_TO_MS)
@@ -330,6 +339,7 @@ class Controls(ControlsExt):
     CC_SP = super().state_control_ext(sm)
     fill_lane_guard_state(CC_SP.laneGuard, self.lane_guard_enabled, self.lane_guard.status)
     CC_SP.fmTurnStartCut = float(self.fm_turn_start.cut)  # FM Pilot No Swing-Out at the Start of a Turn
+    self.LoC.fm_soft_fb.fill(CC_SP.fmSoftStopFb, self.LoC.fm_soft_fb_active)  # FM Pilot Soft Final Stop feedback candidate
     return CC_SP
 
   def run(self):
