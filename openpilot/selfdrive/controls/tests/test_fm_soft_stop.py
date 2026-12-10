@@ -117,3 +117,19 @@ def test_controlsd_sets_it_for_rivian():
   src = (REPO / "openpilot" / "selfdrive" / "controls" / "controlsd.py").read_text()
   i = src.index("if self.CP.brand == 'rivian':", src.index("def update_params_1hz"))
   assert 'self.LoC.soft_stop = self.params.get_bool("FM_SoftFinalStop")' in src[i:i + 800]
+
+
+@pytest.mark.parametrize("candidate_active", [False, True])
+def test_candidate_error_never_breaks_longcontrol(candidate_active):
+  """The Soft Final Stop feedback candidate (shadow, or sent with its hidden key) raising: longcontrol runs the stock
+  path, the same requests as with no candidate at all."""
+  ref, _ = loc(False)
+  lc, _ = loc(False)
+  lc.fm_soft_fb_active = candidate_active
+
+  def boom(*args, **kwargs):
+    raise ValueError("test")
+  lc.fm_soft_fb.update = boom
+  assert approach(ref) == approach(lc)
+  assert stop(ref, 80, standstill_after=60) == stop(lc, 80, standstill_after=60)
+  assert lc.fm_soft_fb_failed
