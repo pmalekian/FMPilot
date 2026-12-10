@@ -619,6 +619,26 @@ struct FmCarState @0xfc6241ed8877b611 {
   # move between slots from cycle to cycle: match them by position, not slot. For Queue Guard (FM_TurnQueueGuardRivian).
   rivianObjectsFresh @39 :Bool;
   rivianObjects @40 :List(RivianObject);
+  # @41-@44: spare (capnp ordinals must be contiguous)
+  spare41 @41 :Bool;
+  spare42 @42 :Bool;
+  spare43 @43 :Bool;
+  spare44 @44 :Bool;
+  # FM Pilot Soft Final Stop feedback (Dec 2026): what the truck's own brakes do at the end of a stop, primary bus (comma
+  # bus 0), checksums and counters checked. All zero/false when not fresh. Seen in the Dec 7-9 logs: during a stop the VDM
+  # asks the ESP for friction torque (type 1, -200..-450 Nm while regen still slows the truck, applied torque 0); under
+  # ~0.25 m/s, or once stopped, friction takes over (applied torque follows the request with ~0.1-0.2 s lag); ~0.5-0.6 s
+  # after the wheels stop the VDM switches to the standstill hold (type 2), the request frozen at the hold torque.
+  brakeFeedbackFresh @45 :Bool;       # 0x152 and 0x208 both seen within 100 ms
+  vdmLfcRequestType @46 :UInt8;       # 0x152 VDM_LfcRequestType: 0 none, 1 brake torque, 2 standstill hold, 3 release (not seen)
+  vdmLfcActive @47 :Bool;             # 0x152 VDM_LfcActiveRequest
+  vdmBrakeTorqueRequest @48 :Float32; # 0x152 VDM_Lfc_BrakeTorqueRequest, Nm, negative = braking
+  vdmBrakeLightRequest @49 :Bool;     # 0x152 VDM_BrakeLightRequest
+  vdmEpbRequest @50 :UInt8;           # 0x152 VDM_EpbRequest: 0 none, 1 release, 2 apply (park brake; 2 in a few brake-pedal stops)
+  espBrakeTorque @51 :Float32;        # 0x208 ESP_BrkTrq, the friction torque applied, Nm, negative = braking
+  espLfcActive @52 :Bool;             # 0x208 ESP_Lfc_Active: the ESP is following the VDM's request
+  espHhcActive @53 :Bool;             # 0x208 ESP_Hhc_Active (hill hold; never set in the Dec 7-9 logs)
+  espBrakeLightActive @54 :Bool;      # 0x208 ESP_BrakeLightActive
 
   struct RivianObject {
     slot @0 :UInt8;            # 0-13, the record's place in this cycle's list

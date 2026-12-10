@@ -5,8 +5,8 @@ from opendbc.can import CANParser
 from opendbc.car.rivian.carstate import FRONT_CAMERA_BUS, FRONT_CAMERA_DBC, FRONT_CAMERA_MSGS
 from opendbc.car.rivian.fm_front_objects import FrontObject
 from openpilot.cereal import messaging
-from openpilot.selfdrive.car.fm_car_state import PARK_ALL, PARK_NONE_M, SIDE_WINDOW_FRAMES, ParkSideWindow, fill_park, fill_rivian_lanes, \
-  fill_rivian_objects
+from openpilot.selfdrive.car.fm_car_state import PARK_ALL, PARK_NONE_M, SIDE_WINDOW_FRAMES, ParkSideWindow, fill_brake, fill_park, \
+  fill_rivian_lanes, fill_rivian_objects
 
 # a real 0x2a3 frame, both lines seen (route 0000014a --3, Dec 7, 2026)
 FRAME = bytes.fromhex("004039de000002a3b153dce900396765e16b80ac027bbb0324000017000000003761903978834a00000001997100000003000f10000000000000000000000000")
@@ -90,3 +90,23 @@ def test_rivian_objects_not_fresh_or_empty():
   assert not msg.fmCarState.rivianObjectsFresh and len(msg.fmCarState.rivianObjects) == 0
   fill_rivian_objects(msg.fmCarState, ())
   assert msg.fmCarState.rivianObjectsFresh and len(msg.fmCarState.rivianObjects) == 0
+
+
+def test_brake_feedback_fill():
+  # the VDM's standstill hold, route 0000014a --6 (decoded values, as carstate.brake_feedback gives them)
+  fb = {"VDM_LfcRequestType": 2.0, "VDM_LfcActiveRequest": 1.0, "VDM_Lfc_BrakeTorqueRequest": -846.0,
+        "VDM_BrakeLightRequest": 1.0, "VDM_EpbRequest": 0.0, "ESP_BrkTrq": -828.0, "ESP_Lfc_Active": 1.0,
+        "ESP_Hhc_Active": 0.0, "ESP_BrakeLightActive": 1.0}
+  msg = messaging.new_message('fmCarState')
+  fill_brake(msg.fmCarState, fb)
+  fm = msg.fmCarState
+  assert fm.brakeFeedbackFresh and fm.vdmLfcRequestType == 2 and fm.vdmLfcActive and fm.espLfcActive
+  assert fm.vdmBrakeTorqueRequest == -846.0 and fm.espBrakeTorque == -828.0
+  assert fm.vdmBrakeLightRequest and fm.espBrakeLightActive and not fm.espHhcActive and fm.vdmEpbRequest == 0
+
+
+def test_brake_feedback_not_fresh_leaves_zeros():
+  msg = messaging.new_message('fmCarState')
+  fill_brake(msg.fmCarState, None)
+  fm = msg.fmCarState
+  assert not fm.brakeFeedbackFresh and fm.vdmLfcRequestType == 0 and fm.espBrakeTorque == 0.0

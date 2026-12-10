@@ -1,5 +1,6 @@
-"""FM Pilot: fmCarState, the Rivian data the red panda brings in (camera lane lines and objects, ultrasonics), for the
-planner, the desire helper and the logs. Ported from FM Pilot's fm-dev-sync-a line (card.py fill_rivian_lanes/fill_park)."""
+"""FM Pilot: fmCarState, the Rivian data the red panda brings in (camera lane lines and objects, ultrasonics) and
+the brakes' stop feedback (primary bus), for the planner, the desire helper, controlsd and the logs. Ported from FM
+Pilot's fm-dev-sync-a line (card.py fill_rivian_lanes/fill_park)."""
 PARK_CORNERS = {"parkFrontLeft": ("PAM_FrontLeftSide", "PAM_FrontLeftCorner"),
                 "parkFrontRight": ("PAM_FrontRightSide", "PAM_FrontRightCorner"),
                 "parkRearLeft": ("PAM_RearLeftSide", "PAM_RearLeftCorner"),
@@ -77,3 +78,20 @@ def fill_park(fm, sensors: dict | None, sides: dict[str, float] | None = None) -
   for field, key in PARK_SIDES.items():
     setattr(fm, field, sides[field] if sides else park_reading(sensors, key))
   fm.parkSensors = [park_reading(sensors, k) for k in PARK_ALL]
+
+
+def fill_brake(fm, fb: dict | None) -> None:
+  """Soft Final Stop feedback (carstate.brake_feedback: 0x152 + 0x208 while both are fresh) into fmCarState; left
+  zero/false otherwise."""
+  if not fb:
+    return
+  fm.brakeFeedbackFresh = True
+  fm.vdmLfcRequestType = int(fb["VDM_LfcRequestType"])
+  fm.vdmLfcActive = fb["VDM_LfcActiveRequest"] >= 1
+  fm.vdmBrakeTorqueRequest = float(fb["VDM_Lfc_BrakeTorqueRequest"])
+  fm.vdmBrakeLightRequest = fb["VDM_BrakeLightRequest"] >= 1
+  fm.vdmEpbRequest = int(fb["VDM_EpbRequest"])
+  fm.espBrakeTorque = float(fb["ESP_BrkTrq"])
+  fm.espLfcActive = fb["ESP_Lfc_Active"] >= 1
+  fm.espHhcActive = fb["ESP_Hhc_Active"] >= 1
+  fm.espBrakeLightActive = fb["ESP_BrakeLightActive"] >= 1
