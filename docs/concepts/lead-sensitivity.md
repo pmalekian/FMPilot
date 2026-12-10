@@ -9,7 +9,7 @@ Custom Lead Sensitivity controls when sunnypilot starts following a car ahead, a
 1. **Camera-only Lead Confidence** (25-50%): how sure the camera must be to follow a car with no radar point behind it.
 2. **Radar-matched Lead Confidence** (25-50%): how sure the camera must be before radard tries to pair that car with a radar point.
 3. **Smooth Lead Handoffs** (on/off): keeps the same car steady when radard switches between radar and camera, or between radar points.
-4. **Ignore Stationary Radar Ghosts** (on/off): refuses to pair a moving car with a radar point that is standing still, like a guardrail.
+4. **Ignore Stationary Radar Ghosts** (on/off): refuses to pair a moving car with a radar point that is standing still, like a parked car, pole or guardrail.
 
 Custom Lead Sensitivity ships off. Once it is turned on, both sliders start at 50% (stock) and Smooth Lead Handoffs and Ignore Stationary Radar Ghosts start on. All of them apply only with openpilot longitudinal control. The code is in `openpilot/sunnypilot/selfdrive/controls/lib/lead_sensitivity.py` and `get_lead_custom` in `openpilot/selfdrive/controls/radard.py`.
 
@@ -18,11 +18,11 @@ Custom Lead Sensitivity ships off. Once it is turned on, both sliders start at 5
 Stock radard uses one fixed 50% camera confidence cutoff for everything. Each model frame (20 times a second) it runs these steps:
 
 1. **Camera check.** The driving model reports a lead car and how sure it is. Below 50%, there is no lead.
-2. **Radar pairing.** Above 50%, radard picks the radar point that best fits the camera's car. It keeps the pairing only if the point is within 5 m (or 25%) of the camera's distance and within 10 m/s of its speed. A paired lead uses radar distance and speed, which are more precise.
+2. **Radar pairing.** Above 50%, radard picks the radar point that best fits the camera's car. It keeps the pairing only if the point is within 5 m (or 25%) of the camera's distance and either within 10 m/s of its speed or itself moving faster than 3 m/s. A paired lead uses radar distance and speed, which are more precise.
 3. **Camera fallback.** If no radar point fits, radard follows the camera's own estimate of the car.
 4. **Low-speed override.** When you are nearly stopped, a radar point straight ahead replaces the lead if it is closer. None of the custom settings touch this step.
 
-Two weak spots follow from this. A real car at 40-50% confidence is ignored even when radar clearly sees it. And a guardrail point at 0 m/s can pass the step 2 checks on a ramp, so the planner brakes for a "stopped car" that isn't there.
+Two weak spots follow from this. A real car at 40-50% confidence is ignored even when radar clearly sees it. And a standing-still radar point (a parked car, pole, sign, guardrail or barrier) can pass the step 2 checks when the camera's car is moving slowly and has no radar point of its own, so the planner brakes for a "stopped car" that isn't there. The speed check only lets a standing-still point through while the camera's car is under 10 m/s (22 mph), and step 2 has no sideways check, so a point beside the lane can be picked.
 
 ## Each setting
 
@@ -42,7 +42,7 @@ Two weak spots follow from this. A real car at 40-50% confidence is ignored even
 - **Blend:** when the source changes (radar to camera, or a new radar point for the same car), or after a hold, good news is eased in over 0.75 s. Good news means the car looks farther, faster or braking less. Bad news (closer, slower, braking harder) applies immediately.
 - **Reset:** a ghost block, the low-speed override or any settings change clears the tracked car.
 
-**Ignore Stationary Radar Ghosts details.** A radar point counts as a ghost when it is moving under 1 m/s, the camera's car is moving over 5 m/s (11 mph), and the camera does not see that car braking harder than -1.5 m/s². radard then uses the camera's estimate instead, if it clears the camera-only cutoff. The thresholds come from real drives, where ramp ghosts showed up with the camera's car at 4.4 m/s and faster.
+**Ignore Stationary Radar Ghosts details.** A radar point counts as a ghost when it is moving under 1 m/s, the camera's car is moving over 5 m/s (11 mph), and the camera does not see that car braking harder than -1.5 m/s². radard then uses the camera's estimate instead, if it clears the camera-only cutoff. Stock radard can only pair a standing-still point with a camera car under 10 m/s (22 mph), so the guard acts when the camera's car is doing about 5-10 m/s (11-22 mph). That covers ramps and curves (guardrails, barriers), city and town streets (parked cars, poles, signs), construction zones (barrels, barriers) and crawling highway traffic (a stopped car in the next lane, a median barrier or bridge pillar). The thresholds come from real drives, where ramp ghosts showed up with the camera's car at 4.4 m/s and faster, while real nearly stopped cars read up to 3.2 m/s on the camera.
 
 ## How they work together
 
@@ -54,7 +54,7 @@ The two sliders decide when a car becomes a lead. The ghost guard protects the c
 | Car at 40% confidence, no radar point fits | Ignored | Still ignored: camera alone needs 45% |
 | Lead you are following flickers between 32% and 55% | Lead drops in and out | Kept: it stays above 35% minus the 5-point margin |
 | Same car's radar point is swapped or drops out briefly | Distance and speed jump between radar and camera estimates | Held up to 0.5 s; good news eased in over 0.75 s |
-| On-ramp guardrail at 0 m/s, real car ahead at 25 mph has no radar point | Pairs the guardrail and brakes for a "stopped car" | Guardrail blocked; follows the camera's estimate |
+| Guardrail or parked car at 0 m/s, real car ahead at 15 mph has no radar point | Pairs the guardrail and brakes for a "stopped car" | Guardrail blocked; follows the camera's estimate |
 | Car ahead brakes hard | Radar lead | Same: the guard steps aside, and bad news is never delayed |
 | Creeping in stop-and-go traffic | Low-speed radar override | Same: untouched |
 
@@ -73,7 +73,7 @@ The gap between the sliders is the point. Between 35% and 45%, a car counts only
 - **Camera 45%:** a small step down from stock 50%. Camera-only leads have no second sensor to check them, so this stays close to stock.
 - **Radar 35%:** picks up radar-confirmed cars well before stock does, so the planner gets precise distance and speed earlier.
 - **Smooth Lead Handoffs on:** the lower radar cutoff means more switching between radar and camera estimates at the edges. Handoffs keep those switches from showing up as small speed surges.
-- **Ghosts on:** a lower radar cutoff means more radar pairings, so the guardrail filter matters more.
+- **Ghosts on:** a lower radar cutoff means more radar pairings, so filtering standing-still points matters more.
 
 ## What to watch for and turning it off
 
@@ -82,7 +82,7 @@ Lower cutoffs pick up cars sooner, at some risk of false leads. On the road, wat
 - **Braking for a car that isn't in your lane**, especially parked cars or cars on a curve. This means the radar cutoff is too low.
 - **Late pickup of a car ahead** compared with stock. This means a cutoff is too high.
 - **A small surge or brake tap when the lead changes**, such as after a lane change ahead of you. Handoffs should prevent this.
-- **Braking on ramps or curves with nothing stopped ahead.** The ghost guard should prevent this.
+- **Braking in slow traffic with nothing stopped ahead**, such as on ramps, past parked cars or in construction zones. The ghost guard should prevent this.
 
 To review a drive, the standard lead data in `radarState` shows whether each lead was radar-backed, its radar point, distance, speed and model confidence.
 
