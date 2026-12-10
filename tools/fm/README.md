@@ -17,19 +17,28 @@ python tools/fm/steer_report.py --bookmarks 00000159 --no-trace      # every boo
 Times are seconds from the segment's first carState, the same clock as the other FM tools. Each moment is checked
 stage by stage:
 
-- **model**: what the model asked (`modelV2.action.desiredCurvature`), with the turn desire and Queue Guard.
+- **model**: what the model asked (`modelV2.action.desiredCurvature`), with the turn desire and Queue Guard. A jump
+  in the request counts only when it goes away from the turn desire (or there is none); a jump into the turn is listed.
+  A turn-desire, Queue Guard or Blendful change within 0.5 s before a swing is reported with it (modeld's FM logic is
+  part of the model path).
 - **controls**: what controlsd made of it. The FM steps (Follow the Plan, Lane Guard, off-tracking, Keep Straight, No
   Swing-Out, the curvature limits) are replayed with the drive's settings from initData and checked against the log.
-- **card**: the angle the car code sent, and which of `ext_controller.py`'s limits held it back. The report names the
-  lateral-accel/jerk limit, the EPAS angle envelope, the EPAS rate budget or the panda step.
-- **CAN**: sendcan against the panda's echo, and pandad's keepalive repeats when card was late.
+- **card**: the angle the car code sent, and which of `ext_controller.py`'s limits held it back: the VM max angle
+  (lateral accel), the VM rate (lateral jerk), the EPAS angle envelope, the EPAS rate budget or the panda step. The
+  limit named is the last one that moved the angle; a rate limit says which angle limit it was moving toward. In
+  torque mode: what openpilot commanded on 0x120 (read as positive left) and whether the rate limit or the
+  driver-torque allowance (`apply_driver_steer_torque_limits`) held it.
+- **CAN**: sendcan against the panda's echo (an echo pairs with a send at most 50 ms older; the counter, shifted as
+  pandad's keepalive shifts it, pairs the constant 0x100/0x120 frames), and the keepalive's repeats when card was late.
 - **rack**: 0x390 from both racks.
 - **wheel and truck**: the wheel angle, and yaw rate / speed against what the wheel implies.
 - **driver**: torque from ext_controller's torsion observer, plus the press flag, wheel touch, hands-on level and
-  gas/brake, and every angle <-> torque handover.
+  gas/brake, and every angle <-> torque handover. The press flag counts only when held 0.3 s.
 
 The cause is named only from strong findings that come before you stepped in, are still going within 1 s of your input,
-and that your input corrected. Your input has to go against what the finding did to the wheel. Otherwise the report
+and that your input corrected. Your input has to go against what the finding did to the wheel, except for a car-code
+limit that started first: that is the cause and your input is read as a response to it. A controlsd change this
+checkout's replay doesn't reproduce is "uncertain: ... settings may have changed mid-drive". Otherwise the report
 says **uncertain** and why. "When you stepped in the model asked X; you took the truck to Y" compares the model's
 request with the curvature you steered to. It counts as a model-path cause only when you steered the way the turn
 desire pointed.
@@ -50,7 +59,8 @@ The primary rack reads EacStatus 2 (active) and the front-object rack reads 3 (s
 angle. That is normal, as in the stock captures.
 
 Limits: the replays run this checkout's code (a drive on another build can differ; the report says when it can't
-reproduce the log). Settings come from initData only (a mid-drive change shows as a replay mismatch). Curb Guard
+reproduce the log). Settings come from initData only (a mid-drive change shows as a replay mismatch; every report
+says so). Curb Guard
 isn't recomputed. The truck is compared with the wheel only above 3 m/s. Nothing in the signals says where the road
 went, so a path that was simply wrong for the road stays "uncertain" unless you corrected it. Tests:
 `python -m pytest tools/fm/tests/test_steer_report.py`.

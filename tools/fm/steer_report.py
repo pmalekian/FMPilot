@@ -115,16 +115,23 @@ def encode(address: int, values: dict[str, float], bus: int = 0) -> bytes:
 
 class EchoMatcher:
   """Pairs what openpilot asked to send (sendcan) with the panda's echo of it on the wire (src 128 + bus). A frame
-  with no echo after MATCH_S was not sent: the panda's safety blocked it or the bus dropped it.
-  pandad's Rivian keepalive (selfdrive/pandad/rivian_keepalive.h) repeats the last frames when sendcan is quiet for
-  25 ms (card late) and from then on shifts card's counters by the repeats, so frames are matched on their payload
-  without the checksum (byte 0) and the counter (byte 1's low nibble); an echo that matches nothing is a repeat."""
+  with no echo within MATCH_S was not sent: the panda's safety blocked it or the bus dropped it.
+  - pandad's Rivian keepalive (selfdrive/pandad/rivian_keepalive.h) repeats the last frames when sendcan is quiet for
+    25 ms (card late) and from then on sends card's frames with their counter (0-14, byte 1's low nibble) shifted by
+    the repeats so far, the same shift for every message on a bus. Frames are matched on their payload without the
+    checksum and the counter, and then on the counter with the bus's shift. The shift is learned from 0x110, whose
+    angle makes its payload unique; 0x100 and 0x120 repeat the same payload for seconds, where the counter is the
+    only way to pair an echo with its own send (an oldest-first payload match keeps a backlog once a send is left
+    over and calls the wrong frames missing at the next payload change).
+  - An echo pairs only with a send at most MATCH_S older. An echo that matches no send is a keepalive repeat."""
   MATCH_S = 0.05
+  CTR_MOD = 15
 
   def __init__(self):
-    self.pending: dict[tuple[int, int], deque] = {}
-    self.missing: list[tuple[float, int, int]] = []  # (t, bus, address)
-    self.extra: list[tuple[float, int, int]] = []    # echoes of no sendcan frame: pandad's keepalive repeats
+    self.pending: dict[tuple[int, int], deque] = {}   # sends waiting for their echo: (t, payload key, counter)
+    self.shift: dict[int, int] = {}                   # per bus: echo counter minus send counter
+    self.missing: list[tuple[float, int, int]] = []   # (t, bus, address)
+    self.extra: list[tuple[float, int, int]] = []     # echoes of no sendcan frame: pandad's keepalive repeats
     self.sent = 0
 
   @staticmethod
@@ -132,28 +139,39 @@ class EchoMatcher:
     dat = bytes(dat)
     return bytes([dat[1] & 0xF0]) + dat[2:] if len(dat) > 2 else dat
 
+  @staticmethod
+  def counter(dat: bytes) -> int | None:
+    return dat[1] & 0x0F if len(dat) > 2 else None
+
   def send(self, t: float, bus: int, address: int, dat: bytes) -> None:
     self.sent += 1
-    self.pending.setdefault((bus, address), deque()).append((t, self.key(dat)))
+    self._expire(t)
+    self.pending.setdefault((bus, address), deque()).append((t, self.key(dat), self.counter(dat)))
 
   def echo(self, t: float, src: int, address: int, dat: bytes) -> None:
     bus = src - TX_ECHO
+    k, c = self.key(dat), self.counter(dat)
+    self._expire(t)
     q = self.pending.get((bus, address))
-    k = self.key(dat)
-    for i, (_, d) in enumerate(q or ()):
-      if d == k:
-        for _ in range(i + 1):  # anything queued before the match that never came back is missing
-          ts, _d = q.popleft()
-          if _d != k:
-            self.missing.append((ts, bus, address))
-        return
+    same = [i for i, (ts, d, _) in enumerate(q or ()) if d == k and ts <= t]
+    if same:
+      shift = self.shift.get(bus, 0)
+      fit = [i for i in same if c is None or q[i][2] is None or c == (q[i][2] + shift) % self.CTR_MOD]
+      i = fit[0] if fit else same[0]
+      if len(same) == 1 and address == ACM_STEER and c is not None and q[i][2] is not None:
+        self.shift[bus] = (c - q[i][2]) % self.CTR_MOD  # a unique angle: this is its echo, whatever the counter says
+      del q[i]
+      return
     if bus in SEND_BUSES:
       self.extra.append((t, bus, address))
 
-  def flush(self, t: float) -> None:
+  def _expire(self, t: float) -> None:
     for (bus, address), q in self.pending.items():
-      while q and t - q[0][0] > self.MATCH_S * 4:
+      while q and t - q[0][0] > self.MATCH_S:  # too old for any echo to come: it never came back
         self.missing.append((q.popleft()[0], bus, address))
+
+  def flush(self, t: float) -> None:
+    self._expire(t)
 
 
 # --- loading --------------------------------------------------------------------------------------------------------
@@ -164,9 +182,9 @@ ROW_FIELDS = (
   "lat", "cc_curv", "cc_angle", "cs_curv", "lg_curv", "ts_cut",
   "out_angle", "out_tq",
   "mode", "s110_en", "s110_ang", "s110_en4", "s110_ang4", "s100", "s100_4", "toi", "s120_tq",
-  "eac", "err", "eac_fo", "err_fo", "wheel", "wheel_rate", "wheel_fo",
+  "eac", "err", "eac_fo", "err_fo", "wheel", "wheel_rate",
   "yaw", "truck_curv",
-  "tq", "pressed", "touch", "hands_level", "acc",
+  "tq", "pressed", "touch", "hands_level", "cc_torque", "bf_trust", "bf_around",
   "alert",
 )
 
@@ -188,12 +206,18 @@ class Loaded:
   tx_blocked: list[tuple[float, int]] = field(default_factory=list)  # (t, safetyTxBlocked total across pandas)
 
 
-def find_segments(spec: str, logs: str) -> list[Segment]:
-  """'00000156--85aa196382--1', '00000156--1' or '00000156' (all segments) -> local segments, in order."""
+def parse_spec(spec: str) -> tuple[str, str | None, int | None]:
+  """'00000156--85aa196382--1', '00000156--1', '00000156--85aa196382' or '00000156' -> (route id, hash, segment)."""
   m = re.fullmatch(r"([0-9a-f]{8})(?:--([0-9a-f]{10}))?(?:--(\d+))?", spec.strip().rstrip("/").split("/")[-1])
   if not m:
     raise SystemExit(f"can't read {spec!r}: give <route>--<seg>, e.g. 00000156--85aa196382--1")
   route_id, hash_, n = m.groups()
+  return route_id, hash_, int(n) if n is not None else None
+
+
+def find_segments(spec: str, logs: str) -> list[Segment]:
+  """'00000156--85aa196382--1', '00000156--1' or '00000156' (all segments) -> local segments, in order."""
+  route_id, hash_, n = parse_spec(spec)
   pat = f"{route_id}--{hash_ or '*'}--*"
   segs = []
   for d in glob.glob(os.path.join(logs, pat)):
@@ -217,7 +241,7 @@ def find_segments(spec: str, logs: str) -> list[Segment]:
 def _blank_state() -> dict:
   st = dict.fromkeys(ROW_FIELDS, math.nan)
   st.update(turn=0, qhold=False, lc=False, lat=False, mode=0, s110_en=0, s110_en4=0, s100=0, s100_4=0, toi=0,
-            eac=-1, err=0, eac_fo=-1, err_fo=0, pressed=False, touch=False, hands_level=0, acc=0, alert="",
+            eac=-1, err=0, eac_fo=-1, err_fo=0, pressed=False, touch=False, hands_level=0, alert="", bf_around=False,
             lblink=False, rblink=False, gas=False, brake=False, lg_curv=0.0, ts_cut=0.0, out_tq=0.0, s120_tq=0.0)
   return st
 
@@ -247,8 +271,11 @@ def load(segs: list[Segment], target_n: int, t_from: float, t_to: float, warm: f
   # merged by time across the files: the last messages before a segment boundary can be in the next file
   def stream(k, seg):
     return ((m.logMonoTime, k, m) for m in LogReader(seg.path, sort_by_time=True))
+  file_start: dict[int, int] = {}  # each file's first CAN traffic (initData is logged ~a minute before the rest)
   for mono, k, m in heapq.merge(*(stream(k, seg) for k, seg in enumerate(use)), key=lambda x: (x[0], x[1])):
     w = m.which()
+    if w in ("can", "sendcan"):
+      file_start.setdefault(k, mono)
     if w == "carState" and use[k] is target and t0_target is None:
       t0_target = mono
     if w == "initData":
@@ -273,11 +300,9 @@ def load(segs: list[Segment], target_n: int, t_from: float, t_to: float, warm: f
             st["eac"], st["err"] = int(x["EPAS_EacStatus"]), int(x["EPAS_EacErrorCode"])
             st["wheel"], st["wheel_rate"] = x["EPAS_InternalSas"], x["EPAS_SteeringAngleSpeed"]
           else:
-            st["eac_fo"], st["err_fo"], st["wheel_fo"] = int(x["EPAS_EacStatus"]), int(x["EPAS_EacErrorCode"]), x["EPAS_InternalSas"]
+            st["eac_fo"], st["err_fo"] = int(x["EPAS_EacStatus"]), int(x["EPAS_EacErrorCode"])
         elif src >= TX_ECHO and a in (ACM_STEER, ACM_STATUS, ACM_LKA):
           echo.echo(mono / 1e9, src, a, c.dat)
-        elif a == ACM_STATUS and src == STOCK_ACM_SRC:
-          st["acc"] = int(decode(a, c.dat)["ACM_FeatureStatus"])
         elif a == SCCM_TOUCH and src == 0:
           x = decode(a, c.dat)
           st["touch"] = x["SCCM_WheelTouch_CapacitiveValue"] > x["SCCM_WheelTouch_Calibration"] * 0.9
@@ -288,7 +313,9 @@ def load(segs: list[Segment], target_n: int, t_from: float, t_to: float, warm: f
         a, bus = c.address, c.src
         if a not in (ACM_STEER, ACM_STATUS, ACM_LKA):
           continue
-        echo.send(mono / 1e9, bus, a, c.dat)
+        # the first file's opening sends can have their echoes in the segment before it, which isn't loaded
+        if k > 0 or mono - file_start[0] > EchoMatcher.MATCH_S * 1e9:
+          echo.send(mono / 1e9, bus, a, c.dat)
         x = decode(a, c.dat)
         if a == ACM_STEER:
           if bus == 0:
@@ -314,7 +341,8 @@ def load(segs: list[Segment], target_n: int, t_from: float, t_to: float, warm: f
                 cs_wheel=cs.steeringAngleDeg, cs_rate=cs.steeringRateDeg)
     elif w == "carControl":
       cc = m.carControl
-      st.update(lat=cc.latActive, cc_curv=cc.actuators.curvature, cc_angle=cc.actuators.steeringAngleDeg)
+      st.update(lat=cc.latActive, cc_curv=cc.actuators.curvature, cc_angle=cc.actuators.steeringAngleDeg,
+                cc_torque=cc.actuators.torque)
     elif w == "carControlSP":
       x = m.carControlSP
       st.update(lg_curv=x.laneGuard.curvature, ts_cut=x.fmTurnStartCut)
@@ -342,7 +370,8 @@ def load(segs: list[Segment], target_n: int, t_from: float, t_to: float, warm: f
       msgs["modelDataV2SP"] = x
       ltd = str(x.laneTurnDirection)
       st.update(turn=1 if ltd == "turnRight" else -1 if ltd == "turnLeft" else 0, qhold=x.fmQueueHold,
-                model_raw=x.modelCurvature, blendful=x.blendfulCurvature)
+                model_raw=x.modelCurvature, blendful=x.blendfulCurvature, bf_trust=x.blendfulTrust,
+                bf_around=x.blendfulGoingAround)
     elif w == "radarState":
       msgs["radarState"] = m.radarState
     elif w in ("vehicleParameters", "liveParameters"):
@@ -366,6 +395,7 @@ def load(segs: list[Segment], target_n: int, t_from: float, t_to: float, warm: f
   for k in ROW_FIELDS + ("cs_wheel", "cs_rate", "cs_dcurv"):
     vals = [r.get(k, math.nan) if k != "t" else t for t, r in keep]
     rows[k] = np.array(vals, dtype=object if k == "alert" else float)
+  info["has_yaw"] = bool(np.any(np.isfinite(rows["yaw"])))
   v = np.maximum(rows["v"], 0.0)
   rows["truck_curv"] = np.where(v > 2.0, rows["yaw"] / np.maximum(v, 1e-3), np.nan)
   ctl_rows = []
@@ -403,35 +433,50 @@ class InitParams:
       return v.decode(errors="replace")
 
 
+CARD_LIMITS = (("VM max angle (lateral accel)", "max"), ("VM rate (lateral jerk)", "rate"),
+               ("EPAS angle envelope", "max"), ("EPAS rate budget", "rate"), ("panda step limit", "rate"))
+
+
 @dataclass
 class CardStage:
   verified: bool
-  binding: list[str]          # limits that moved the angle this frame, in order
-  stages: tuple[float, ...]   # desired, after VM limit, after EPAS envelope, after rate budget, after panda step
+  binding: list[str]          # the limit that set the sent angle this frame (the last one that moved it), or none
+  stages: tuple[float, ...]   # desired, after each of CARD_LIMITS in order
+  target: str = ""            # with a rate/step limit binding: the angle limit it was moving toward, if one cut
 
 
 def card_angle_stages(desired: float, prev: float, history: list[float], v_raw: float, a_ego: float, measured: float,
                       sent: float) -> CardStage:
   """ext_controller.ExternalController._update_angle for one angle-mode frame, from the logged inputs; which of its
   limits moved the angle (Curb Guard, which runs first, isn't recomputed: a mismatch with it on can be Curb Guard)."""
-  from opendbc.car.lateral import apply_steer_angle_limits_vm, get_max_angle_delta_vm
+  # apply_steer_angle_limits_vm split in its two parts: the lateral-accel max angle, then the lateral-jerk rate
+  from opendbc.car.lateral import get_max_angle_delta_vm, get_max_angle_vm
   from opendbc.car.rivian import ext_controller as ec
   from opendbc.car.rivian.values import CarControllerParams as CCP
   vm = _vm_safety()
   v_look = max(v_raw + max(a_ego, 0.0), 1.0)
-  a1 = apply_steer_angle_limits_vm(desired, prev, v_look, measured, True, CCP, vm)
+  max_angle = get_max_angle_vm(v_look, vm, CCP)
+  a1 = float(np.clip(desired, -max_angle, max_angle))
+  d = min(get_max_angle_delta_vm(v_look, vm, CCP), CCP.ANGLE_LIMITS.MAX_ANGLE_RATE)
+  a1r = float(np.clip(np.clip(a1, prev - d, prev + d), -CCP.ANGLE_LIMITS.STEER_ANGLE_MAX, CCP.ANGLE_LIMITS.STEER_ANGLE_MAX))
   fw = float(np.interp(v_raw, ec.EPAS_FW_MAX_ANGLE_BP, ec.EPAS_FW_MAX_ANGLE_V)) * ec.EPAS_FW_ANGLE_MARGIN
-  a2 = float(np.clip(a1, -fw, fw))
+  a2 = float(np.clip(a1r, -fw, fw))
   thr = float(np.interp(v_raw, ec.EPAS_FW_RATE_BP, ec.EPAS_FW_RATE_V)) * 100.0
   oldest = history[0] if history else prev
   budget = thr * ec._RateBudget.WINDOW_TIME_S * ec.EPAS_FW_RATE_MARGIN
   a3 = float(np.clip(a2, oldest - budget, oldest + budget))
   step = get_max_angle_delta_vm(max(v_raw, 1.0), vm, CCP) * ec.PANDA_STEP_MARGIN
   a4 = float(np.clip(a3, prev - step, prev + step))
-  names = ("lateral-accel/jerk limit", "EPAS angle envelope", "EPAS rate budget", "panda step limit")
-  chain = (desired, a1, a2, a3, a4)
-  binding = [n for n, x, y in zip(names, chain[:-1], chain[1:], strict=True) if abs(y - x) > 0.05]
-  return CardStage(verified=abs(a4 - sent) < 0.12, binding=binding, stages=chain)
+  chain = (desired, a1, a1r, a2, a3, a4)
+  # the limit that set the sent angle is the last one that moved it: an earlier rate step that a later angle limit
+  # overrode (or the reverse) didn't hold anything
+  moved = [j for j in range(len(CARD_LIMITS)) if abs(chain[j + 1] - chain[j]) > 0.05]
+  binding = [CARD_LIMITS[moved[-1]][0]] if moved else []
+  target = ""
+  if moved and CARD_LIMITS[moved[-1]][1] == "rate":
+    cuts = [j for j in moved if CARD_LIMITS[j][1] == "max"]
+    target = CARD_LIMITS[cuts[-1]][0] if cuts else ""
+  return CardStage(verified=abs(a4 - sent) < 0.12, binding=binding, stages=chain, target=target)
 
 
 _VM = None
@@ -466,6 +511,46 @@ def replay_card(rows: dict[str, np.ndarray], cc_angles_prev: np.ndarray | None =
       out.append(None)
     if math.isfinite(sent[i]):
       hist.append(round(float(sent[i]) * 10) / 10)
+  return out
+
+
+@dataclass
+class TorqueStage:
+  verified: bool
+  request: int                # actuators.torque * steer max, in 0x120 units (positive left, as commanded)
+  binding: list[str]          # the torque limit that set the commanded torque this frame (the last one that moved it)
+  sent: float
+
+
+def torque_stages(req: float, last: float, driver_tq: float, v_raw: float, sent: float) -> TorqueStage:
+  """ext_controller._update_torque for one torque-mode frame: apply_driver_steer_torque_limits split in its driver
+  allowance (it won't command against your torque beyond the allowance) and its rate limit (+3 / -5 per frame)."""
+  from opendbc.car.rivian.values import CarControllerParams as CCP
+  steer_max = round(float(np.interp(v_raw, CCP.STEER_MAX_LOOKUP[0], CCP.STEER_MAX_LOOKUP[1])))
+  new = int(round(float(req) * steer_max))
+  hi = steer_max + (CCP.STEER_DRIVER_ALLOWANCE + driver_tq * CCP.STEER_DRIVER_FACTOR) * CCP.STEER_DRIVER_MULTIPLIER
+  lo = -steer_max + (-CCP.STEER_DRIVER_ALLOWANCE + driver_tq * CCP.STEER_DRIVER_FACTOR) * CCP.STEER_DRIVER_MULTIPLIER
+  t1 = float(np.clip(new, min(max(-steer_max, lo), 0), max(min(steer_max, hi), 0)))
+  if last > 0:
+    t2 = float(np.clip(t1, max(last - CCP.STEER_DELTA_DOWN, -CCP.STEER_DELTA_UP), last + CCP.STEER_DELTA_UP))
+  else:
+    t2 = float(np.clip(t1, last - CCP.STEER_DELTA_UP, min(last + CCP.STEER_DELTA_DOWN, CCP.STEER_DELTA_UP)))
+  # as for the angle: the limit that set the commanded torque is the last one that moved it
+  binding = ["torque rate limit"] if abs(t2 - t1) > 0.5 else ["driver-torque allowance"] if abs(t1 - new) > 0.5 else []
+  return TorqueStage(verified=abs(round(t2) - sent) < 1.5, request=new, binding=binding, sent=sent)
+
+
+def replay_torque(rows: dict[str, np.ndarray]) -> list[TorqueStage | None]:
+  """torque_stages on every torque-mode row with the torque request on (ACM_lkaActToi), the last sent torque as the
+  rate limit's start."""
+  out: list[TorqueStage | None] = []
+  sent = np.nan_to_num(rows["s120_tq"]) * (rows["toi"] > 0)
+  for i in range(len(sent)):
+    if i > 0 and rows["mode"][i] == 1 and rows["toi"][i] > 0 and math.isfinite(rows["cc_torque"][i]):
+      out.append(torque_stages(float(rows["cc_torque"][i]), float(sent[i - 1]), float(np.nan_to_num(rows["tq"][i])),
+                               float(rows["vraw"][i]), float(sent[i])))
+    else:
+      out.append(None)
   return out
 
 
@@ -563,6 +648,8 @@ JUMP_K = 0.02            # 1/m change in the model's request within 0.5 s that c
 EDGE_S = 0.25            # echo matching is unreliable this close to the ends of the loaded logs
 TAKEOVER_S = 2.0         # s after your input in which the truck's curvature shows what you wanted
 ASK_GAP_K = 0.01         # 1/m between that and the model's request that counts
+PRESSED_HOLD_S = 0.3     # steeringPressed (raw torque over 1 Nm) counts as you only when held this long
+MODELD_LEAD_S = 0.5      # a turn-desire / Queue Guard / Blendful change this soon before a model swing is reported
 
 
 @dataclass
@@ -573,6 +660,8 @@ class Finding:
   strong: bool = True
   push: int = 0    # which way it moved the wheel, positive left (0 = no direction): a driver correcting it steers -push
   t_end: float = math.nan  # when it ended (nan: a moment)
+  replayed: bool = True    # controls: this checkout's replay reproduced the logged result
+  after: str = ""          # model: the modeld input change just before it, if any
 
   def end(self) -> float:
     return self.t if math.isnan(self.t_end) else self.t_end
@@ -604,8 +693,41 @@ def _runs_of_times(ts: list[float], gap: float) -> list[tuple[float, float]]:
 
 
 def _at(arr: np.ndarray, t: np.ndarray, ti: float) -> float:
+  if not len(t):
+    return math.nan
   i = int(np.clip(np.searchsorted(t, ti), 0, len(t) - 1))
   return float(arr[i])
+
+
+def _hold(mask: np.ndarray, t: np.ndarray, min_s: float) -> np.ndarray:
+  """mask with only its stretches of at least min_s kept."""
+  out = np.zeros(len(mask), dtype=bool)
+  for a, b in _runs(mask, t, min_s):
+    out |= (t >= a) & (t <= b)
+  return out
+
+
+def _modeld_changes(rows: dict[str, np.ndarray], a: float, b: float) -> list[tuple[float, str]]:
+  """modeld's FM inputs that changed between a and b: the turn desire, Queue Guard's hold, Blendful's trust (across
+  0.5) and its going-around flag."""
+  t = rows["t"]
+  idx = np.where((t >= a) & (t <= b))[0]
+  out = []
+  turn_txt = {0: "none", 1: "right", -1: "left"}
+  for i in idx:
+    if i == 0:
+      continue
+    if rows["turn"][i] != rows["turn"][i - 1]:
+      out.append((float(t[i]), f"the turn desire went {turn_txt.get(int(rows['turn'][i - 1]), '?')} -> " +
+                               f"{turn_txt.get(int(rows['turn'][i]), '?')}"))
+    if bool(rows["qhold"][i]) != bool(rows["qhold"][i - 1]):
+      out.append((float(t[i]), "Queue Guard " + ("held the desire" if rows["qhold"][i] else "released it")))
+    tr0, tr1 = rows["bf_trust"][i - 1], rows["bf_trust"][i]
+    if math.isfinite(tr0) and math.isfinite(tr1) and (tr0 >= 0.5) != (tr1 >= 0.5):
+      out.append((float(t[i]), f"Blendful's trust went {'up' if tr1 >= 0.5 else 'down'} through 0.5"))
+    if bool(rows["bf_around"][i]) != bool(rows["bf_around"][i - 1]):
+      out.append((float(t[i]), "Blendful " + ("started" if rows["bf_around"][i] else "stopped") + " going around"))
+  return out
 
 
 def _side(k: float) -> str:
@@ -671,8 +793,8 @@ def analyze(L: Loaded, t_focus: float, before: float, after: float) -> dict:
   lat = rows["lat"].astype(bool)
   findings: list[Finding] = []
 
-  # driver: torque or press, sustained
-  drv_on = (np.abs(np.nan_to_num(drv)) > DRIVER_TQ) | rows["pressed"].astype(bool)
+  # driver: the observer's torque, or the press flag held (it's raw torsion over 1 Nm and blips with angle control)
+  drv_on = (np.abs(np.nan_to_num(drv)) > DRIVER_TQ) | _hold(rows["pressed"].astype(bool), t, PRESSED_HOLD_S)
   # the main intervention: of your inputs in the window, the one with the most torque in its first 0.5 s; an
   # openpilot cause has to be in the stretch between your previous input (or the window's start) and it
   drv_runs = _runs(drv_on & win, t, DRIVER_SUSTAIN)
@@ -777,6 +899,7 @@ def analyze(L: Loaded, t_focus: float, before: float, after: float) -> dict:
   for a, b in _runs(short, t, 0.2):
     idx = [i for i in range(len(t)) if a <= t[i] <= b]
     names: dict[str, int] = {}
+    targets: dict[str, int] = {}
     unverified = 0
     for i in idx:
       c = card[i]
@@ -786,8 +909,15 @@ def analyze(L: Loaded, t_focus: float, before: float, after: float) -> dict:
         unverified += 1
       for n in c.binding:
         names[n] = names.get(n, 0) + 1
+      if c.target:
+        targets[c.target] = targets.get(c.target, 0) + 1
     i = idx[int(np.argmax(np.abs(rows["cc_angle"][idx] - rows["out_angle"][idx])))]
-    lim = ", ".join(n for n, _ in sorted(names.items(), key=lambda x: -x[1])) or "not reproduced"
+    total = max(sum(names.values()), 1)
+    ranked = [(n, c) for n, c in sorted(names.items(), key=lambda x: -x[1]) if c / total >= 0.1]
+    lim = ", ".join(n + (f" {100 * c / total:.0f}% of frames" if len(ranked) > 1 else "") for n, c in ranked)
+    lim = lim or "not reproduced"
+    if ranked and dict(CARD_LIMITS)[ranked[0][0]] == "rate" and targets:
+      lim += f" (moving toward the {max(targets, key=targets.get)})"
     cg = InitParams(L.info.get("params", {})).get_bool("FM_AngleCurbGuard")
     if unverified > len(idx) / 2:
       lim += " (recompute didn't match the sent angle" + ("; Curb Guard is on and runs first" if cg else "") + ")"
@@ -826,7 +956,7 @@ def analyze(L: Loaded, t_focus: float, before: float, after: float) -> dict:
                f"on at the drive's start: {', '.join(_fm_steps_on(L.info.get('params', {}))) or 'none'}")
       findings.append(Finding("controls", a, f"controlsd changed the model's request {a:+.2f}..{b:+.2f} s: model " +
                               f"{model[i]:+.4f}, sent on {logged[i]:+.4f} 1/m; by step (mean): {who}",
-                              push=-int(np.sign(logged[i] - model[i])), t_end=b))
+                              push=-int(np.sign(logged[i] - model[i])), t_end=b, replayed=bool(ver_run >= 0.8)))
     # model: away from the turn, or a jump
     turn = np.array([_at(rows["turn"], t, x) for x in tc])
     away = (turn != 0) & (turn * model < -AWAY_K)
@@ -844,12 +974,34 @@ def analyze(L: Loaded, t_focus: float, before: float, after: float) -> dict:
       if (dl > JUMP_LAT or dk > 0.015) and (best is None or dk > best[2]):
         best = (tc[j], tc[i], dk, model[j], model[i], dl)
     if best is not None:
-      findings.append(Finding("model", best[0], f"the model's request jumped {best[3]:+.4f} -> {best[4]:+.4f} 1/m " +
-                              f"({best[0]:+.2f}..{best[1]:+.2f} s, {best[5]:.1f} m/s^2 lateral)",
-                              # a jump alone is a turn-in as often as a fault: it counts when you corrected it
-                              strong=t_drv is not None and (best[5] > 1.5 or best[2] > JUMP_K),
-                              push=-int(np.sign(best[4] - best[3])),
-                              t_end=best[1]))
+      jdir = int(np.sign(best[4] - best[3]))
+      tsel = turn[(tc >= best[0]) & (tc <= best[1])]
+      tdir = int(tsel[np.nonzero(tsel)[0][-1]]) if np.any(tsel != 0) else 0
+      toward = tdir != 0 and jdir == tdir
+      rel = "" if not tdir else f", {'toward' if toward else 'away from'} the {_side(tdir)} turn"
+      # the jump is found over 0.5 s: it starts where the request has made a quarter of the change
+      sel = (tc >= best[0]) & (tc <= best[1])
+      moved = np.nonzero(np.abs(model[sel] - best[3]) > 0.25 * abs(best[4] - best[3]))[0]
+      t_on = float(tc[sel][moved[0]]) if len(moved) else best[0]
+      findings.append(Finding("model", t_on, f"the model's request jumped {best[3]:+.4f} -> {best[4]:+.4f} 1/m " +
+                              f"({t_on:+.2f}..{best[1]:+.2f} s, {best[5]:.1f} m/s^2 lateral{rel})",
+                              # a jump is a turn-in as often as a fault: it counts when you corrected it and it went
+                              # away from the turn desire (or there was none); a jump into the turn is only listed
+                              strong=t_drv is not None and (best[5] > 1.5 or best[2] > JUMP_K) and not toward,
+                              push=-jdir, t_end=best[1]))
+    # modeld's FM inputs (turn desire, Queue Guard, Blendful) are part of the model path: say when one changed just
+    # before the model swung
+    seen = set()
+    for f in sorted([x for x in findings if x.kind == "model"], key=lambda x: x.t):
+      ch = _modeld_changes(rows, f.t - MODELD_LEAD_S, f.t + 0.05)
+      if ch:
+        tch = ch[0][0]
+        desc = "; ".join(f"{d} at {x:+.2f} s" for x, d in ch)
+        f.after = desc
+        if desc not in seen:
+          seen.add(desc)
+          findings.append(Finding("modeld", tch, f"{desc}: {f.t - tch:.1f} s before the model's swing at {f.t:+.2f} s " +
+                                  "(the model path includes modeld's FM inputs)", strong=False))
     if not np.any(np.isfinite(result)):
       res["notes"].append("controlsd replay had no frames")
   ask = _driver_vs_model(rows, t_drv, res.get("drv_sign", 0))
@@ -857,15 +1009,44 @@ def analyze(L: Loaded, t_focus: float, before: float, after: float) -> dict:
     findings.append(ask)
 
   findings += handovers(rows, drv, lo, hi)
-  # cooperative torque mode while you steer: does openpilot's torque push against you?
+  # cooperative torque mode: what openpilot commanded (0x120 ACM_lkaStrToqReq, read as positive left; how the rack
+  # applies it isn't proven from these logs) and which torque limit held it, replayed from ext_controller
   tq_cmd = np.nan_to_num(rows["s120_tq"]) * (rows["toi"] > 0)
+  tq_rep = replay_torque(rows)
+  res["torque"] = tq_rep
+
+  def _tq_limits(mask):
+    reps = [tq_rep[i] for i in np.where(mask)[0] if tq_rep[i] is not None]
+    if not reps:
+      return ""
+    names: dict[str, int] = {}
+    for r in reps:
+      for n in r.binding:
+        names[n] = names.get(n, 0) + 1
+    held = [n for n, c in sorted(names.items(), key=lambda x: -x[1]) if c >= 0.2 * len(reps)]
+    ver = np.mean([r.verified for r in reps])
+    return ("; held by the " + " and the ".join(held) if held else "") + \
+           ("" if ver >= 0.8 else f" (torque replay matched {ver * 100:.0f}% of frames)")
   fight = win & (rows["mode"] == 1) & (np.abs(tq_cmd) > 50) & (np.sign(tq_cmd) == -np.sign(np.nan_to_num(drv))) & drv_on
   for a, b in _runs(fight, t, 0.3):
     sel = (t >= a) & (t <= b)
     k = tq_cmd[sel][np.argmax(np.abs(tq_cmd[sel]))]
-    findings.append(Finding("handover", a, f"in torque mode openpilot's torque pushed {_wheel_side(k)} (up to {k:+.0f}) " +
-                            f"while you steered {_wheel_side(-k)}, {a:+.1f}..{b:+.1f} s (cooperative torque follows " +
-                            "the model's request; you win)", strong=False))
+    findings.append(Finding("handover", a, f"in torque mode openpilot commanded {_wheel_side(k)} torque (0x120 up to " +
+                            f"{k:+.0f}, read as positive left) while you steered {_wheel_side(-k)}, {a:+.1f}..{b:+.1f} s " +
+                            f"(cooperative torque follows the model's request){_tq_limits(fight & (t >= a) & (t <= b))}",
+                            strong=False))
+  req = np.array([r.request if r is not None else np.nan for r in tq_rep])
+  held = win & np.isfinite(req) & (np.abs(req - tq_cmd) > 30) & ~fight
+  runs = _runs(held, t, 0.2)
+  if runs:
+    a0, b1 = runs[0][0], runs[-1][1]
+    sel = np.zeros(len(t), dtype=bool)
+    for a, b in runs:
+      sel |= (t >= a) & (t <= b)
+    j = np.where(sel)[0][int(np.argmax(np.abs(req[sel] - tq_cmd[sel])))]
+    findings.append(Finding("handover", a0, "in torque mode the commanded torque was held short of the request for " +
+                            f"{sum(b - a for a, b in runs):.1f} s between {a0:+.1f} and {b1:+.1f} s (largest: asked " +
+                            f"{req[j]:+.0f}, commanded {tq_cmd[j]:+.0f}){_tq_limits(sel)}", strong=False))
   res["stages"] = _stages(L, res, findings, pre, angle, gap, tol, since_angle)
   res["findings"] = sorted(findings, key=lambda f: f.t)
   # the moment to show the whole chain for: the largest wanted angle on angle before you stepped in
@@ -902,7 +1083,7 @@ def _driver_vs_model(rows: dict[str, np.ndarray], t_drv: float | None, drv_sign:
   against = bool(np.any(turn == -dirn))
   how = "more " + _side(dirn) if k_m * dirn >= 0 else "less " + _side(k_m) if k_d * k_m > 0 else _side(dirn)
   if in_turn:
-    why = f", into the {_side(dirn)} turn: it asked too little"
+    why = f", into the {_side(dirn)} turn: it asked " + ("too little" if k_m * dirn >= 0 else "the opposite way")
   elif against:
     why = f" (the turn desire still said {_side(-dirn)}: you steered against the turn, for a reason the signals don't show)"
   else:
@@ -958,6 +1139,8 @@ def _stages(L: Loaded, res: dict, findings: list[Finding], pre: np.ndarray, angl
   if np.any(ok):
     e = float(np.median(np.abs(tk[ok] - wk[ok])))
     out.append(("truck", True, f"turned as the wheel implies (median diff {e:.4f} 1/m)"))
+  elif not L.info.get("has_yaw", True) or not np.any(np.isfinite(rows["yaw"][pre])):
+    out.append(("truck", True, "yaw rate missing (no liveLocationKalman)"))
   else:
     out.append(("truck", True, "too slow to compare (under 3 m/s)"))
   return out
@@ -969,41 +1152,64 @@ CAUSES = (("rack", "rack / actuation"), ("can", "rack / actuation"), ("follow", 
 
 
 def _verdict(res: dict, rows: dict, t_drv: float | None, t_from: float, pre_end: float) -> dict:
-  """The cause, only from strong findings before you stepped in, still going within RELEVANT_S of your input, that
-  your input is consistent with (you steered against what they did to the wheel); otherwise uncertain, with why."""
+  """The cause, only from strong findings before you stepped in that were still going within RELEVANT_S of your input
+  and that your input went against (you steered against what they did to the wheel). A car-code limit that started
+  before your input is the cause whichever way you steered: your input is read as a response to it. Otherwise
+  uncertain, with why."""
   pre = [x for x in res["findings"] if t_from - 0.05 <= x.t <= pre_end + 0.05 and x.strong and x.kind != "driver"]
-  why = []
+  why: list[str] = []
+  notes: list[str] = []
   sgn = res.get("drv_sign", 0)
+  d = "left" if sgn > 0 else "right"
   cands = pre
   if t_drv is not None:
     cands = []
     for x in pre:
-      d = "left" if sgn > 0 else "right"
-      if x.push and sgn and x.push == sgn:
+      if t_drv - x.end() > RELEVANT_S:
+        why.append(f"the {x.kind} finding at {x.t:+.1f} s had ended {t_drv - x.end():.1f} s before you stepped in")
+      elif x.kind == "card" and x.t < t_drv - 0.05:
+        cands.append(x)
+        notes.append(f"the car-code limit from {x.t:+.1f} s came before your input at {t_drv:+.1f} s, so your input is " +
+                     "read as a response to it" + (f"; you steered {d}, the way the limit moved the wheel, so you may " +
+                                                   "have wanted even less than it allowed" if x.push == sgn else ""))
+      elif x.push and sgn and x.push == sgn:
         why.append(f"the {x.kind} finding at {x.t:+.1f} s moved the wheel {d} and you steered {d} too, so it doesn't " +
                    "explain why you stepped in")
-      elif t_drv - x.end() > RELEVANT_S:
-        why.append(f"the {x.kind} finding at {x.t:+.1f} s had ended {t_drv - x.end():.1f} s before you stepped in")
       else:
         cands.append(x)
   kinds = {x.kind for x in cands}
-  names = [c for k, c in CAUSES if k in kinds]
-  names = list(dict.fromkeys(names))
+  names = list(dict.fromkeys(c for k, c in CAUSES if k in kinds))
+  if names and names[0] == "controller (controlsd FM steps)" and not any(x.replayed for x in cands if x.kind == "controls"):
+    # controlsd changed the request, but not in a way this checkout reproduces with the drive's starting settings
+    names[0] = "uncertain: controlsd changed the request; settings may have changed mid-drive"
+    why.append("this checkout's replay with the settings from initData (the drive's start) doesn't reproduce what " +
+               "controlsd did: a Sunnylink setting may have changed mid-drive, or the drive's build differs")
   if names:
     cause = names[0] + (f" (also: {', '.join(names[1:])})" if len(names) > 1 else "")
+    after = next((x.after for x in cands if x.kind == "model" and x.after), "")
+    if names[0] == "model path" and after:
+      cause = "model path (right after a modeld input change)"
+      notes.append(f"the model's swing came right after {after}: the model path includes modeld's FM logic (turn " +
+                   "desire, Queue Guard, Blendful), not only the network")
   else:
     cause = "uncertain"
     if t_drv is not None:
       why.append("before you steered the chain did what the model asked and nothing in the signals marks that path as " +
                  "wrong (video would)")
+      jump = next((x for x in res["findings"] if x.kind == "model" and "toward the" in x.text and x.push == -sgn and
+                   x.t <= t_drv and t_drv - x.end() <= RELEVANT_S), None)
+      if jump is not None:
+        why.append(f"the request tightened into the turn at {jump.t:+.1f} s just before you steered against it: " +
+                   "over-tightening is possible, but the signals don't show the road")
     else:
       why.append("nothing stood out at any stage in this window")
   first_issue = min((x.t for x in cands), default=None)
   if t_drv is not None and first_issue is not None and t_drv < first_issue - 0.2:
     cause = "uncertain: you were steering first"
+    notes = []
     why.append(f"your input ({t_drv:+.1f} s) came before the first openpilot-side finding ({first_issue:+.1f} s), so " +
                "that finding may be a consequence of your input")
-  return {"cause": cause, "why_uncertain": why}
+  return {"cause": cause, "why_uncertain": why, "notes_verdict": notes}
 
 
 # --- output ---------------------------------------------------------------------------------------------------------
@@ -1012,8 +1218,11 @@ def explain(L: Loaded, res: dict, name: str) -> str:
   rows, t = L.rows, L.rows["t"]
   info = L.info
   v = _at(rows["v"], t, res["t"])
+  if not math.isfinite(v):
+    v = next((float(x) for x in rows["v"] if math.isfinite(x)), math.nan)
+  speed = f"{max(v, 0.0) * MPH:.0f} mph" if math.isfinite(v) else "speed ?"
   head = (f"{name} {res['t']:+.1f} s (window {res['lo']:+.1f}..{res['hi']:+.1f}) | {info.get('model') or 'model ?'} | " +
-          f"{info.get('branch', '?')} {info.get('commit', '')} | {max(v, 0.0) * MPH:.0f} mph")
+          f"{info.get('branch', '?')} {info.get('commit', '')} | {speed}")
   lines = [head]
   if "summary" in res:
     lines.append(res["summary"])
@@ -1024,6 +1233,8 @@ def explain(L: Loaded, res: dict, name: str) -> str:
     lines.append(("- " if x.strong else "  . ") + f"[{x.kind}] " + x.text)
   for w in res.get("why_uncertain", []):
     lines.append(("Uncertain: " if res["cause"].startswith("uncertain") else "Note: ") + w)
+  for w in res.get("notes_verdict", []):
+    lines.append("Note: " + w)
   if res.get("stages"):
     lines.append("Before you stepped in: " + " | ".join(f"{n} {'ok' if ok else '!'} ({txt})" for n, ok, txt in res["stages"]))
   # what the chain did at the moment the deviation peaked (the largest request in the pre-driver stretch)
@@ -1037,7 +1248,8 @@ def explain(L: Loaded, res: dict, name: str) -> str:
                  f"{_fmt(rows['truck_curv'][i], 4)} 1/m vs wheel-implied {rows['cs_curv'][i]:+.4f}")
   cv = res.get("ctl_verified")
   if cv is not None:
-    lines.append(f"(controlsd replay matched the logged curvature on {cv * 100:.0f}% of frames; settings from initData)")
+    lines.append(f"(controlsd replay matched the logged curvature on {cv * 100:.0f}% of frames)")
+  lines.append("Settings: as at the drive's start (initData) only; a change made mid-drive isn't seen.")
   return "\n".join(lines)
 
 
@@ -1047,6 +1259,8 @@ def _fmt(x: float, d: int = 1) -> str:
 
 def trace(L: Loaded, res: dict, step: float = 0.1) -> str:
   rows, t = L.rows, L.rows["t"]
+  if not np.any((t >= res["lo"]) & (t <= res["hi"])):
+    return "(no data in this window to trace)"
   drv = rows.get("drv", np.full(len(t), np.nan))
   hdr = ("     t  mph turn  model   blend  ctrl-k  want  sent mode en P/F    rack P/F  err  wheel truck-k  drv  " +
          "press touch hands")
@@ -1081,8 +1295,8 @@ def write_csv(L: Loaded, res: dict, path: str) -> None:
 def report(seg_spec: str, t_focus: float, logs: str, before: float = 4.0, after: float = 2.0, show_trace: bool = True,
            csv_path: str | None = None) -> str:
   segs = find_segments(seg_spec, logs)
-  m = re.search(r"--(\d+)$", seg_spec.strip().rstrip("/"))
-  n = int(m.group(1)) if m else segs[0].n
+  n = parse_spec(seg_spec)[2]
+  n = segs[0].n if n is None else n
   target = next(s for s in segs if s.n == n)
   L = load(segs, n, t_focus - before, t_focus + after)
   res = analyze(L, t_focus, before, after)
