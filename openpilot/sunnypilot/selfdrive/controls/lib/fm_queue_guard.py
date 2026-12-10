@@ -35,7 +35,8 @@ in desire_helper and the straight side reaches controlsd in modelDataV2SP.fmQueu
 """
 import math
 
-from openpilot.sunnypilot.selfdrive.controls.lib.fm_queue_rivian import OFF, CONFIRMED, OUT_OF_PATH, match_lead
+from openpilot.common.swaglog import cloudlog
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_queue_rivian import OFF, CONFIRMED, ERROR, OUT_OF_PATH, match_lead
 
 PARAM = "FM_TurnQueueGuard"
 STOP_SPEED = 0.3  # m/s: it only starts holding with the truck stopped (controlsd's standstill line)
@@ -171,6 +172,7 @@ class FmQueueGuard:
     self.crawl_blocked = False  # the car the crawl watches pulled away from a crawl hold: not taken until it slows again
     self.rivian_match = OFF  # fm_queue_rivian status for the radar lead this frame (logged)
     self.rivian_obj = None  # the matched camera record (logged)
+    self.rivian_failed = False  # matching raised once (logged once)
     self.rule = 0  # what holds: 0 none, 1 stopped, 2 creep, 3 approach, 4 crawl (logged)
     self.straight_sign = 0  # Keep Steering Straight During a Hold: the side to cap, 0 none
     self.straight_pull_s = 0.0  # how long the car ahead has been pulling away after a cancelled hold
@@ -198,7 +200,14 @@ class FmQueueGuard:
     held_sign = self.sign if self.holding else 0
     self.rivian_match, self.rivian_obj = OFF, None
     if self.enabled and self.approach and self.rivian and sign == -1 and lead_present:
-      self.rivian_match, self.rivian_obj = match_lead(rivian_objects, lead_distance, lead_y, lead_speed, curvature)
+      try:
+        self.rivian_match, self.rivian_obj = match_lead(rivian_objects, lead_distance, lead_y, lead_speed, curvature)
+      except Exception:
+        # never take modeld down over the camera: no confirmation, so today's rules decide
+        self.rivian_match, self.rivian_obj = ERROR, None
+        if not self.rivian_failed:
+          self.rivian_failed = True
+          cloudlog.exception("FM Pilot Queue Guard: matching Rivian's camera objects failed (logged once)")
     holding = self._update(sign, v_ego, curvature, dt, lead_present, lead_distance, lead_speed, steering_angle_deg,
                            lead_confirmed)
     self.rule = 0 if not holding else 4 if self.crawl_hold else 3 if self.approach_hold else 2 if self.creep_hold else 1

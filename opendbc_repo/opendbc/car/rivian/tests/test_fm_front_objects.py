@@ -156,3 +156,36 @@ def test_empty_list_is_fresh_and_empty():
   fol = bus.fol
   bus.send(bus.cycle({}))
   assert fol.update() == ()
+
+
+def test_raising_reader_reads_none_logs_once_and_starts_afresh(monkeypatch):
+  bus = Bus()
+  bus.send(bus.cycle({0: (12.0, 0.0, 1.5, 0.0)}))
+  assert bus.cp.objects()
+  logged = []
+  monkeypatch.setattr("opendbc.car.rivian.carstate.carlog.exception", lambda msg: logged.append(msg))
+  broken = bus.cp.front_objects
+  monkeypatch.setattr(broken, "update", lambda: 1 / 0)
+  assert bus.cp.objects() is None
+  assert bus.cp.front_objects is not broken  # a fresh reader
+  monkeypatch.setattr(bus.cp.front_objects, "update", lambda: 1 / 0)
+  assert bus.cp.objects() is None
+  assert len(logged) == 1
+  monkeypatch.undo()
+  bus.send(bus.cycle({0: (11.0, 0.0, 1.5, 0.0)}))
+  assert bus.cp.objects()[0].distance == pytest.approx(11.0, abs=0.06)
+
+
+def test_raising_collect_never_stops_the_lane_lines(monkeypatch):
+  bus = Bus()
+  monkeypatch.setattr("opendbc.car.rivian.carstate.carlog.exception", lambda msg: None)
+  monkeypatch.setattr(bus.cp.front_objects, "collect", lambda strings, b: 1 / 0)
+  bus.send([(0x2a3, bytes.fromhex(LANES)), *bus.cycle({0: (12.0, 0.0, 1.5, 0.0)})])
+  assert bus.cp.vl["FO_LaneLines"]["FO_LaneLeftDetected"] >= 1
+  assert bus.cp.objects() is None  # the fresh reader hasn't seen a cycle yet
+
+
+def test_carstate_reads_the_objects_through_the_fail_safe_path():
+  from pathlib import Path
+  src = (Path(__file__).parents[1] / "carstate.py").read_text()
+  assert "self.front_objects = cp_fc.objects() if isinstance(cp_fc, FrontCameraParser) else None" in src

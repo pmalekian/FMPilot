@@ -15,8 +15,8 @@ from openpilot.common.realtime import DT_MDL
 from openpilot.sunnypilot.selfdrive.controls.lib import fm_queue_guard as qg
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_queue_guard import (FmQueueGuard, PARAM, PARAM_APPROACH, PARAM_CREEP,
                                                                          PARAM_PULL_AWAY, PARAM_RIVIAN)
-from openpilot.sunnypilot.selfdrive.controls.lib.fm_queue_rivian import (AMBIGUOUS, CONFIRMED, NO_LIST, NO_MATCH, OFF,
-                                                                          OUT_OF_PATH, match_lead, path_offset)
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_queue_rivian import (AMBIGUOUS, CONFIRMED, ERROR, NO_LIST, NO_MATCH,
+                                                                          OFF, OUT_OF_PATH, match_lead, path_offset)
 
 REPO = Path(__file__).resolve().parents[6]
 
@@ -307,6 +307,48 @@ class TestCrawlHold:
     assert g.rivian_match == CONFIRMED and g.rivian_obj.distance == 12.2 and g.rivian_obj.lateral == 0.35
     drive(g, sign=0)
     assert g.rivian_match == OFF and g.rivian_obj is None and g.rule == 0
+
+
+class TestFailSafe:
+  """The matcher runs inside DesireHelper in modeld: an error in it must never take modeld down; it counts as no
+  confirmation, so the guard does what today's rules do."""
+
+  @staticmethod
+  def boom(*a, **k):
+    raise ValueError("bad camera list")
+
+  def test_raising_matcher_gives_today_guard(self, monkeypatch):
+    monkeypatch.setattr(qg, "match_lead", self.boom)
+    on, off = guard(), guard(**{PARAM_RIVIAN: False})
+    for f in TestKeyOffUnchanged.frames(3):
+      assert on.update(*f) == off.update(*f)
+      assert on.rule == off.rule and on.straight_sign == off.straight_sign
+      assert on.rivian_match == (ERROR if f[0] == -1 and f[4] else OFF)
+    assert on.rivian_failed
+
+  def test_raising_matcher_during_a_crawl_hold_hands_over_to_today(self, monkeypatch):
+    g = guard()
+    assert drive(g, n=10, d=12.0, v=3.0, lead_v=1.0)
+    monkeypatch.setattr(qg, "match_lead", self.boom)
+    assert drive(g, n=19, d=12.0, v=3.0, lead_v=0.0)  # unconfirmed while the camera is out
+    assert g.rule == 4
+    assert drive(g, d=12.0, v=3.0, lead_v=0.0)  # 1 s: today's approach hold takes it, no gap
+    assert g.rule == 3
+
+  def test_desire_helper_survives_a_broken_fmcarstate(self, monkeypatch):
+    class Broken:
+      rivianObjectsFresh, parkFresh = True, False
+
+      @property
+      def rivianObjects(self):
+        raise AttributeError("rivianObjects")
+    dh = desire_helper(monkeypatch)
+    carstate = NS(vEgo=4.0, leftBlinker=True, rightBlinker=False, steeringPressed=False, steeringTorque=0.0, steeringAngleDeg=0.0,
+                  leftBlindspot=False, rightBlindspot=False, brakePressed=False, gearShifter='drive')
+    lead = NS(present=True, dRel=12.0, vLead=0.0, yRel=0.0, radar=True, modelProb=0.9)
+    for _ in range(10):
+      dh.update(carstate, True, 0.0, lead=lead, fm_car_state=Broken(), fm_fresh=True)
+    assert dh.fm_queue_hold and dh.fm_queue_guard.rule == 3 and dh.fm_queue_guard.rivian_match == NO_LIST
 
 
 class TestKeyOffUnchanged:

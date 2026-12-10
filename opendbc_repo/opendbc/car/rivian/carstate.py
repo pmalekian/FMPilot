@@ -5,6 +5,7 @@ from opendbc.car.interfaces import CarStateBase, V_CRUISE_MAX
 from opendbc.car.rivian.values import DBC, GEAR_MAP, RivianFlags
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.sunnypilot.car.rivian.carstate_ext import CarStateExt
+from opendbc.car.carlog import carlog
 from opendbc.car.rivian.fm_front_objects import FrontObjectList
 
 GearShifter = structs.CarState.GearShifter
@@ -61,16 +62,35 @@ class OptionalParser(CANParser):
 
 class FrontCameraParser(OptionalParser):
   """The front-camera parser (lane lines); also hands the object list's raw frames to front_objects, which decodes a
-  whole cycle once instead of the parser decoding every frame."""
+  whole cycle once instead of the parser decoding every frame. The reader runs in card at 100 Hz with the red panda
+  whatever the settings, so it is fail-safe: an error is logged once, the list reads None and the reader starts afresh."""
   def __init__(self, dbc_name, messages, bus):
     super().__init__(dbc_name, messages, bus)
     self.front_objects = FrontObjectList()
+    self.front_objects_failed = False  # an error was logged (once per card run)
 
   def update(self, strings, sendcan: bool = False):
     if strings and not isinstance(strings[0], list | tuple):
       strings = [strings]
-    self.front_objects.collect(strings, self.bus)
+    try:
+      self.front_objects.collect(strings, self.bus)
+    except Exception:
+      self._objects_failed()
     return super().update(strings, sendcan)
+
+  def objects(self):
+    """The camera's last whole object cycle (fm_front_objects.FrontObjectList.update), None without one or on an error."""
+    try:
+      return self.front_objects.update()
+    except Exception:
+      self._objects_failed()
+      return None
+
+  def _objects_failed(self) -> None:
+    if not self.front_objects_failed:
+      self.front_objects_failed = True
+      carlog.exception("FM Pilot: Rivian camera object list failed, starting it afresh (logged once)")
+    self.front_objects = FrontObjectList()
 
 
 class CarState(CarStateBase, CarStateExt):
@@ -220,8 +240,7 @@ class CarState(CarStateBase, CarStateExt):
         seen = cp_fc.ts_nanos[msg][sig]
         if seen > 0 and cp_fc._last_update_nanos - seen < FRONT_CAMERA_STALE_NS:
           self.front_camera[msg] = copy.copy(cp_fc.vl[msg])
-      fol = getattr(cp_fc, 'front_objects', None)
-      self.front_objects = fol.update() if fol is not None else None
+      self.front_objects = cp_fc.objects() if isinstance(cp_fc, FrontCameraParser) else None
     cp_bf = can_parsers.get(BRAKE_FEEDBACK_PARSER)
     self.brake_feedback = None
     if cp_bf is not None:

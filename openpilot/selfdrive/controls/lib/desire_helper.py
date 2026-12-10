@@ -96,8 +96,11 @@ class DesireHelper:
     turn_sign = 1 if self.lane_turn_direction == TurnDirection.turnRight else (-1 if self.lane_turn_direction == TurnDirection.turnLeft else 0)
     lead_present = bool(lead is not None and lead.present)
     # Catch a Crawling Queue: Rivian's camera objects confirm the radar's lead (None when not fresh: the guard falls back)
-    rivian_objects = (fm_car_state.rivianObjects if fm_car_state is not None and fm_fresh
-                      and getattr(fm_car_state, 'rivianObjectsFresh', False) else None)
+    try:
+      rivian_objects = (fm_car_state.rivianObjects if fm_car_state is not None and fm_fresh
+                        and getattr(fm_car_state, 'rivianObjectsFresh', False) else None)
+    except Exception:
+      rivian_objects = None
     self.fm_queue_hold = self.fm_queue_guard.update(turn_sign, v_ego, float(curvature), DT_MDL, lead_present,
                                                     float(lead.dRel) if lead_present else float('inf'),
                                                     float(getattr(lead, 'vLead', float('nan'))) if lead_present else float('nan'),

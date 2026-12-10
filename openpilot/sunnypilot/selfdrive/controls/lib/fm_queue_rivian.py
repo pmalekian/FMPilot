@@ -17,7 +17,8 @@ so this only ever confirms a moving car; stopped queues stay with Queue Guard's 
 import math
 
 # what the camera says about the radar's lead this frame (logged in modelDataV2SP.fmQueueRivianMatch)
-OFF, NO_LIST, NO_MATCH, AMBIGUOUS, OUT_OF_PATH, CONFIRMED = range(6)
+# (ERROR: matching raised, so no confirmation: Queue Guard carries on with today's rules)
+OFF, NO_LIST, NO_MATCH, AMBIGUOUS, OUT_OF_PATH, CONFIRMED, ERROR = range(7)
 
 MATCH_D = 2.0          # m: distance gate, or MATCH_D_FRAC of the distance if larger
 MATCH_D_FRAC = 0.12
