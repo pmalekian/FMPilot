@@ -24,6 +24,46 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 10 overnight: four features + #39534 on `fm-sync/evp-rivian-sensors` `046bbc1b` (pushed, not installed; all off)
+
+Frankie's overnight ask: Queue Guard for crawling traffic (#1), a steering report (#3), Soft Final Stop feedback (#4),
+Blendful borrowing one missing lane line (#7), each reviewed by an independent subagent (Opus, high effort), then
+openpilot #39534. Base `84147fef` (the Dec 9 remote head). Every new feature is off by default (new params
+`FM_TurnQueueGuardRivian`, `FM_SoftFinalStopFeedback` (hidden, no Sunnylink entry), `FM_BlendfulBorrowLine`); #39534
+is always on. Details, replay numbers and what each review fixed: `FM_EVP_DEV.md` on the branch. Evidence and replay
+scripts: `~/fm-evp-replay/dec10/{queue,steer,softstop,borrow}` (notes.md each) and `review-*`.
+- **#1 Catch a Crawling Queue (Rivian's camera)** (Sunnylink Steering > Queue Guard; lefts only; needs the red panda):
+  new `fmCarState.rivianObjects` (0x225-0x22b object list, E2E-checked whole cycles). A left holds while rolling 1 m/s-
+  15 mph behind a radar+model car under 3 m/s once Rivian's camera shows that car in the path for 0.5 s; weak or
+  ambiguous matches fall back to today's guard in the same frame. Replay (147-15b): adds only 00000149 --1 +50.0-52.7 s
+  vs today's 12 holds; a plain 3 m/s threshold also held a right mid-corner (0000015a --2 +23.5 s). **00000156 --5
+  +40.7-44.5 s was not a queue** (corrects the Dec 9 note): unprotected left at a light, the car ahead had turned out of
+  the path before the truck fell under 15 mph; then an oncoming car came through. No Queue Guard version should hold
+  there; it needs a yield-to-oncoming check. 00000155 --0 +36.6 s untouched. Pre-existing, not changed: creep/approach
+  accept negative lead speeds (00000156 --6 +18.0 s creep hold for a crossing car at -4.9 m/s).
+- **#3 Steering report** (`tools/fm/steer_report.py` on this branch; offline): bookmark or route time -> stage-by-stage
+  explanation + 0.1 s trace (model, FM steps replayed, binding car-code limit, sendcan vs echo, both 0x390 racks, wheel
+  and yaw, driver input, handovers). Verified on 00000156 --1 +43.0 s (model path) and 0000014d --3 +12.4 s (EPAS angle
+  envelope). Found: pandad's keepalive shifts card's CAN counters after filling a gap; the last ~40 ms of sendcan land
+  in the next segment's rlog; no angle -> torque handover without driver input in any EVPilot segment.
+- **#4 Soft Final Stop feedback** (shadow): `fmCarState` @45-@54 log 0x152 (VDM friction request type/Nm/hold) and
+  0x208 (applied friction); `carControlSP.fmSoftStopFb` logs the candidate every stop. Sent only with the hidden param.
+  Stock ramp: friction lands 0.17-0.59 s before standstill, jerk 3.0-5.0 m/s^3; today's Soft Final Stop: regen only
+  on the approach, friction after standstill, jerk 1.5/0.9. controlsd's carControl ran ~83 Hz in 0000014b --2
+  (frame-counted timers up to ~17 % short). Needs longitudinal-active logs with the candidate logged before enabling.
+- **#7 Borrow a Missing Lane Line** (Sunnylink Models, under Blendful): with the toggle off it still runs a second
+  Blendful and logs both. Replay 8.4 h: 78 of 524 dropouts qualify; entry/exit lateral accel vs Blendful alone p90
+  ~0.06 m/s^2; off at 202 intersections, splits, lane changes, signaled turns incl. Queue Guard holds. 00000114 --3
+  doesn't qualify by design (comma sees neither line).
+- **#39534** (modeld next-state buffers swapped, not aliased): Dec 9 comma test showed 0 lost rows before and after,
+  outputs bit-identical, ~34 ms.
+Checks: full scons; the CLAUDE.md suite 1471 passed, 155 skipped, 0 failed (known hang after the summary);
+`tools/fm` tests 49 passed; ruff clean; Sunnylink compile + validate PASS.
+**Not verified:** any of it on the truck. The comma still runs `90a8aa5f` (Repeat the Turn Desire on) unless it
+updated itself from this push.
+Next drive (if installed): turn on `FM_TurnQueueGuardRivian` and `FM_BlendfulBorrowLine` per Frankie, drive with long
+on through stops (logs the stop feedback and the shadow candidate), and run `steer_report.py` on any bookmarks.
+
 ## Dec 9: Park Sensors icon on `fm-sync/evp-rivian-sensors` `7122b530` (pushed, not installed, off)
 
 `FM_ParkSensorsUI` (Sunnylink Visuals > Park Sensors (Rivian Ultrasonics)): a top-down truck in the comma 4 HUD's
