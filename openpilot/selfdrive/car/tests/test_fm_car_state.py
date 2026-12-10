@@ -1,10 +1,12 @@
-"""FM Pilot: fmCarState from the Rivian camera lane lines and the ultrasonics (selfdrive/car/fm_car_state.py)."""
+"""FM Pilot: fmCarState from the Rivian camera lane lines, its object list and the ultrasonics (selfdrive/car/fm_car_state.py)."""
 import math
 
 from opendbc.can import CANParser
 from opendbc.car.rivian.carstate import FRONT_CAMERA_BUS, FRONT_CAMERA_DBC, FRONT_CAMERA_MSGS
+from opendbc.car.rivian.fm_front_objects import FrontObject
 from openpilot.cereal import messaging
-from openpilot.selfdrive.car.fm_car_state import PARK_ALL, PARK_NONE_M, SIDE_WINDOW_FRAMES, ParkSideWindow, fill_park, fill_rivian_lanes
+from openpilot.selfdrive.car.fm_car_state import PARK_ALL, PARK_NONE_M, SIDE_WINDOW_FRAMES, ParkSideWindow, fill_park, fill_rivian_lanes, \
+  fill_rivian_objects
 
 # a real 0x2a3 frame, both lines seen (route 0000014a --3, Dec 7, 2026)
 FRAME = bytes.fromhex("004039de000002a3b153dce900396765e16b80ac027bbb0324000017000000003761903978834a00000001997100000003000f10000000000000000000000000")
@@ -71,3 +73,20 @@ def test_side_window_keeps_a_short_echo():
     assert w.update({"PAM_FrontLeftSide": 5.1})["parkFrontLeftSide"] == 1.8
   assert w.update({"PAM_FrontLeftSide": 5.1})["parkFrontLeftSide"] == PARK_NONE_M
   assert w.update(None)["parkRearRightSide"] == PARK_NONE_M
+
+
+def test_rivian_objects_fill():
+  msg = messaging.new_message('fmCarState')
+  fill_rivian_objects(msg.fmCarState, (FrontObject(0, 12.0, 0.5, 1.5, 0.1), FrontObject(3, 45.0, -2.0, -10.0, 0.0)))
+  fm = msg.fmCarState
+  assert fm.rivianObjectsFresh and len(fm.rivianObjects) == 2
+  o = fm.rivianObjects[1]
+  assert (o.slot, o.distance, o.lateral, o.speed, o.lateralSpeed) == (3, 45.0, -2.0, -10.0, 0.0)
+
+
+def test_rivian_objects_not_fresh_or_empty():
+  msg = messaging.new_message('fmCarState')
+  fill_rivian_objects(msg.fmCarState, None)
+  assert not msg.fmCarState.rivianObjectsFresh and len(msg.fmCarState.rivianObjects) == 0
+  fill_rivian_objects(msg.fmCarState, ())
+  assert msg.fmCarState.rivianObjectsFresh and len(msg.fmCarState.rivianObjects) == 0

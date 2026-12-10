@@ -608,6 +608,19 @@ struct FmCarState @0xfc6241ed8877b611 {
   # all 12 ultrasonics, m, 5.1 = nothing, in Frankie's order: FDS FDC FDM FPM FPC FPS RDS RDC RDM RPM RPC RPS
   # (Front/Rear, Driver/Passenger, Side/Corner/Middle). Empty without the red panda. For the Park Sensors icon.
   parkSensors @38 :List(Float32);
+  # Rivian's windshield camera object list (front-object 0x225-0x22b via the red panda, the last whole 33 Hz cycle,
+  # opendbc/car/rivian/fm_front_objects.py), non-empty records only; empty and not fresh without the red panda. Objects
+  # move between slots from cycle to cycle: match them by position, not slot. For Queue Guard (FM_TurnQueueGuardRivian).
+  rivianObjectsFresh @39 :Bool;
+  rivianObjects @40 :List(RivianObject);
+
+  struct RivianObject {
+    slot @0 :UInt8;            # 0-13, the record's place in this cycle's list
+    distance @1 :Float32;      # m ahead
+    lateral @2 :Float32;       # m, positive right (a 9-bit field: wraps past +-12.8 m)
+    speed @3 :Float32;         # m/s over ground, negative = oncoming
+    lateralSpeed @4 :Float32;  # m/s, positive right
+  }
 }
 
 struct CustomReserved17 @0xa30662f84033036c {

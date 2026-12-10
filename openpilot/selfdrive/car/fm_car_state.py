@@ -1,5 +1,5 @@
-"""FM Pilot: fmCarState, the Rivian data the red panda brings in (camera lane lines, ultrasonics), for the planner,
-the desire helper and the logs. Ported from FM Pilot's fm-dev-sync-a line (card.py fill_rivian_lanes/fill_park)."""
+"""FM Pilot: fmCarState, the Rivian data the red panda brings in (camera lane lines and objects, ultrasonics), for the
+planner, the desire helper and the logs. Ported from FM Pilot's fm-dev-sync-a line (card.py fill_rivian_lanes/fill_park)."""
 PARK_CORNERS = {"parkFrontLeft": ("PAM_FrontLeftSide", "PAM_FrontLeftCorner"),
                 "parkFrontRight": ("PAM_FrontRightSide", "PAM_FrontRightCorner"),
                 "parkRearLeft": ("PAM_RearLeftSide", "PAM_RearLeftCorner"),
@@ -38,6 +38,17 @@ def fill_rivian_lanes(fm, cam: dict) -> None:
     fm.rivianOuterLeftColor, fm.rivianOuterRightColor = int(outer["FO_OuterLeftColor"]), int(outer["FO_OuterRightColor"])
     fm.rivianOuterLeftOffset, fm.rivianOuterRightOffset = float(outer["FO_OuterLeftOffset"]), float(outer["FO_OuterRightOffset"])
     fm.rivianOuterLeftRange, fm.rivianOuterRightRange = float(outer["FO_OuterLeftRange"]), float(outer["FO_OuterRightRange"])
+
+
+def fill_rivian_objects(fm, objects) -> None:
+  """Rivian's camera object list (carstate.front_objects, the last whole cycle, fm_front_objects.py) into fmCarState;
+  left empty and not fresh when there is none."""
+  if objects is None:
+    return
+  fm.rivianObjectsFresh = True
+  out = fm.init('rivianObjects', len(objects))
+  for o, src in zip(out, objects, strict=True):
+    o.slot, o.distance, o.lateral, o.speed, o.lateralSpeed = src.slot, src.distance, src.lateral, src.speed, src.lateral_speed
 
 
 class ParkSideWindow:
