@@ -5,7 +5,7 @@ from opendbc.car.interfaces import CarStateBase, V_CRUISE_MAX
 from opendbc.car.rivian.values import DBC, GEAR_MAP, RivianFlags
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.sunnypilot.car.rivian.carstate_ext import CarStateExt
-from opendbc.car.rivian.fm_front_objects import FRONT_OBJECT_MSGS, FrontObjectList
+from opendbc.car.rivian.fm_front_objects import FrontObjectList
 
 GearShifter = structs.CarState.GearShifter
 
@@ -26,8 +26,9 @@ PARK_ASSIST_TAP_BUS = 5
 PARK_ASSIST_PARSER = Bus.body
 PARK_ASSIST_STALE_NS = 100_000_000  # 50 Hz: older than this (the red panda gone) reads as no data
 # FM Pilot: Rivian's windshield camera lane lines on the red panda's front-object tap (bus 4, camera side), checked
-# with the frames' AUTOSAR E2E CRC and counter (rivian_front_object.dbc). The object list (FRONT_OBJECT_MSGS, 7 more
-# 64-byte frames at 33 Hz) is read on the same parser for Queue Guard's Rivian-confirmed crawl hold (fm_front_objects.py).
+# with the frames' AUTOSAR E2E CRC and counter (rivian_front_object.dbc). The object list (7 more 64-byte frames at
+# 33 Hz) is taken raw from the same parser's updates and decoded once per whole cycle (FrontCameraParser,
+# fm_front_objects.py), for Queue Guard's Rivian-confirmed crawl hold.
 FRONT_CAMERA_BUS = 4
 FRONT_CAMERA_PARSER = Bus.party
 FRONT_CAMERA_DBC = "rivian_front_object"
@@ -58,6 +59,20 @@ class OptionalParser(CANParser):
     return False
 
 
+class FrontCameraParser(OptionalParser):
+  """The front-camera parser (lane lines); also hands the object list's raw frames to front_objects, which decodes a
+  whole cycle once instead of the parser decoding every frame."""
+  def __init__(self, dbc_name, messages, bus):
+    super().__init__(dbc_name, messages, bus)
+    self.front_objects = FrontObjectList()
+
+  def update(self, strings, sendcan: bool = False):
+    if strings and not isinstance(strings[0], list | tuple):
+      strings = [strings]
+    self.front_objects.collect(strings, self.bus)
+    return super().update(strings, sendcan)
+
+
 class CarState(CarStateBase, CarStateExt):
   def __init__(self, CP, CP_SP):
     CarStateBase.__init__(self, CP, CP_SP)
@@ -76,7 +91,6 @@ class CarState(CarStateBase, CarStateExt):
     # FM Pilot: Rivian's camera lane lines, {message: {signal: value}} for the fresh ones (FRONT_CAMERA_MSGS)
     self.front_camera: dict = {}
     # FM Pilot: Rivian's camera object list, the last whole cycle (fm_front_objects.py); None when not fresh
-    self.front_objects_list = FrontObjectList()
     self.front_objects = None
     # FM Pilot Soft Final Stop feedback: 0x152 + 0x208 signals by name while both are fresh, else None
     self.brake_feedback: dict | None = None
@@ -206,7 +220,8 @@ class CarState(CarStateBase, CarStateExt):
         seen = cp_fc.ts_nanos[msg][sig]
         if seen > 0 and cp_fc._last_update_nanos - seen < FRONT_CAMERA_STALE_NS:
           self.front_camera[msg] = copy.copy(cp_fc.vl[msg])
-      self.front_objects = self.front_objects_list.update(cp_fc)
+      fol = getattr(cp_fc, 'front_objects', None)
+      self.front_objects = fol.update() if fol is not None else None
     cp_bf = can_parsers.get(BRAKE_FEEDBACK_PARSER)
     self.brake_feedback = None
     if cp_bf is not None:
@@ -234,6 +249,6 @@ class CarState(CarStateBase, CarStateExt):
       parsers[FRONT_OBJECT_PARSER] = OptionalParser(DBC[CP.carFingerprint][Bus.pt], [("ACM_Status", float("nan"))], FRONT_OBJECT_ACM_BUS)
       parsers[PARK_ASSIST_PARSER] = OptionalParser(DBC[CP.carFingerprint][Bus.alt], [(m, float("nan")) for m in PARK_SIGNALS],
                                                    PARK_ASSIST_TAP_BUS)
-      parsers[FRONT_CAMERA_PARSER] = OptionalParser(FRONT_CAMERA_DBC, [(m, float("nan")) for m in (*FRONT_CAMERA_MSGS, *FRONT_OBJECT_MSGS)],
-                                                    FRONT_CAMERA_BUS)
+      parsers[FRONT_CAMERA_PARSER] = FrontCameraParser(FRONT_CAMERA_DBC, [(m, float("nan")) for m in FRONT_CAMERA_MSGS],
+                                                       FRONT_CAMERA_BUS)
     return parsers
