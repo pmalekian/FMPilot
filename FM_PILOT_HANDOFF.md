@@ -24,6 +24,32 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 10: Lead Sensitivity slider replay + Frankie's video review (saved for later; nothing built)
+
+PR #4 (`fm-lead-sensitivity-v2`, now `cd7a9182`): Smooth Lead Handoffs and Ignore Stationary Radar Ghosts default on
+once the master toggle is on (`dd6e9f02`); docs say ghosts happen in any slow traffic (11-22 mph camera-car speed, stock
+pairing has no sideways check), not just ramps (`cd7a9182`). Recommended loadout stays 45/35. EVPilot's copy (Gerry's
+direct commit `a66de9e9`, no PR) still defaults the two toggles off. Instructions-style user doc: Claude Doc "Custom
+Lead Sensitivity".
+
+Offline replay (PR #4 radard + real planner, open loop) of stock vs 45/35, 45/30, 40/35, 40/30 (toggles on) on 24 local
+drives (10 Crumbly Cheddar Nov 29-Dec 7, 14 Chronos Dec 2-9). Replay matches recorded radard 99.99-100 %. Frankie then
+labeled all 53 flagged moments from video (review page with Actual / Test / Stock frame rows). Findings:
+- **Extra leads from lower cutoffs (15):** 11 real cars, 3 adjacent lane, 1 crossing. Earlier pickup is real (e.g. a
+  car 155 m ahead in lane); the script's "suspect" heuristics were too pessimistic.
+- **Hard braking only with a custom setting (16, none while long-engaged):** 11 stationary objects (curbs, poles,
+  mailboxes, stop-sign pole), 2 nothing, 2 crossing, 1 real. All at turns / T-junctions under ~20 mph, where the ghost
+  guard doesn't act. This is the main cost of lower cutoffs.
+- **Ghost guard (22):** 16 correct blocks (adjacent-lane / parked cars, signs, stop sign), 3 wrong, 2 can't tell. Wrong
+  blocks share one pattern: a slow car **in his lane 70-100 m ahead** pulling away from a light or creeping, camera
+  speed 12-19 mph vs radar ~0.
+- Ideas, untested and not approved: (1) never ghost-block a stationary point inside the model path; (2) a similar
+  in-path check before lower cutoffs may pair a stationary radar point at low speed. Test both on these 53 labeled
+  moments before proposing a build.
+Files (local, not in repo): `~/fm-scratch/dec10/` — `lead_review_labels_done.csv` (his labels + notes),
+`slider-replay/` (replay.py, analyze.py, results.md, CSVs), `watchlist/v3/` (review page + builders),
+`lead_params_scan.csv` (start-of-drive lead settings for all 439 routes Oct 16-Dec 9; no drive started at 30 %).
+
 ## Dec 10 overnight: four features + #39534 on `fm-sync/evp-rivian-sensors` `046bbc1b` (pushed, not installed; all off)
 
 Frankie's overnight ask: Queue Guard for crawling traffic (#1), a steering report (#3), Soft Final Stop feedback (#4),
