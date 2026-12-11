@@ -24,6 +24,18 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 11: red-light stop point, Chronos 1.1 vs 1.0 (no change needed)
+
+Frankie felt Chronos 1.1 stops farther behind the line than 1.0. The two hands-free red-light stops without a car ahead,
+`0000015d` --5 +9.3 s (41 mph, 3232264f) and `0000015e` --50 +51.4 s (44 mph, a4b1f043): the planner output was the
+model's own accel the whole stop (source e2e, no lead, Camera Curve off, boosts adding 0, Soft Final Stop only under
+0.5 m/s), and the truck stopped within ~2 m of 1.1's planned stop point. Chronos 1.0 replayed open-loop on the same video
+(ONNX ref `89881bd`, `~/fm-scratch/dec11/replay/run_chronos.py`, checked against logged 1.0 on `00000153` --7/8: accel
+corr 0.996, stop point within 0.7 m) plans to stop at the same spot: +0.2..+1.7 m farther on the 9:33 stop, -0.9..+0.9
+m on the 10:50 one, and brakes 0.1-0.3 m/s^2 softer with a ~0.5 s softer onset. Not FM settings; 1.0 vs 1.1 differ by about
+1 m at most. Chronos 1.1's ONNX (`cc2fd49d`, oid cb378ef6) isn't on sunnypilot's HF/GitHub LFS, so 1.1 is from its logs.
+Both times he crept 2-4 m with gas after the stop. Video for those segments is in `~/fm-video/`.
+
 ## Dec 11: Soft Final Stop feedback shadow data (today's drives; nothing built, candidate stays off)
 
 Drives 0000015c, 0000015d (3232264f) and 0000015e --49..--62 (a4b1f043): both contain 046bbc1b, longcontrol and
