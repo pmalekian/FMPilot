@@ -121,6 +121,7 @@ With **Ignore Stationary Radar Ghosts** on, the system rejects a radar return mo
 
 A real stopped car is still caught:
 
+- If the camera sees the car ahead as **stopped**, such as a broken-down car in your lane, the guard doesn't step in. It only acts when the camera thinks the car is moving, so the stopped car is treated as a stopped car ahead, just like stock.
 - If the camera sees the car ahead **braking hard**, the radar point is used as normal.
 - In **stop-and-go traffic** at very low speed, the standard radar check for a stopped car ahead is untouched.
 
