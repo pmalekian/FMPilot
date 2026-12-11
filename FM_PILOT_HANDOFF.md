@@ -126,6 +126,16 @@ Turn Desire `FM_TurnDesireRepeat` (0 Off / 1 sunnypilot / 2 EVPilot); a stored "
   rivian-sensors. Fallback: `UpdaterTargetBranch` = `fm-sync/evp-rivian-sensors` (it pins AGNOS 20.6, so the comma
   reflashes back).
 
+## Dec 11: Lead Sensitivity PR opened on AdventurePilot (#36)
+
+AdventurePilotDev/AdventurePilot#36: `pmalekian:lead-sensitivity-ap` -> `upcoming/dev` (Geomglot asked for PRs against
+`upcoming/dev` in their format; they bench-test before merging). 5 signed commits on `upcoming/dev` `6501a34`: the
+three features, defaults on, one docs commit (user guide `docs/lead-sensitivity-guide.md` with 3 example images, and
+`docs/concepts/lead-sensitivity.md`). Full build + suites vs plain `upcoming/dev`: no new failures; merges cleanly into
+`upcoming/dev-a`. Draft preview in the fork: pmalekian/FMPilot#39. Known-limitation line left out by Frankie: an
+in-lane scan of ~75 drives found one real car briefly dropped as a ghost (Dec 8 00000153--0 +33.5 s, ~1.5 s, followed
+on camera throughout). In-path scan data: `~/fm-scratch/dec11/inpath_ghosts/`.
+
 ## Dec 10: Lead Sensitivity slider replay + Frankie's video review (saved for later; nothing built)
 
 PR #4 (`fm-lead-sensitivity-v2`, now `cd7a9182`): Smooth Lead Handoffs and Ignore Stationary Radar Ghosts default on
