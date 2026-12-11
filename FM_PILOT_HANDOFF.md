@@ -24,6 +24,24 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 11: Soft Final Stop feedback shadow data (today's drives; nothing built, candidate stays off)
+
+Drives 0000015c, 0000015d (3232264f) and 0000015e --49..--62 (a4b1f043): both contain 046bbc1b, longcontrol and
+`fm_soft_stop_fb.py` unchanged; Chronos 1.1, openpilot long on, `FM_SoftFinalStop` 1, `FM_SoftFinalStopFeedback` 0.
+fmCarState @45-@54 match raw 0x152/0x208; the on-device shadow matches the offline sim. 11 long-active stops:
+- 4 gentle stops (soft acted; 15d --5 +48.6, --8 +36.7, --10 +27.1, --14 +5.8): jerk 0.8/2.3/2.4/2.4, gap 5.0-9.0 m,
+  type 2 +1.67/+0.90/+0.75/+0.66 s. On device the candidate eased at -0.05 to standstill in all 4, no fallback (stock
+  would have sent -0.21; soft sent 0.00).
+- 7 stops entered the stopping state with the request already <= stopAccel (stock = soft = candidate): jerk 3.3-8.7
+  (15e --50 +58.0: 8.7, VDM -1808 Nm). Today's harsh stops are all here; neither feature touches them.
+- The VDM's request type doesn't follow small requests: type 1 (~-200 Nm) with 0..+0.13, type 0 with -0.04..0. Hold
+  timing follows that type (type 1 -> type 2 at +0.66-0.90 s, type 0 -> +1.67 s). The candidate's premise (stay at
+  -0.05 to keep the VDM's brake request) isn't supported. Soft doesn't always keep friction until after standstill
+  (15d --8: 0.46 s before).
+- One 10 ms aEgo frame decides the stall test (soft and candidate); device holdTime/frictionTime read ~20 % short.
+Verdict: don't enable `FM_SoftFinalStopFeedback` as a default; not tuned. The VDM's answer to -0.05 stays unknown
+until the candidate commands. Evidence: `~/fm-evp-replay/dec11/softstop/notes.md`.
+
 ## Dec 11: `fm-sync/evp-sensor-ui` (off `fm-evp-sync` `a4b1f043`, pushed, NOT installed)
 
 Three commits, worktree `~/fm-evp` (switched to this branch). The comma runs `fm-evp-sync` `a4b1f043` (checked over
