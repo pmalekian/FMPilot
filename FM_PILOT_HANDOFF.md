@@ -24,17 +24,29 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
-## Dec 11: red-light stop point, Chronos 1.1 vs 1.0 (no change needed)
+## Dec 11: red-light stop point, Chronos 1.1 vs 1.0 (CORRECTED same day) + tuner turn reports
 
-Frankie felt Chronos 1.1 stops farther behind the line than 1.0. The two hands-free red-light stops without a car ahead,
-`0000015d` --5 +9.3 s (41 mph, 3232264f) and `0000015e` --50 +51.4 s (44 mph, a4b1f043): the planner output was the
-model's own accel the whole stop (source e2e, no lead, Camera Curve off, boosts adding 0, Soft Final Stop only under
-0.5 m/s), and the truck stopped within ~2 m of 1.1's planned stop point. Chronos 1.0 replayed open-loop on the same video
-(ONNX ref `89881bd`, `~/fm-scratch/dec11/replay/run_chronos.py`, checked against logged 1.0 on `00000153` --7/8: accel
-corr 0.996, stop point within 0.7 m) plans to stop at the same spot: +0.2..+1.7 m farther on the 9:33 stop, -0.9..+0.9
-m on the 10:50 one, and brakes 0.1-0.3 m/s^2 softer with a ~0.5 s softer onset. Not FM settings; 1.0 vs 1.1 differ by about
-1 m at most. Chronos 1.1's ONNX (`cc2fd49d`, oid cb378ef6) isn't on sunnypilot's HF/GitHub LFS, so 1.1 is from its logs.
-Both times he crept 2-4 m with gas after the stop. Video for those segments is in `~/fm-video/`.
+**Stops.** The two hands-free red-light stops without a car ahead, `0000015d` --5 +9.3 s (41 mph, 3232264f) and
+`0000015e` --50 +51.4 s (44 mph, a4b1f043): the planner sent the model's own accel the whole stop (source e2e, no lead,
+Camera Curve off, boosts 0, Soft Final Stop only under 0.5 m/s), and the truck stopped within ~2 m of the plan's stop
+point. No FM setting moves it. The first version of this note said Chronos 1.0 would stop at the same spot: that compared
+the PLAN, and the plan is the same in both models. **Chronos 1.1 = Chronos 1.0 + a new acceleration head**: run in
+tinygrad's emulated comma GPU, 1.1's steering, plan, lane, lead and state outputs were bit-identical to 1.0's on 5 test
+frames; only `action[1]` (desired accel) differs; the pkl differs only from kernel 358 of 422
+(`~/fm-scratch/dec11/replay/pkl_runner.py`, parity in `.../parity/`). Replayed on the same video, 1.0's accel braked
+0.1-0.3 m/s^2 softer with a ~0.5 s softer onset; integrated open-loop from the same speed it would roll 7.1 m (9:33) and
+13.6 m (10:50) further than 1.1's. Closed loop the model corrects near the end, so the real gap is smaller, but Frankie's
+"1.0 stopped closer to the line" fits. Not settled without driving; never suggest swapping models (an FM-side "stop
+closer" would be a new, off-by-default feature, not proposed). Both times he crept 2-4 m with gas after the stop.
+
+**FMPilot Tuner: why a turn went bad** (DECISIONS #27-#30 in `~/fmpilot_tuner`; README "Why did a turn go bad?").
+`tools/fm/connect.py fetch` now starts `~/fmpilot_tuner/fmtuner/on_fetch.py` (detached; `--no-tuner` skips): ingest +
+`reports/<route>_turns.md` per drive, summary `reports/LATEST.md`. Per turn: the request chain replayed with the real
+EVPilot code (raw model, Blendful, smoothing, FM/EVPilot follower, Lane Guard, off-tracking, Queue Straight, No
+Swing-Out, rate limit, angle, car-side limits, EPS, path), matching the logged command within 1.6 % on 66 turns; turn
+settings confirmed by replay; landing vs the agreed rules; a headline. **The offline model replay
+(`model_replay.py`) is never automatic: when a report suggests one, ask Frankie first** (~74 MB video per segment via
+`--fetch-video`). Chronos 1.0 ONNX stands in for 1.1 on turns (same steering outputs); 1.1 itself runs at ~7 s/frame.
 
 ## Dec 11: Soft Final Stop feedback shadow data (today's drives; nothing built, candidate stays off)
 
