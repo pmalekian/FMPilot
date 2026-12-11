@@ -24,18 +24,40 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
-## Dec 11: fm-evp-sync = EVPilot dev bff1afbd (AGNOS 20.8) + rivian-sensors (pushed `a8d77970`, not installed)
+## Dec 11: fm-evp-sync INSTALLED on the comma (`3232264f`, AGNOS 20.8); fallback fm-sync/evp-rivian-sensors
 
-New branch `fm-evp-sync` (worktree `~/fm-evp`): `fm-evp-dev` + EVPilot `dev` `bff1afbd` (sunnypilot master `291ec773`,
-AGNOS 20.8, first boot reflashes) + `fm-sync/evp-rivian-sensors` `046bbc1b`. Frankie wants `fm-sync/evp-rivian-sensors`
-(still on the comma) and `fm-evp-dev` left unchanged as the fallback. His Dec 11 choices: keep Lead Sensitivity (EVPilot
-removed it), take upstream's panda safety cleanup (no limit changes), EVPilot's torque yield behind a toggle (off).
-New pickers, all default Off: Turn Follow (`FM_TurnFollowPlan`: Off / FM Pilot / EVPilot `lane_turn_gain`), Repeat
-the Turn Desire (`FM_TurnDesireRepeat`: Off / sunnypilot #2097 / EVPilot repeat-until-turned + 5 s cooldown); old
-stored "1" = FM Pilot / sunnypilot. Accel EP: Set Speed now = comma's personality boost + Set Speed Assist (upstream
-dropped EVPilot's gas-override boost); CurveSpeed slowdown applies in every mode. Details and checks: `FM_EVP_DEV.md`
-on that branch. Not run: full suite, model replays (needed before he drives it: compare against rivian-sensors on the
-same logs), on-device check of the red panda on AGNOS 20.8.
+`fm-evp-sync` (worktree `~/fm-evp`) = `fm-evp-dev` + EVPilot `dev` `bff1afbd` (sunnypilot master `291ec773`, AGNOS
+20.8) + `fm-sync/evp-rivian-sensors` `046bbc1b`. `fm-sync/evp-rivian-sensors` and `fm-evp-dev` are unchanged: Frankie
+keeps them as the fallback. Future EVPilot syncs go into `fm-evp-sync`. Merge choices, details: `FM_EVP_DEV.md` on the
+branch. His Dec 11 choices: keep Lead Sensitivity (EVPilot removed it); take upstream's panda safety cleanup (no
+limit changes); EVPilot's torque yield behind `FM_TorqueAssistYield` (off); the Accel picker left as built (EP: Set
+Speed = comma's personality boost + Set Speed Assist, since upstream dropped EVPilot's gas-override boost; OP: Boost =
+personality boost alone). New pickers: Turn Follow `FM_TurnFollowPlan` (0 Off / 1 FM Pilot / 2 EVPilot) and Repeat the
+Turn Desire `FM_TurnDesireRepeat` (0 Off / 1 sunnypilot / 2 EVPilot); a stored "1" from the old toggles keeps its meaning.
+
+- Independent review (subagent): no safety findings. Fixed: five stray build outputs swept into the merge (bridge,
+  sunnypilot locationd binary + generated sources, ~25 MB; stripped from the branch's own commits, force-pushed
+  before anything tracked it); Turn Follow could stack both followers for ~1 s on a mid-turn picker switch (controlsd now
+  gates both); plannerd checks vehicleParameters again (CurveSpeed reads roll in every mode); steer_report knows the
+  pickers. Also fixed: a duplicate Blendful entry on the Sunnylink Models page (the sync added sunnypilot's).
+- Checks (WSL): full scons clean; CLAUDE.md suite 1598 passed, 169 skipped, 1 failed (the Blendful duplicate, fixed
+  after, `sunnylink/tests` 76 passed); `tools/fm` 49 passed; pandad C++ `test_external_panda`, `test_pandad_canprotocol`,
+  `test_rivian_keepalive` pass; harness replay of `0000010f--0..1`: harness detected, configs rivian 1 + 2, not
+  dashcam-only, every copy identical, 24,240 copies pass the red panda's safety (same as Dec 6). Upstream dropped pytest
+  from pyproject: `uv pip install pytest pytest-timeout pytest-subtests pytest-mock` in the venv.
+- Install (Dec 11 ~04:10 CST, comma in the house on wall power): the first two updater runs failed on an untracked
+  build file `rednose_repo/rednose/helpers/ekf_sym_pyx.pyi` (the new rednose tracks it); moved to
+  `/data/fm-bak/ekf_sym_pyx.pyi.20261211`, then it finalized. After reboot: AGNOS 20.8, `3232264fd`, model Chronos 1.1
+  (`C1.1`), every setting identical to the pre-install backup (new keys at defaults). libusb in the device venv and
+  pandad built with the external panda. #39534 on the device with the new tinygrad: 0 bad shifts in 3,000 frames,
+  34.0 ms (same as Dec 9). No new errors in the logs (side-port host retries every ~30 s with no red panda, same as the
+  old branch in the house).
+- Settings backups (PC, private): `~/fm-backups/params-20261211-0158-evp-rivian-sensors-046bbc1b/` and
+  `~/fm-backups/params-20261211-0342-pre-install/` (README with restore steps).
+- **Still unverified:** the red panda on AGNOS 20.8 (not plugged in the house): in the truck check `pandaStates` has 2
+  entries and the harness is detected (not dashcam-only); any drive; model replay of the longitudinal changes against
+  rivian-sensors. Fallback: `UpdaterTargetBranch` = `fm-sync/evp-rivian-sensors` (it pins AGNOS 20.6, so the comma
+  reflashes back).
 
 ## Dec 10: Lead Sensitivity slider replay + Frankie's video review (saved for later; nothing built)
 
