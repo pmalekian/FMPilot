@@ -2,6 +2,8 @@
 
 Custom Lead Sensitivity adds four lead detection settings behind one master toggle on the Cruise page (device and Sunnylink). With the toggle off, radard behaves exactly as it does without this feature.
 
+This page covers how it works inside radard. For a plain-English guide to the settings and how to set them, see [the user guide](../lead-sensitivity-guide.md).
+
 ## What it does
 
 Custom Lead Sensitivity controls when sunnypilot starts following a car ahead, and how steady that lead stays. When the toggle is on, four sub-settings unlock:
