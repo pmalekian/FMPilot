@@ -112,14 +112,15 @@ class FmFollowPlan:
     self.enabled = read_turn_follow_mode(self.params) == TURN_FOLLOW_FM
 
   def update(self, desired_curvature: float, turn_sign: int, v_ego: float, lat_active: bool, lane_changing: bool,
-             model_v2, lead=None, steering_angle_deg: float = 0.0) -> float:
+             model_v2, lead=None, steering_angle_deg: float = 0.0, allowed: bool = True) -> float:
     """desired_curvature: the model's request (1/m, positive right); turn_sign: +1 right, -1 left, 0 no turn desire;
-    lead: radarState.leadOne (or None), for the queued car gate; steering_angle_deg: the wheel (positive left)."""
+    lead: radarState.leadOne (or None), for the queued car gate; steering_angle_deg: the wheel (positive left);
+    allowed: controlsd's Turn Follow says FM Pilot and EVPilot's follower has fully blended out (False: off at once)."""
     self.frame += 1
     if self.frame % PARAMS_PERIOD_FRAMES == 0:
       self.read_params()
     self.change = 0.0
-    on = self.enabled and lat_active and not lane_changing and turn_sign != 0
+    on = self.enabled and allowed and lat_active and not lane_changing and turn_sign != 0
     if on and turn_sign != self.sign:
       self.sign, self.plan_filt, self.amount = turn_sign, None, 0.0
     queued = bool(lead is not None and getattr(lead, 'present', False) and float(lead.dRel) < GATE_LEAD
@@ -131,7 +132,7 @@ class FmFollowPlan:
     target = float(np.interp(v_ego, [FULL_SPEED, MAX_SPEED], [1.0, 0.0])) if on and not gated else 0.0
     step = DT_CTRL / FADE_TIME
     self.amount = min(max(target, self.amount - step), self.amount + step)
-    if not self.enabled or not lat_active:
+    if not self.enabled or not allowed or not lat_active:
       self.amount = 0.0
     if self.amount <= 0.0 or self.sign == 0:
       if not on:

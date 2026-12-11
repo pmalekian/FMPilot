@@ -123,3 +123,11 @@ def test_turn_follow_selector():
   assert run(FmFollowPlan(FakeParams(1)), 0.005, 1, 2.0) != 0.005
   for mode in (0, 2, 7):
     assert run(FmFollowPlan(FakeParams(mode)), 0.005, 1, 2.0) == 0.005
+
+
+def test_not_allowed_is_off_at_once():
+  # controlsd holds FM Pilot's follower off while EVPilot's blends out (Turn Follow switched mid-turn): no stacking
+  fp = FmFollowPlan(FakeParams(1))
+  assert run(fp, 0.005, 1, 2.0) != 0.005
+  out = fp.update(0.005, 1, 2.0, True, False, plan(0.05), allowed=False)
+  assert out == 0.005 and fp.amount == 0.0

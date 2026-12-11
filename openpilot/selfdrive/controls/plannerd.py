@@ -23,9 +23,9 @@ def main():
   cloudlog.info("plannerd got CarParamsSP")
 
   gps_location_service = get_gps_location_service(params)
-  # FM Pilot: vehicleParameters (roll) is read only by OP Boost's curve check; it never changes plan validity
-  # FM Pilot: fmCarState (Rivian's camera, for Camera Curve Speed) is only sent on a Rivian; it never changes plan validity
-  ignore_services = ["liveMapDataSP", "carStateSP", "selfdriveStateSP", gps_location_service, "vehicleParameters", "fmCarState"]
+  # FM Pilot: fmCarState (Rivian's camera, for Camera Curve Speed) is only sent on a Rivian; it never changes plan validity.
+  # vehicleParameters is checked as upstream does: CurveSpeed reads its roll in every Accel mode now.
+  ignore_services = ["liveMapDataSP", "carStateSP", "selfdriveStateSP", gps_location_service, "fmCarState"]
 
   ldw = LaneDepartureWarning()
   longitudinal_planner = LongitudinalPlanner(CP, CP_SP)

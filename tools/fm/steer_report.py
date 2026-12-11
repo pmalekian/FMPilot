@@ -572,12 +572,15 @@ def replay_controls(ctl: list[dict], params: dict[str, bytes], wheelbase: float)
   """controlsd's steps from the model's request to carControl.actuators.curvature, frame by frame, with the drive's
   settings: what each FM step added (1/m, positive right). Checked against the logged desiredCurvature."""
   from openpilot.selfdrive.controls.lib.drive_helpers import clip_curvature
-  from openpilot.sunnypilot.selfdrive.controls.lib.fm_follow_plan import FmFollowPlan
+  from openpilot.sunnypilot.selfdrive.controls.lib.fm_follow_plan import (FmFollowPlan, TURN_FOLLOW_EVP, TURN_FOLLOW_FM,
+                                                                          read_turn_follow_mode)
   from openpilot.sunnypilot.selfdrive.controls.lib.fm_queue_straight import FmQueueStraight
+  from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_gain import LaneTurnGain, TurnDirection, plan_curvature
   from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn_start import FmTurnStart
   from openpilot.sunnypilot.selfdrive.controls.lib.rivian_offtrack import offtrack_curvature, offtrack_side_gain
   p = InitParams(params)
   fp, qs, ts = FmFollowPlan(p), FmQueueStraight(p), FmTurnStart(p)
+  follow_mode, ltg = read_turn_follow_mode(p), LaneTurnGain()  # Turn Follow: FM Pilot's or EVPilot's follower
   on = p.get_bool("RivianOfftrackCompensationEnabled")
   gain = float(p.get("RivianOfftrackCompensationGain") or 0.0) if on else 0.0
   left_gain = float(p.get("FM_OfftrackLeftGain") or 0.0) if on and p.get_bool("FM_OfftrackSplit") else gain
@@ -590,8 +593,18 @@ def replay_controls(ctl: list[dict], params: dict[str, bytes], wheelbase: float)
       continue
     lat, lc, v = bool(c["lat"]), bool(c["lc"]), float(c["v"])
     req = float(mv.action.desiredCurvature)
-    m = fp.update(req, int(c["turn"]), v, lat, lc, mv, c["lead"], float(c["wheel"]))
+    m = fp.update(req, int(c["turn"]), v, lat, lc, mv, c["lead"], float(c["wheel"]),
+                  allowed=follow_mode == TURN_FOLLOW_FM and ltg.blend <= 0.0)
     n = m + float(c["lg_curv"]) if lat else float(c["curv"])
+    n_evp = n
+    if lat:
+      turn = int(c["turn"])
+      ltd = TurnDirection.turnRight if turn > 0 else (TurnDirection.turnLeft if turn < 0 else TurnDirection.none)
+      plan_k = plan_curvature(list(mv.orientationRate.t), list(mv.orientationRate.z), list(mv.velocity.x))
+      n = ltg.update(n, v, ltd, follow_mode == TURN_FOLLOW_EVP and fp.amount <= 0.0, plan_k)
+    else:
+      ltg.reset()
+    evp_change = n - n_evp
     n0 = n
     if lat:
       n = offtrack_curvature(n, wheelbase, offtrack_side_gain(n, gain, left_gain))
@@ -602,7 +615,7 @@ def replay_controls(ctl: list[dict], params: dict[str, bytes], wheelbase: float)
     n3 = n
     d = n if prev_d is None else float(clip_curvature(v, prev_d, n, float(c["roll"]))[0])
     out.append(CtlStage(t=c["t"], verified=abs(d - c["dcurv"]) < 2e-4 + 0.02 * abs(c["dcurv"]), model=req,
-                        follow_plan=(m - req) if lat else 0.0, lane_guard=float(c["lg_curv"]) if lat else 0.0,
+                        follow_plan=(m - req + evp_change) if lat else 0.0, lane_guard=float(c["lg_curv"]) if lat else 0.0,
                         offtrack=n1 - n0, queue_straight=n2 - n1, turn_start=n3 - n2, clip=d - n3, result=d))
     prev_d = c["dcurv"]
   return out
@@ -1096,7 +1109,13 @@ def _driver_vs_model(rows: dict[str, np.ndarray], t_drv: float | None, drv_sign:
 def _fm_steps_on(params: dict[str, bytes]) -> list[str]:
   p = InitParams(params)
   out = []
-  for key, name in (("FM_TurnFollowPlan", "Follow the Plan"), ("LaneGuardEnabled", "Lane Guard"),
+  follow = {1: "Turn Follow: FM Pilot", 2: "Turn Follow: EVPilot"}.get(int(p.get("FM_TurnFollowPlan") or 0))
+  if follow:
+    out.append(follow)
+  repeat = {1: "Repeat Turn Desire: sunnypilot", 2: "Repeat Turn Desire: EVPilot"}.get(int(p.get("FM_TurnDesireRepeat") or 0))
+  if repeat:
+    out.append(repeat)
+  for key, name in (("LaneGuardEnabled", "Lane Guard"),
                     ("RivianOfftrackCompensationEnabled", "off-tracking"), ("FM_TurnQueueStraight", "Keep Straight"),
                     ("FM_TurnNoSwingOut", "No Swing-Out"), ("FM_AngleCurbGuard", "Curb Guard")):
     if p.get_bool(key):
