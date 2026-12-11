@@ -33,6 +33,21 @@ sections:
       label: 'On'
     - value: 2
       label: Test Mode
+  - key: FM_LaneLinesUI
+    widget: multiple_button
+    title: Lane Lines (Rivian Camera)
+    description: '(FM Pilot) Stock: lane lines as openpilot draws them. Rivian When Used: when Borrow a Missing Lane Line
+      stands in for a lost line, that line is drawn yellow; when Camera Curve Speed limits the speed in a curve,
+      Rivian''s two near lines are drawn, thicker, with the target speed at their far end. Both Always: Rivian''s two
+      near lines are always drawn over the comma''s, yellow (an edge in dark orange; double lines as two thin lines,
+      dashed as dashes). Display only: nothing here changes how the truck drives. Needs the red panda.'
+    options:
+    - value: 0
+      label: Stock
+    - value: 1
+      label: Rivian When Used
+    - value: 2
+      label: Both Always
   - key: TorqueBar
     widget: toggle
     title: Steering Arc

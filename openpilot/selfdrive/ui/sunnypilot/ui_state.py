@@ -61,12 +61,14 @@ class UIStateSP:
 
     self.screensaver = ScreenSaverSP(params=self.params)
     self.screensaver_enabled: bool = False
-    # FM Pilot (Dec 2026): Park Sensors (FM_ParkSensorsUI: 0 off, 1 the icon, 2 Test Mode) and its zones from Curb
-    # Guard's sliders (Slow From = amber, Hold At = red). Display only.
+    # FM Pilot (Dec 2026): Park Sensors (FM_ParkSensorsUI: 0 off, 1 the icon, 2 Test Mode), its zones from Curb Guard's
+    # sliders (Slow From = amber, Hold At = red), and the lane lines setting (FM_LaneLinesUI: 0 stock, 1 Rivian when
+    # used, 2 both always). Display only.
     self.fm_park_sensors_ui: bool = False
     self.fm_park_test_mode: bool = False
     self.fm_curb_slow_m: float = CURB_SLOW_DEFAULT_M
     self.fm_curb_hold_m: float = CURB_HOLD_DEFAULT_M
+    self.fm_lane_lines_ui: int = 0
 
     self.active_bundle = None
     self.model_runner_tinygrad: bool = False
@@ -201,6 +203,7 @@ class UIStateSP:
     self.fm_park_sensors_ui, self.fm_park_test_mode = park_mode == 1, park_mode == 2
     self.fm_curb_slow_m, self.fm_curb_hold_m = curb_distances(self.params.get("FM_CurbGuardSlowDist", return_default=True),
                                                               self.params.get("FM_CurbGuardHoldDist", return_default=True))
+    self.fm_lane_lines_ui = _int_param(self.params, "FM_LaneLinesUI")
     self.chevron_metrics = self.params.get("ChevronInfo")
     self.custom_interactive_timeout = self.params.get("InteractivityTimeout", return_default=True)
     self.developer_ui = self.params.get("DevUIInfo")
