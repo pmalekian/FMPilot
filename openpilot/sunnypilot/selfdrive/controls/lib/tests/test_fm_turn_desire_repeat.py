@@ -10,8 +10,9 @@ class FakeParams:
   def __init__(self, values):
     self.values = values
 
-  def get_bool(self, key):
-    return self.values.get(key, False)
+  def get(self, key, return_default=False):
+    # FM_TurnDesireRepeat is a selector now: True (the old toggle's "1") = sunnypilot's repeat
+    return int(self.values.get(key, 0))
 
 
 def _cs(left=True, v_ego=3.0):

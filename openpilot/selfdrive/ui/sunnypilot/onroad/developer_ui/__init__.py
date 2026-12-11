@@ -23,29 +23,6 @@ _rotated_text_cache: dict[tuple[int, str, int], rl.RenderTexture] = {}
 
 def draw_text_rotated(font: rl.Font, text: str, position: rl.Vector2, rotation: float, font_size: int, color: rl.Color) -> None:
   """Stand-in for rl.draw_text_pro, which raylib_nb doesn't bind: draw the text once into a cached
-  texture, then draw that rotated about its top-left corner. Matches draw_text_pro (unscaled size)."""
-  key = (font.texture.id, text, font_size)
-  if key not in _rotated_text_cache:
-    size = measure_text_cached(font, text, font_size)  # FONT_SCALE'd, so at least the unscaled text's size
-    # drawing into a texture is slow on the CPU renderer, but this runs once per string
-    rt = rl.load_render_texture(int(size.x) + 2, int(size.y) + 2)  # noqa: TID251
-    rl.begin_texture_mode(rt)
-    rl.clear_background(rl.BLANK)
-    getattr(rl, "_orig_draw_text_ex", rl.draw_text_ex)(font, text, rl.Vector2(0, 0), font_size, 0, rl.WHITE)
-    rl.end_texture_mode()
-    rl.set_texture_filter(rt.texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
-    _rotated_text_cache[key] = rt
-  tex = _rotated_text_cache[key].texture
-  # render textures are stored bottom-up: flip the source rect
-  rl.draw_texture_pro(tex, rl.Rectangle(0, 0, tex.width, -tex.height), rl.Rectangle(position.x, position.y, tex.width, tex.height),
-                      rl.Vector2(0, 0), rotation, color)
-
-
-_rotated_text_cache: dict[tuple[int, str, int], rl.RenderTexture] = {}
-
-
-def draw_text_rotated(font: rl.Font, text: str, position: rl.Vector2, rotation: float, font_size: int, color: rl.Color) -> None:
-  """Stand-in for rl.draw_text_pro, which raylib_nb doesn't bind: draw the text once into a cached
   texture, then draw that rotated about its top-left corner. Matches draw_text_pro (unscaled size).
   From sunnypilot (as in FM Pilot fm-dev-sync-a)."""
   key = (font.texture.id, text, font_size)

@@ -1,5 +1,6 @@
 from openpilot.common.realtime import DT_CTRL
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn_start import FmTurnStart, PARAM, MARGIN, WINDOW_DIST
+import itertools
 
 LEFT, RIGHT = -1, 1
 
@@ -76,8 +77,8 @@ def test_window_ends_after_distance_and_lifts_without_a_step():
   n = int(WINDOW_DIST / v / DT_CTRL) - 5
   assert abs(step(ts, 0.02, LEFT, v=v, n=n) - MARGIN) < 1e-6
   outs = [step(ts, 0.02, LEFT, v=v) for _ in range(100)]
-  assert all(b >= a - 1e-9 for a, b in zip(outs, outs[1:], strict=False))
-  assert max(b - a for a, b in zip(outs, outs[1:], strict=False)) < 0.001  # no jump
+  assert all(b >= a - 1e-9 for a, b in itertools.pairwise(outs))
+  assert max(b - a for a, b in itertools.pairwise(outs)) < 0.001  # no jump
   assert outs[-1] == 0.02
   assert step(ts, 0.02, LEFT, v=v, n=50) == 0.02  # done for this turn
 

@@ -116,7 +116,6 @@ def test_grace_when_a_lead_we_braked_for_leaves(a_ego, v_mph, grace):
 
 def test_leaves_the_planner_curve_slowdown_alone():
   # the planner's CurveSpeed slows ahead of a curve the truck isn't in yet: like a turn, no boost against it and no grace
-  Params().put_bool("SetSpeedAssist", True)
   ssa = SetSpeedAssist()
   assert run(ssa, 100, a_e2e=-0.2, a_cruise=2.0, curve_offset=-0.2) == pytest.approx(-0.2)
   assert run(ssa, 100, a_e2e=-0.2, a_cruise=2.0) > -0.2 + 0.1  # the same model slow-down without the curve gets the boost

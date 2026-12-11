@@ -2,7 +2,6 @@
 import numpy as np
 import pytest
 
-from opendbc.car.structs import car
 from openpilot.cereal import log
 from openpilot.common.params import Params
 from openpilot.common.prefix import OpenpilotPrefix

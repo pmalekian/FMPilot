@@ -11,6 +11,7 @@ from opendbc.car.rivian.interface import CarInterface
 from openpilot.cereal import custom
 from openpilot.common.realtime import DT_CTRL
 from openpilot.selfdrive.controls.lib.longcontrol import LongControl, LongCtrlState, SOFT_STOP_MAX_TIME
+import itertools
 
 REPO = Path(__file__).resolve().parents[4]
 
@@ -73,7 +74,7 @@ def test_soft_holds_until_the_wheels_stop_then_ramps():
 
 
 def test_soft_hold_times_out():
-  lc, CP = loc(True)
+  lc, _CP = loc(True)
   approach(lc)
   n = int(SOFT_STOP_MAX_TIME / DT_CTRL)
   outs = stop(lc, n + 50)  # wheels never stop
@@ -102,11 +103,11 @@ def test_soft_hands_back_to_the_ramp_if_the_stop_stalls():
   approach(lc)
   outs = stop(lc, 60, a_ego=lambda i: -0.3 if i < 20 else 0.0)
   assert max(outs[:20]) == 0.0 and outs[-1] < -0.2  # held while slowing, ramps to stopAccel once it stops slowing
-  assert all(b - a >= -DT_CTRL - 1e-9 for a, b in zip(outs, outs[1:], strict=False))  # no step
+  assert all(b - a >= -DT_CTRL - 1e-9 for a, b in itertools.pairwise(outs))  # no step
 
 
 def test_real_braking_untouched():
-  lc, CP = loc(True)
+  lc, _CP = loc(True)
   lc.last_output_accel = -1.2
   lc.long_control_state = LongCtrlState.stopping
   outs = stop(lc, 10)

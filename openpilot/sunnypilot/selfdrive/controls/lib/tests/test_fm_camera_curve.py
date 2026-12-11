@@ -9,6 +9,7 @@ from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_MDL
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_camera_curve import (
   CAPPING, FmCameraCurveSpeed, JERK_DOWN, JERK_UP, LEAVE_ACCEL, LEAVING, MAX_BRAKE, OFF, PARAM, WATCHING)
+import itertools
 
 REPO = Path(__file__).resolve().parents[6]
 HW = 65 * CV.MPH_TO_MS  # 29.1 m/s
@@ -111,12 +112,12 @@ def test_release_then_gentle_speed_up():
   assert c.state == CAPPING and caps[-1] == 0.0  # not yet: 1 s below 1.2 needed
   caps = run(c, int(1.5 / DT_MDL), fm(k_for(1.0)))
   assert c.state == LEAVING
-  assert all(b - a <= JERK_UP * DT_MDL + 1e-9 for a, b in zip(caps, caps[1:], strict=False))
+  assert all(b - a <= JERK_UP * DT_MDL + 1e-9 for a, b in itertools.pairwise(caps))
   assert max(caps) <= LEAVE_ACCEL + 1e-9
   caps = run(c, int(4.0 / DT_MDL), fm(k_for(1.0)))
   assert c.state == WATCHING and math.isinf(caps[-1])
   finite = [x for x in caps if math.isfinite(x)]
-  assert all(b - a <= JERK_UP * DT_MDL + 1e-9 for a, b in zip(finite, finite[1:], strict=False))
+  assert all(b - a <= JERK_UP * DT_MDL + 1e-9 for a, b in itertools.pairwise(finite))
 
 
 def test_curve_returns_while_leaving():

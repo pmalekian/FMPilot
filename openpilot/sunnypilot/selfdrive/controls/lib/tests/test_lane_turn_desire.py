@@ -171,7 +171,13 @@ class TestDesireHelperIntegration(OpenpilotTestCase):
 
 
 class TestTurnCooldown(OpenpilotTestCase):
-  """A blinker back on soon after a completed turn gets no second turn desire (route 2e5e/00000057, 488.5 s)."""
+  """A blinker back on soon after a completed turn gets no second turn desire (route 2e5e/00000057, 488.5 s).
+  FM Pilot: EVPilot's repeat + cooldown runs only with Repeat the Turn Desire = EVPilot (FM_TurnDesireRepeat 2)."""
+
+  @staticmethod
+  def _evp_dh(mode=2):
+    Params().put("FM_TurnDesireRepeat", mode)
+    return DesireHelper()
 
   @staticmethod
   def _run(dh, frames, **cs):
@@ -188,7 +194,7 @@ class TestTurnCooldown(OpenpilotTestCase):
     return out
 
   def test_blinker_back_on_right_after_a_turn_gets_no_turn_desire(self, set_lane_turn_params):
-    dh = DesireHelper()
+    dh = self._evp_dh()
     self._turn_right(dh)
     self._run(dh, 30)  # blinker off 1.5 s
     out = self._run(dh, 120, rightBlinker=True)  # longer than the cooldown: stays suppressed for the episode
@@ -196,14 +202,14 @@ class TestTurnCooldown(OpenpilotTestCase):
     assert dh.lane_turn_direction == TurnDirection.none
 
   def test_blinker_on_after_the_cooldown_turns(self, set_lane_turn_params):
-    dh = DesireHelper()
+    dh = self._evp_dh()
     self._turn_right(dh)
     self._run(dh, int(TURN_COOLDOWN / DT_MDL) + 2)
     out = self._run(dh, 5, rightBlinker=True)
     assert out[-1] == log.Desire.turnRight
 
   def test_suppressed_episode_ends_with_the_blinker(self, set_lane_turn_params):
-    dh = DesireHelper()
+    dh = self._evp_dh()
     self._turn_right(dh)
     self._run(dh, 20)
     self._run(dh, 20, rightBlinker=True)  # suppressed
@@ -211,13 +217,26 @@ class TestTurnCooldown(OpenpilotTestCase):
     assert self._run(dh, 5, leftBlinker=True)[-1] == log.Desire.turnLeft
 
   def test_no_cooldown_without_a_completed_turn(self, set_lane_turn_params):
-    dh = DesireHelper()
+    dh = self._evp_dh()
     self._run(dh, 40, rightBlinker=True, steeringAngleDeg=-60.)  # lining up only
     assert not dh.turn_started
     self._run(dh, 20)
     assert self._run(dh, 5, rightBlinker=True)[-1] == log.Desire.turnRight
 
   def test_turn_desire_held_through_the_turn(self, set_lane_turn_params):
-    dh = DesireHelper()
+    dh = self._evp_dh()
     out = self._turn_right(dh)
     assert all(d == log.Desire.turnRight for d in out)
+
+  def test_off_by_default_no_cooldown(self, set_lane_turn_params):
+    # FM Pilot: with the selector Off (the default) a blinker right after a turn turns as before
+    dh = self._evp_dh(0)
+    self._turn_right(dh)
+    self._run(dh, 30)
+    assert self._run(dh, 5, rightBlinker=True)[-1] == log.Desire.turnRight
+
+  def test_sunnypilot_repeat_has_no_cooldown(self, set_lane_turn_params):
+    dh = self._evp_dh(1)
+    self._turn_right(dh)
+    self._run(dh, 30)
+    assert self._run(dh, 5, rightBlinker=True)[-1] == log.Desire.turnRight

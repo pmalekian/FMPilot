@@ -7,6 +7,7 @@ import pytest
 from openpilot.common.realtime import DT_CTRL
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_queue_straight import (FmQueueStraight, PARAM, CAP, EASE_RATE,
                                                                           RELEASE_TIME)
+import itertools
 
 REPO = Path(__file__).resolve().parents[6]
 
@@ -38,7 +39,7 @@ def test_caps_toward_the_held_turn_without_a_step(side):
   k = side * 0.2
   outs = run(q, k, side, n=int(3.0 / DT_CTRL))
   assert outs[0] == pytest.approx(k)  # starts from the request itself
-  steps = [abs(b - a) for a, b in zip(outs, outs[1:], strict=False)]
+  steps = [abs(b - a) for a, b in itertools.pairwise(outs)]
   assert max(steps) <= EASE_RATE * DT_CTRL + 1e-9  # eases down, never a jump
   assert outs[-1] == pytest.approx(side * CAP) and q.active and q.cut == pytest.approx(0.2 - CAP)
 
@@ -71,7 +72,7 @@ def test_lifts_smoothly_when_the_hold_ends():
   run(q, -0.2, -1, n=400)  # capped at 0.01
   outs = run(q, -0.2, 0, n=int(2 * RELEASE_TIME / DT_CTRL))
   assert outs[0] == pytest.approx(-CAP - (0.2 - CAP) / RELEASE_TIME * DT_CTRL)
-  steps = [abs(b - a) for a, b in zip(outs, outs[1:], strict=False)]
+  steps = [abs(b - a) for a, b in itertools.pairwise(outs)]
   assert max(steps) <= (0.2 - CAP) / RELEASE_TIME * DT_CTRL + 1e-9
   done = next(i for i, o in enumerate(outs) if o == -0.2)
   assert done * DT_CTRL <= RELEASE_TIME + 2 * DT_CTRL and q.side == 0
