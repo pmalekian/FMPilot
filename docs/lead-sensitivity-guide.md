@@ -62,6 +62,10 @@ It lets your car pick up the car ahead **sooner**. With standard settings, the c
 
 Your car also gets better numbers. Once radar confirms the match, your car uses radar’s distance and speed measurements to plan the slowdown. Getting those measurements sooner can help it slow down earlier and more smoothly when you’re approaching slower or stopped traffic, such as a highway backup or a queue at a light.
 
+![Stock has no lead; Custom Lead Sensitivity picks up a car 155 m ahead](images/lead-sensitivity/early-pickup.jpg)
+
+*At 50 mph, stock has no lead yet. With Custom Lead Sensitivity (45/35), the car 155 m ahead in your lane is picked up, using radar's distance and speed. Blue box = the car being followed.*
+
 ### What happens if they're flipped
 
 Radar matching always starts at the **lower** of the two sliders. So if Radar-matched is set **above** Camera-only, the Radar-matched slider does nothing, and the camera alone is trusted at the low number.
@@ -134,6 +138,14 @@ Where this shows up:
 - **Slow highway traffic:** a stopped car in the next lane, a median barrier or a bridge pillar, when traffic is crawling.
 
 With **Ignore Stationary Radar Ghosts** on, the system rejects a radar return moving under 1 m/s when the camera sees the lead moving over about 11 mph (5 m/s) and sees no hard braking. If the camera reading clears the camera-only cutoff, the system can follow that estimate instead.
+
+![Stock follows a guardrail on a ramp; with the guard it is ignored](images/lead-sensitivity/ghost-ramp-guardrail.jpg)
+
+*On a ramp curve at 18 mph, stock pairs the guardrail 15 m ahead with the car ahead and treats it as a stopped car (blue, "stationary"). With Ignore Stationary Radar Ghosts on, the guardrail is ignored (red) and the moving car ahead is followed (blue). Low-resolution camera.*
+
+![Stock follows an SUV stopped at a red light; with the guard it is ignored](images/lead-sensitivity/ghost-stopped-suv.jpg)
+
+*Turning at a light at 13 mph, stock treats the white SUV stopped at the red light, which isn't in your path, as the car ahead. With the guard on, it's ignored (red) and the moving car is followed (blue).*
 
 A real stopped car is still caught:
 
