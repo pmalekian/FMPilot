@@ -26,7 +26,8 @@ The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36
 
 ## Dec 11: `fm-sync/evp-sensor-ui` (off `fm-evp-sync` `a4b1f043`, pushed, NOT installed)
 
-Three commits, worktree `~/fm-evp` (switched to this branch). Frankie's asks after his 09:29 curb test (route
+Three commits, worktree `~/fm-evp` (switched to this branch). The comma runs `fm-evp-sync` `a4b1f043` (checked over
+athena Dec 11 ~10:30 CST, not the `3232264f` below), so this branch = installed + these 3. Frankie's asks after his 09:29 curb test (route
 `0000015d` --1 +17.5 s: front passenger side read 1.62 -> 0.86 -> 0.40 m in 0.5 s at 5-6 mph, hands on; the corner
 sensor never saw the curb).
 - `d6b31ff2` **Curb Guard sliders** `FM_CurbGuardSlowDist` (Slow From, 1.6 m, 0.8-3.0) / `FM_CurbGuardHoldDist` (Hold
