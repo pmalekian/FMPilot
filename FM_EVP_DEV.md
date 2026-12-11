@@ -7,6 +7,29 @@ dual-intercept angle harness needs, moved from EVPilot's AGNOS 19.9 to 20.6. The
 Speed Assist, lead sensitivity, angle and torque steering, settings, UI), on Frankie's 2022 R1S with the comma 4 on the
 primary intercept and a red panda on the front-object network, instead of xnor's angle box.
 
+## fm-evp-sync (Dec 11, 2026): EVPilot dev bff1afbd + everything on fm-sync/evp-rivian-sensors
+
+`fm-evp-dev` + EVPilot `dev` `bff1afbd` (sunnypilot master `291ec773`, **AGNOS 20.8**: the first boot reflashes) +
+`fm-sync/evp-rivian-sensors` `046bbc1b`. `fm-evp-dev` and `fm-sync/evp-rivian-sensors` are left as they were, as the
+fallback. Merge choices (details in the two merge commits):
+- **Turn Follow** (`FM_TurnFollowPlan`, now a picker, default Off): Off / FM Pilot (the old toggle's "on") / EVPilot
+  (`lane_turn_gain.py`: plan 0.3 s ahead, only tighter, rights capped at 1.3x, fades as the turn unwinds). One at a time.
+- **Repeat the Turn Desire** (`FM_TurnDesireRepeat`, now a picker, default Off): Off / sunnypilot #2097 (the old "on") /
+  EVPilot (re-send every 3 s until the truck has turned, 5 s cooldown after a turn).
+- **Let Me Tighten Slow Turns** (`FM_TorqueAssistYield`, off): EVPilot's torque yield `85ed55f6`, which EVPilot runs always.
+- **Lead Sensitivity kept** (EVPilot removed it in `eb67e495`).
+- **Accel picker**: upstream replaced EVPilot's gas-override boost with comma's personality boost (#39248). EP: Set
+  Speed = what EVPilot runs now (comma's boost + Set Speed Assist); OP: Boost = comma's boost alone; Off = none.
+  openpilot's CurveSpeed slowdown now applies in every mode. FM's `op_accel_boost.py` copy is gone.
+- **MPC picker**: EP MPC (default) stays radar-only; OP MPC gets upstream's newer distance-based radar fallback. Note
+  EVPilot itself now always runs the model-lead MPC (= OP MPC).
+- Panda: upstream's `rivian.h` cleanup (no limit changes) + the red panda's `SECONDARY_TX` mode; panda submodule bumped.
+- pandad: upstream dropped `comms_healthy` (#39374); the USB red panda keeps its own `connected_`.
+- Checks (WSL): full `scons` clean; ruff clean except upstream's own `tools/scripts` PLR1722; Sunnylink compile +
+  validate pass; targeted tests pass (FM turn/long/curve/soft-stop/queue tests, EVPilot lane turn tests, Rivian car +
+  safety tests). Upstream dropped pytest from `pyproject.toml`: `uv pip install pytest pytest-timeout` in the venv.
+  Not run: the full CLAUDE.md suite, model replays, on-device.
+
 ## What's added (nothing else changes)
 
 - **pandad: the red panda over USB** (cherry-picked from FM `fm-dev-sync-a`: `495243d5`, `ea0fdd86`, `89bb7d5d`,
