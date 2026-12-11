@@ -463,9 +463,23 @@
                 },
                 {
                   "key": "FM_TurnFollowPlan",
-                  "widget": "toggle",
-                  "title": "Follow the Plan in Turns",
-                  "description": "In a blinker turn under 20 mph (fading out between 15 and 20), keeps the steering close to the path the model plans 1 second ahead, so a turn starts when the planned path starts curving instead of late and then sharp. Where the steering and the plan already agree nothing changes. Off by default."
+                  "widget": "multiple_button",
+                  "title": "Turn Follow",
+                  "description": "In a slow blinker turn the model's steering lags its own planned path, so turns start late and then cut in. Pick one way to follow the plan, or Off (the default). FM Pilot: keeps the steering close to the path the model plans 1 second ahead, either way, under 20 mph (fading out between 15 and 20); no extra steering toward a stopped car in your path, and none while stopped mid-turn. EVPilot: steers toward the path 0.3 seconds ahead, only tighter, under 18 mph (fading out from 12); right turns at most 1.3 times the model, fading out as the turn unwinds. Only one runs at a time.",
+                  "options": [
+                    {
+                      "value": 0,
+                      "label": "Off"
+                    },
+                    {
+                      "value": 1,
+                      "label": "FM Pilot"
+                    },
+                    {
+                      "value": 2,
+                      "label": "EVPilot"
+                    }
+                  ]
                 },
                 {
                   "key": "FM_TurnNoSwingOut",
@@ -475,9 +489,23 @@
                 },
                 {
                   "key": "FM_TurnDesireRepeat",
-                  "widget": "toggle",
+                  "widget": "multiple_button",
                   "title": "Repeat the Turn Desire",
-                  "description": "The model is only told about a blinker turn at the moment the turn desire starts. With this on, the turn desire is sent to the model again about every 5 seconds while the turn lasts, so it isn't forgotten in a long turn (from sunnypilot). Alerts and FM Pilot's other turn features are unaffected. Off by default."
+                  "description": "The model is only told about a blinker turn at the moment the turn desire starts, and forgets it about 6 seconds later. sunnypilot: sends it again about every 5 seconds while the turn lasts. EVPilot: sends it again every 3 seconds only until the truck has actually turned (wheel near centre, heading not yet turned 30 degrees), so a light-long wait isn't forgotten, and a blinker back on within 5 seconds after a turn gets no turn desire. Off (the default): once at the start. Alerts and FM Pilot's other turn features are unaffected.",
+                  "options": [
+                    {
+                      "value": 0,
+                      "label": "Off"
+                    },
+                    {
+                      "value": 1,
+                      "label": "sunnypilot"
+                    },
+                    {
+                      "value": 2,
+                      "label": "EVPilot"
+                    }
+                  ]
                 }
               ]
             }
@@ -839,7 +867,7 @@
               "key": "FM_AccelBoostMode",
               "widget": "multiple_button",
               "title": "Accel",
-              "description": "How openpilot adds acceleration on top of the driving model (FM Pilot). Off: none, the model's acceleration as it comes. EP Set Speed: EVPilot's gas-pedal boost plus Set Speed Assist, which lets the car speed up toward the set speed when only the model holds it back (above 5 mph). OP Boost: openpilot's personality boost instead (none on Relaxed, more on Standard and most on Aggressive), only while the road ahead is clear and not in curves. Can be changed while driving.",
+              "description": "How openpilot adds acceleration on top of the driving model (FM Pilot). Off: none, the model's acceleration as it comes. EP Set Speed (what EVPilot runs): openpilot's personality boost (none on Relaxed, more on Standard and most on Aggressive, only while the road ahead is clear and not in curves) plus Set Speed Assist, which lets the car speed up toward the set speed when only the model holds it back (above 5 mph). OP Boost: the personality boost alone. Can be changed while driving.",
               "options": [
                 {
                   "value": 0,
@@ -2776,6 +2804,12 @@
           "widget": "toggle",
           "title": "Soft Final Stop",
           "description": "(FM Pilot) In the last moment of a stop (under about 0.6 mph, the last ~0.7 s), openpilot ramps its braking request toward -0.2 m/s^2 while the wheels still turn, and the truck, which brakes about 0.3 m/s^2 harder than asked, ends the stop with a firmer squeeze than your one-pedal stops. With this on, the request stays where it was (never above zero) until the wheels stop, at most 1 s, then holds the truck as usual. Not when the plan is braking harder than 0.5 m/s^2. Needs openpilot longitudinal. Off by default."
+        },
+        {
+          "key": "FM_TorqueAssistYield",
+          "widget": "toggle",
+          "title": "Let Me Tighten Slow Turns",
+          "description": "(EVPilot) When you've touched the wheel in a turn, openpilot steers with torque and pulls toward its own, often wider, path. With this on, under 20 mph with the wheel past 30 degrees, when you push the wheel further into the turn than openpilot wants, it stops pulling the wheel back (easing to zero). It still resists you unwinding, still helps when the wheel is short of its target, and pulls back to its path once you let go. Off by default."
         },
         {
           "key": "FM_AngleCurbGuard",

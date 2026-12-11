@@ -80,6 +80,14 @@ sections:
       harder than asked, ends the stop with a firmer squeeze than your one-pedal stops. With this on, the request stays
       where it was (never above zero) until the wheels stop, at most 1 s, then holds the truck as usual. Not when the
       plan is braking harder than 0.5 m/s^2. Needs openpilot longitudinal. Off by default.
+  - key: FM_TorqueAssistYield
+    widget: toggle
+    title: Let Me Tighten Slow Turns
+    description: (EVPilot) When you've touched the wheel in a turn, openpilot steers with torque and pulls toward its
+      own, often wider, path. With this on, under 20 mph with the wheel past 30 degrees, when you push the wheel
+      further into the turn than openpilot wants, it stops pulling the wheel back (easing to zero). It still resists
+      you unwinding, still helps when the wheel is short of its target, and pulls back to its path once you let go.
+      Off by default.
   - key: FM_AngleCurbGuard
     widget: toggle
     title: Curb Guard

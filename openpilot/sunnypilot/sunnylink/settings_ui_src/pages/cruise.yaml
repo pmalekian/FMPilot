@@ -34,10 +34,10 @@ sections:
     widget: multiple_button
     title: Accel
     description: 'How openpilot adds acceleration on top of the driving model (FM Pilot). Off: none, the model''s
-      acceleration as it comes. EP Set Speed: EVPilot''s gas-pedal boost plus Set Speed Assist, which lets the car speed
-      up toward the set speed when only the model holds it back (above 5 mph). OP Boost: openpilot''s personality boost
-      instead (none on Relaxed, more on Standard and most on Aggressive), only while the road ahead is clear and not in
-      curves. Can be changed while driving.'
+      acceleration as it comes. EP Set Speed (what EVPilot runs): openpilot''s personality boost (none on Relaxed,
+      more on Standard and most on Aggressive, only while the road ahead is clear and not in curves) plus Set Speed
+      Assist, which lets the car speed up toward the set speed when only the model holds it back (above 5 mph). OP
+      Boost: the personality boost alone. Can be changed while driving.'
     options:
     - value: 0
       label: 'Off'
