@@ -24,6 +24,30 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 11: `fm-sync/evp-sensor-ui` (off `fm-evp-sync` `a4b1f043`, pushed, NOT installed)
+
+Three commits, worktree `~/fm-evp` (switched to this branch). Frankie's asks after his 09:29 curb test (route
+`0000015d` --1 +17.5 s: front passenger side read 1.62 -> 0.86 -> 0.40 m in 0.5 s at 5-6 mph, hands on; the corner
+sensor never saw the curb).
+- `d6b31ff2` **Curb Guard sliders** `FM_CurbGuardSlowDist` (Slow From, 1.6 m, 0.8-3.0) / `FM_CurbGuardHoldDist` (Hold
+  At, 0.9 m, 0.3-1.5, >= 0.2 m inside Slow From); one pair for front, rear, both turn directions; release at Hold +
+  0.2. Was 1.0 R / 1.5 L / 1.0 rear, hold 0.5, release 0.7. **Changes driving when installed** (Curb Guard + rear are on
+  on the truck). The Park Sensors icon's zones follow the sliders (amber Slow From, orange halfway, red Hold At).
+- `76fb0be2` **Park Sensors dropdown** Off / On / Test Mode (`FM_ParkSensorsUI` now INT; a stored 1 = On). Test Mode:
+  12 raw readings (new `fmCarState.parkSensorsRaw`, raw 0 kept as "0!") in two 3x2 blocks, speed + wheel angle;
+  hides the HUD, lead marks, confidence ball, Blendful line + readout and normal-status alerts (incl. "Turning
+  Left/Right"); DM alerts and anything above normal status still show; sounds and side panel untouched.
+- `70778be0` **Lane Lines (Rivian Camera)** `FM_LaneLinesUI` Stock / Rivian When Used (Borrow's stand-in line yellow;
+  Camera Curve Speed capping: Rivian's near lines thicker + target speed) / Both Always (Rivian near lines always).
+  Rivian offset + 0.25 m frame shift only (no width scale); yellow lines, dark orange edges (type 2/3 color 0); double =
+  two thin lines, dashed = dashes; 1 s style hold; coasting at half strength. Display only.
+Checks: targeted pytest (rivian car tests, `selfdrive/ui/sunnypilot`, `test_fm_car_state`) 155 passed; ruff clean;
+Sunnylink PASS; scons OK; Test Mode panel rendered headless at 536x240 (fits). Curb Guard guard-only open-loop replay,
+185 Dec 9-11 segments (9745 slow hands-off turn frames), old vs new distances: old acted 0 frames, new 311 frames (~3 s)
+in 21 episodes over 9 segments, held back at most 5.0 deg (mostly 1-4): `~/fm-scratch/dec11/cg/`. Not checked whether
+those were real curbs (no video). Unverified: everything on the comma; the Rivian lines' on-screen projection (unit
+tests stub it); full suite not run.
+
 ## Dec 11: fm-evp-sync INSTALLED on the comma (`3232264f`, AGNOS 20.8); fallback fm-sync/evp-rivian-sensors
 
 `fm-evp-sync` (worktree `~/fm-evp`) = `fm-evp-dev` + EVPilot `dev` `bff1afbd` (sunnypilot master `291ec773`, AGNOS
