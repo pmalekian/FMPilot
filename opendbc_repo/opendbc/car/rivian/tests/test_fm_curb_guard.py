@@ -3,7 +3,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from opendbc.car.rivian.fm_curb_guard import (CURB_CLEAR_FRAMES, CURB_MAX_SPEED, CurbGuard)
+from opendbc.car.rivian.fm_curb_guard import (CURB_CLEAR_FRAMES, CURB_HOLD_DEFAULT_M, CURB_MAX_SPEED, CURB_SLOW_DEFAULT_M,
+                                              CurbGuard, curb_distances)
 
 FAR = 5.1
 
@@ -65,17 +66,61 @@ def s_between(held, sent, desired):
 
 def test_slow_zone_scales_the_step():
   g = guard_on()
-  sent = run(g, 20, cs(PAM_FrontRightSide=0.75), start=-20.0)  # halfway between 0.5 and 1.0
+  sent = run(g, 20, cs(PAM_FrontRightSide=1.25), start=-20.0)  # halfway between Hold At 0.9 and Slow From 1.6
   steps = [b - a for a, b in zip(sent, sent[1:], strict=False)]
   assert all(s == pytest.approx(-0.5) for s in steps)
 
 
-def test_left_slow_zone_starts_further_out():
+def test_left_and_right_share_one_slow_distance():
   sent = run(guard_on(), 20, cs(PAM_FrontLeftSide=1.25), start=20.0, sign=1)
   steps = [b - a for a, b in zip(sent, sent[1:], strict=False)]
-  assert all(s == pytest.approx(0.75) for s in steps)  # (1.25 - 0.5) / (1.5 - 0.5)
-  # the same reading on a right is outside its 1 m slow zone
-  assert run(guard_on(), 20, cs(PAM_FrontRightSide=1.25), start=-20.0)[-1] == pytest.approx(-40.0)
+  assert all(s == pytest.approx(0.5) for s in steps)
+
+
+def test_defaults_are_the_sliders_defaults():
+  g = CurbGuard()
+  assert (g.slow_m, g.hold_m) == (CURB_SLOW_DEFAULT_M, CURB_HOLD_DEFAULT_M) == (1.6, 0.9)
+  # 0.85 m holds now (the old fixed 0.5 m didn't); 1.7 m is outside the slow zone
+  sent = run(guard_on(), 30, cs(PAM_FrontRightSide=0.85), start=-20.0)
+  assert sent[-1] == pytest.approx(sent[0])
+  assert run(guard_on(), 20, cs(PAM_FrontRightSide=1.7), start=-20.0)[-1] == pytest.approx(-40.0)
+
+
+def test_slider_distances_are_used():
+  g = guard_on()
+  g.set_distances(1.0, 0.5)
+  sent = run(g, 20, cs(PAM_FrontRightSide=0.75), start=-20.0)  # halfway between 0.5 and 1.0
+  steps = [b - a for a, b in zip(sent, sent[1:], strict=False)]
+  assert all(s == pytest.approx(-0.5) for s in steps)
+  g = guard_on()
+  g.set_distances(1.0, 0.5)
+  assert run(g, 20, cs(PAM_FrontRightSide=0.85), start=-20.0)[-1] < -20.0 - 1.0  # 0.85 no longer holds
+
+
+@pytest.mark.parametrize("slow, hold, expected", [
+  (1.6, 0.9, (1.6, 0.9)),
+  (5.0, 0.1, (3.0, 0.3)),      # each clipped to its range
+  (0.8, 1.5, (0.8, 0.6)),      # Hold At kept 0.2 m inside Slow From
+  (1.0, 0.9, (1.0, 0.8)),
+  ("1.2", "0.7", (1.2, 0.7)),  # params can hand back strings
+  (None, 0.9, (1.6, 0.9)),     # unreadable -> defaults
+  (float("nan"), 0.9, (1.6, 0.9)),
+])
+def test_curb_distances(slow, hold, expected):
+  assert curb_distances(slow, hold) == pytest.approx(expected)
+
+
+def test_release_needs_hold_plus_margin():
+  g = guard_on()
+  run(g, 10, cs(PAM_FrontRightSide=0.5), start=-20.0)
+  held = g.limit
+  last = held
+  for _ in range(CURB_CLEAR_FRAMES + 10):  # 1.05 m is past Hold At but not past 0.9 + 0.2
+    last = g.update(cs(PAM_FrontRightSide=1.05), True, -60.0, last)
+  assert g.limit == held
+  for _ in range(CURB_CLEAR_FRAMES + 1):
+    last = g.update(cs(PAM_FrontRightSide=1.15), True, -60.0, last)
+  assert g.limit is None
 
 
 def test_squeeze_lets_openpilot_steer():
@@ -166,7 +211,7 @@ def test_rear_not_before_the_turn_is_under_way():
 def test_rear_slow_zone_scales_the_step():
   from opendbc.car.rivian.fm_curb_guard import REAR_MIN_ANGLE
   start = -(REAR_MIN_ANGLE + 10)
-  sent = run(rear_on(), 10, cs_rear(right=True, PAM_RearRightSide=0.75), start=start)  # halfway between 1.0 and 0.5
+  sent = run(rear_on(), 10, cs_rear(right=True, PAM_RearRightSide=1.25), start=start)  # halfway between 1.6 and 0.9
   steps = [b - a for a, b in zip(sent, sent[1:], strict=False)]
   assert all(s == pytest.approx(-0.5) for s in steps)
 

@@ -8,6 +8,7 @@ from collections.abc import Callable
 from enum import Enum
 
 from openpilot.cereal import messaging, log, custom
+from opendbc.car.rivian.fm_curb_guard import CURB_HOLD_DEFAULT_M, CURB_SLOW_DEFAULT_M, curb_distances
 from opendbc.car.structs import car
 from opendbc.sunnypilot.car.interfaces import has_bsm
 from openpilot.common.params import Params
@@ -53,6 +54,9 @@ class UIStateSP:
     self.screensaver = ScreenSaverSP(params=self.params)
     self.screensaver_enabled: bool = False
     self.fm_park_sensors_ui: bool = False  # FM Pilot Park Sensors icon
+    # its zones from Curb Guard's sliders (Slow From = amber, Hold At = red)
+    self.fm_curb_slow_m: float = CURB_SLOW_DEFAULT_M
+    self.fm_curb_hold_m: float = CURB_HOLD_DEFAULT_M
 
     self.active_bundle = None
     self.model_runner_tinygrad: bool = False
@@ -184,6 +188,8 @@ class UIStateSP:
     self.chestnut_compiled = self.chestnut_compiled or self.model_runner_tinygrad
     self.blindspot = self.params.get_bool("BlindSpot")
     self.fm_park_sensors_ui = self.params.get_bool("FM_ParkSensorsUI")
+    self.fm_curb_slow_m, self.fm_curb_hold_m = curb_distances(self.params.get("FM_CurbGuardSlowDist", return_default=True),
+                                                              self.params.get("FM_CurbGuardHoldDist", return_default=True))
     self.chevron_metrics = self.params.get("ChevronInfo")
     self.custom_interactive_timeout = self.params.get("InteractivityTimeout", return_default=True)
     self.developer_ui = self.params.get("DevUIInfo")

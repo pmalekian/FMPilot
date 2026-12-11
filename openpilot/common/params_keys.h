@@ -312,6 +312,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"SetSpeedAssist", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: no longer read, FM_AccelBoostMode replaces it
     {"FM_AngleCurbGuard", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Curb Guard (front ultrasonics, angle)
     {"FM_AngleCurbGuardRear", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Curb Guard: also the inside rear ultrasonics
+    {"FM_CurbGuardSlowDist", {PERSISTENT | BACKUP, FLOAT, "1.6"}},  // FM Pilot Curb Guard: Slow From, m (0.8-3.0)
+    {"FM_CurbGuardHoldDist", {PERSISTENT | BACKUP, FLOAT, "0.9"}},  // FM Pilot Curb Guard: Hold At, m (0.3-1.5)
     {"FM_SoftFinalStop", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: hold the request through the last ~0.7 s of a stop (Rivian)
     {"FM_SoftFinalStopFeedback", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: send the Soft Final Stop feedback candidate (Rivian; hidden, off until long-active logs check it)
     {"FM_TurnQueueGuard", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Queue Guard

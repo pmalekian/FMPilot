@@ -33,9 +33,9 @@ class CarController(CarControllerBase, MadsCarController):
     self.acm_not_ready = self.acm_low_speed = False
     self.erc = ExternalController()
     self.angle_harness = bool(CP.flags & RivianFlags.ANGLE_HARNESS)
-    # FM Pilot toggles, polled once a second: Curb Guard (FM_AngleCurbGuard, harness only: the ultrasonics come from
-    # it) and EVPilot's torque yield (FM_TorqueAssistYield). Lazy openpilot import: opendbc must stay importable on its
-    # own (safety tests); None outside a device.
+    # FM Pilot toggles, polled once a second: Curb Guard (FM_AngleCurbGuard and its Slow From / Hold At sliders,
+    # harness only: the ultrasonics come from it) and EVPilot's torque yield (FM_TorqueAssistYield). Lazy openpilot
+    # import: opendbc must stay importable on its own (safety tests); None outside a device.
     self._params = None
     try:
       from openpilot.common.params import Params
@@ -64,6 +64,8 @@ class CarController(CarControllerBase, MadsCarController):
     if self._params is not None and self.frame % 100 == 0:
       self.erc.curb_guard.enabled = self.angle_harness and self._params.get_bool("FM_AngleCurbGuard")
       self.erc.curb_guard.rear = self._params.get_bool("FM_AngleCurbGuardRear")
+      self.erc.curb_guard.set_distances(self._params.get("FM_CurbGuardSlowDist", return_default=True),
+                                        self._params.get("FM_CurbGuardHoldDist", return_default=True))
       self.erc.assist_yield = self._params.get_bool("FM_TorqueAssistYield")
     self.erc.update(CS, self.mads.lat_active, actuators)
     apply_torque = self.erc.apply_torque_last

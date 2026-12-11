@@ -2,17 +2,21 @@
 from FM Pilot's ext_controller (2e004cd1, 36c24999, ddb33ad7, ac5e7f25; Frankie Malekian).
 
 In a slow turn on angle, once the front park-assist ultrasonics on the inside of the turn (side and corner, as the red
-panda's park-assist tap receives them) see something within CURB_STOP_M, the angle command may not turn further into the
-turn than it was then; it is free again once they read past CURB_CLEAR_M for CURB_CLEAR_FRAMES, the turn ends, or the
-speed passes CURB_MAX_SPEED. From CURB_SLOW_M in (CURB_SLOW_LEFT_M on lefts, which sweep past median noses and islands)
-the command turns further in only by a share of the path's own step, falling from all at the slow line to none at
-CURB_STOP_M. Squeeze: when the outside side or corner is also within CURB_SQUEEZE_M (a narrow gate) it neither slows nor
-holds. It never unwinds the wheel, and EVPilot's limits (lat-accel, EPAS envelope and rate, panda step) apply after it.
+panda's park-assist tap receives them) see something within the hold distance, the angle command may not turn further
+into the turn than it was then; it is free again once they read past the hold distance + CURB_CLEAR_MARGIN_M for
+CURB_CLEAR_FRAMES, the turn ends, or the speed passes CURB_MAX_SPEED. From the slow distance in the command turns further
+in only by a share of the path's own step, falling from all at the slow line to none at the hold distance.
+The two distances are Frankie's sliders (Dec 11 2026): FM_CurbGuardSlowDist "Slow From" (default 1.6 m, 0.8-3.0) and
+FM_CurbGuardHoldDist "Hold At" (default 0.9 m, 0.3-1.5, kept at least CURB_MIN_GAP_M inside Slow From), one pair for
+front, rear and both turn directions. Before them it was 1.0 m on rights, 1.5 m on lefts, 1.0 m rear, hold 0.5 m,
+release 0.7 m: on his Dec 11 curb test the side sensor first saw the curb at 1.6 m, 0.5 s before contact.
+Squeeze: when the outside side or corner is also within CURB_SQUEEZE_M (a narrow gate) it neither slows nor holds.
+It never unwinds the wheel, and EVPilot's limits (lat-accel, EPAS envelope and rate, panda step) apply after it.
 Leaving a hold or the slow zone, the command eases back onto the path at RETURN_RATE instead of jumping.
 Rear (FM_AngleCurbGuardRear, a sub-option, off by default, Dec 2026): the inside rear wheel cuts inside the front's path
 (off-tracking), so with it on the inside rear side and corner sensors count too, once the turn is under way (the angle
 sent at least REAR_MIN_ANGLE into the turn: before that the rear sensors see the straight curb beside the truck, which
-the rear wheel isn't cutting toward yet). Same response as the front (slow from CURB_SLOW_REAR_M, hold at CURB_STOP_M,
+the rear wheel isn't cutting toward yet). Same response as the front (the same two distances,
 the closer of front and rear decides); from that angle the outside rear sensors also join the squeeze check.
 
 Differences from FM Pilot: EVPilot hands steering to cooperative torque as soon as the driver holds the wheel, so the guard
@@ -23,11 +27,13 @@ import math
 
 import numpy as np
 
-CURB_SLOW_M = 1.0
-CURB_SLOW_LEFT_M = 1.5
+CURB_SLOW_DEFAULT_M = 1.6     # FM_CurbGuardSlowDist default
+CURB_HOLD_DEFAULT_M = 0.9     # FM_CurbGuardHoldDist default
+CURB_SLOW_RANGE = (0.8, 3.0)  # m, the sliders' ranges
+CURB_HOLD_RANGE = (0.3, 1.5)
+CURB_MIN_GAP_M = 0.2          # Hold At stays at least this far inside Slow From
+CURB_CLEAR_MARGIN_M = 0.2     # free again once past Hold At + this
 CURB_SQUEEZE_M = 1.0
-CURB_STOP_M = 0.5
-CURB_CLEAR_M = 0.7
 CURB_CLEAR_FRAMES = 50
 CURB_MAX_SPEED = 4.5     # m/s (10 mph)
 CURB_MIN_VALID_M = 0.1   # a raw 0 (blocked or faulted sensor, unverified) is not a reading
@@ -39,8 +45,21 @@ RETURN_MAX_FRAMES = 400
 DT = 0.01
 CURB_INSIDE = {1: ("PAM_FrontLeftSide", "PAM_FrontLeftCorner"), -1: ("PAM_FrontRightSide", "PAM_FrontRightCorner")}
 CURB_INSIDE_REAR = {1: ("PAM_RearLeftSide", "PAM_RearLeftCorner"), -1: ("PAM_RearRightSide", "PAM_RearRightCorner")}
-CURB_SLOW_REAR_M = 1.0
 REAR_MIN_ANGLE = 60.0    # deg sent into the turn before the rear sensors count
+
+
+def curb_distances(slow, hold) -> tuple[float, float]:
+  """The sliders' (slow from, hold at) in m: each clipped to its range, Hold At at least CURB_MIN_GAP_M inside Slow From.
+  Unreadable values fall back to the defaults. Shared with the Park Sensors icon (its amber and red zones)."""
+  try:
+    slow, hold = float(slow), float(hold)
+  except (TypeError, ValueError):
+    return CURB_SLOW_DEFAULT_M, CURB_HOLD_DEFAULT_M
+  if not (math.isfinite(slow) and math.isfinite(hold)):
+    return CURB_SLOW_DEFAULT_M, CURB_HOLD_DEFAULT_M
+  slow = float(np.clip(slow, *CURB_SLOW_RANGE))
+  hold = min(float(np.clip(hold, *CURB_HOLD_RANGE)), slow - CURB_MIN_GAP_M)
+  return slow, hold
 
 
 def turn_sign(CS, desired_angle: float) -> int:
@@ -65,6 +84,10 @@ class CurbGuard:
     self.returning = False
     self.return_frames = 0
     self.desired_last = 0.0
+    self.slow_m, self.hold_m = CURB_SLOW_DEFAULT_M, CURB_HOLD_DEFAULT_M
+
+  def set_distances(self, slow, hold) -> None:
+    self.slow_m, self.hold_m = curb_distances(slow, hold)
 
   def _release(self, angle_active: bool) -> None:
     if (self.limit is not None or self.shaped) and angle_active:
@@ -91,10 +114,9 @@ class CurbGuard:
           self.returning = False
     return apply_angle
 
-  @staticmethod
-  def _share(near: float, slow_m: float) -> float:
-    """How much of the path's step into the turn is allowed: 1 at the slow line or beyond, 0 at CURB_STOP_M."""
-    return float(np.clip((near - CURB_STOP_M) / (slow_m - CURB_STOP_M), 0.0, 1.0))
+  def _share(self, near: float) -> float:
+    """How much of the path's step into the turn is allowed: 1 at the slow line or beyond, 0 at the hold distance."""
+    return float(np.clip((near - self.hold_m) / (self.slow_m - self.hold_m), 0.0, 1.0))
 
   def _guard(self, CS, angle_active, desired_angle, apply_angle_last, path_step) -> float:
     self.limiting = False
@@ -111,22 +133,22 @@ class CurbGuard:
       return min((d for d in (sensors.get(k, math.inf) for k in keys) if d >= CURB_MIN_VALID_M), default=math.inf)
 
     near, far_side = nearest(CURB_INSIDE[s]), nearest(CURB_INSIDE[-s])
-    share = self._share(near, CURB_SLOW_LEFT_M if s > 0 else CURB_SLOW_M)
+    share = self._share(near)
     if self.rear and s * apply_angle_last >= REAR_MIN_ANGLE:
       # the outside rear joins the squeeze check only once the rear counts (else a car parked alongside would release
       # the front guard too)
       far_side = min(far_side, nearest(CURB_INSIDE_REAR[-s]))
       near_rear = nearest(CURB_INSIDE_REAR[s])
-      near, share = min(near, near_rear), min(share, self._share(near_rear, CURB_SLOW_REAR_M))
+      near, share = min(near, near_rear), min(share, self._share(near_rear))
     if far_side < CURB_SQUEEZE_M:  # squeezed between two things: a wider turn is no better
       self._release(angle_active)
       self.sign = s
       return desired_angle
     if self.limit is None:
-      if near < CURB_STOP_M:
+      if near < self.hold_m:
         self.limit = apply_angle_last
     else:
-      self.clear_frames = self.clear_frames + 1 if near > CURB_CLEAR_M else 0
+      self.clear_frames = self.clear_frames + 1 if near > self.hold_m + CURB_CLEAR_MARGIN_M else 0
       if self.clear_frames >= CURB_CLEAR_FRAMES:
         self._release(angle_active)
         self.sign = s

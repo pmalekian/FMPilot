@@ -20,7 +20,8 @@ sections:
     widget: toggle
     title: Park Sensors (Rivian Ultrasonics)
     description: (FM Pilot) A small top-down truck in the top-right corner shows what the 12 parking sensors see, one
-      arc per sensor; amber within 1.5 m, orange within 0.9 m, red within 0.4 m. Only below 15 km/h (9 mph) or in
+      arc per sensor; amber within Curb Guard's Slow From (1.6 m by default), red within its Hold At (0.9 m), orange
+      between. Only below 15 km/h (9 mph) or in
       reverse, and only while something is close. Display only. Needs the red panda. Off by default.
   - key: TorqueBar
     widget: toggle

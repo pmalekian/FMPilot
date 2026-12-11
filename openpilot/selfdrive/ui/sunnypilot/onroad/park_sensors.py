@@ -2,8 +2,9 @@
 FM Pilot: Park Sensors icon (FM_ParkSensorsUI, off by default, Dec 2026).
 
 A small top-down truck in the top-right corner with one arc per ultrasonic (fmCarState.parkSensors, Frankie's order
-FDS FDC FDM FPM FPC FPS RDS RDC RDM RPM RPC RPS). An arc shows only when its sensor sees something within 1.5 m:
-amber to 0.9 m, orange to 0.4 m, red closer; the closer the object, the closer and thicker the arc. Shown only below
+FDS FDC FDM FPM FPC FPS RDS RDC RDM RPM RPC RPS). An arc shows only when its sensor sees something within Curb Guard's
+Slow From (FM_CurbGuardSlowDist, 1.6 m by default): amber, then orange from halfway to Hold At (FM_CurbGuardHoldDist,
+0.9 m), red inside Hold At (Dec 11 2026; it was a fixed 1.5 / 0.9 / 0.4 m); the closer the object, the closer and thicker the arc. Shown only below
 15 km/h (hidden again above 18) or in reverse, and only while something is close; it fades in and out.
 A sensor moves to a closer zone after 0.2 s and back out after 0.5 s, so a flicker doesn't flash the screen.
 Display only: nothing here touches steering, speed or driver monitoring.
@@ -12,23 +13,24 @@ import math
 
 import raylib_nb as rl
 
+from opendbc.car.rivian.fm_curb_guard import CURB_HOLD_DEFAULT_M, CURB_SLOW_DEFAULT_M
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app
 
 N_SENSORS = 12
 ZONE_NONE, ZONE_AMBER, ZONE_ORANGE, ZONE_RED = range(4)
-AMBER_M, ORANGE_M, RED_M = 1.5, 0.9, 0.4
 CLOSER_S, FARTHER_S = 0.2, 0.5  # time a sensor must read closer / farther before its arc changes
 SHOW_BELOW_MS, HIDE_ABOVE_MS = 15 / 3.6, 18 / 3.6
 
 
-def zone_of(dist_m: float) -> int:
-  if dist_m < RED_M:
+def zone_of(dist_m: float, slow_m: float = CURB_SLOW_DEFAULT_M, hold_m: float = CURB_HOLD_DEFAULT_M) -> int:
+  """Amber within Slow From, orange from halfway to Hold At, red inside Hold At (where Curb Guard would hold)."""
+  if dist_m < hold_m:
     return ZONE_RED
-  if dist_m < ORANGE_M:
+  if dist_m < (slow_m + hold_m) / 2:
     return ZONE_ORANGE
-  if dist_m <= AMBER_M:
+  if dist_m <= slow_m:
     return ZONE_AMBER
   return ZONE_NONE
 
@@ -46,7 +48,8 @@ class ParkSensorZones:
     self._closer_t = [0.0] * N_SENSORS
     self._farther_t = [0.0] * N_SENSORS
 
-  def update(self, dists: list[float] | None, v_ego: float, reverse: bool, dt: float) -> bool:
+  def update(self, dists: list[float] | None, v_ego: float, reverse: bool, dt: float,
+             slow_m: float = CURB_SLOW_DEFAULT_M, hold_m: float = CURB_HOLD_DEFAULT_M) -> bool:
     """Returns whether the icon should be on screen."""
     if v_ego < SHOW_BELOW_MS:
       self.slow = True
@@ -56,7 +59,7 @@ class ParkSensorZones:
       self.reset()
       return False
     for i, d in enumerate(dists):
-      raw, shown = zone_of(d), self.zones[i]
+      raw, shown = zone_of(d, slow_m, hold_m), self.zones[i]
       if raw > shown:
         self._closer_t[i] += dt
         self._farther_t[i] = 0.0
@@ -102,7 +105,7 @@ class ParkSensorsIcon:
       fm = sm['fmCarState']
       dists = list(fm.parkSensors) if sm.alive['fmCarState'] and fm.parkFresh else None
       CS = sm['carState']
-      show = self.zones.update(dists, CS.vEgo, CS.gearShifter == "reverse", dt)
+      show = self.zones.update(dists, CS.vEgo, CS.gearShifter == "reverse", dt, ui_state.fm_curb_slow_m, ui_state.fm_curb_hold_m)
     else:
       self.zones.reset()
     if show:

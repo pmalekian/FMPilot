@@ -20,10 +20,20 @@ def with_(i, d):
 
 
 def test_zone_edges():
-  assert zone_of(5.1) == ZONE_NONE and zone_of(1.6) == ZONE_NONE
-  assert zone_of(1.5) == ZONE_AMBER and zone_of(0.9) == ZONE_AMBER
-  assert zone_of(0.89) == ZONE_ORANGE and zone_of(0.4) == ZONE_ORANGE
-  assert zone_of(0.39) == ZONE_RED
+  # Curb Guard's slider defaults: Slow From 1.6 (amber), halfway 1.25 (orange), Hold At 0.9 (red)
+  assert zone_of(5.1) == ZONE_NONE and zone_of(1.61) == ZONE_NONE
+  assert zone_of(1.6) == ZONE_AMBER and zone_of(1.25) == ZONE_AMBER
+  assert zone_of(1.24) == ZONE_ORANGE and zone_of(0.9) == ZONE_ORANGE
+  assert zone_of(0.89) == ZONE_RED
+
+
+def test_zones_follow_the_sliders():
+  assert zone_of(2.4, 2.5, 1.0) == ZONE_AMBER and zone_of(1.7, 2.5, 1.0) == ZONE_ORANGE and zone_of(0.95, 2.5, 1.0) == ZONE_RED
+  assert zone_of(1.0, 1.0, 0.5) == ZONE_AMBER and zone_of(0.6, 1.0, 0.5) == ZONE_ORANGE and zone_of(0.45, 1.0, 0.5) == ZONE_RED
+  z = ParkSensorZones()
+  for _ in range(round(0.25 / DT)):
+    z.update(with_(0, 1.5), 0.0, False, DT, 2.5, 1.0)
+  assert z.zones[0] == ZONE_ORANGE
 
 
 def test_nothing_close_stays_hidden():
@@ -49,9 +59,9 @@ def test_farther_waits_0_5_s():
   z = ParkSensorZones()
   run(z, with_(8, 0.3), 0.3)
   assert z.zones[8] == ZONE_RED
-  run(z, with_(8, 0.7), 0.45)
+  run(z, with_(8, 1.0), 0.45)
   assert z.zones[8] == ZONE_RED  # still red after 0.45 s of orange
-  run(z, with_(8, 0.7), 0.05)
+  run(z, with_(8, 1.0), 0.05)
   assert z.zones[8] == ZONE_ORANGE
   assert not run(z, NONE, 0.5)
 
