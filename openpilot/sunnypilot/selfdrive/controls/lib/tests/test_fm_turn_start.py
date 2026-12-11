@@ -1,0 +1,119 @@
+from openpilot.common.realtime import DT_CTRL
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn_start import FmTurnStart, PARAM, MARGIN, WINDOW_DIST
+
+LEFT, RIGHT = -1, 1
+
+
+class FakeParams:
+  def __init__(self, on):
+    self.on = on
+
+  def get_bool(self, k):
+    return self.on if k == PARAM else False
+
+
+def step(ts, req, sign, v=1.5, angle=0.0, lat=True, lc=False, n=1):
+  out = req
+  for _ in range(n):
+    out = ts.update(req, sign, v, lat, lc, angle)
+  return out
+
+
+def approach(ts, req=0.0, secs=1.0):
+  step(ts, req, 0, n=int(secs / DT_CTRL))
+
+
+def test_off_by_default_unchanged():
+  ts = FmTurnStart(FakeParams(False))
+  approach(ts)
+  assert step(ts, 0.024, LEFT, n=50) == 0.024
+
+
+def test_left_turn_swing_right_capped_to_margin():
+  ts = FmTurnStart(FakeParams(True))
+  approach(ts)
+  step(ts, 0.0, LEFT)  # the turn desire starts
+  out = step(ts, 0.024, LEFT, n=50)  # then the model asks right (positive)
+  assert abs(out - MARGIN) < 1e-6
+  assert abs(ts.cut - (0.024 - MARGIN)) < 1e-6
+
+
+def test_right_turn_swing_left_capped_and_into_the_turn_never_limited():
+  ts = FmTurnStart(FakeParams(True))
+  approach(ts)
+  step(ts, 0.0, RIGHT)
+  assert abs(step(ts, -0.02, RIGHT, n=50) + MARGIN) < 1e-6
+  assert step(ts, 0.08, RIGHT) == 0.08  # into the turn: untouched
+  ts = FmTurnStart(FakeParams(True))
+  approach(ts)
+  assert step(ts, -0.08, LEFT, n=50) == -0.08
+
+
+def test_approach_steering_away_is_allowed():
+  # the road bends right before a left turn: the model was already asking 0.009 right
+  ts = FmTurnStart(FakeParams(True))
+  approach(ts, 0.009)
+  assert step(ts, 0.009, LEFT, n=50) == 0.009
+  out = step(ts, 0.02, LEFT, n=200)  # more than the approach: held to it + margin
+  assert abs(out - (0.009 + MARGIN)) < 1e-4
+
+
+def test_no_step_when_already_past_at_the_start():
+  ts = FmTurnStart(FakeParams(True))
+  approach(ts, 0.0)
+  first = ts.update(0.02, LEFT, 1.5, True, False, 0.0)
+  assert first > 0.0195  # the limit starts at the request and eases down (no step)
+  out = step(ts, 0.02, LEFT, n=20)
+  assert MARGIN < out < 0.02
+  assert abs(step(ts, 0.02, LEFT, n=300) - MARGIN) < 1e-6
+
+
+def test_window_ends_after_distance_and_lifts_without_a_step():
+  ts = FmTurnStart(FakeParams(True))
+  approach(ts)
+  v = 2.0
+  step(ts, 0.0, LEFT, v=v)
+  n = int(WINDOW_DIST / v / DT_CTRL) - 5
+  assert abs(step(ts, 0.02, LEFT, v=v, n=n) - MARGIN) < 1e-6
+  outs = [step(ts, 0.02, LEFT, v=v) for _ in range(100)]
+  assert all(b >= a - 1e-9 for a, b in zip(outs, outs[1:], strict=False))
+  assert max(b - a for a, b in zip(outs, outs[1:], strict=False)) < 0.001  # no jump
+  assert outs[-1] == 0.02
+  assert step(ts, 0.02, LEFT, v=v, n=50) == 0.02  # done for this turn
+
+
+def test_window_ends_once_the_wheel_is_turned_in():
+  ts = FmTurnStart(FakeParams(True))
+  approach(ts)
+  step(ts, -0.05, LEFT, angle=40.0, n=10)  # turning left, wheel 40 deg left
+  assert step(ts, 0.01, LEFT, angle=40.0, n=100) == 0.01  # widening mid-turn: untouched
+
+
+def test_rearms_only_after_the_desire_ends():
+  ts = FmTurnStart(FakeParams(True))
+  approach(ts)
+  step(ts, -0.05, LEFT, angle=40.0, n=10)
+  assert step(ts, 0.02, LEFT, angle=0.0, n=100) == 0.02
+  approach(ts, 0.0, 0.5)
+  step(ts, 0.0, LEFT)
+  assert abs(step(ts, 0.02, LEFT, n=50) - MARGIN) < 1e-6
+
+
+def test_inactive_over_20mph_lateral_off_and_lane_change():
+  ts = FmTurnStart(FakeParams(True))
+  approach(ts)
+  assert step(ts, 0.02, LEFT, v=9.5, n=50) == 0.02
+  ts = FmTurnStart(FakeParams(True))
+  approach(ts)
+  assert step(ts, 0.02, LEFT, lat=False, n=50) == 0.02
+  ts = FmTurnStart(FakeParams(True))
+  approach(ts)
+  assert step(ts, 0.02, LEFT, lc=True, n=50) == 0.02
+
+
+def test_fades_between_15_and_20_mph():
+  ts = FmTurnStart(FakeParams(True))
+  approach(ts)
+  step(ts, 0.0, LEFT, v=17.5 * 0.44704)
+  out = step(ts, 0.02, LEFT, v=17.5 * 0.44704, n=20)
+  assert MARGIN < out < 0.02

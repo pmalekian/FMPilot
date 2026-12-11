@@ -147,6 +147,12 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
                   (self.a_cruise, LongitudinalPlanSource.cruise, cruise_should_stop),
                   (output_a_target_e2e, LongitudinalPlanSource.e2e, output_should_stop_e2e)]
 
+    # FM Pilot Camera Curve Speed (Rivian, off by default): Rivian's camera lane curvature caps acceleration in a
+    # highway curve, fm_camera_curve.py. Reported as a cruise limit.
+    curve_cap = self.fm_curve.update_from_sm(sm, a_prev)
+    if self.fm_curve.active:
+      candidates.append((curve_cap, LongitudinalPlanSource.cruise, False))
+
     output_a_target, self.mpc.source, _ = min(candidates, key=lambda c: c[0])
     self.output_should_stop = any(should_stop for _, _, should_stop in candidates)
     self.output_a_target = np.clip(output_a_target, ACCEL_MIN, ACCEL_MAX)

@@ -44,13 +44,15 @@ class UIStateSP:
     self.is_sp_release: bool = self.params.get_bool("IsReleaseSpBranch")
     self.sm_services_ext = [
       "modelManagerSP", "selfdriveStateSP", "longitudinalPlanSP", "backupManagerSP",
-      "lateralTorqueParameters", "carStateSP", "liveMapDataSP", "carParamsSP", "lateralDelay", "modelDataV2SP"
+      "lateralTorqueParameters", "carStateSP", "liveMapDataSP", "carParamsSP", "lateralDelay", "modelDataV2SP",
+      "fmCarState",  # FM Pilot: the ultrasonics for the Park Sensors icon
     ]
 
     self.sunnylink_state = SunnylinkState()
 
     self.screensaver = ScreenSaverSP(params=self.params)
     self.screensaver_enabled: bool = False
+    self.fm_park_sensors_ui: bool = False  # FM Pilot Park Sensors icon
 
     self.active_bundle = None
     self.model_runner_tinygrad: bool = False
@@ -181,6 +183,7 @@ class UIStateSP:
     # chestnut just the same, so ChestnutState has to see it as available too.
     self.chestnut_compiled = self.chestnut_compiled or self.model_runner_tinygrad
     self.blindspot = self.params.get_bool("BlindSpot")
+    self.fm_park_sensors_ui = self.params.get_bool("FM_ParkSensorsUI")
     self.chevron_metrics = self.params.get("ChevronInfo")
     self.custom_interactive_timeout = self.params.get("InteractivityTimeout", return_default=True)
     self.developer_ui = self.params.get("DevUIInfo")

@@ -6,6 +6,7 @@ from openpilot.common.realtime import DT_MDL
 from openpilot.sunnypilot.selfdrive.controls.lib.auto_lane_change import AutoLaneChangeController, AutoLaneChangeMode
 from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_desire import LaneTurnController
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_queue_guard import FmQueueGuard, APPROACH_MODEL_PROB
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_park_blindspot import FmParkBlindspot
 
 LaneChangeState = log.LaneChangeState
 LaneChangeDirection = log.LaneChangeDirection
@@ -36,6 +37,18 @@ TURN_HEADING_WHEELBASE = 3.45                   # m
 # episode: route 2e5e/00000057 488.5 s, blinker back on 1.5 s after a right turn sent
 # the truck toward the next side street. Lane changes are unaffected.
 TURN_COOLDOWN = 5.                              # s
+# FM Pilot Repeat the Turn Desire (FM_TurnDesireRepeat 1 = sunnypilot, off by default), sunnypilot #2097 (Discountchubbs, Nov 28, 2026,
+# MIT): modeld feeds the model a desire only on the frame it turns on, so a held turn desire is one pulse at the start.
+# sunnypilot's lines (turn_frames / turn_repulse below) drop the desire to none for one frame every turn_repulse model
+# frames (98 = ~4.9 s; modeld_v2 sets it from the model's desire history), so the model gets the pulse again during a
+# long turn. They are kept exactly as upstream so a sunnypilot sync merges cleanly; with the toggle off, update() holds
+# turn_frames at 0 so the drop never comes. Only the model's input changes: laneTurnDirection (the alerts, FM's turn
+# features) does not.
+FM_TURN_REPEAT_PARAM = "FM_TurnDesireRepeat"
+FM_PARAMS_PERIOD_FRAMES = 50
+# Turn request repeat selector (FM_TurnDesireRepeat, Dec 11 2026): 0 Off, 1 sunnypilot #2097's lines, 2 EVPilot's
+# repeat-until-turned + cooldown (above). A stored "1" from the old on/off toggle still means sunnypilot's. Only one runs.
+FM_TURN_REPEAT_SP, FM_TURN_REPEAT_EVP = 1, 2
 
 TURN_DESIRES = {
   TurnDirection.none: log.Desire.none,
@@ -45,17 +58,25 @@ TURN_DESIRES = {
 
 class DesireHelper:
   def __init__(self):
+    # FM Pilot state (kept apart from upstream's lines so syncs merge cleanly)
+    self.fm_queue_guard = FmQueueGuard()  # FM Pilot: a turn waits while stopped close behind a car
+    self.fm_park_bs = FmParkBlindspot()  # FM Pilot Low-Speed Blind Spot (side ultrasonics)
+    self.fm_park_bs_left = self.fm_park_bs_right = False
+    self.fm_queue_hold = False
+    self.fm_queue_straight = 0
+    self.fm_turn_repeat = False
+    self.fm_params = None
+    self.fm_params_frame = 0
     self.lane_change_state = LaneChangeState.off
     self.lane_change_direction = LaneChangeDirection.none
     self.lane_change_timer = 0.0
     self.prev_one_blinker = False
+    self.prev_steering_pressed = False
+    self.steering_pressed = False
     self.desire = log.Desire.none
     self.alc = AutoLaneChangeController(self)
     self.lane_turn_controller = LaneTurnController(self)
     self.lane_turn_direction = TurnDirection.none
-    self.fm_queue_guard = FmQueueGuard()  # FM Pilot: a turn waits while stopped close behind a car
-    self.fm_queue_hold = False
-    self.fm_queue_straight = 0
     self.turn_frames = 0
     self.turn_repulse = 98  # set by modeld from the desire history length
     self.turn_started = False
@@ -72,16 +93,33 @@ class DesireHelper:
     return LaneChangeDirection.left if CS.leftBlinker else LaneChangeDirection.right
 
   def update(self, carstate, lateral_active, lane_change_prob, left_edge_detected=False, right_edge_detected=False,
-             lead=None, curvature=0.0):
-    """lead: radarState.leadOne (or None); curvature: controlsState.curvature, both for FM Pilot's Queue Guard."""
+             lead=None, curvature=0.0, fm_car_state=None, fm_fresh=False, road_edges=(math.nan, math.nan)):
+    """lead: radarState.leadOne (or None); curvature: controlsState.curvature, both for FM Pilot's Queue Guard.
+    fm_car_state / fm_fresh: fmCarState and whether it is alive; road_edges: the model's road edges at the truck
+    (roadEdges[0].y[0], roadEdges[1].y[0]); for FM Pilot's Low-Speed Blind Spot."""
     self.alc.update_params()
     self.lane_turn_controller.update_params()
+    self.fm_read_params()
+    if not self.fm_turn_repeat and not self.evp_turn_repeat:
+      self.turn_frames = 0  # FM Pilot: Repeat the Turn Desire off, sunnypilot's turn desire drop never comes
     v_ego = carstate.vEgo
     one_blinker = carstate.leftBlinker != carstate.rightBlinker
     below_lane_change_speed = v_ego < LANE_CHANGE_SPEED_MIN
 
+    # FM Pilot Low-Speed Blind Spot (FM_ParkBlindspot, off by default): under 20 mph the side ultrasonics count as a
+    # blind spot for the START of a turn desire; a turn desire already on that side is never cancelled by them
+    if fm_car_state is not None:
+      self.fm_park_bs_left, self.fm_park_bs_right = self.fm_park_bs.update(
+        fm_car_state, fm_fresh, v_ego, float(carstate.steeringAngleDeg), str(carstate.gearShifter) == 'drive',
+        float(road_edges[0]), float(road_edges[1]))
+    # the controller's own turn, not lane_turn_direction: Queue Guard blanks that during a hold, and a held turn is still
+    # a turn already under way
+    prev_turn = self.lane_turn_controller.get_turn_direction()
+    bs_left = carstate.leftBlindspot or (self.fm_park_bs_left and prev_turn != TurnDirection.turnLeft)
+    bs_right = carstate.rightBlindspot or (self.fm_park_bs_right and prev_turn != TurnDirection.turnRight)
+
     # Lane turn controller update
-    self.lane_turn_controller.update_lane_turn(blindspot_left=carstate.leftBlindspot, blindspot_right=carstate.rightBlindspot,
+    self.lane_turn_controller.update_lane_turn(blindspot_left=bs_left, blindspot_right=bs_right,
                                                left_blinker=carstate.leftBlinker, right_blinker=carstate.rightBlinker, v_ego=v_ego)
     self.lane_turn_direction = self.lane_turn_controller.get_turn_direction()
     self.turn_cooldown = max(0., self.turn_cooldown - DT_MDL) if self.evp_turn_repeat else 0.
@@ -98,15 +136,27 @@ class DesireHelper:
     # withheld from everything (the model, the "Turning" alert) until that car pulls away; then it comes back as a fresh turn.
     turn_sign = 1 if self.lane_turn_direction == TurnDirection.turnRight else (-1 if self.lane_turn_direction == TurnDirection.turnLeft else 0)
     lead_present = bool(lead is not None and lead.present)
+    # Catch a Crawling Queue: Rivian's camera objects confirm the radar's lead (None when not fresh: the guard falls back)
+    try:
+      rivian_objects = (fm_car_state.rivianObjects if fm_car_state is not None and fm_fresh
+                        and getattr(fm_car_state, 'rivianObjectsFresh', False) else None)
+    except Exception:
+      rivian_objects = None
     self.fm_queue_hold = self.fm_queue_guard.update(turn_sign, v_ego, float(curvature), DT_MDL, lead_present,
                                                     float(lead.dRel) if lead_present else float('inf'),
                                                     float(getattr(lead, 'vLead', float('nan'))) if lead_present else float('nan'),
                                                     float(getattr(carstate, 'steeringAngleDeg', 0.0)),
                                                     lead_present and bool(getattr(lead, 'radar', False))
-                                                    and float(getattr(lead, 'modelProb', 0.0)) >= APPROACH_MODEL_PROB)
+                                                    and float(getattr(lead, 'modelProb', 0.0)) >= APPROACH_MODEL_PROB,
+                                                    float(getattr(lead, 'yRel', 0.0)) if lead_present else 0.0,
+                                                    rivian_objects)
     self.fm_queue_straight = self.fm_queue_guard.straight_sign
     if self.fm_queue_hold:
       self.lane_turn_direction = TurnDirection.none
+
+    # only count steering presses that start after engaging
+    self.steering_pressed = lateral_active and carstate.steeringPressed and (self.steering_pressed or not self.prev_steering_pressed)
+    self.prev_steering_pressed = carstate.steeringPressed
 
     if not lateral_active or self.lane_change_timer > LANE_CHANGE_TIME_MAX or self.alc.lane_change_set_timer == AutoLaneChangeMode.OFF:
       self.lane_change_state = LaneChangeState.off
@@ -123,7 +173,7 @@ class DesireHelper:
         # Update lane change direction
         self.lane_change_direction = self.get_lane_change_direction(carstate)
 
-        torque_applied = carstate.steeringPressed and \
+        torque_applied = self.steering_pressed and \
                          ((carstate.steeringTorque > 0 and self.lane_change_direction == LaneChangeDirection.left) or
                           (carstate.steeringTorque < 0 and self.lane_change_direction == LaneChangeDirection.right))
 
@@ -165,11 +215,14 @@ class DesireHelper:
       if self.turn_heading > TURN_STARTED_HEADING or abs(carstate.steeringAngleDeg) > TURN_STARTED_ANGLE:
         self.turn_started = True
       before_turn = not self.turn_started and abs(carstate.steeringAngleDeg) < TURN_REPULSE_MAX_ANGLE
-      if self.evp_turn_repeat and self.turn_frames >= min(self.turn_repulse, TURN_REPULSE_INTERVAL) and before_turn:
-        self.turn_frames = 0
-        self.desire = log.Desire.none  # one-frame gap so the next frame is a fresh rising edge
+      if self.evp_turn_repeat:
+        if self.turn_frames >= min(self.turn_repulse, TURN_REPULSE_INTERVAL) and before_turn:
+          self.turn_frames = 0
+          self.desire = log.Desire.none  # one-frame gap so the next frame is a fresh rising edge
+        else:
+          self.desire = TURN_DESIRES[self.lane_turn_direction]
       else:
-        self.desire = TURN_DESIRES[self.lane_turn_direction]
+        self.desire = TURN_DESIRES[self.lane_turn_direction] if self.turn_frames % self.turn_repulse else log.Desire.none
     else:
       if self.turn_started and self.evp_turn_repeat:
         self.turn_cooldown = TURN_COOLDOWN
@@ -184,3 +237,16 @@ class DesireHelper:
           self.desire = log.Desire.laneChangeRight
 
     self.alc.update_state()
+
+  def fm_read_params(self) -> None:
+    if self.fm_params_frame % FM_PARAMS_PERIOD_FRAMES == 0:
+      if self.fm_params is None:
+        from openpilot.common.params import Params
+        self.fm_params = Params()
+      try:
+        mode = int(self.fm_params.get(FM_TURN_REPEAT_PARAM, return_default=True))
+      except (TypeError, ValueError):
+        mode = 0
+      self.fm_turn_repeat = mode == FM_TURN_REPEAT_SP
+      self.evp_turn_repeat = mode == FM_TURN_REPEAT_EVP
+    self.fm_params_frame += 1

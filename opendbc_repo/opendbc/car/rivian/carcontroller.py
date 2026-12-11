@@ -63,6 +63,7 @@ class CarController(CarControllerBase, MadsCarController):
 
     if self._params is not None and self.frame % 100 == 0:
       self.erc.curb_guard.enabled = self.angle_harness and self._params.get_bool("FM_AngleCurbGuard")
+      self.erc.curb_guard.rear = self._params.get_bool("FM_AngleCurbGuardRear")
       self.erc.assist_yield = self._params.get_bool("FM_TorqueAssistYield")
     self.erc.update(CS, self.mads.lat_active, actuators)
     apply_torque = self.erc.apply_torque_last

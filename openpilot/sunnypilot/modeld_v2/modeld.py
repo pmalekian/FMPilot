@@ -42,6 +42,8 @@ from openpilot.selfdrive.modeld.modeld import ChestnutGpuState
 from openpilot.sunnypilot.modeld_v2.fill_model_msg import fill_model_msg, fill_pose_msg, PublishState, get_curvature_from_output
 from openpilot.sunnypilot.modeld_v2.parse_model_outputs import Parser
 from openpilot.sunnypilot.modeld_v2.blendful import Blendful
+from openpilot.sunnypilot.modeld_v2.fm_lane_borrow import FmLaneBorrow, blend_pair, borrow_inputs, borrow_suppressed, \
+  PARAM as FM_BORROW_PARAM
 from openpilot.sunnypilot.modeld_v2.constants import ModelConstants, Plan
 from openpilot.sunnypilot.modeld_v2.meta_helper import load_meta_constants
 from openpilot.sunnypilot.modeld_v2.camera_offset_helper import CameraOffsetHelper
@@ -53,6 +55,8 @@ from openpilot.sunnypilot.modeld_v2.frame_fusion import fused_with_warp
 from openpilot.sunnypilot.modeld_v2.model_adapters import get_model_adapter
 from openpilot.sunnypilot.models.helpers import get_active_bundle
 from openpilot.sunnypilot.selfdrive.controls.lib.relc import RoadEdgeLaneChangeController
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_yellow_line import FmYellowLineBlock
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_park_blindspot import road_edges_at_truck
 
 PROCESS_NAME = "openpilot.selfdrive.modeld.modeld_tinygrad"
 BIG_MODEL_TIMEOUT = 60
@@ -355,7 +359,7 @@ def main(demo=False):
   pub_socks = ["modelV2", "drivingModelData", "cameraOdometry", "modelDataV2SP"] + (["chestnutGpuState"] if CHESTNUT else [])
   pm = PubMaster(pub_socks)
   sm = SubMaster(["deviceState", "carState", "narrowRoadCameraState", "extrinsicsCalibration", "driverMonitoringState",
-                  "carControl", "controlsState", "lateralDelay", "radarState"])
+                  "carControl", "controlsState", "lateralDelay", "radarState", "fmCarState"])
 
   publish_state = PublishState()
   chestnut_state = ChestnutGpuState(pm, model.chestnut) if CHESTNUT else None
@@ -392,8 +396,14 @@ def main(demo=False):
     DH.turn_repulse = min(desire_frames) - 2
   meta_constants = load_meta_constants()
   RELC = RoadEdgeLaneChangeController()
+  FM_YELLOW = FmYellowLineBlock()  # FM Pilot: Yellow Line Lane Change Block (Rivian camera)
   blendful = Blendful()
   blendful_enabled = False
+  # FM Pilot Borrow a Missing Lane Line (fm_lane_borrow.py): a second Blendful runs on the other input (without the
+  # borrow while the toggle is on, with it while off) so every drive logs both
+  FM_BORROW = FmLaneBorrow()
+  blendful_alt = Blendful()
+  fm_borrow_on = False
 
   while True:
     # Keep receiving frames until we are at least 1 frame ahead of previous extra frame
@@ -438,6 +448,7 @@ def main(demo=False):
       model.PLANPLUS_CONTROL = params.get("PlanplusControl", return_default=True)
       camera_offset_helper.load_offset(params)
       blendful_enabled = params.get_bool("Blendful")
+      fm_borrow_on = params.get_bool(FM_BORROW_PARAM)
     lat_smooth_seconds = get_lat_smooth_seconds(v_ego, model.LAT_SMOOTH_SECONDS)
     lat_delay = model.lat_delay + lat_smooth_seconds
     if sm.updated["extrinsicsCalibration"] and sm.seen['narrowRoadCameraState'] and sm.seen['deviceState']:
@@ -524,8 +535,18 @@ def main(demo=False):
       if not sm['carControl'].latActive:
         prev_action.desiredCurvature = sm['controlsState'].curvature
       blendful_active = desire == log.Desire.none and DH.lane_change_state == log.LaneChangeState.off
+      # FM Pilot Borrow a Missing Lane Line: Blendful's input with a line built from Rivian's lane width (a copy;
+      # model_output itself is never changed). Never during a signaled turn, Queue Guard hold or lane change; DH.update
+      # runs further down, so borrow_suppressed reads the DesireHelper's state from the previous frame (the blinkers
+      # are this frame's carState).
+      fm_fresh = bool(sm.seen['fmCarState'] and sm.alive['fmCarState'])
+      # Any error in the borrow or the alternate Blendful (and the driving one on a borrowed line) falls back to Blendful
+      # on model_output, as with the toggle off (borrow_inputs, blend_pair).
+      blend_input, alt_input = borrow_inputs(FM_BORROW, model_output, sm['fmCarState'], fm_fresh, v_ego,
+                                             partial(borrow_suppressed, sm['carState'], DH), blendful_enabled, fm_borrow_on)
       action = model.get_action_from_model(model_output, prev_action, lat_action_t, long_action_t, v_ego, lat_smooth_seconds,
-                                           partial(blendful.update, model_output, v_ego, blendful_active, enabled=blendful_enabled))
+                                           partial(blend_pair, blendful, blendful_alt, blend_input, alt_input, model_output,
+                                                   v_ego, blendful_active, blendful_enabled))
       prev_action = action
       fill_model_msg(drivingdata_send, modelv2_send, model_output, action,
                      publish_state, meta_main.frame_id, meta_extra.frame_id, frame_id,
@@ -537,14 +558,29 @@ def main(demo=False):
       r_lane_change_prob = desire_state[log.Desire.laneChangeRight]
       lane_change_prob = l_lane_change_prob + r_lane_change_prob
       left_edge, right_edge = RELC.update_and_fill(modelv2_send.modelV2, mdv2sp_send.modelDataV2SP, v_ego)
+      # FM Pilot: Yellow Line Lane Change Block (Rivian's camera via fmCarState, red panda), the same quiet block as a
+      # road edge
+      if FM_YELLOW.update(sm['fmCarState'], fm_fresh, v_ego, a_ego=sm['carState'].aEgo):
+        left_edge = True
+        mdv2sp_send.modelDataV2SP.leftLaneChangeEdgeBlock = True
       DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, left_edge, right_edge,
-                lead=sm['radarState'].leadOne if sm.seen['radarState'] else None, curvature=sm['controlsState'].curvature)
+                lead=sm['radarState'].leadOne if sm.seen['radarState'] else None, curvature=sm['controlsState'].curvature,
+                fm_car_state=sm['fmCarState'], fm_fresh=fm_fresh,
+                road_edges=road_edges_at_truck(modelv2_send.modelV2))
       modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
       mdv2sp_send.valid = modelv2_send.valid
       mdv2sp_send.modelDataV2SP.laneTurnDirection = DH.lane_turn_direction
       mdv2sp_send.modelDataV2SP.fmQueueHold = DH.fm_queue_hold
       mdv2sp_send.modelDataV2SP.fmQueueStraight = DH.fm_queue_straight
+      mdv2sp_send.modelDataV2SP.fmParkBlindspotLeft = DH.fm_park_bs_left
+      mdv2sp_send.modelDataV2SP.fmParkBlindspotRight = DH.fm_park_bs_right
+      fm_qg = DH.fm_queue_guard
+      mdv2sp_send.modelDataV2SP.fmQueueRule = fm_qg.rule
+      mdv2sp_send.modelDataV2SP.fmQueueRivianMatch = fm_qg.rivian_match
+      if fm_qg.rivian_obj is not None:
+        mdv2sp_send.modelDataV2SP.fmQueueRivianDist = float(fm_qg.rivian_obj.distance)
+        mdv2sp_send.modelDataV2SP.fmQueueRivianLat = float(fm_qg.rivian_obj.lateral)
       mdv2sp_send.modelDataV2SP.blendfulCurvature = blendful.curvature
       mdv2sp_send.modelDataV2SP.blendfulTrust = float(blendful.trust)
       mdv2sp_send.modelDataV2SP.modelCurvature = float(blendful.model_curvature)
@@ -552,6 +588,13 @@ def main(demo=False):
       mdv2sp_send.modelDataV2SP.blendfulLeftProb = blendful.l_prob
       mdv2sp_send.modelDataV2SP.blendfulRightProb = blendful.r_prob
       mdv2sp_send.modelDataV2SP.blendfulLaneWidth = float(blendful.lane_width.x)
+      mdv2sp_send.modelDataV2SP.fmBorrowSide = FM_BORROW.side
+      mdv2sp_send.modelDataV2SP.fmBorrowWeight = float(FM_BORROW.weight)
+      mdv2sp_send.modelDataV2SP.fmBorrowWidth = float(FM_BORROW.borrow_width)
+      mdv2sp_send.modelDataV2SP.fmBorrowShift = float(FM_BORROW.shift_now)
+      mdv2sp_send.modelDataV2SP.fmBorrowReason = int(FM_BORROW.reason)
+      mdv2sp_send.modelDataV2SP.fmBorrowAltCurvature = float(blendful_alt.curvature)
+      mdv2sp_send.modelDataV2SP.fmBorrowOn = fm_borrow_on
       drivingdata_send.drivingModelData.meta.laneChangeState = DH.lane_change_state
       drivingdata_send.drivingModelData.meta.laneChangeDirection = DH.lane_change_direction
 

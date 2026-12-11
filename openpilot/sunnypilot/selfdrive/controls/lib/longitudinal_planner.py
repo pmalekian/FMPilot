@@ -11,6 +11,7 @@ from openpilot.common.constants import CV
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX
 from openpilot.selfdrive.controls.lib.curve_speed import CurveSpeed
 from openpilot.sunnypilot.selfdrive.controls.lib.e2e_alerts_helper import E2EAlertsHelper
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_camera_curve import FmCameraCurveSpeed
 from openpilot.sunnypilot.selfdrive.controls.lib.smart_cruise_control.smart_cruise_control import SmartCruiseControl
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_assist import SpeedLimitAssist
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_follow import SpeedLimitFollow
@@ -43,6 +44,7 @@ class LongitudinalPlannerSP:
     self.source = LongitudinalPlanSource.cruise
     self.e2e_alerts_helper = E2EAlertsHelper()
     self.openpilot_longitudinal = CP.openpilotLongitudinalControl
+    self.fm_curve = FmCameraCurveSpeed()  # FM Pilot Camera Curve Speed, run by LongitudinalPlanner.update
 
     self.output_v_target = 0.
     self.output_a_target = 0.
@@ -123,6 +125,17 @@ class LongitudinalPlannerSP:
     sccMap.aTarget = float(self.scc.map.output_a_target)
     sccMap.enabled = self.scc.map.is_enabled
     sccMap.active = self.scc.map.is_active
+
+    # FM Pilot Camera Curve Speed
+    fmCurve = longitudinalPlanSP.fmCameraCurve
+    fmCurve.state = self.fm_curve.state
+    fmCurve.enabled = self.fm_curve.enabled
+    fmCurve.active = self.fm_curve.active
+    fmCurve.aCap = float(self.fm_curve.cap) if self.fm_curve.active else 0.
+    fmCurve.curvature = float(self.fm_curve.lane.k) if self.fm_curve.lane.k == self.fm_curve.lane.k else 0.
+    fmCurve.lateralAccel = float(self.fm_curve.lat_accel)
+    fmCurve.vTarget = float(min(self.fm_curve.v_target, 100.))
+    fmCurve.holding = self.fm_curve.lane.holding
 
     # Speed Limit
     speedLimit = longitudinalPlanSP.speedLimit

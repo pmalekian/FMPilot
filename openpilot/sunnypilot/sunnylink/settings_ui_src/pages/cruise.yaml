@@ -291,6 +291,19 @@ sections:
       - type: capability
         field: has_icbm
         equals: true
+  - key: FM_CameraCurveSpeed
+    widget: toggle
+    title: Camera Curve Speed (Rivian)
+    description: 'FM Pilot, 40 mph and up. Uses Rivian''s own camera to read how sharply the lane
+      curves where the truck is. In a curve that means 1.5 m/s² or more of sideways acceleration, openpilot stops
+      speeding up; past 2.0 m/s² it eases off (no harder than -0.5 m/s²). It sees the curve you are in, not the one
+      ahead, so slowing before a curve stays with the driving model. Needs both lane lines; holds through lane changes.'
+    visibility:
+    - type: capability
+      field: brand
+      equals: rivian
+    enablement:
+    - $ref: '#/macros/longitudinal'
 - id: custom_lead_sensitivity
   title: Lead Detection
   description: ''

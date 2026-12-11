@@ -206,9 +206,24 @@ struct LongitudinalPlanSP @0xf35cc4560bbf6ec2 {
   aTarget @5 :Float32;
   events @6 :List(OnroadEventSP.Event);
   e2eAlerts @7 :E2eAlerts;
+  # FM Pilot: @8 is the FM line's (fm-dev-sync-a) field, kept so one schema reads logs from both lines; unused here
+  accelerationControlBoostRequestedDEPRECATED @8 :Float32;
+  fmCameraCurve @9 :FmCameraCurve;  # FM Pilot
 
   deprecated :group {
     dec @0 :DynamicExperimentalControlDEPRECATED;
+  }
+
+  # FM Pilot Camera Curve Speed (sunnypilot/selfdrive/controls/lib/fm_camera_curve.py)
+  struct FmCameraCurve {
+    state @0 :UInt8;          # 0 off, 1 watching, 2 capping, 3 leaving
+    enabled @1 :Bool;         # FM_CameraCurveSpeed
+    active @2 :Bool;          # a cap is applied
+    aCap @3 :Float32;         # m/s^2 (0 when not active)
+    curvature @4 :Float32;    # 1/m, the filtered lane-centre curvature, positive right (0 = none)
+    lateralAccel @5 :Float32; # m/s^2, v^2 |curvature|
+    vTarget @6 :Float32;      # m/s, the speed that gives 2.0 m/s^2 (100 = none)
+    holding @7 :Bool;         # holding the pre-lane-change value
   }
 
   struct DynamicExperimentalControlDEPRECATED {
@@ -408,6 +423,30 @@ struct CarControlSP @0xa5cd762cd951a455 {
   leadTwo @3 :LeadData;
   intelligentCruiseButtonManagement @4 :IntelligentCruiseButtonManagement;
   laneGuard @5 :LaneGuardState;
+  fmTurnStartCut @6 :Float32;  # FM Pilot No Swing-Out at the Start of a Turn: 1/m taken off the request, positive right
+  fmSoftStopFb @7 :FmSoftStopFb;  # FM Pilot Soft Final Stop feedback candidate (fm_soft_stop_fb.py), logged every frame
+
+  # FM Pilot Soft Final Stop feedback candidate: shadow by default (it only logs what it would send); it is what is sent
+  # only with the hidden FM_SoftFinalStopFeedback param (no Sunnylink entry until longitudinal-active logs check it)
+  struct FmSoftStopFb {
+    state @0 :UInt8;         # 0 off (not stopping), 1 easing, 2 normal path, 3 stopped (ramping, hold not confirmed), 4 hold confirmed
+    reason @1 :UInt8;        # why the normal path: 0 none, 1 stale 0x152/0x208 feedback, 2 stronger braking (the plan, or a
+                             # request at stopAccel when the stop begins), 3 closing gap, 4 stalled / too slow, 5 retired
+                             # (was the VDM's strong request: now vdmStrong, log only), 6 time limit, 7 above the soft speed
+                             # (not latched), 8 the ramp reached stopAccel above the soft speed, 9 radarState stale
+    accel @2 :Float32;       # m/s^2, what the candidate sends / would send
+    stockAccel @3 :Float32;  # m/s^2, the stock stopping ramp from the same start
+    softAccel @4 :Float32;   # m/s^2, today's Soft Final Stop (FM_SoftFinalStop) from the same start
+    active @5 :Bool;         # the candidate's value was sent (FM_SoftFinalStopFeedback on)
+    timeToStop @6 :Float32;  # s, speed / -aEgo; -1 = not slowing, 0 = stopped
+    stopGap @7 :Float32;     # m, the lead's distance less how far it rolls back meanwhile, less the truck's stop at -aEgo
+                             # (100 = no lead)
+    holdTime @8 :Float32;    # s from standstill to the VDM's confirmed hold (0 until confirmed)
+    vdmStrong @9 :Bool;      # the VDM asked for more than 700 Nm of friction while rolling in this stop (logged only)
+    frictionTime @10 :Float32;  # s from standstill until the applied friction (0x208) reaches 80 % of the VDM's request
+                                # (>= 100 Nm, any type; 0 until then), next to holdTime (type 2 confirmed)
+    rollSpeed @11 :Float32;  # m/s, vEgo of largest size after standstill, once vEgo has settled (negative = rolling back)
+  }
 
   # EVPilot lane guard (selfdrive/controls/lib/lane_guard.py), for the opview app
   struct LaneGuardState {
@@ -422,6 +461,9 @@ struct CarControlSP @0xa5cd762cd951a455 {
     rightEdgeGuarded @8 :Bool;
     leftGap @9 :Float32;        # m, body to the nearest guarded line or edge, negative is over it, 0 when nothing is guarded
     rightGap @10 :Float32;
+    # FM Pilot Lane Guard: Watch the Side Sensors: m, body to what the side ultrasonics see, 0 when nothing is guarded
+    leftObjectGap @11 :Float32;
+    rightObjectGap @12 :Float32;
 
     enum PausedReason {
       none @0;
@@ -434,6 +476,7 @@ struct CarControlSP @0xa5cd762cd951a455 {
       none @0;
       laneLine @1;
       roadEdge @2;
+      ultrasonic @3;   # FM Pilot: something the side ultrasonics see beside the body
     }
   }
 
@@ -524,6 +567,29 @@ struct ModelDataV2SP @0xa1680744031fdb2d {
   blendfulLaneWidth @9 :Float32;
   fmQueueHold @10 :Bool;        # FM Pilot Queue Guard: the turn desire is withheld
   fmQueueStraight @11 :Int8;    # FM Pilot Keep Steering Straight During a Hold: side to cap (+1 right, -1 left, 0 none)
+  fmParkBlindspotLeft @12 :Bool;   # FM Pilot Low-Speed Blind Spot (side ultrasonics), with the toggle on
+  fmParkBlindspotRight @13 :Bool;
+  # FM Pilot Queue Guard, Catch a Crawling Queue (FM_TurnQueueGuardRivian): what holds and what Rivian's camera says
+  fmQueueRule @14 :UInt8;          # 0 none, 1 stopped behind a car, 2 creep, 3 rolling up (approach), 4 crawl (camera-confirmed)
+  fmQueueRivianMatch @15 :UInt8;   # the camera vs the radar lead: 0 not checked, 1 no fresh list, 2 no match, 3 two candidates,
+                                   # 4 matched but out of the path, 5 confirmed in the path, 6 matching failed (today's
+                                   # rules only); checked on left turns only (fm_queue_rivian.py)
+  fmQueueRivianDist @16 :Float32;  # m, the matched camera object (0 none)
+  fmQueueRivianLat @17 :Float32;   # m positive right, the matched camera object
+  # FM Pilot Borrow a Missing Lane Line (sunnypilot/modeld_v2/fm_lane_borrow.py; FM_BlendfulBorrowLine). Computed
+  # whenever Blendful is on; it only drives Blendful with the toggle on.
+  fmBorrowSide @18 :Int8;              # the comma line being borrowed: -1 left, +1 right, 0 none (kept while that
+                                       # side stays missing, so one dropout gets one 3 s cap)
+  fmBorrowWeight @19 :Float32;         # 0-1, the fade
+  fmBorrowWidth @20 :Float32;          # m, the lane width from Rivian (scaled to the comma's) the borrowed line sits at
+  fmBorrowShift @21 :Float32;          # m, comma minus Rivian on the shared stripe this frame (NaN: not measured)
+  fmBorrowReason @22 :UInt8;           # 0 borrowing, 1 off, 2 both seen, 3 no confident line, 4 suppressed (turn,
+                                       # hold, lane change), 5 slow, 6 Rivian stale, 7 Rivian lines, 8 no recent width,
+                                       # 9 width, 10 shared stripe, 11 width moving, 12 capped, 13 Rivian's lines
+                                       # diverge (split, taper), 14 settling (the entry debounce)
+  fmBorrowAltCurvature @23 :Float32;   # 1/m, Blendful's correction from the variant not driving (with the borrow while
+                                       # the toggle is off, without it while on); blendfulCurvature is the one driving
+  fmBorrowOn @24 :Bool;                # FM_BlendfulBorrowLine
 
   enum TurnDirection {
     none @0;
@@ -559,7 +625,93 @@ struct CustomReserved14 @0xb057204d7deadf3f {
 struct CustomReserved15 @0xbd443b539493bc68 {
 }
 
-struct CustomReserved16 @0xfc6241ed8877b611 {
+# FM Pilot (fm-evp-dev): fmCarState (card, 100 Hz), Rivian data the red panda brings in. Same struct id and fields 0-27
+# as FM Pilot's fm-dev-sync-a line so the FM log tools read both; fields 0-3 and 25-27 are not filled here.
+struct FmCarState @0xfc6241ed8877b611 {
+  epasToiActive @0 :Bool;
+  steerCap @1 :Int16;
+  maxTorque @2 :Int16;
+  angleActive @3 :Bool;
+  # Rivian's windshield camera (front-object 0x2a3/0x2a4 via the red panda, rivian_front_object.dbc, frames passing
+  # the E2E CRC). All zero/false when not fresh (no red panda). Types: 0 dashed, 1 solid, 4 double; colors: 1 white,
+  # 2 yellow, 0 none (on the outer boundary, 0 = a road edge).
+  rivianLanesFresh @4 :Bool;
+  rivianLeftSeen @5 :Bool;
+  rivianLeftType @6 :UInt8;
+  rivianLeftColor @7 :UInt8;
+  rivianRightSeen @8 :Bool;
+  rivianRightType @9 :UInt8;
+  rivianRightColor @10 :UInt8;
+  rivianOuterFresh @11 :Bool;
+  rivianOuterLeftSeen @12 :Bool;
+  rivianOuterLeftColor @13 :UInt8;
+  rivianOuterLeftOffset @14 :Float32;  # m, positive right
+  rivianOuterLeftRange @15 :Float32;   # m ahead it is seen (inferred)
+  rivianOuterRightSeen @16 :Bool;
+  rivianOuterRightColor @17 :UInt8;
+  rivianOuterRightOffset @18 :Float32;
+  rivianOuterRightRange @19 :Float32;
+  # the park-assist ultrasonics (bus 5 via the red panda), the closer of side and corner per bumper corner, m; 5.1 = nothing
+  parkFresh @20 :Bool;
+  parkFrontLeft @21 :Float32;
+  parkFrontRight @22 :Float32;
+  parkRearLeft @23 :Float32;
+  parkRearRight @24 :Float32;
+  rivianMergeCaution @25 :Bool;
+  rivianMergeDist @26 :Float32;
+  rivianMergeSide @27 :Int8;
+  # fm-evp-dev additions (Dec 2026)
+  rivianLeftOffset @28 :Float32;      # m, positive right (Rivian's frame sits ~0.25 m left of openpilot's)
+  rivianRightOffset @29 :Float32;
+  rivianLeftCurvature @30 :Float32;   # 1/m, positive right (~10% scale; to about an 80 m radius, ~0 below 50 m)
+  rivianRightCurvature @31 :Float32;
+  rivianLeftRange @32 :Float32;       # m ahead the line is seen (inferred)
+  rivianRightRange @33 :Float32;
+  # the side ultrasonics alone, the closest reading in the last 60 ms (so a 20 Hz reader misses no 50 Hz echo), m;
+  # 5.1 = nothing. For the Low-Speed Blind Spot (sunnypilot/selfdrive/controls/lib/fm_park_blindspot.py).
+  parkFrontLeftSide @34 :Float32;
+  parkRearLeftSide @35 :Float32;
+  parkFrontRightSide @36 :Float32;
+  parkRearRightSide @37 :Float32;
+  # all 12 ultrasonics, m, 5.1 = nothing, in Frankie's order: FDS FDC FDM FPM FPC FPS RDS RDC RDM RPM RPC RPS
+  # (Front/Rear, Driver/Passenger, Side/Corner/Middle). Empty without the red panda. For the Park Sensors icon.
+  parkSensors @38 :List(Float32);
+  # Rivian's windshield camera object list (front-object 0x225-0x22b via the red panda, the last whole 33 Hz cycle,
+  # opendbc/car/rivian/fm_front_objects.py), non-empty records only; empty and not fresh without the red panda. Objects
+  # move between slots from cycle to cycle: match them by position, not slot. For Queue Guard (FM_TurnQueueGuardRivian).
+  rivianObjectsFresh @39 :Bool;
+  rivianObjects @40 :List(RivianObject);
+  # more of Rivian's near lines (0x2a3, as rivianLeftOffset above), for Borrow a Missing Lane Line (fm_lane_borrow.py).
+  # Heading: the line's angle to the truck, rad, positive right (0.001 rad steps, +-0.064; both lines read ~0.02 rad left
+  # of the comma's on average, so compare left with right). Detected, raw FO_Lane*Detected: 0 none, 3 seen now, 2
+  # coasting (a predicted line: its range is frozen in 97 % of frames); rivianLeftSeen/rivianRightSeen are >= 1.
+  rivianLeftHeading @41 :Float32;
+  rivianRightHeading @42 :Float32;
+  rivianLeftDetected @43 :UInt8;
+  rivianRightDetected @44 :UInt8;
+  # FM Pilot Soft Final Stop feedback (Dec 2026): what the truck's own brakes do at the end of a stop, primary bus (comma
+  # bus 0), checksums checked (no counters in this DBC). All zero/false when not fresh. Seen in the Dec 7-9 logs: during a stop the VDM
+  # asks the ESP for friction torque (type 1, -200..-450 Nm while regen still slows the truck, applied torque 0); under
+  # ~0.25 m/s, or once stopped, friction takes over (applied torque follows the request with ~0.1-0.2 s lag); ~0.5-0.6 s
+  # after the wheels stop the VDM switches to the standstill hold (type 2), the request frozen at the hold torque.
+  brakeFeedbackFresh @45 :Bool;       # 0x152 and 0x208 both seen within 100 ms
+  vdmLfcRequestType @46 :UInt8;       # 0x152 VDM_LfcRequestType: 0 none, 1 brake torque, 2 standstill hold, 3 release (not seen)
+  vdmLfcActive @47 :Bool;             # 0x152 VDM_LfcActiveRequest
+  vdmBrakeTorqueRequest @48 :Float32; # 0x152 VDM_Lfc_BrakeTorqueRequest, Nm, negative = braking
+  vdmBrakeLightRequest @49 :Bool;     # 0x152 VDM_BrakeLightRequest
+  vdmEpbRequest @50 :UInt8;           # 0x152 VDM_EpbRequest: 0 none, 1 release, 2 apply (park brake; 2 in a few brake-pedal stops)
+  espBrakeTorque @51 :Float32;        # 0x208 ESP_BrkTrq, the friction torque applied, Nm, negative = braking
+  espLfcActive @52 :Bool;             # 0x208 ESP_Lfc_Active: the ESP is following the VDM's request
+  espHhcActive @53 :Bool;             # 0x208 ESP_Hhc_Active (hill hold; never set in the Dec 7-9 logs)
+  espBrakeLightActive @54 :Bool;      # 0x208 ESP_BrakeLightActive
+
+  struct RivianObject {
+    slot @0 :UInt8;            # 0-13, the record's place in this cycle's list
+    distance @1 :Float32;      # m ahead
+    lateral @2 :Float32;       # m, positive right (a 9-bit field: wraps past +-12.8 m)
+    speed @3 :Float32;         # m/s over ground, negative = oncoming
+    lateralSpeed @4 :Float32;  # m/s, positive right
+  }
 }
 
 struct CustomReserved17 @0xa30662f84033036c {

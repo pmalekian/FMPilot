@@ -349,7 +349,29 @@
               "key": "LaneGuardEnabled",
               "widget": "toggle",
               "title": "Lane Guard",
-              "description": "Gently steers the body clear of lane lines and road edges. Pauses while you steer or signal."
+              "description": "Gently steers the body clear of lane lines and road edges. Pauses while you steer or signal.",
+              "sub_items": [
+                {
+                  "key": "FM_LaneGuardUltrasonics",
+                  "widget": "toggle",
+                  "title": "Lane Guard: Watch the Side Sensors (Rivian)",
+                  "description": "(FM Pilot) Also uses the truck's side parking sensors. When something stays within 0.7 m (2.3 ft) of the side of the body for 0.3 s, such as a barrier, a parked car or a car drifting in, Lane Guard gently steers away from it, never further than the room the camera sees on the other side. Above 18 mph, like Lane Guard; pauses with the blinker and lane changes. Short echoes like posts and mailboxes are ignored.",
+                  "visibility": [
+                    {
+                      "type": "capability",
+                      "field": "brand",
+                      "equals": "rivian"
+                    }
+                  ],
+                  "enablement": [
+                    {
+                      "type": "param",
+                      "key": "LaneGuardEnabled",
+                      "equals": true
+                    }
+                  ]
+                }
+              ]
             }
           ]
         },
@@ -404,6 +426,29 @@
                   ]
                 },
                 {
+                  "key": "FM_TurnQueueGuardRivian",
+                  "widget": "toggle",
+                  "title": "Queue Guard: Catch a Crawling Queue (Rivian's Camera)",
+                  "description": "Rolling up to a left turn behind a car that is still crawling (or slowing for the light) under 7 mph, the wait above doesn't start until it stops. With this on (off by default, needs Catch Rolling Up to a Queue), Queue Guard also waits, on left turns only, for a car the radar and the model see within 30 m ahead, moving under 7 mph, once Rivian's own windshield camera shows that same car in your path for half a second. It lets go when the queue pulls away for half a second (that car past 9 mph, or past 4.5 mph and pulling away from you, as the pull-away option above), or that car is 32 m ahead; if it moves out of your path, a car behind it is waited for. When the camera can't confirm the car (stopped cars often drop out of its list) the waits above take over without letting the turn through. Needs the red panda.",
+                  "enablement": [
+                    {
+                      "type": "capability",
+                      "field": "brand",
+                      "equals": "rivian"
+                    },
+                    {
+                      "type": "param",
+                      "key": "FM_TurnQueueGuard",
+                      "equals": true
+                    },
+                    {
+                      "type": "param",
+                      "key": "FM_TurnQueueGuardApproach",
+                      "equals": true
+                    }
+                  ]
+                },
+                {
                   "key": "FM_TurnQueueStraight",
                   "widget": "toggle",
                   "title": "Queue Guard: Keep Steering Straight During a Hold",
@@ -421,6 +466,18 @@
                   "widget": "toggle",
                   "title": "Follow the Plan in Turns",
                   "description": "In a blinker turn under 20 mph (fading out between 15 and 20), keeps the steering close to the path the model plans 1 second ahead, so a turn starts when the planned path starts curving instead of late and then sharp. Where the steering and the plan already agree nothing changes. Off by default."
+                },
+                {
+                  "key": "FM_TurnNoSwingOut",
+                  "widget": "toggle",
+                  "title": "No Swing-Out at the Start of a Turn",
+                  "description": "At the start of a slow blinker turn the model sometimes steers the other way first (right before a left), up to about 65 degrees of wheel. With this on, from the start of a blinker turn under 20 mph (fading out between 15 and 20) until the truck has gone 10 m or the wheel is 30 degrees into the turn, steering away from the turn is held to what it was doing just before the turn began, plus about 8 degrees of wheel. Steering into the turn is never limited, and once the turn is under way nothing changes. Off by default."
+                },
+                {
+                  "key": "FM_TurnDesireRepeat",
+                  "widget": "toggle",
+                  "title": "Repeat the Turn Desire",
+                  "description": "The model is only told about a blinker turn at the moment the turn desire starts. With this on, the turn desire is sent to the model again about every 5 seconds while the turn lasts, so it isn't forgotten in a long turn (from sunnypilot). Alerts and FM Pilot's other turn features are unaffected. Off by default."
                 }
               ]
             }
@@ -702,6 +759,12 @@
               "widget": "toggle",
               "title": "Block Lane Change: Road Edge Detection",
               "description": "Blocks lane change when the model sees a road edge on the side you signal."
+            },
+            {
+              "key": "FM_YellowLineLaneChangeBlock",
+              "widget": "toggle",
+              "title": "Block Lane Change: Yellow Line (Rivian Camera)",
+              "description": "(FM Pilot) From 20 mph, while Rivian's windshield camera reads the left lane line as a solid or double yellow (an oncoming lane, or the highway's left edge), a left lane change is treated like one toward a road edge - the alert says road edge, an automatic lane change (Auto Lane Change timer) waits, and a nudge on the wheel still changes lanes. Dashed yellow and white lines don't count. Not while you are slowing (moving into a left-turn lane off a double yellow). Needs the red panda."
             },
             {
               "key": "AutoLaneChangeBsmDelay",
@@ -1229,6 +1292,26 @@
                   ]
                 }
               ]
+            },
+            {
+              "key": "FM_CameraCurveSpeed",
+              "widget": "toggle",
+              "title": "Camera Curve Speed (Rivian)",
+              "description": "FM Pilot, 40 mph and up. Uses Rivian's own camera to read how sharply the lane curves where the truck is. In a curve that means 1.5 m/s\u00b2 or more of sideways acceleration, openpilot stops speeding up; past 2.0 m/s\u00b2 it eases off (no harder than -0.5 m/s\u00b2). It sees the curve you are in, not the one ahead, so slowing before a curve stays with the driving model. Needs both lane lines; holds through lane changes.",
+              "visibility": [
+                {
+                  "type": "capability",
+                  "field": "brand",
+                  "equals": "rivian"
+                }
+              ],
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "has_longitudinal_control",
+                  "equals": true
+                }
+              ]
             }
           ]
         },
@@ -1675,6 +1758,12 @@
               "widget": "toggle",
               "title": "Show Blind Spot Warnings",
               "description": "Enabling this will display warnings when a vehicle is detected in your blind spot as long as your car has BSM supported."
+            },
+            {
+              "key": "FM_ParkSensorsUI",
+              "widget": "toggle",
+              "title": "Park Sensors (Rivian Ultrasonics)",
+              "description": "(FM Pilot) A small top-down truck in the top-right corner shows what the 12 parking sensors see, one arc per sensor; amber within 1.5 m, orange within 0.9 m, red within 0.4 m. Only below 15 km/h (9 mph) or in reverse, and only while something is close. Display only. Needs the red panda. Off by default."
             },
             {
               "key": "TorqueBar",
@@ -2442,10 +2531,36 @@
               ]
             },
             {
+              "key": "FM_ParkBlindspot",
+              "widget": "toggle",
+              "title": "Lane Turn Desire: Low-Speed Blind Spot (Rivian Ultrasonics)",
+              "description": "(FM Pilot) Rivian's blind-spot warning is off below about 16 mph, so a turn desire can start toward a car beside you. With this on, under 20 mph the side parking sensors count as a blind spot too, and a turn desire toward that side waits until it clears (1 s after); a turn already under way is never stopped. To ignore curbs and parked cars it counts only something 1.3-3 m away and well inside the road (the model's road edge further out), seen by the rear sensor first and then the front (a car coming up beside you) or by both for a second, and it doesn't start while the wheel is turned more than 45 degrees. It can't see a car coming from behind until it is beside you, and there is no alert. Needs the red panda. Off by default.",
+              "enablement": [
+                {
+                  "type": "param",
+                  "key": "LaneTurnDesire",
+                  "equals": true
+                }
+              ]
+            },
+            {
               "key": "Blendful",
               "widget": "toggle",
               "title": "Blendful Lane Centering",
               "description": "sunnypilot's Blendful (FM Pilot): blends the model's path with the lane lines it is sure of, to keep centered in the lane. Works from 0.3 m/s (FM Pilot; sunnypilot's is 5 m/s), so it centers in slow traffic too. Not during lane changes or turn desires."
+            },
+            {
+              "key": "FM_BlendfulBorrowLine",
+              "widget": "toggle",
+              "title": "Blendful: Borrow a Missing Lane Line",
+              "description": "When the comma loses one lane line but still sees the other clearly, Blendful normally lets go of the lines for about 3 seconds (the model drives on its own path) before it centers on the one line. With this on (off by default), Blendful keeps centering through a short dropout with the missing line put back from Rivian's camera, at Rivian's lane width matched to the comma's, for up to 3 seconds, fading in and out over a second. Only while Rivian's camera sees both lines now (not predicted) running parallel, the width matches what the comma saw recently, and the line Rivian sees on the other side sits where it usually does; never during a turn or a Queue Guard hold, a lane change or 2 seconds after, below 10 mph, or with both comma lines gone. With it off the same thing is worked out and logged without steering, for comparison. Needs the red panda.",
+              "enablement": [
+                {
+                  "type": "param",
+                  "key": "Blendful",
+                  "equals": true
+                }
+              ]
             },
             {
               "key": "LagdToggle",
@@ -2657,10 +2772,31 @@
           ]
         },
         {
+          "key": "FM_SoftFinalStop",
+          "widget": "toggle",
+          "title": "Soft Final Stop",
+          "description": "(FM Pilot) In the last moment of a stop (under about 0.6 mph, the last ~0.7 s), openpilot ramps its braking request toward -0.2 m/s^2 while the wheels still turn, and the truck, which brakes about 0.3 m/s^2 harder than asked, ends the stop with a firmer squeeze than your one-pedal stops. With this on, the request stays where it was (never above zero) until the wheels stop, at most 1 s, then holds the truck as usual. Not when the plan is braking harder than 0.5 m/s^2. Needs openpilot longitudinal. Off by default."
+        },
+        {
           "key": "FM_AngleCurbGuard",
           "widget": "toggle",
           "title": "Curb Guard",
-          "description": "(FM Pilot) In a slow turn (under 10 mph) while openpilot steers on angle, when the front parking sensors on the inside of the turn see something within 1 m (1.5 m on a left, which sweeps past median noses), openpilot turns the wheel further in more and more slowly, and within half a meter not at all; it is free again once they read clear, easing back onto the path. If the outside sensors also see something within 1 m (a narrow gate or garage entrance), it lets openpilot steer, since a wider turn only moves you toward the other side. It never turns the wheel back out, and it does nothing while you hold the wheel. Front sensors only (the inside rear wheel isn't watched), and low curbs often don't show up on them. Needs the red panda's park-assist tap."
+          "description": "(FM Pilot) In a slow turn (under 10 mph) while openpilot steers on angle, when the front parking sensors on the inside of the turn see something within 1 m (1.5 m on a left, which sweeps past median noses), openpilot turns the wheel further in more and more slowly, and within half a meter not at all; it is free again once they read clear, easing back onto the path. If the outside sensors also see something within 1 m (a narrow gate or garage entrance), it lets openpilot steer, since a wider turn only moves you toward the other side. It never turns the wheel back out, and it does nothing while you hold the wheel. Front sensors only (the inside rear wheel isn't watched unless the option below is on), and low curbs often don't show up on them. Needs the red panda's park-assist tap.",
+          "sub_items": [
+            {
+              "key": "FM_AngleCurbGuardRear",
+              "widget": "toggle",
+              "title": "Curb Guard: Watch the Rear Wheels",
+              "description": "The inside rear wheel cuts inside the front wheels' path in a tight turn. With this on, once the wheel is turned 60 degrees or more into the turn, the rear parking sensors on the inside count too, the same way as the front ones (slower from 1 m, no further in within half a meter), and the outside rear sensors count for the narrow-gate check. Off by default.",
+              "enablement": [
+                {
+                  "type": "param",
+                  "key": "FM_AngleCurbGuard",
+                  "equals": true
+                }
+              ]
+            }
+          ]
         }
       ]
     },

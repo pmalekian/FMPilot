@@ -30,6 +30,9 @@ from openpilot.sunnypilot.selfdrive.controls.lib.rivian_offtrack import offtrack
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_queue_straight import FmQueueStraight
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_follow_plan import FmFollowPlan, TURN_FOLLOW_EVP, read_turn_follow_mode
 from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_gain import LaneTurnGain, plan_curvature
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn_start import FmTurnStart
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_lane_guard_ultrasonic import PARAM as FM_LG_US_PARAM, UltrasonicObjects
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_soft_stop_fb import PARAM as FM_SOFT_FB_PARAM, BrakeFeedback, Lead
 
 State = log.SelfdriveState.OpenpilotState
 LaneChangeState = log.LaneChangeState
@@ -53,7 +56,7 @@ class Controls(ControlsExt):
 
     self.sm = messaging.SubMaster(['lateralDelay', 'vehicleParameters', 'lateralTorqueParameters', 'modelV2', 'selfdriveState',
                                    'extrinsicsCalibration', 'deviceMotion', 'longitudinalPlan', 'lateralManeuverPlan', 'carState', 'carOutput',
-                                   'driverMonitoringState', 'onroadEvents', 'driverAssistance', 'modelDataV2SP'] + self.sm_services_ext,
+                                   'driverMonitoringState', 'onroadEvents', 'driverAssistance', 'modelDataV2SP', 'fmCarState'] + self.sm_services_ext,
                                   poll='selfdriveState')
     self.pm = messaging.PubMaster(['carControl', 'controlsState'] + self.pm_services_ext)
 
@@ -66,8 +69,11 @@ class Controls(ControlsExt):
     self.fm_follow_plan = FmFollowPlan(self.params)  # FM Pilot: Follow the Plan in Turns (Turn Follow = FM Pilot)
     self.lane_turn_gain = LaneTurnGain()  # EVPilot's turn follower (Turn Follow = EVPilot)
     self.turn_follow_mode = read_turn_follow_mode(self.params)
+    self.fm_turn_start = FmTurnStart(self.params)  # FM Pilot: No Swing-Out at the Start of a Turn
     self.lane_guard = LaneGuard(TUNES.get(self.CP.brand, STOCK))
     self.lane_guard_enabled = self.left_hand_traffic = False
+    self.fm_lane_guard_us = False  # FM Pilot Lane Guard: Watch the Side Sensors (Rivian)
+    self.fm_lane_guard_objects = UltrasonicObjects()
 
     self.pose_calibrator = PoseCalibrator()
     self.calibrated_pose: Pose | None = None
@@ -107,6 +113,9 @@ class Controls(ControlsExt):
       self.offtrack_gain = float(self.params.get("RivianOfftrackCompensationGain", return_default=True)) if on else 0.
       split = on and self.params.get_bool("FM_OfftrackSplit")
       self.offtrack_left_gain = float(self.params.get("FM_OfftrackLeftGain", return_default=True)) if split else self.offtrack_gain
+      self.LoC.soft_stop = self.params.get_bool("FM_SoftFinalStop")  # FM Pilot Soft Final Stop (longcontrol.py)
+      self.LoC.fm_soft_fb_active = self.params.get_bool(FM_SOFT_FB_PARAM)  # its feedback candidate (hidden, off)
+      self.fm_lane_guard_us = self.params.get_bool(FM_LG_US_PARAM)
     self.turn_follow_mode = read_turn_follow_mode(self.params)
 
   def state_control(self):
@@ -164,6 +173,13 @@ class Controls(ControlsExt):
     if not CC.longActive:
       self.LoC.reset()
 
+    # FM Pilot Soft Final Stop feedback candidate (fm_soft_stop_fb.py): the brakes' feedback and the lead, every frame
+    fm = self.sm['fmCarState']
+    fm_ok = self.sm.seen['fmCarState'] and self.sm.alive['fmCarState'] and self.sm.valid['fmCarState'] and fm.brakeFeedbackFresh
+    self.LoC.fm_brake_fb = BrakeFeedback.from_fm_car_state(fm) if fm_ok else None
+    rs_ok = self.sm.seen['radarState'] and self.sm.alive['radarState'] and self.sm.valid['radarState']
+    self.LoC.fm_lead = Lead.from_radar(self.sm['radarState'].leadOne) if rs_ok else None  # stale: the normal path
+
     # accel PID loop
     pid_accel_limits = self.CI.get_pid_accel_limits(self.CP, self.CP_SP, CS.vEgo, CS.vCruise * CV.KPH_TO_MS)
     actuators.accel = float(self.LoC.update(CC.longActive, CS, long_plan.aTarget, long_plan.shouldStop, pid_accel_limits))
@@ -172,9 +188,17 @@ class Controls(ControlsExt):
     # Reset desired curvature to current to avoid violating the limits on engage
     if self.sm.frame % int(1. / DT_CTRL) == 0:
       self.update_params_1hz()
+    # FM Pilot Lane Guard: Watch the Side Sensors (FM_LaneGuardUltrasonics, Rivian, off by default): what the side
+    # ultrasonics see beside the body, guarded like a road edge (fm_lane_guard_ultrasonic.py)
+    objects = (None, None)
+    if self.fm_lane_guard_us:
+      objects = self.fm_lane_guard_objects.update(self.sm['fmCarState'], self.sm.seen['fmCarState'] and self.sm.alive['fmCarState'])
+    else:
+      self.fm_lane_guard_objects.reset()
     lane_guard_curvature = self.lane_guard.update(CS.vEgo, model_v2, self.lane_guard_enabled and CC.latActive,
                                                   CS.leftBlinker or CS.rightBlinker, self.left_hand_traffic,
-                                                  driver_steering=CS.steeringPressed)
+                                                  driver_steering=CS.steeringPressed, objects=objects)
+    turn_sign = 0
     if self.sm.valid['lateralManeuverPlan']:
       new_desired_curvature = self.sm['lateralManeuverPlan'].desiredCurvature if CC.latActive else self.curvature
     else:
@@ -201,6 +225,11 @@ class Controls(ControlsExt):
     # FM Pilot Keep Steering Straight During a Hold (FM_TurnQueueStraight, off by default): after off-tracking
     side = int(self.sm['modelDataV2SP'].fmQueueStraight) if self.sm.seen['modelDataV2SP'] else 0
     new_desired_curvature = self.fm_queue_straight.update(new_desired_curvature, side, CC.latActive, self.curvature)
+    # FM Pilot No Swing-Out at the Start of a Turn (FM_TurnNoSwingOut, off by default): steering away from a slow
+    # blinker turn held to the approach's own steering until the turn is under way (fm_turn_start.py)
+    new_desired_curvature = self.fm_turn_start.update(new_desired_curvature, turn_sign, CS.vEgo, CC.latActive,
+                                                      model_v2.meta.laneChangeState != LaneChangeState.off,
+                                                      CS.steeringAngleDeg)
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
     lat_delay = self.sm["lateralDelay"].lateralDelay + get_lat_smooth_seconds(CS.vEgo, LAT_SMOOTH_SECONDS)
 
@@ -322,6 +351,8 @@ class Controls(ControlsExt):
   def state_control_ext(self, sm):
     CC_SP = super().state_control_ext(sm)
     fill_lane_guard_state(CC_SP.laneGuard, self.lane_guard_enabled, self.lane_guard.status)
+    CC_SP.fmTurnStartCut = float(self.fm_turn_start.cut)  # FM Pilot No Swing-Out at the Start of a Turn
+    self.LoC.fm_soft_fb.fill(CC_SP.fmSoftStopFb, self.LoC.fm_soft_fb_active)  # FM Pilot Soft Final Stop feedback candidate
     return CC_SP
 
   def run(self):

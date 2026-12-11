@@ -270,6 +270,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"LaneTurnDesire", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"LaneTurnValue", {PERSISTENT | BACKUP, FLOAT, "19.0"}},
     {"Blendful", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"FM_BlendfulBorrowLine", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Borrow a Missing Lane Line (Rivian camera)
     {"PlanplusControl", {PERSISTENT | BACKUP, FLOAT, "1.0"}},
 
     // mapd
@@ -310,13 +311,24 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"SmartCruiseControlVision", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"SetSpeedAssist", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: no longer read, FM_AccelBoostMode replaces it
     {"FM_AngleCurbGuard", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Curb Guard (front ultrasonics, angle)
+    {"FM_AngleCurbGuardRear", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Curb Guard: also the inside rear ultrasonics
+    {"FM_SoftFinalStop", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: hold the request through the last ~0.7 s of a stop (Rivian)
+    {"FM_SoftFinalStopFeedback", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: send the Soft Final Stop feedback candidate (Rivian; hidden, off until long-active logs check it)
     {"FM_TurnQueueGuard", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Queue Guard
+    {"FM_YellowLineLaneChangeBlock", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: Rivian camera's yellow line blocks a left lane change
+    {"FM_ParkBlindspot", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Low-Speed Blind Spot (side ultrasonics hold a turn's start)
+    {"FM_ParkSensorsUI", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Park Sensors icon (12 ultrasonics, top right, slow or reverse)
+    {"FM_CameraCurveSpeed", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: Rivian camera lane curvature caps accel in highway curves
+    {"FM_LaneGuardUltrasonics", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Lane Guard: the side ultrasonics guarded like an edge
     {"FM_TurnQueueGuardPullAway", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"FM_TurnQueueGuardCreep", {PERSISTENT | BACKUP, BOOL, "1"}},
     {"FM_TurnQueueGuardApproach", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"FM_TurnQueueGuardRivian", {PERSISTENT | BACKUP, BOOL, "0"}},  // Catch a Crawling Queue (Rivian's camera)
     {"FM_TurnQueueStraight", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"FM_TorqueAssistYield", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"FM_TurnFollowPlan", {PERSISTENT | BACKUP, INT, "0"}},  // Turn Follow: 0 Off, 1 FM Pilot, 2 EVPilot
+    {"FM_TurnNoSwingOut", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"FM_TurnDesireRepeat", {PERSISTENT | BACKUP, INT, "0"}},  // Turn request repeat: 0 Off, 1 sunnypilot #2097, 2 EVPilot
     {"FM_OfftrackSplit", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: separate off-tracking gain on lefts
     {"FM_OfftrackLeftGain", {PERSISTENT | BACKUP, FLOAT, "0.5"}},
     {"FM_LongMpcMode", {PERSISTENT | BACKUP, INT, "0"}},  // FM Pilot MPC: 0 EP MPC (EVPilot's), 1 OP MPC (openpilot #39445)
