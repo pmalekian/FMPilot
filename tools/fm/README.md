@@ -54,6 +54,10 @@ skipped. A drive still going, or whose last qlogs the cloud hasn't processed, is
 the segment being recorded is skipped. The sign-in token is in `~/.comma/auth.json` (shared with openpilot's
 `tools/lib/auth.py`). Local Claude Code sessions use it through the `comma-logs` skill (`.claude/skills/`).
 
+When the local FMPilot Tuner is on the PC (`~/fmpilot_tuner`, not in this repo), an rlog fetch hands the new folders to
+its `fmtuner/on_fetch.py` in the background: it parses them and writes a turn report per drive
+(`~/fmpilot_tuner/reports/LATEST.md`). `--no-tuner` skips that; qlog fetches never trigger it.
+
 `python tools/fm/connect.py find` looks for the comma on the home network when `ssh comma` stops answering (its
 address changed): it checks the comma is online in connect, scans the `/24` of the current `ssh comma` address (or
 `--subnet`) for SSH, confirms the comma by its dongle id over ssh, then points `Host comma` in `~/.ssh/config` at the

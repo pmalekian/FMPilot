@@ -676,7 +676,24 @@ def cmd_fetch(a, api, dongle, tz):
   print("FOLDERS:")
   for n in sorted(got):
     print(got[n])
+  if not a.qlog and not getattr(a, "no_tuner", False) and start_tuner([got[n] for n in sorted(got)]):
+    print("tuner: parsing these and writing a turn report in the background (~/fmpilot_tuner/reports/LATEST.md)")
   return 0 if got else 1
+
+
+TUNER_HOOK = os.path.expanduser("~/fmpilot_tuner/fmtuner/on_fetch.py")
+
+
+def start_tuner(folders, hook=TUNER_HOOK, popen=None):
+  """Hand fresh rlog folders to the local FMPilot Tuner, if it's on this PC: it parses them and writes a turn report
+  (~/fmpilot_tuner/reports/LATEST.md). Detached and niced, so fetch returns at once. -> True if started."""
+  if not folders or not os.path.isfile(hook):
+    return False
+  import subprocess
+  py = os.path.join(os.path.dirname(os.path.dirname(hook)), ".venv", "bin", "python")
+  (popen or subprocess.Popen)([py if os.path.isfile(py) else sys.executable, hook, *folders], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+  return True
 
 
 def tailscale_status(api, dongle):
@@ -743,6 +760,7 @@ def main(argv=None):
   f.add_argument("--no-upload", action="store_true", help="only download what is already in the cloud")
   f.add_argument("--force", action="store_true", help="download again even if the folder already has the log")
   f.add_argument("--max-segs", type=int, help="refuse more segments than this (default 30 rlogs, 300 qlogs)")
+  f.add_argument("--no-tuner", action="store_true", help="don't hand the logs to ~/fmpilot_tuner (turn report)")
 
   a = p.parse_args(argv)
   try:

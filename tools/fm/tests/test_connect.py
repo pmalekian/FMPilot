@@ -279,3 +279,20 @@ def test_tailscale_not_running(capsys):
     assert "Tailscale Remote SSH" in capsys.readouterr().out
   with pytest.raises(connect.Offline):
     connect.cmd_tailscale(None, TailscaleApi(error=connect.Offline("Device not connected")), DONGLE, None)
+
+
+def test_start_tuner_runs_hook_detached(tmp_path):
+  hook = tmp_path / "fmtuner" / "on_fetch.py"
+  hook.parent.mkdir()
+  hook.write_text("")
+  calls = []
+  assert connect.start_tuner(["/x/r--1", "/x/r--2"], hook=str(hook), popen=lambda cmd, **kw: calls.append((cmd, kw)))
+  cmd, kw = calls[0]
+  assert cmd[1:] == [str(hook), "/x/r--1", "/x/r--2"] and kw["start_new_session"]
+
+
+def test_start_tuner_skips_without_tuner_or_folders(tmp_path):
+  calls = []
+  assert not connect.start_tuner(["/x/r--1"], hook=str(tmp_path / "missing.py"), popen=lambda *a, **k: calls.append(a))
+  assert not connect.start_tuner([], hook=__file__, popen=lambda *a, **k: calls.append(a))
+  assert not calls
