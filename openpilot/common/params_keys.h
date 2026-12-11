@@ -319,7 +319,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_TurnQueueGuard", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Queue Guard
     {"FM_YellowLineLaneChangeBlock", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: Rivian camera's yellow line blocks a left lane change
     {"FM_ParkBlindspot", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Low-Speed Blind Spot (side ultrasonics hold a turn's start)
-    {"FM_ParkSensorsUI", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Park Sensors icon (12 ultrasonics, top right, slow or reverse)
+    {"FM_ParkSensorsUI", {PERSISTENT | BACKUP, INT, "0"}},  // FM Pilot Park Sensors: 0 Off, 1 On (icon), 2 Test Mode (raw numbers)
     {"FM_CameraCurveSpeed", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: Rivian camera lane curvature caps accel in highway curves
     {"FM_LaneGuardUltrasonics", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Lane Guard: the side ultrasonics guarded like an edge
     {"FM_TurnQueueGuardPullAway", {PERSISTENT | BACKUP, BOOL, "0"}},

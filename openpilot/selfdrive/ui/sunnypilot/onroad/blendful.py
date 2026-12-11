@@ -62,6 +62,8 @@ class BlendfulRenderer:
   def draw(self, rect: rl.Rectangle) -> None:
     if not UIStateSP.lateral_active(ui_state):
       return
+    if getattr(ui_state, 'fm_park_test_mode', False):  # FM Pilot Park Sensors Test Mode: no Blendful line or readout
+      return
     if self._center_points.size and self._trust > 0.05:
       points = self._center_points + (rect.x, rect.y) if self._rect_relative else self._center_points
       draw_polygon(rect, points, self._color(BLENDFUL_COLOR, np.clip(self._trust, 0.2, 1.0) * 255))

@@ -24,6 +24,14 @@ MADSState = custom.ModularAssistiveDrivingSystem.ModularAssistiveDrivingSystemSt
 ONROAD_BRIGHTNESS_TIMER_PAUSED = -1
 
 
+def _int_param(params, key: str) -> int:
+  """An FM Pilot INT setting; 0 when unset or unreadable (an old toggle's "1" reads as 1)."""
+  try:
+    return int(params.get(key, return_default=True) or 0)
+  except (TypeError, ValueError):
+    return 0
+
+
 class OnroadTimerStatus(Enum):
   NONE = 0
   PAUSE = 1
@@ -53,8 +61,10 @@ class UIStateSP:
 
     self.screensaver = ScreenSaverSP(params=self.params)
     self.screensaver_enabled: bool = False
-    self.fm_park_sensors_ui: bool = False  # FM Pilot Park Sensors icon
-    # its zones from Curb Guard's sliders (Slow From = amber, Hold At = red)
+    # FM Pilot (Dec 2026): Park Sensors (FM_ParkSensorsUI: 0 off, 1 the icon, 2 Test Mode) and its zones from Curb
+    # Guard's sliders (Slow From = amber, Hold At = red). Display only.
+    self.fm_park_sensors_ui: bool = False
+    self.fm_park_test_mode: bool = False
     self.fm_curb_slow_m: float = CURB_SLOW_DEFAULT_M
     self.fm_curb_hold_m: float = CURB_HOLD_DEFAULT_M
 
@@ -187,7 +197,8 @@ class UIStateSP:
     # chestnut just the same, so ChestnutState has to see it as available too.
     self.chestnut_compiled = self.chestnut_compiled or self.model_runner_tinygrad
     self.blindspot = self.params.get_bool("BlindSpot")
-    self.fm_park_sensors_ui = self.params.get_bool("FM_ParkSensorsUI")
+    park_mode = _int_param(self.params, "FM_ParkSensorsUI")
+    self.fm_park_sensors_ui, self.fm_park_test_mode = park_mode == 1, park_mode == 2
     self.fm_curb_slow_m, self.fm_curb_hold_m = curb_distances(self.params.get("FM_CurbGuardSlowDist", return_default=True),
                                                               self.params.get("FM_CurbGuardHoldDist", return_default=True))
     self.chevron_metrics = self.params.get("ChevronInfo")

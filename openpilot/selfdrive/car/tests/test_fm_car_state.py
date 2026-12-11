@@ -72,12 +72,16 @@ def test_park_all_twelve_in_code_order():
   want = [PARK_NONE_M] * 12
   want[2], want[5], want[9] = 0.6, 1.4, 0.3
   assert all(math.isclose(g, w, abs_tol=1e-6) for g, w in zip(got, want, strict=True))
+  # Test Mode's raw list keeps the blocked RDS at 0
+  raw = list(msg.fmCarState.parkSensorsRaw)
+  want[6] = 0.0
+  assert all(math.isclose(g, w, abs_tol=1e-6) for g, w in zip(raw, want, strict=True))
 
 
 def test_park_all_empty_without_sensors():
   msg = messaging.new_message('fmCarState')
   fill_park(msg.fmCarState, None)
-  assert len(msg.fmCarState.parkSensors) == 0
+  assert len(msg.fmCarState.parkSensors) == 0 and len(msg.fmCarState.parkSensorsRaw) == 0
 
 
 def test_side_window_keeps_a_short_echo():

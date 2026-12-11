@@ -281,7 +281,8 @@ class AugmentedRoadView(CameraView):
     self._alert_renderer.render(self._content_rect)
     self._hud_renderer.render(self._content_rect)
 
-    self._confidence_ball.set_hidden(show_navigation or (alert_to_render is not None and not not_animating_out))
+    self._confidence_ball.set_hidden(show_navigation or (alert_to_render is not None and not not_animating_out) or
+                                     getattr(ui_state, 'fm_park_test_mode', False))  # FM Pilot Park Sensors Test Mode
     self._confidence_ball.render(self._content_rect)
 
     # Draw fake rounded border

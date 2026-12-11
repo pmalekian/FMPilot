@@ -704,6 +704,9 @@ struct FmCarState @0xfc6241ed8877b611 {
   espLfcActive @52 :Bool;             # 0x208 ESP_Lfc_Active: the ESP is following the VDM's request
   espHhcActive @53 :Bool;             # 0x208 ESP_Hhc_Active (hill hold; never set in the Dec 7-9 logs)
   espBrakeLightActive @54 :Bool;      # 0x208 ESP_BrakeLightActive
+  # FM Pilot Park Sensors Test Mode (Dec 2026): all 12 ultrasonics as Rivian sends them, m, in parkSensors' order; a raw
+  # 0 (blocked or faulted) stays 0 here (parkSensors reads it as 5.1, nothing). Empty without the red panda.
+  parkSensorsRaw @55 :List(Float32);
 
   struct RivianObject {
     slot @0 :UInt8;            # 0-13, the record's place in this cycle's list

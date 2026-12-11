@@ -71,7 +71,8 @@ class ParkSideWindow:
 
 def fill_park(fm, sensors: dict | None, sides: dict[str, float] | None = None) -> None:
   """The ultrasonics (carstate.park_sensors) into fmCarState: the closer of side and corner per bumper corner, and the
-  side sensors (ParkSideWindow's closest recent reading, else the current one), and all 12 as they are."""
+  side sensors (ParkSideWindow's closest recent reading, else the current one), and all 12 (raw 0 as nothing, and as
+  sent for Test Mode)."""
   if not sensors:
     return
   fm.parkFresh = True
@@ -80,6 +81,7 @@ def fill_park(fm, sensors: dict | None, sides: dict[str, float] | None = None) -
   for field, key in PARK_SIDES.items():
     setattr(fm, field, sides[field] if sides else park_reading(sensors, key))
   fm.parkSensors = [park_reading(sensors, k) for k in PARK_ALL]
+  fm.parkSensorsRaw = [float(sensors.get(k, PARK_NONE_M)) for k in PARK_ALL]
 
 
 def fill_brake(fm, fb: dict | None) -> None:

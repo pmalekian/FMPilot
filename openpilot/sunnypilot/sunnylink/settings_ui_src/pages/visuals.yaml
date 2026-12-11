@@ -17,12 +17,22 @@ sections:
     description: Enabling this will display warnings when a vehicle is detected in your blind spot as long as your car has
       BSM supported.
   - key: FM_ParkSensorsUI
-    widget: toggle
+    widget: multiple_button
     title: Park Sensors (Rivian Ultrasonics)
-    description: (FM Pilot) A small top-down truck in the top-right corner shows what the 12 parking sensors see, one
-      arc per sensor; amber within Curb Guard's Slow From (1.6 m by default), red within its Hold At (0.9 m), orange
-      between. Only below 15 km/h (9 mph) or in
-      reverse, and only while something is close. Display only. Needs the red panda. Off by default.
+    description: '(FM Pilot) On: a small top-down truck in the top-right corner shows what the 12 parking sensors see,
+      one arc per sensor; amber within Curb Guard''s Slow From (1.6 m by default), red within its Hold At (0.9 m),
+      orange between. Only below 15 km/h (9 mph) or in reverse, and only while something is close. Test Mode: the
+      driving screen shows all 12 sensors'' live readings in meters (FDS..RPS; "--" nothing seen, "0!" a blocked
+      sensor) at any speed, with the speed and steering angle, and hides the other alerts, the speed, the turn alert
+      and the Blendful line and number. Driver-monitoring and take-control alerts and all sounds still show. Display
+      only. Needs the red panda. Off by default.'
+    options:
+    - value: 0
+      label: 'Off'
+    - value: 1
+      label: 'On'
+    - value: 2
+      label: Test Mode
   - key: TorqueBar
     widget: toggle
     title: Steering Arc

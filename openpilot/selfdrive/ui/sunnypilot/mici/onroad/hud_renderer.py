@@ -10,6 +10,7 @@ from openpilot.selfdrive.ui.mici.onroad.hud_renderer import HudRenderer
 from openpilot.selfdrive.ui.sunnypilot.onroad.blind_spot_indicators import BlindSpotIndicators
 from openpilot.selfdrive.ui.sunnypilot.onroad.lateral_mode import lateral_mode
 from openpilot.selfdrive.ui.sunnypilot.onroad.park_sensors import ParkSensorsIcon
+from openpilot.selfdrive.ui.sunnypilot.onroad.park_test_mode import ParkTestPanel
 from openpilot.selfdrive.ui.ui_state import ui_state
 
 
@@ -18,6 +19,7 @@ class HudRendererSP(HudRenderer):
     super().__init__()
     self.blind_spot_indicators = BlindSpotIndicators()
     self.park_sensors = ParkSensorsIcon()  # FM Pilot Park Sensors icon (FM_ParkSensorsUI)
+    self.park_test = ParkTestPanel()  # FM Pilot Park Sensors Test Mode (FM_ParkSensorsUI = 2)
     self._sp_engaged: bool = False
 
   def _update_state(self) -> None:
@@ -33,6 +35,9 @@ class HudRendererSP(HudRenderer):
     self._sp_engaged = sp_engaged
 
   def _render(self, rect: rl.Rectangle) -> None:
+    if ui_state.fm_park_test_mode:  # FM Pilot: the raw sensor readings replace the HUD (state above still updates)
+      self.park_test.render(rect)
+      return
     super()._render(rect)
     self.blind_spot_indicators.render(rect)
     self.park_sensors.render(rect)
