@@ -128,6 +128,8 @@ Turn Desire `FM_TurnDesireRepeat` (0 Off / 1 sunnypilot / 2 EVPilot); a stored "
 
 ## Dec 11: Lead Sensitivity PR opened on AdventurePilot (#36)
 
+**Custom Lead Sensitivity (an FM Pilot original) is already in Frankie's driving branches** (`fm-evp-dev`, `fm-sync/evp-rivian-sensors`) through EVPilot's port of it (`a66de9e9`, from FMPilot PR #4 before the Dec 10-11 defaults-on and docs changes). PR #36 is the upstream submission to AdventurePilot, not a new feature.
+
 AdventurePilotDev/AdventurePilot#36: `pmalekian:lead-sensitivity-ap` -> `upcoming/dev` (Geomglot asked for PRs against
 `upcoming/dev` in their format; they bench-test before merging). 5 signed commits on `upcoming/dev` `6501a34`: the
 three features, defaults on, one docs commit (user guide `docs/lead-sensitivity-guide.md` with 3 example images, and
@@ -136,7 +138,7 @@ three features, defaults on, one docs commit (user guide `docs/lead-sensitivity-
 in-lane scan of ~75 drives found one real car briefly dropped as a ghost (Dec 8 00000153--0 +33.5 s, ~1.5 s, followed
 on camera throughout). In-path scan data: `~/fm-scratch/dec11/inpath_ghosts/`.
 
-## Dec 10: Lead Sensitivity slider replay + Frankie's video review (saved for later; nothing built)
+## Dec 10: Lead Sensitivity slider replay + Frankie's video review (feature already in the driving branches; follow-up ideas parked)
 
 PR #4 (`fm-lead-sensitivity-v2`, now `cd7a9182`): Smooth Lead Handoffs and Ignore Stationary Radar Ghosts default on
 once the master toggle is on (`dd6e9f02`); docs say ghosts happen in any slow traffic (11-22 mph camera-car speed, stock
