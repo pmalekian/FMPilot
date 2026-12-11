@@ -95,6 +95,22 @@ With these settings, a reading above 35% through 45% needs a radar match. Above 
 
 ---
 
+## What changes in practice
+
+How the recommended settings (Camera-only 45%, Radar-matched 35%, both toggles on) compare with stock:
+
+| Situation | Stock | Recommended |
+| :-- | :-- | :-- |
+| A car far ahead that the camera is 38% sure of, and radar sees it | Ignored until the camera reaches 50% | Picked up, using radar's distance and speed |
+| A car the camera is 40% sure of, with no radar match | Ignored | Still ignored: the camera alone needs 45% |
+| A radar-confirmed lead whose confidence flickers between 32% and 55% | Drops in and out | Kept: it stays the lead until confidence falls below 30% (35% minus the 5-point margin) |
+| Radar briefly loses the car, or switches to another radar point on it | Distance and speed jump between radar and camera | Held for up to half a second; more room is eased in over 0.75 seconds |
+| A guardrail or parked car standing still, while the car ahead is doing 15 mph and isn't on radar | Pairs the stopped point and brakes for a "stopped car" | Ignores the stopped point and keeps following the moving car |
+| The car ahead brakes hard | Follows it with radar | Same: the ghost guard steps aside, and braking is never delayed |
+| Creeping in stop-and-go traffic | Standard low-speed radar check | Same: untouched |
+
+---
+
 ## Smooth Lead Handoffs
 
 The system can track the car ahead using radar or the camera, and it can switch between the two several times in a second. Even for the same lead, each switch can cause a small jump in the estimated distance or speed, which you may feel as small surges or brake taps. With Smooth Lead Handoffs on:
@@ -124,6 +140,17 @@ A real stopped car is still caught:
 - If the camera sees the car ahead as **stopped**, such as a broken-down car in your lane, the guard doesn't step in. It only acts when the camera thinks the car is moving, so the stopped car is treated as a stopped car ahead, just like stock.
 - If the camera sees the car ahead **braking hard**, the radar point is used as normal.
 - In **stop-and-go traffic** at very low speed, the standard radar check for a stopped car ahead is untouched.
+
+---
+
+## What to watch for
+
+- **Braking for a car that isn't in your lane,** especially parked cars or cars on a curve: a confidence setting is probably too low. Raise it one step.
+- **Picking up the car ahead later than you'd expect:** a confidence setting may be too high.
+- **A small surge or brake tap when the lead changes,** such as after a car ahead changes lanes: Smooth Lead Handoffs should prevent this.
+- **Braking in slow traffic with nothing stopped ahead,** such as on a ramp, past parked cars or in a construction zone: Ignore Stationary Radar Ghosts should prevent this.
+
+If you notice one of these, note the time so the drive can be checked.
 
 ---
 
