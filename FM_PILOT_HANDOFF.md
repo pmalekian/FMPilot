@@ -24,6 +24,19 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 11: fm-evp-sync = EVPilot dev bff1afbd (AGNOS 20.8) + rivian-sensors (pushed `a8d77970`, not installed)
+
+New branch `fm-evp-sync` (worktree `~/fm-evp`): `fm-evp-dev` + EVPilot `dev` `bff1afbd` (sunnypilot master `291ec773`,
+AGNOS 20.8, first boot reflashes) + `fm-sync/evp-rivian-sensors` `046bbc1b`. Frankie wants `fm-sync/evp-rivian-sensors`
+(still on the comma) and `fm-evp-dev` left unchanged as the fallback. His Dec 11 choices: keep Lead Sensitivity (EVPilot
+removed it), take upstream's panda safety cleanup (no limit changes), EVPilot's torque yield behind a toggle (off).
+New pickers, all default Off: Turn Follow (`FM_TurnFollowPlan`: Off / FM Pilot / EVPilot `lane_turn_gain`), Repeat
+the Turn Desire (`FM_TurnDesireRepeat`: Off / sunnypilot #2097 / EVPilot repeat-until-turned + 5 s cooldown); old
+stored "1" = FM Pilot / sunnypilot. Accel EP: Set Speed now = comma's personality boost + Set Speed Assist (upstream
+dropped EVPilot's gas-override boost); CurveSpeed slowdown applies in every mode. Details and checks: `FM_EVP_DEV.md`
+on that branch. Not run: full suite, model replays (needed before he drives it: compare against rivian-sensors on the
+same logs), on-device check of the red panda on AGNOS 20.8.
+
 ## Dec 10: Lead Sensitivity slider replay + Frankie's video review (saved for later; nothing built)
 
 PR #4 (`fm-lead-sensitivity-v2`, now `cd7a9182`): Smooth Lead Handoffs and Ignore Stationary Radar Ghosts default on
