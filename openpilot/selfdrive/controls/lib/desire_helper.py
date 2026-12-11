@@ -31,7 +31,7 @@ TURN_REPULSE_INTERVAL = 60                      # model frames (3 s), keeps the 
 TURN_STARTED_HEADING = math.radians(30.)        # rad, latched until the turn desire ends
 TURN_STARTED_ANGLE = 150.                       # deg, a wheel this far is a real turn (lining up reaches ~80), also latched
 TURN_HEADING_STEER_RATIO = 15.2                 # kinematic heading estimate (R1), a rough latch only
-TURN_HEADING_WHEELBASE = 3.45                   # m
+TURN_HEADING_WHEELBASE = 3.45                   # m; FM Pilot: defaults only, the car's own CarParams values are used
 # After a completed turn (started latch tripped, then the blinker went off), a blinker
 # that comes back on within TURN_COOLDOWN gets no turn desire for that whole blinker
 # episode: route 2e5e/00000057 488.5 s, blinker back on 1.5 s after a right turn sent
@@ -57,7 +57,11 @@ TURN_DESIRES = {
 }
 
 class DesireHelper:
-  def __init__(self):
+  def __init__(self, wheelbase: float | None = None, steer_ratio: float | None = None):
+    # FM Pilot: the heading estimate uses the identified car's wheelbase and steer ratio (CarParams: R1S 3.08 m,
+    # R1T 3.45 m), not EVPilot's fixed R1T values, which made an R1S's "turn started" latch trip ~11 % late
+    self.turn_heading_wheelbase = wheelbase if wheelbase is not None and wheelbase > 1.0 else TURN_HEADING_WHEELBASE
+    self.turn_heading_steer_ratio = steer_ratio if steer_ratio is not None and steer_ratio > 1.0 else TURN_HEADING_STEER_RATIO
     # FM Pilot state (kept apart from upstream's lines so syncs merge cleanly)
     self.fm_queue_guard = FmQueueGuard()  # FM Pilot: a turn waits while stopped close behind a car
     self.fm_park_bs = FmParkBlindspot()  # FM Pilot Low-Speed Blind Spot (side ultrasonics)
@@ -210,7 +214,7 @@ class DesireHelper:
     if self.lane_turn_direction != TurnDirection.none:
       self.turn_frames += 1
       turn_sign = 1. if self.lane_turn_direction == TurnDirection.turnLeft else -1.  # steering angle + = left
-      yaw_rate = v_ego * math.tan(math.radians(carstate.steeringAngleDeg) / TURN_HEADING_STEER_RATIO) / TURN_HEADING_WHEELBASE
+      yaw_rate = v_ego * math.tan(math.radians(carstate.steeringAngleDeg) / self.turn_heading_steer_ratio) / self.turn_heading_wheelbase
       self.turn_heading += turn_sign * yaw_rate * DT_MDL
       if self.turn_heading > TURN_STARTED_HEADING or abs(carstate.steeringAngleDeg) > TURN_STARTED_ANGLE:
         self.turn_started = True

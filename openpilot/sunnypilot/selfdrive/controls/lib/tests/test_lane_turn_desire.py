@@ -240,3 +240,23 @@ class TestTurnCooldown(OpenpilotTestCase):
     self._turn_right(dh)
     self._run(dh, 30)
     assert self._run(dh, 5, rightBlinker=True)[-1] == log.Desire.turnRight
+
+
+class TestTurnHeadingWheelbase(OpenpilotTestCase):
+  """FM Pilot: the 'turn started' heading estimate uses the car's own wheelbase (R1S 3.08 m, R1T 3.45 m)."""
+
+  @staticmethod
+  def _heading(dh, frames=20):
+    Params().put("FM_TurnDesireRepeat", 2)
+    for _ in range(frames):
+      dh.update(DummyCarState(vEgo=4., rightBlinker=True, steeringAngleDeg=-100.), True, 0.)
+    return dh.turn_heading
+
+  def test_shorter_wheelbase_turns_faster(self, set_lane_turn_params):
+    r1s, r1t = self._heading(DesireHelper(3.08, 15.2)), self._heading(DesireHelper(3.45, 15.2))
+    assert r1s > r1t > 0.
+    assert abs(r1s / r1t - 3.45 / 3.08) < 0.02
+
+  def test_defaults_without_car_params(self, set_lane_turn_params):
+    for wb in (None, 0.0):
+      assert DesireHelper(wb).turn_heading_wheelbase == 3.45

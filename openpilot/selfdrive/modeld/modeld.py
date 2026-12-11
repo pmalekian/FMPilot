@@ -366,7 +366,7 @@ def main(demo=False):
   long_delay = CP.longitudinalActuatorDelay + LONG_SMOOTH_SECONDS
   prev_action = log.ModelDataV2.Action()
 
-  DH = DesireHelper()
+  DH = DesireHelper(CP.wheelbase, CP.steerRatio)  # FM Pilot: the car's own wheelbase for the turn heading estimate
   RELC = RoadEdgeLaneChangeController()
   FM_YELLOW = FmYellowLineBlock()  # FM Pilot: Yellow Line Lane Change Block (Rivian camera)
 
