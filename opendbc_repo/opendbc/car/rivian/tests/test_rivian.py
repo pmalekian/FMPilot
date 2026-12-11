@@ -4,7 +4,8 @@ import unittest
 from opendbc.car import Bus, structs
 from opendbc.car.rivian.fingerprints import FW_VERSIONS
 from opendbc.car.rivian.interface import CarInterface
-from opendbc.car.rivian.values import CAR, FW_QUERY_CONFIG, R1S_WHEELBASE, WMI, ModelLine, ModelYear, set_model_line_specs
+from opendbc.car.rivian.values import CAR, R1S_WHEELBASE, WMI, ModelLine, ModelYear, match_fw_to_car_fuzzy, \
+                                       set_model_line_specs
 
 GearShifter = structs.CarState.GearShifter
 D, R, P = GearShifter.drive, GearShifter.reverse, GearShifter.park
@@ -26,7 +27,7 @@ class TestRivian(unittest.TestCase):
                   vin[3] = "Z"
                 vin = "".join(vin)
 
-                matches = FW_QUERY_CONFIG.match_fw_to_car_fuzzy({}, vin, FW_VERSIONS)
+                matches = match_fw_to_car_fuzzy({}, vin, FW_VERSIONS)
                 should_match = year in platform.config.years and not bad
                 assert (matches == {platform}) == should_match, "Bad match"
 

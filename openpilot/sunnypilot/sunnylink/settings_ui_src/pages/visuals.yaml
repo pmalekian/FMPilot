@@ -20,6 +20,8 @@ sections:
     widget: toggle
     title: Steering Arc
     description: Display steering arc on the driving screen when lateral control is enabled.
+    visibility:
+    - $ref: '#/macros/hide_on_mici'
   - key: ShowTurnSignals
     widget: toggle
     title: Display Turn Signals
@@ -62,6 +64,14 @@ sections:
     - $ref: '#/macros/hide_on_mici'
     enablement:
     - $ref: '#/macros/longitudinal'
+  - key: AlwaysShowSetSpeed
+    widget: toggle
+    title: 'Set Speed: Always Show (comma four)'
+    description: Keep a small set speed in the top corner while engaged, instead of hiding it a few seconds after a change.
+    visibility:
+    - type: capability
+      field: device_type
+      equals: mici
 - id: developer_ui
   title: Developer UI Info
   description: Speedometer and debug display options

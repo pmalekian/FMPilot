@@ -1,0 +1,97 @@
+# Creates a GitHub Release each time rel, stg, dev or torque moves, so evpilotgo.com's changelog picks it up.
+#
+# Put this file at .github/workflows/evpilot-release.yml on the rel, stg, dev and torque branches
+# (a push runs the workflow file that is on the pushed branch).
+#
+# - Notes: the subjects of the commits since that branch's last release.
+#   A commit whose message contains [skip changelog] is left out; a push of only such commits
+#   makes no release.
+# - Title: the commit's subject when there is one commit, else "N changes". Rename it on
+#   GitHub if you like; the site updates within the hour (or at once with the webhook).
+# - stg and dev releases are marked pre-release; only rel is marked "Latest".
+# - Run it by hand (Actions > EVPilot release > Run workflow, pick the branch) to make the
+#   first release for a branch.
+name: EVPilot release
+
+on:
+  push:
+    branches: [rel, stg, dev, torque]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: evpilot-release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: contains(fromJSON('["rel","stg","dev","torque"]'), github.ref_name)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      BRANCH: ${{ github.ref_name }}
+      SHA: ${{ github.sha }}
+    steps:
+      - name: Create the release
+        shell: bash
+        run: |
+          set -euo pipefail
+          SHORT="${SHA:0:7}"
+          TAG="${BRANCH}-$(date -u +%Y.%m.%d)-${SHORT}"
+
+          # Already released this commit on this branch (a re-run)? Nothing to do.
+          RELEASES="$(gh api "repos/$REPO/releases?per_page=100")"
+          if echo "$RELEASES" | jq -e --arg b "$BRANCH" --arg s "$SHA" \
+              '.[] | select(.body // "" | test("evpilot-release branch=" + $b + " sha=" + $s))' >/dev/null; then
+            echo "Already released $SHORT on $BRANCH."; exit 0
+          fi
+
+          # The commit of this branch's last release.
+          PREV="$(echo "$RELEASES" | jq -r --arg b "$BRANCH" '
+            [.[] | select(.draft | not) | (.body // "") | capture("evpilot-release branch=" + $b + " sha=(?<s>[0-9a-f]{40})") | .s][0] // ""')"
+
+          : > subjects.txt
+          COMPARED=0
+          if [ -n "$PREV" ] && [ "$PREV" != "$SHA" ]; then
+            if gh api "repos/$REPO/compare/$PREV...$SHA" > compare.json 2>/dev/null; then
+              COMPARED=1
+              jq -r '.commits[] | select((.parents | length) < 2) | .commit.message
+                     | select(test("\\[skip changelog\\]"; "i") | not) | split("\n")[0]' compare.json > subjects.txt
+            fi
+          fi
+          if [ -z "$PREV" ]; then
+            # First release for this branch: the last ten commits.
+            gh api "repos/$REPO/commits?sha=$SHA&per_page=10" --jq '.[] | select((.parents | length) < 2) | .commit.message | select(test("\\[skip changelog\\]"; "i") | not) | split("\n")[0]' \
+              | tac > subjects.txt || true
+          fi
+          if [ ! -s subjects.txt ]; then
+            if [ "$PREV" = "$SHA" ]; then echo "No new commits."; exit 0; fi
+            if [ "$COMPARED" = "1" ]; then echo "Only [skip changelog] commits."; exit 0; fi
+            gh api "repos/$REPO/commits/$SHA" --jq '.commit.message | split("\n")[0]' > subjects.txt
+          fi
+
+          COUNT="$(wc -l < subjects.txt | tr -d ' ')"
+          if [ "$COUNT" = "1" ]; then
+            TITLE="$(head -1 subjects.txt)"
+            TITLE="$(echo "${TITLE:0:1}" | tr '[:lower:]' '[:upper:]')${TITLE:1}"
+          else
+            TITLE="$COUNT changes"
+          fi
+
+          {
+            head -40 subjects.txt | sed 's/^/- /'
+            if [ "$COUNT" -gt 40 ]; then echo "- …and $((COUNT - 40)) more"; fi
+            echo
+            echo "<!-- evpilot-release branch=$BRANCH sha=$SHA -->"
+          } > notes.md
+
+          FLAGS=(--latest=false)
+          if [ "$BRANCH" = "rel" ]; then FLAGS=(--latest); fi
+          if [ "$BRANCH" = "stg" ] || [ "$BRANCH" = "dev" ]; then FLAGS+=(--prerelease); fi
+
+          gh release create "$TAG" --repo "$REPO" --target "$SHA" --title "$TITLE" --notes-file notes.md "${FLAGS[@]}"
+          echo "Released $TAG: $TITLE"

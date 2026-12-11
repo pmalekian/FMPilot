@@ -61,7 +61,7 @@ class TestStalkControls:
     self.parser.vl["VDM_AdasSts"]["VDM_UserAdasRequest"] = vdm
     ret = structs.CarState()
     ret.cruiseState.enabled = cruise
-    cs.update(ret, {Bus.pt: self.parser})
+    cs.update_ext(ret, {Bus.pt: self.parser})
     return [(be.type, be.pressed) for be in ret.buttonEvents]
 
   def test_off_emits_nothing(self):
@@ -99,5 +99,5 @@ class TestStalkControls:
     self.parser.vl["VDM_AdasSts"]["VDM_UserAdasRequest"] = UP_2
     ret = structs.CarState()
     ret.buttonEvents = [structs.CarState.ButtonEvent(pressed=True, type=ButtonType.gapAdjustCruise)]
-    cs.update(ret, {Bus.pt: self.parser})
+    cs.update_ext(ret, {Bus.pt: self.parser})
     assert [(be.type, be.pressed) for be in ret.buttonEvents] == [(ButtonType.gapAdjustCruise, True), (ButtonType.altButton2, True)]

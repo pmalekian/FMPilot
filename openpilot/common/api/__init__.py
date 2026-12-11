@@ -3,12 +3,8 @@ from openpilot.common.api.comma_connect import API_HOST as API_HOST, CommaConnec
 
 class Api:
   def __init__(self, dongle_id):
+    self.dongle_id = dongle_id  # navigation/tiles.py builds the tile URL from it
     self.service = CommaConnectApi(dongle_id)
-
-  @property
-  def dongle_id(self):
-    # comma's Api has it; navigation/tiles.py builds the tile URL from it
-    return self.service.dongle_id
 
   def request(self, method, endpoint, **params):
     return self.service.request(method, endpoint, **params)

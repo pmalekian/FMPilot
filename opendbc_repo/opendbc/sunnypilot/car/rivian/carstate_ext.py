@@ -18,6 +18,8 @@ ButtonType = structs.CarState.ButtonEvent.Type
 
 MAX_SET_SPEED = 85 * CV.MPH_TO_MS
 MIN_SET_SPEED = 20 * CV.MPH_TO_MS
+TSR_SPEED_MAX = 252        # ACM_tsrSpdDisClsMain: 1-252 a limit in cluster units, 0 none shown, 253 unlimited, 254/255 reserved/invalid
+TSR_SPEED_UNLIMITED = 253
 
 
 class CarStateExt:
@@ -33,6 +35,7 @@ class CarStateExt:
     self.decrease_counter = 0
     self.stalk = 0
     self.lkas_pending = False
+    self.speed_limit = 0.  # m/s, last posted limit from the ACM's sign recognition
 
   def update_stalk(self, ret: structs.CarState, cp: CANParser) -> list[structs.CarState.ButtonEvent]:
     # VDM_UserAdasRequest: 0 idle, 1 UP_1 (MADS toggle), 2 UP_2 (full pull, cancels)
@@ -49,6 +52,23 @@ class CarStateExt:
     if (req == 2) != (prev == 2):
       events.append(structs.CarState.ButtonEvent(pressed=req == 2, type=ButtonType.altButton2))
     return events
+
+  def update_speed_limit(self, ret: structs.CarState, cp_adas: CANParser) -> float:
+    """posted limit from ACM_tsrCmd (0x370, bus 1), m/s. The ACM shows a sign for ~20 s and then sends 0, so hold the
+    last one until the next sign; clear it in park and on 'unlimited'. 0 = no limit."""
+    tsr = cp_adas.vl["ACM_tsrCmd"]
+    value = int(tsr["ACM_tsrSpdDisClsMain"])
+    if 1 <= value <= TSR_SPEED_MAX:
+      metric = cp_adas.vl["Cluster"]["Cluster_Unit"] == 0
+      self.speed_limit = value * (CV.KPH_TO_MS if metric else CV.MPH_TO_MS)
+    elif value == TSR_SPEED_UNLIMITED or ret.gearShifter == structs.CarState.GearShifter.park:
+      self.speed_limit = 0.
+    return self.speed_limit
+
+  def apply_set_speed(self, speed: float, cruise_enabled: bool) -> None:
+    """a speed limit change the driver didn't deny (carcontroller, from longitudinalPlanSP.speedLimit.follow)"""
+    if cruise_enabled and speed > 0:
+      self.set_speed = max(MIN_SET_SPEED, min(speed, MAX_SET_SPEED))
 
   def update_longitudinal_upgrade(self, ret: structs.CarState, can_parsers: dict[StrEnum, CANParser]) -> None:
     cp_park = can_parsers[Bus.alt]
@@ -106,7 +126,7 @@ class CarStateExt:
       ret.leftBlindspot = cp_park.vl["BSM_BlindSpotIndicator_Fwd"]["BSM_BlindSpotIndicator_Left"] != 0
       ret.rightBlindspot = cp_park.vl["BSM_BlindSpotIndicator_Fwd"]["BSM_BlindSpotIndicator_Right"] != 0
 
-  def update(self, ret: structs.CarState, can_parsers: dict[StrEnum, CANParser]) -> None:
+  def update_ext(self, ret: structs.CarState, can_parsers: dict[StrEnum, CANParser]) -> None:
     if self.CP_SP.flags & RivianFlagsSP.LONGITUDINAL_HARNESS_UPGRADE:
       self.update_longitudinal_upgrade(ret, can_parsers)
 

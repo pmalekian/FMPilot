@@ -7,12 +7,13 @@ from openpilot.common.realtime import DT_MDL
 from openpilot.sunnypilot.selfdrive.controls.lib.set_speed_assist import GRACE, GRACE_JERK, MAX_BOOST, RAMP_DOWN, RAMP_UP, SetSpeedAssist
 
 
-def run(ssa, frames, a_e2e=0.1, a_cruise=1.2, v_mph=40., should_stop=False, curvature=0., enabled=True, personality=0, a_ego=0., lead=False):
+def run(ssa, frames, a_e2e=0.1, a_cruise=1.2, v_mph=40., should_stop=False, curvature=0., enabled=True, personality=0, a_ego=0., lead=False,
+        curve_offset=0.):
   sm = {'carState': SimpleNamespace(vEgo=v_mph * CV.MPH_TO_MS, aEgo=a_ego),
         'selfdriveState': SimpleNamespace(enabled=enabled, personality=SimpleNamespace(raw=personality)),
         'modelV2': SimpleNamespace(action=SimpleNamespace(shouldStop=should_stop, desiredCurvature=curvature)),
         'radarState': SimpleNamespace(leadOne=SimpleNamespace(present=lead))}
-  return [ssa.update(sm, a_e2e, a_cruise) for _ in range(frames)][-1]
+  return [ssa.update(sm, a_e2e, a_cruise, curve_offset) for _ in range(frames)][-1]
 
 
 @pytest.mark.parametrize("personality", [0, 1, 2])
@@ -24,7 +25,8 @@ def test_ramps_to_the_personality_cap_under_cruise(personality):
 
 
 @pytest.mark.parametrize("kw, at_once", [({"a_e2e": -0.6}, True), ({"a_e2e": -0.5}, False), ({"should_stop": True}, True), ({"v_mph": 4.}, False),
-                                         ({"a_cruise": -0.3}, False), ({"curvature": 0.01}, False), ({"enabled": False}, False)])
+                                         ({"a_cruise": -0.3}, False), ({"curvature": 0.01}, False), ({"enabled": False}, False),
+                                         ({"curve_offset": -0.2}, False)])
 def test_backs_off(kw, at_once):
   ssa = SetSpeedAssist()
   run(ssa, 100)
@@ -110,3 +112,15 @@ def test_grace_when_a_lead_we_braked_for_leaves(a_ego, v_mph, grace):
   start = max(a_ego, -0.6 + ssa.boost)  # the truck's accel, or the model plus any boost we already had if higher
   out = run(ssa, 20, a_e2e=-0.6, a_cruise=2.0, a_ego=a_ego, v_mph=v_mph)  # the cruise ramp is far up: ramps from there instead
   assert out == (pytest.approx(start + 20 * GRACE_JERK * DT_MDL) if grace else -0.6)  # below LEAD_MIN_SPEED or not braking: no grace
+
+
+def test_leaves_the_planner_curve_slowdown_alone():
+  # the planner's CurveSpeed slows ahead of a curve the truck isn't in yet: like a turn, no boost against it and no grace
+  Params().put_bool("SetSpeedAssist", True)
+  ssa = SetSpeedAssist()
+  assert run(ssa, 100, a_e2e=-0.2, a_cruise=2.0, curve_offset=-0.2) == pytest.approx(-0.2)
+  assert run(ssa, 100, a_e2e=-0.2, a_cruise=2.0) > -0.2 + 0.1  # the same model slow-down without the curve gets the boost
+
+  ssa = SetSpeedAssist()
+  run(ssa, 1, enabled=False)
+  assert run(ssa, 5, a_e2e=-0.3, a_ego=-0.3, curve_offset=-0.3) == pytest.approx(-0.3)  # an engage inside a curve slowdown: no grace

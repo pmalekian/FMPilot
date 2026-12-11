@@ -26,9 +26,9 @@ EARTH_RADIUS_KM = 6371.0
 
 Tile = tuple[int, int]  # (south edge latitude, west edge longitude), both multiples of TILE_DEGREES
 
-# Where "Around Me" is centered. MapdLastPosition is saved by mapd_manager from any GPS fix; locationd's
-# LastGPSPositionLLK (saved once a minute with a good fix) is the fallback. A key this build does not register is skipped.
-POSITION_PARAMS = ("MapdLastPosition", "LastGPSPositionLLK")
+# Where "Around Me" is centered. MapdLastPosition is saved by mapd_manager from any GPS fix; the GPS fuser's
+# LastGPSPositionFused (it replaced locationd's LastGPSPositionLLK) is the fallback. A key this build does not register is skipped.
+POSITION_PARAMS = ("MapdLastPosition", "LastGPSPositionFused")
 
 
 def last_known_position(params: Params) -> Coordinate | None:

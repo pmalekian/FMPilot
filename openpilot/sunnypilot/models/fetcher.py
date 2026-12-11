@@ -5,7 +5,11 @@ This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
 
+import json
+import os
 import time
+from pathlib import Path
+
 import requests
 from requests.exceptions import (SSLError, RequestException, HTTPError)
 from openpilot.common.params import Params
@@ -71,6 +75,33 @@ class ModelParser:
   def parse_models(json_data: dict) -> list[custom.ModelManagerSP.ModelBundle]:
     found_bundles = [ModelParser._parse_bundle(bundle) for bundle in json_data.get("bundles", [])]
     return [bundle for bundle in found_bundles if is_bundle_version_compatible(bundle.to_dict())]
+
+
+# EVPilot: models compiled on this device (e.g. a fine-tune's ONNX) are listed next to the catalog's.
+# One JSON per source, same schema as the catalog ({"bundles": [...]}); write it with add_local_model.py.
+LOCAL_MODELS_DIR = Path(os.environ.get("LOCAL_MODELS_DIR", "/data/opft"))
+
+
+def local_models_path(suffix: str) -> Path:
+  return LOCAL_MODELS_DIR / f"local_models{suffix}.json"
+
+
+def load_local_bundles(suffix: str) -> list[custom.ModelManagerSP.ModelBundle]:
+  path = local_models_path(suffix)
+  if not path.is_file():
+    return []
+  try:
+    return ModelParser.parse_models(json.loads(path.read_text()))
+  except Exception as e:
+    cloudlog.warning(f"Failed to parse local models {path}: {e}")
+    return []
+
+
+def with_local_bundles(bundles: list[custom.ModelManagerSP.ModelBundle], suffix: str) -> list[custom.ModelManagerSP.ModelBundle]:
+  """the catalog's bundles, then the local ones whose ref and name the catalog doesn't already use"""
+  refs = {b.ref for b in bundles if b.ref}
+  names = {b.internalName for b in bundles}
+  return list(bundles) + [b for b in load_local_bundles(suffix) if b.ref not in refs and b.internalName not in names]
 
 
 class ModelCache:
@@ -182,6 +213,12 @@ class ModelFetcher:
     if source not in self.MODEL_SOURCES:
       cloudlog.warning(f"Unknown model source: {source}")
       return []
+    return with_local_bundles(self._get_catalog_bundles(source), self.MODEL_SOURCES[source][1])
+
+  def _get_catalog_bundles(self, source: str) -> list[custom.ModelManagerSP.ModelBundle]:
+    if source not in self.MODEL_SOURCES:
+      cloudlog.warning(f"Unknown model source: {source}")
+      return []
 
     cached_data, is_expired = self.model_caches[source].get()
 
@@ -225,13 +262,13 @@ def get_cached_bundles(params: Params, source: str) -> list[custom.ModelManagerS
     return []
   _, suffix = ModelFetcher.MODEL_SOURCES[source]
   cached_data = params.get(f"ModelManager_ModelsCache{suffix}")
-  if not cached_data:
-    return []
-  try:
-    return ModelParser.parse_models(cached_data)
-  except Exception as e:
-    cloudlog.warning(f"Failed to parse cached models for source {source}: {e}")
-    return []
+  bundles = []
+  if cached_data:
+    try:
+      bundles = ModelParser.parse_models(cached_data)
+    except Exception as e:
+      cloudlog.warning(f"Failed to parse cached models for source {source}: {e}")
+  return with_local_bundles(bundles, suffix)
 
 
 if __name__ == "__main__":

@@ -33,18 +33,27 @@ class CarController(CarControllerBase, MadsCarController):
     self.acm_not_ready = self.acm_low_speed = False
     self.erc = ExternalController()
     self.angle_harness = bool(CP.flags & RivianFlags.ANGLE_HARNESS)
-    # FM Pilot Curb Guard toggle (FM_AngleCurbGuard), polled once a second. Lazy openpilot import: opendbc must stay
-    # importable on its own (safety tests); None outside a device or without the harness (no ultrasonics then).
+    # FM Pilot toggles, polled once a second: Curb Guard (FM_AngleCurbGuard, harness only: the ultrasonics come from
+    # it) and EVPilot's torque yield (FM_TorqueAssistYield). Lazy openpilot import: opendbc must stay importable on its
+    # own (safety tests); None outside a device.
     self._params = None
-    if self.angle_harness:
-      try:
-        from openpilot.common.params import Params
-        self._params = Params()
-      except Exception:
-        self._params = None
+    try:
+      from openpilot.common.params import Params
+      self._params = Params()
+    except Exception:
+      self._params = None
+    self.set_speed_counter = 0
+    self.set_speed_request = (0., 0)  # (m/s, counter), set by card
 
   def update(self, CC, CC_SP, CS, now_nanos):
-    MadsCarController.update(self, CC, CC_SP, CS)
+    MadsCarController.update_mads(self, CC, CC_SP, CS)
+    # EVPilot: a speed limit change the driver didn't deny moves the set speed (openpilot long keeps it in CarStateExt).
+    # card sets set_speed_request from longitudinalPlanSP.speedLimit.follow
+    speed, counter = self.set_speed_request
+    if counter != self.set_speed_counter:
+      self.set_speed_counter = counter
+      if self.CP.openpilotLongitudinalControl:
+        CS.apply_set_speed(speed, CS.out.cruiseState.enabled)
     actuators = CC.actuators
     can_sends = []
 
@@ -53,7 +62,8 @@ class CarController(CarControllerBase, MadsCarController):
                                       CarControllerParams.STEER_MAX_LOOKUP[1])))
 
     if self._params is not None and self.frame % 100 == 0:
-      self.erc.curb_guard.enabled = self._params.get_bool("FM_AngleCurbGuard")
+      self.erc.curb_guard.enabled = self.angle_harness and self._params.get_bool("FM_AngleCurbGuard")
+      self.erc.assist_yield = self._params.get_bool("FM_TorqueAssistYield")
     self.erc.update(CS, self.mads.lat_active, actuators)
     apply_torque = self.erc.apply_torque_last
 

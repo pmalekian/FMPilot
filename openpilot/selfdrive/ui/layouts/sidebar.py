@@ -28,7 +28,6 @@ NetworkType = log.DeviceState.NetworkType
 # Color scheme
 class Colors:
   WHITE = rl.WHITE
-  WHITE_DIM = rl.Color(255, 255, 255, 85)
   GRAY = rl.Color(84, 84, 84, 255)
 
   # Status colors
@@ -177,7 +176,7 @@ class Sidebar(Widget, SidebarSP):
 
     tint = Colors.BUTTON_PRESSED if (ui_state.started and flag_pressed) else Colors.BUTTON_NORMAL
     if icon_opacity < 1.0:
-      tint = rl.Color(tint[0], tint[1], tint[2], int(255 * icon_opacity))
+      tint = rl.Color(tint.r, tint.g, tint.b, int(255 * icon_opacity))
     rl.draw_texture_ex(button_img, button_pos, 0.0, 1.0, tint)
 
     # Microphone button

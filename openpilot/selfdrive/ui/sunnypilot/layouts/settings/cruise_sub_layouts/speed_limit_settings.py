@@ -136,7 +136,7 @@ class SpeedLimitSettingsLayout(Widget):
           - is not always disallwed
       """
       sla_disallow_in_release = brand == "tesla" and ui_state.is_sp_release
-      sla_always_disallow = brand == "rivian"
+      sla_always_disallow = brand == "rivian" and not has_long  # EVPilot: Rivian + openpilot long runs Speed Limit Follow
       sla_available = (has_long or has_icbm) and not sla_disallow_in_release and not sla_always_disallow
 
       if not sla_available and speed_limit_mode_param == int(SpeedLimitMode.assist):

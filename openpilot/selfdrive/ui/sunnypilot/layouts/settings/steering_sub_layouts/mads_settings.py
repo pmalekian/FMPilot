@@ -142,7 +142,7 @@ class MadsSettingsLayout(Widget):
   def _update_toggles(self):
     rivian = self._get_brand() == "rivian"
     self._rivian_enhanced_mads_toggle.set_visible(rivian)
-    self._update_steering_mode_description(self._steering_mode.action_item.get_selected_button())
+    self._update_steering_mode_description(self._steering_mode.action_item.selected_button)
     limited = self._mads_limited_settings()
     if limited:
       ui_state.params.remove("MadsMainCruiseAllowed")

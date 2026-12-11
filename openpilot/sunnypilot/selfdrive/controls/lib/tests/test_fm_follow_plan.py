@@ -7,8 +7,10 @@ class FakeParams:
   def __init__(self, on):
     self.on = on
 
-  def get_bool(self, k):
-    return self.on if k == PARAM else False
+  def get(self, k, return_default=False):
+    if k != PARAM:
+      return None
+    return self.on if isinstance(self.on, int) and not isinstance(self.on, bool) else int(bool(self.on))
 
 
 def plan(k, v=3.0):
@@ -114,3 +116,10 @@ def test_stopped_mid_turn_leaves_the_request_alone():
   for _ in range(100):
     out = fp.update(0.068, 1, 0.0, True, False, stopped)
   assert out == 0.068
+
+
+def test_turn_follow_selector():
+  # only Turn Follow = FM Pilot (1) runs this follower; EVPilot (2), Off (0) and junk leave the request alone
+  assert run(FmFollowPlan(FakeParams(1)), 0.005, 1, 2.0) != 0.005
+  for mode in (0, 2, 7):
+    assert run(FmFollowPlan(FakeParams(mode)), 0.005, 1, 2.0) == 0.005

@@ -491,6 +491,9 @@ def main(demo=False):
     if 'speed_limit' in model.numpy_inputs:
       inputs['speed_limit'] = np.zeros(1, dtype=np.float32)
 
+    if 'speed_limit' in model.numpy_inputs:
+      inputs['speed_limit'] = np.zeros(1, dtype=np.float32)
+
     mt1 = time.perf_counter()
     try:
       send_chestnut = (chestnut_state is not None and

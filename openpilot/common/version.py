@@ -45,7 +45,7 @@ EVPILOT_BRANCH_MIGRATIONS = {"rx-wb": "rel", "rx-wb-stg": "stg", "rx-wb-dev": "d
 
 BUILD_METADATA_FILENAME = "build.json"
 
-training_version: str = "0.2.0"
+training_version: str = "2"
 terms_version: str = "2"
 terms_version_sp: str = "1.0"
 sunnylink_consent_version: str = "1.0"

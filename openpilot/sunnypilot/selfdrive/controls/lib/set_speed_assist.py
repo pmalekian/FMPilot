@@ -18,11 +18,12 @@ class SetSpeedAssist:
     self.boost = 0.
     self.engaged, self.lead, self.grace, self.floor, self.ramp, self.v_min = False, False, 0., 0., 0., MIN_SPEED
 
-  def update(self, sm, a_e2e: float, a_cruise: float) -> float:
+  def update(self, sm, a_e2e: float, a_cruise: float, curve_offset: float = 0.) -> float:
     cs, action, engaged, lead = sm['carState'], sm['modelV2'].action, sm['selfdriveState'].enabled, sm['radarState'].leadOne.present
     v, a_ego = cs.vEgo, cs.aEgo
     lat_accel = abs(action.desiredCurvature) * v ** 2
-    ok = engaged and not action.shouldStop and lat_accel < MAX_LAT_ACCEL
+    # curve_offset < 0: the planner's curve slowdown is on, so leave it to the model like a turn (EVPilot bff1afbd)
+    ok = engaged and not action.shouldStop and lat_accel < MAX_LAT_ACCEL and curve_offset >= 0.
     allowed = ok and v > MIN_SPEED
 
     # Grace: the model carries a slowdown in progress at an engage, or when a lead we braked for leaves, forward and deepens it

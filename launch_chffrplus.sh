@@ -12,11 +12,6 @@ function agnos_init {
   # set success flag for current boot slot
   sudo abctl --set_success
 
-  # TODO: do this without udev in AGNOS
-  # udev does this, but sometimes we startup faster
-  sudo chgrp gpu /dev/adsprpc-smd /dev/ion /dev/kgsl-3d0
-  sudo chmod 660 /dev/adsprpc-smd /dev/ion /dev/kgsl-3d0
-
   # Check if AGNOS update is required
   if [ "$(< /VERSION)" != "$AGNOS_VERSION" ]; then
     AGNOS_PY="$DIR/openpilot/common/hardware/comma/agnos.py"
@@ -68,6 +63,12 @@ function launch {
         fi
       fi
     fi
+  fi
+
+  # chestnut releases ship the big model as LFS pointers: AGNOS setup has no git-lfs to check them out
+  if head -c 64 openpilot/selfdrive/modeld/models/big_driving_tinygrad.pkl 2>/dev/null | grep -q git-lfs; then
+    echo "openpilot/selfdrive/modeld/models/big_*_tinygrad.pkl filter=lfs diff=lfs merge=lfs -text" > .git/info/attributes
+    ./lfs.py pull || echo "lfs.py pull failed"
   fi
 
   # handle pythonpath

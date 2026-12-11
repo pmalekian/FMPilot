@@ -27,6 +27,18 @@ EVENT_NAME_SP = {v: k for k, v in EventNameSP.schema.enumerants.items()}
 IS_MICI = HARDWARE.get_device_type() == 'mici'
 
 
+def speed_limit_follow_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
+  # EVPilot (Rivian): the set speed moves to the new limit after the deny window, unless the driver changes it
+  conv = CV.MS_TO_KPH if metric else CV.MS_TO_MPH
+  unit = "km/h" if metric else "mph"
+  follow = sm['longitudinalPlanSP'].speedLimit.follow
+  return Alert(
+    f"Set speed changing to {round(follow.target * conv)} {unit}",
+    f"Click set speed to keep {round(follow.keep * conv)} {unit}",
+    AlertStatus.normal, AlertSize.mid,
+    Priority.LOW, VisualAlert.none, AudibleAlertSP.promptSingleHigh, .2)
+
+
 def speed_limit_adjust_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
   speedLimit = sm['longitudinalPlanSP'].speedLimit.resolver.speedLimit
   speed = round(speedLimit * (CV.MS_TO_KPH if metric else CV.MS_TO_MPH))
@@ -275,6 +287,10 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
 
   # Rivian: the stock ACM ended ACC by itself (no pedal, stalk or fault flag); the truck shows its own message.
   # PERMANENT, because openpilot has already followed cruise out when this shows
+  EventNameSP.speedLimitFollowPending: {
+    ET.WARNING: speed_limit_follow_alert,
+  },
+
   EventNameSP.accTurnedOffByCar: {
     ET.PERMANENT: Alert(
       "Rivian ACC Turned Off",

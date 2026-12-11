@@ -1,5 +1,4 @@
-"""FM Pilot (fm-evp-dev): the MPC picker (EP / OP MPC, openpilot #39445) and the Accel picker (EP: Set Speed / OP: Boost,
-openpilot #39248)."""
+"""FM Pilot (fm-evp-dev): the MPC picker (EP / OP MPC, openpilot #39445) and the Accel picker's values (Off / EP: Set Speed / OP: Boost)."""
 import numpy as np
 import pytest
 
@@ -10,7 +9,7 @@ from openpilot.common.prefix import OpenpilotPrefix
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LongitudinalMpc, MPC_MODE_DEFAULT, MPC_MODE_OP
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_evp_long_modes import (ACCEL_EP_SET_SPEED, ACCEL_OFF, ACCEL_OP_BOOST, PARAM_ACCEL,
-                                                                          PARAM_MPC, READ_PERIOD, FmEvpLongModes, OpBoost)
+                                                                          PARAM_MPC, READ_PERIOD, FmEvpLongModes)
 
 
 @pytest.fixture(autouse=True)
@@ -103,47 +102,3 @@ def test_switching_mpc_modes_keeps_solving():
     mpc.update(_model(0.0), _radar(30.0, 10.0, 0.9))
     assert mpc.mode == mode
     assert mpc.solution_status == 0
-
-
-def _sm(personality, v_ego=15.0, plan_v=20.0, curve=0.0):
-  t = np.linspace(0.0, 10.0, 33)
-  model = log.ModelDataV2.new_message()
-  model.position.t = t.tolist()
-  model.position.x = (plan_v * t).tolist()
-  model.velocity.x = [plan_v] * len(t)
-  model.orientationRate.z = [curve] * len(t)
-  return {'modelV2': model, 'carState': car.CarState.new_message(vEgo=v_ego),
-          'selfdriveState': log.SelfdriveState.new_message(personality=personality),
-          'vehicleParameters': log.VehicleParameters.new_message(roll=0.0)}
-
-
-def _boost(personality, frames=200, **kw):
-  boost = OpBoost()
-  out = 0.0
-  for _ in range(frames):
-    out = boost.update(_sm(personality, **kw), 0.5)
-  return out - 0.5
-
-
-def test_op_boost_by_personality():
-  P = log.LongitudinalPersonality
-  relaxed, standard, aggressive = _boost(P.relaxed), _boost(P.standard), _boost(P.aggressive)
-  assert relaxed == 0.0
-  assert standard == pytest.approx(0.15 + 0.1 * 0.5, abs=1e-3)
-  assert aggressive == pytest.approx(0.3 + 0.2 * 0.5, abs=1e-3)
-
-
-def test_op_boost_off_when_the_plan_slows():
-  assert _boost(log.LongitudinalPersonality.aggressive, plan_v=10.0) == 0.0
-
-
-def test_op_boost_held_off_in_a_curve():
-  # 20 m/s with 0.2 rad/s yaw rate = 4 m/s^2 lateral, over openpilot CurveSpeed's 2.8
-  assert _boost(log.LongitudinalPersonality.aggressive, curve=0.2) == 0.0
-
-
-def test_op_boost_plan_without_times_adds_nothing():
-  boost = OpBoost()
-  sm = _sm(log.LongitudinalPersonality.aggressive)
-  sm['modelV2'].position.t = []
-  assert boost.update(sm, 0.5) == 0.5

@@ -1,7 +1,3 @@
-# FM Pilot: openpilot's CurveSpeed, copied unchanged from commaai/openpilot master (selfdrive/controls/lib/curve_speed.py,
-# as of e7d349f8, Nov 27, 2026, comma.ai, MIT), via FM Pilot. Its offset is NOT added to the planner's target here: OP Boost
-# (FM_AccelBoostMode 5, fm_evp_long_modes.py) only reads whether it is non-zero, to hold openpilot's boost off in curves
-# as openpilot does.
 import numpy as np
 
 from openpilot.common.constants import ACCELERATION_DUE_TO_GRAVITY

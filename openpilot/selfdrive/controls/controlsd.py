@@ -19,6 +19,7 @@ from openpilot.selfdrive.controls.lib.latcontrol_pid import LatControlPID
 from openpilot.selfdrive.controls.lib.latcontrol_angle import LatControlAngle, STEER_ANGLE_SATURATION_THRESHOLD
 from openpilot.selfdrive.controls.lib.latcontrol_curvature import LatControlCurvature
 from openpilot.selfdrive.controls.lib.latcontrol_torque import LatControlTorque
+from openpilot.sunnypilot.selfdrive.controls.lib.latcontrol_torque_v0 import LatControlTorque as LatControlTorqueV0
 from openpilot.selfdrive.controls.lib.longcontrol import LongControl
 from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS
 from openpilot.sunnypilot.modeld_v2.modeld_base import get_lat_smooth_seconds
@@ -27,7 +28,8 @@ from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 from openpilot.sunnypilot.selfdrive.controls.controlsd_ext import ControlsExt
 from openpilot.sunnypilot.selfdrive.controls.lib.rivian_offtrack import offtrack_curvature, offtrack_side_gain
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_queue_straight import FmQueueStraight
-from openpilot.sunnypilot.selfdrive.controls.lib.fm_follow_plan import FmFollowPlan
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_follow_plan import FmFollowPlan, TURN_FOLLOW_EVP, read_turn_follow_mode
+from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_gain import LaneTurnGain, plan_curvature
 
 State = log.SelfdriveState.OpenpilotState
 LaneChangeState = log.LaneChangeState
@@ -51,7 +53,7 @@ class Controls(ControlsExt):
 
     self.sm = messaging.SubMaster(['lateralDelay', 'vehicleParameters', 'lateralTorqueParameters', 'modelV2', 'selfdriveState',
                                    'extrinsicsCalibration', 'deviceMotion', 'longitudinalPlan', 'lateralManeuverPlan', 'carState', 'carOutput',
-                                   'driverMonitoringState', 'onroadEvents', 'driverAssistance'] + self.sm_services_ext,
+                                   'driverMonitoringState', 'onroadEvents', 'driverAssistance', 'modelDataV2SP'] + self.sm_services_ext,
                                   poll='selfdriveState')
     self.pm = messaging.PubMaster(['carControl', 'controlsState'] + self.pm_services_ext)
 
@@ -61,7 +63,9 @@ class Controls(ControlsExt):
     self.offtrack_gain = 0.0
     self.offtrack_left_gain = 0.0  # FM Pilot: off-tracking gain on lefts (the same as offtrack_gain unless split)
     self.fm_queue_straight = FmQueueStraight(self.params)  # FM Pilot: Keep Steering Straight During a Hold
-    self.fm_follow_plan = FmFollowPlan(self.params)  # FM Pilot: Follow the Plan in Turns
+    self.fm_follow_plan = FmFollowPlan(self.params)  # FM Pilot: Follow the Plan in Turns (Turn Follow = FM Pilot)
+    self.lane_turn_gain = LaneTurnGain()  # EVPilot's turn follower (Turn Follow = EVPilot)
+    self.turn_follow_mode = read_turn_follow_mode(self.params)
     self.lane_guard = LaneGuard(TUNES.get(self.CP.brand, STOCK))
     self.lane_guard_enabled = self.left_hand_traffic = False
 
@@ -103,6 +107,7 @@ class Controls(ControlsExt):
       self.offtrack_gain = float(self.params.get("RivianOfftrackCompensationGain", return_default=True)) if on else 0.
       split = on and self.params.get_bool("FM_OfftrackSplit")
       self.offtrack_left_gain = float(self.params.get("FM_OfftrackLeftGain", return_default=True)) if split else self.offtrack_gain
+    self.turn_follow_mode = read_turn_follow_mode(self.params)
 
   def state_control(self):
     CS = self.sm['carState']
@@ -117,7 +122,7 @@ class Controls(ControlsExt):
     self.curvature = -self.VM.calc_curvature(steer_angle_without_offset, CS.vEgo, lp.roll)
 
     # Update Torque Params
-    if self.CP.lateralTuning.which() == 'torque':
+    if isinstance(self.LaC, (LatControlTorque, LatControlTorqueV0)):
       torque_params = self.sm['lateralTorqueParameters']
       if self.sm.all_checks(['lateralTorqueParameters']) and torque_params.useParams:
         self.LaC.update_torque_parameters(torque_params.latAccelFactorFiltered, torque_params.latAccelOffsetFiltered,
@@ -173,7 +178,7 @@ class Controls(ControlsExt):
     if self.sm.valid['lateralManeuverPlan']:
       new_desired_curvature = self.sm['lateralManeuverPlan'].desiredCurvature if CC.latActive else self.curvature
     else:
-      # FM Pilot Follow the Plan in Turns (FM_TurnFollowPlan, off by default): the model's request kept near its own
+      # FM Pilot Follow the Plan in Turns (Turn Follow = FM Pilot, FM_TurnFollowPlan 1, off by default): the model's request kept near its own
       # plan's curve 1 s ahead during a blinker turn under 20 mph
       ltd = self.sm['modelDataV2SP'].laneTurnDirection if self.sm.seen['modelDataV2SP'] else TurnDirection.none
       turn_sign = 1 if ltd == TurnDirection.turnRight else (-1 if ltd == TurnDirection.turnLeft else 0)
@@ -183,8 +188,16 @@ class Controls(ControlsExt):
                                                    CS.steeringAngleDeg)
       new_desired_curvature = model_curvature + lane_guard_curvature if CC.latActive else self.curvature
     if CC.latActive:
+      # EVPilot's turn follower (lane_turn_gain.py), only with Turn Follow = EVPilot (FM_TurnFollowPlan 2, off by default):
+      # FM Pilot's follower above is then off, so the two never stack. Switched off mid-turn it blends out over 0.5 s.
+      evp_follow = self.turn_follow_mode == TURN_FOLLOW_EVP and not self.sm.valid['lateralManeuverPlan']
+      lane_turn_direction = self.sm['modelDataV2SP'].laneTurnDirection if self.sm.alive['modelDataV2SP'] else None
+      plan_k = plan_curvature(list(model_v2.orientationRate.t), list(model_v2.orientationRate.z), list(model_v2.velocity.x))
+      new_desired_curvature = self.lane_turn_gain.update(new_desired_curvature, CS.vEgo, lane_turn_direction, evp_follow, plan_k)
       gain = offtrack_side_gain(new_desired_curvature, self.offtrack_gain, self.offtrack_left_gain)
       new_desired_curvature = offtrack_curvature(new_desired_curvature, self.CP.wheelbase, gain)
+    else:
+      self.lane_turn_gain.reset()
     # FM Pilot Keep Steering Straight During a Hold (FM_TurnQueueStraight, off by default): after off-tracking
     side = int(self.sm['modelDataV2SP'].fmQueueStraight) if self.sm.seen['modelDataV2SP'] else 0
     new_desired_curvature = self.fm_queue_straight.update(new_desired_curvature, side, CC.latActive, self.curvature)
@@ -258,7 +271,7 @@ class Controls(ControlsExt):
       hudControl.leftLaneDepart = self.sm['driverAssistance'].leftLaneDeparture
       hudControl.rightLaneDepart = self.sm['driverAssistance'].rightLaneDeparture
 
-    if self.get_lat_active(self.sm):
+    if self.lat_active:
       CO = self.sm['carOutput']
       if self.CP.steerControlType == car.CarParams.SteerControlType.angle or self.angle_steering:
         self.steer_limited_by_safety = abs(CC.actuators.steeringAngleDeg - CO.actuatorsOutput.steeringAngleDeg) > \

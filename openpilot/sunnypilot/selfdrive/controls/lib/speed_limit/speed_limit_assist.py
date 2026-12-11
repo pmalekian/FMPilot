@@ -62,7 +62,9 @@ class SpeedLimitAssist:
     self.pre_active_timer = 0
     self.is_metric = self.params.get_bool("IsMetric")
     set_speed_limit_assist_availability(self.CP, self.CP_SP, self.params)
-    self.enabled = self.params.get("SpeedLimitMode", return_default=True) == Mode.assist
+    self.assist_selected = self.params.get("SpeedLimitMode", return_default=True) == Mode.assist
+    # EVPilot: the Rivian runs Speed Limit Follow for "Assist" (no cruise button events for SLA to confirm with)
+    self.enabled = self.assist_selected and self.CP.brand != "rivian"
     self.long_enabled = False
     self.long_enabled_prev = False
     self.is_enabled = False
@@ -144,7 +146,8 @@ class SpeedLimitAssist:
     if self.frame % int(PARAMS_UPDATE_PERIOD / DT_MDL) == 0:
       self.is_metric = self.params.get_bool("IsMetric")
       set_speed_limit_assist_availability(self.CP, self.CP_SP, self.params)
-      self.enabled = self.params.get("SpeedLimitMode", return_default=True) == Mode.assist
+      self.assist_selected = self.params.get("SpeedLimitMode", return_default=True) == Mode.assist
+      self.enabled = self.assist_selected and self.CP.brand != "rivian"
 
   def update_buttons(self, release_toggle: int) -> None:
     released = self._release_toggle_prev ^ release_toggle

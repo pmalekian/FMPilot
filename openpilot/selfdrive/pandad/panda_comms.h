@@ -1,6 +1,5 @@
 #pragma once
 
-#include <atomic>
 #include <cstdint>
 #include <mutex>
 #include <string>
@@ -19,8 +18,7 @@ struct libusb_device_handle;
 class PandaCommsHandle {
 public:
   std::string hw_serial;
-  std::atomic<bool> connected_{true};
-  std::atomic<bool> comms_healthy = true;
+  std::atomic<bool> connected_{true};  // FM Pilot: the external USB panda's link (upstream dropped it with SPI-only, #39374)
 
   virtual ~PandaCommsHandle() {}
 

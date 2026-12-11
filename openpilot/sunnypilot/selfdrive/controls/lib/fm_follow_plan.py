@@ -36,6 +36,17 @@ from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_CTRL
 
 PARAM = "FM_TurnFollowPlan"
+# Turn Follow selector (Dec 11 2026): one setting picks which turn follower runs, so the two can't stack. Stored "1" from
+# the old on/off toggle still means FM Pilot's.
+TURN_FOLLOW_OFF, TURN_FOLLOW_FM, TURN_FOLLOW_EVP = 0, 1, 2
+
+
+def read_turn_follow_mode(params) -> int:
+  try:
+    value = int(params.get(PARAM, return_default=True))
+  except (TypeError, ValueError):
+    return TURN_FOLLOW_OFF
+  return value if value in (TURN_FOLLOW_FM, TURN_FOLLOW_EVP) else TURN_FOLLOW_OFF
 LOOK = 1.0        # s ahead on the plan
 BAND = 0.2        # the request may differ from the plan's curve by this share of it...
 MARGIN = 0.01     # ...plus this (1/m): near-straight plans still leave room for lane keeping
@@ -98,7 +109,7 @@ class FmFollowPlan:
     self.read_params()
 
   def read_params(self) -> None:
-    self.enabled = self.params.get_bool(PARAM)
+    self.enabled = read_turn_follow_mode(self.params) == TURN_FOLLOW_FM
 
   def update(self, desired_curvature: float, turn_sign: int, v_ego: float, lat_active: bool, lane_changing: bool,
              model_v2, lead=None, steering_angle_deg: float = 0.0) -> float:

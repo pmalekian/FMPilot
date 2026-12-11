@@ -17,7 +17,7 @@ def _step(mc, lat_active, gear=GearShifter.drive, mads_available=True, enabled=F
   CC_SP = structs.CarControlSP()
   CC_SP.mads.available = mads_available
   CS = SimpleNamespace(out=structs.CarState(gearShifter=gear))
-  mc.update(CC, CC_SP, CS)
+  mc.update_mads(CC, CC_SP, CS)
   return mc.mads
 
 
