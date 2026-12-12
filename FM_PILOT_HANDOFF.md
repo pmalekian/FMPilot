@@ -33,7 +33,9 @@ existing community replay files; no new replay was run.
   - Timing: the plan at 1 s leads the human by 0.70 s (0.60-0.80); the action leads by 0.30 s (0.05-0.75).
   - So both turn followers read the plan at the wrong time. FM's 1 s read is ~0.4 s early, so its ceiling can pull the
     exit in early. EVPilot's 0.3 s read is ~0.3 s late. The expected best read is ~0.6 s ahead (extrapolated, unverified).
-- **Turn features drop out during the exit** (code paths, to check per turn in his logs):
+- **Frankie:** "desire drops mid-turn" was a general way of saying turns are bad. The focus is overall turn quality
+  (the plan vs action gap). Chase the drop-outs below only if they show up in his turns (E4).
+- **Turn features drop out during the exit** (code paths, secondary):
   - The Rivian blinker cancels itself mid-unwind in 141 of 282 human turns, at a median 50 % of peak wheel. All turn
     features key off laneTurnDirection and fade within 0.5 s.
   - FM Follow the Plan fades from 15 to 20 mph and EVPilot's follower from 12 to 18 mph, while humans are at 14-16 mph
