@@ -259,11 +259,13 @@ sections:
     - key: FM_TurnPlanDesire
       widget: toggle
       title: 'Turn Plan: Turn Desire Above 20 mph'
-      description: Above 20 mph the blinker normally always means a lane change, so on a one-lane road the truck leans
-        toward a lane that isn't there. With this on, when the route's next turn is that way, or the map shows a road
-        leaving that way ahead and you are on a one-lane road, the blinker is a turn - no lane change, and the turn
-        starts about 5 seconds before the intersection. Map only up to 35 mph, with the route up to 45 mph. Nudge the
-        wheel toward the blinker before the turn starts to change lanes instead. Under 20 mph nothing changes.
+      description: Above the turn-desire speed (20 mph, or your Lane Turn Desire setting) the blinker normally always
+        means a lane change, so on a one-lane road the truck leans toward a lane that isn't there. With this on, when
+        the route's next turn is that way, or the map shows a road leaving that way ahead and you are on a one-lane
+        road, the blinker is a turn - no lane change, and the turn starts about 5 seconds before the intersection. Map
+        only up to 35 mph, with the route up to 45 mph (above that it is a lane change as before). Nudge the wheel
+        toward the blinker before the turn starts to change lanes instead; driving past the road with the blinker on
+        also lets the lane change happen. Below the turn-desire speed nothing changes.
       enablement:
       - {type: param, key: FM_TurnPlan, equals: true}
     - key: FM_TurnPlanSlow
@@ -271,7 +273,8 @@ sections:
       title: 'Turn Plan: Slow Down for the Turn'
       description: With the blinker on for a planned turn (as above), eases off and brakes gently (at most 1 m/s2) so you
         reach about 12.5 mph for a right or 14 mph for a left (18 mph for a slight turn) at the intersection. A late
-        blinker arrives faster; the gas pedal cancels it for that blinker. Needs openpilot longitudinal.
+        blinker arrives faster. The gas pedal, a nudge toward the blinker or a lane change cancels it for that blinker.
+        Needs openpilot longitudinal.
       enablement:
       - {type: param, key: FM_TurnPlan, equals: true}
 - id: torque

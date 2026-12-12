@@ -294,7 +294,10 @@ class DesireHelper:
     nudge = lateral_active and carstate.steeringPressed and \
       ((carstate.steeringTorque > 0 and side == "left") or (carstate.steeringTorque < 0 and side == "right"))
     on, block = self.fm_turn_plan_gate.update(kind if kind == FM_PLAN_TURN else "", plan_side, dist, source, side,
-                                             carstate.vEgo, DT_MDL, nudge)
+                                             carstate.vEgo, DT_MDL, nudge, turned=self.turn_started,
+                                             lane_change_started=self.lane_change_state == LaneChangeState.laneChangeStarting)
     if carstate.vEgo < self.lane_turn_controller.lane_turn_value:
-      return False, False  # sunnypilot's own turn desire covers this speed (and no lane change starts below it)
+      # sunnypilot's own turn desire covers this speed (and no lane change starts below it); a turn desire the plan
+      # already started stays on as the truck slows through it, so it can't drop out with a car in the blind spot
+      return on, False
     return on, block

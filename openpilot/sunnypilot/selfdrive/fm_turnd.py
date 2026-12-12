@@ -8,6 +8,7 @@ FM_TurnPlanSlow would have done. Map areas load on a background thread; nothing 
 (modeld and plannerd read fmTurnPlan, each behind its own toggle).
 """
 import math
+import os
 import threading
 import time
 from collections import deque
@@ -79,18 +80,24 @@ class Loader(threading.Thread):
       self.busy = False
 
 
-def nav_from(sm) -> dict | None:
+def nav_from(sm, v_ego: float) -> dict | None:
   if not (sm.seen['navInstruction'] and sm.valid['navInstruction']):
     return None
-  if time.monotonic() - sm.recv_time['navInstruction'] > NAV_MAX_AGE:
+  age = time.monotonic() - sm.recv_time['navInstruction']
+  if age > NAV_MAX_AGE:
     return None
   n = sm['navInstruction']
   if n.maneuverDistance <= 0:
     return None
-  return {"distance": float(n.maneuverDistance), "type": str(n.maneuverType), "modifier": str(n.maneuverModifier)}
+  return {"distance": max(0.0, float(n.maneuverDistance) - v_ego * age),  # moved on by what was driven since
+          "type": str(n.maneuverType), "modifier": str(n.maneuverModifier)}
 
 
 def main():
+  try:
+    os.nice(10)  # below the driving processes; the map build is the heavy part
+  except OSError:
+    pass
   sm = messaging.SubMaster(['carState', 'carControl', 'gpsLocation', 'gpsLocationExternal', 'navInstruction'])
   pm = messaging.PubMaster(['fmTurnPlan'])
   osm = OsmMap()
@@ -106,12 +113,14 @@ def main():
     tp = msg.fmTurnPlan
     tp.distance, tp.navDistance = -1.0, -1.0
     now = time.monotonic()
+    # the u-blox (gpsLocationExternal) when it has a fresh fix, else the other receiver; never alternating between them
     srcs = [s for s in ('gpsLocationExternal', 'gpsLocation')
-            if sm.seen[s] and sm.valid[s] and sm[s].hasFix and now - sm.recv_time[s] < GPS_MAX_AGE]
+            if sm.seen[s] and sm.valid[s] and sm[s].hasFix and now - sm.recv_time[s] < GPS_MAX_AGE
+            and math.isfinite(sm[s].latitude) and math.isfinite(sm[s].longitude)]
     cs = sm['carState']
     side = TP.blinker_side(cs.leftBlinker, cs.rightBlinker)
     if srcs:
-      g = sm[max(srcs, key=lambda s: sm.logMonoTime[s])]
+      g = sm[srcs[0]]
       lat, lon = g.latitude, g.longitude
       h = heading.update(lat, lon, g.bearingDeg, g.speed)
       loader.request(lat, lon)
@@ -124,7 +133,7 @@ def main():
         except Exception:
           cloudlog.exception("fm_turnd: look_ahead failed")
         tp.heading = h
-      nav = nav_from(sm)
+      nav = nav_from(sm, cs.vEgo)
       plan = TP.decide(look, nav, side)
       tp.mapValid = look is not None
       if look is not None:

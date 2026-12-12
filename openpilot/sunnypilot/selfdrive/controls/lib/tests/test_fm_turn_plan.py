@@ -120,13 +120,41 @@ def test_desire_gate_timing_and_speed_limits():
   assert g.update(TP.TURN, "right", v * 5.0, "osm", "right", v, 0.05, False) == (True, True)  # within 5.5 s
   assert g.update(TP.LANE_CHANGE, "right", -1.0, "", "right", v, 0.05, False) == (True, True)  # latched for the blinker
   assert g.update(TP.TURN, "right", 50.0, "osm", "", v, 0.05, False) == (False, False)        # blinker off resets
-  fast = 40 * CV.MPH_TO_MS
-  assert g.update(TP.TURN, "left", 30.0, "osm", "left", fast, 0.05, False) == (False, True)   # map alone: not at 40 mph
+  fast = 38 * CV.MPH_TO_MS
+  assert g.update(TP.TURN, "left", 30.0, "osm", "left", fast, 0.05, False) == (False, True)   # map alone: no turn at 38
   g.reset()
   assert g.update(TP.TURN, "left", 30.0, "nav", "left", fast, 0.05, False) == (True, True)    # with the route: yes
 
 
-def test_desire_gate_nudge_and_timeout():
+def test_desire_gate_no_block_when_too_fast():
+  g = TP.DesireGate()
+  assert g.update(TP.TURN, "right", 120.0, "osm", "right", 50 * CV.MPH_TO_MS, 0.05, False) == (False, False)
+  g = TP.DesireGate()
+  assert g.update(TP.TURN, "right", 140.0, "osm", "right", 30 * CV.MPH_TO_MS, 0.05, False) == (False, True)
+  assert g.update(TP.TURN, "right", 130.0, "osm", "right", 42 * CV.MPH_TO_MS, 0.05, False) == (False, False)  # sped up
+  assert g.update(TP.TURN, "right", 120.0, "osm", "right", 30 * CV.MPH_TO_MS, 0.05, False) == (False, False)  # final
+
+
+def test_desire_gate_block_is_latched_then_released_once():
+  g = TP.DesireGate()
+  v = 30 * CV.MPH_TO_MS
+  assert g.update(TP.TURN, "right", 140.0, "osm", "right", v, 0.05, False) == (False, True)
+  out = [g.update(TP.LANE_CHANGE, "right", -1.0, "", "right", v, 0.05, False) for _ in range(20)]   # plan flickers off
+  assert all(o == (False, True) for o in out)                                                      # still blocked
+  for _ in range(int((140 + TP.PASSED_M) / (v * 0.05)) + 2):                                       # drive past the road
+    out = g.update(TP.LANE_CHANGE, "right", -1.0, "", "right", v, 0.05, False)
+  assert out == (False, False)
+  assert g.update(TP.TURN, "right", 40.0, "osm", "right", v, 0.05, False) == (False, False)        # stays released
+
+
+def test_desire_gate_never_aborts_a_lane_change():
+  g = TP.DesireGate()
+  v = 30 * CV.MPH_TO_MS
+  assert g.update(TP.TURN, "right", 30.0, "osm", "right", v, 0.05, False, lane_change_started=True) == (False, False)
+  assert g.update(TP.TURN, "right", 20.0, "osm", "right", v, 0.05, False) == (False, False)
+
+
+def test_desire_gate_nudge_passing_and_timeout():
   g = TP.DesireGate()
   v = 25 * CV.MPH_TO_MS
   assert g.update(TP.TURN, "right", 120.0, "osm", "right", v, 0.05, True) == (False, False)  # nudge: lane change
@@ -134,9 +162,24 @@ def test_desire_gate_nudge_and_timeout():
   g = TP.DesireGate()
   assert g.update(TP.TURN, "right", 20.0, "osm", "right", v, 0.05, False) == (True, True)
   assert g.update(TP.TURN, "right", 20.0, "osm", "right", v, 0.05, True) == (True, True)     # a nudge mid-turn is help
-  for _ in range(int(TP.MAX_LATCH_S / 0.05) + 2):
-    out = g.update(TP.TURN, "right", 20.0, "osm", "right", v, 0.05, False)
+  for _ in range(int((20 + TP.PASSED_M) / (v * 0.05)) + 2):                                  # went straight past it
+    out = g.update(TP.LANE_CHANGE, "right", -1.0, "", "right", v, 0.05, False)
   assert out == (False, False)
+  g = TP.DesireGate()
+  assert g.update(TP.TURN, "right", 20.0, "osm", "right", v, 0.05, False) == (True, True)
+  for _ in range(int(TP.MAX_LATCH_S / 0.05) + 2):                                            # turned, blinker left on
+    out = g.update(TP.TURN, "right", 20.0, "osm", "right", 3.0, 0.05, False, turned=True)
+  assert out == (False, False)
+
+
+def _release(s, **kw):
+  caps = []
+  for _ in range(200):
+    c = s.update(**kw)
+    if c is None:
+      return caps
+    caps.append(c)
+  raise AssertionError("never released")
 
 
 def test_turn_slow():
@@ -145,21 +188,32 @@ def test_turn_slow():
   assert s.update(TP.TURN, "right", 140.0, 90.0, "right", v, 0.0, False, True, 0.05) is not None
   caps = [s.update(TP.TURN, "right", d, 90.0, "right", v, -0.5, False, True, 0.05) for d in np.linspace(120, 40, 40)]
   assert all(c is not None and c >= TP.SLOW_A_MIN for c in caps)
-  assert min(caps) == TP.SLOW_A_MIN or min(caps) > TP.SLOW_A_MIN
-  assert s.update(TP.TURN, "right", 40.0, 90.0, "right", v, -0.5, True, True, 0.05) is None    # gas cancels
-  assert s.update(TP.TURN, "right", 30.0, 90.0, "right", v, -0.5, False, True, 0.05) is None   # for this blinker
+  assert all(b >= a - TP.SLOW_JERK * 0.05 - 1e-9 for a, b in zip(caps, caps[1:]))          # tightens at most 1 m/s^3
+  rel = _release(s, plan_kind=TP.TURN, plan_side="right", plan_distance=40.0, plan_angle=90.0, side="right", v_ego=v,
+                 a_prev=-0.5, gas_pressed=True, long_active=True, dt=0.05)                   # gas: ramps off, no step
+  assert rel and rel[0] <= caps[-1] + TP.SLOW_RELEASE_JERK * 0.05 + 1e-9
+  assert all(b >= a for a, b in zip(rel, rel[1:]))
+  assert s.update(TP.TURN, "right", 30.0, 90.0, "right", v, -0.5, False, True, 0.05) is None   # cancelled for the blinker
   s = TP.TurnSlow()
   assert s.update(TP.TURN, "right", 100.0, 90.0, "right", 5.0, 0.0, False, True, 0.05) is None  # already slow
   assert s.update(TP.TURN, "right", 100.0, 90.0, "right", 40 * CV.MPH_TO_MS, 0.0, False, True, 0.05) is None  # map, 40 mph
   assert s.update(TP.TURN, "right", 100.0, 90.0, "right", v, 0.0, False, False, 0.05) is None  # no openpilot long
+  assert s.update(TP.TURN, "right", 100.0, 90.0, "right", v, 0.0, False, True, 0.05, "osm", True) is None  # lane change
   assert TP.turn_speed(90.0, "right") < TP.turn_speed(-90.0, "left") < TP.turn_speed(45.0, "right")
 
 
-def test_turn_slow_jerk_limited():
+def test_turn_slow_jerk_limited_and_holds_at_the_junction():
   s = TP.TurnSlow()
-  v = 35 * CV.MPH_TO_MS
-  first = s.update(TP.TURN, "right", 30.0, 90.0, "right", v, 0.0, False, True, 0.05)
-  assert first is not None and first >= -TP.SLOW_JERK * 0.05 - 1e-6   # starts from where accel was, not a step
+  v = 30 * CV.MPH_TO_MS
+  first = s.update(TP.TURN, "right", 60.0, 90.0, "right", v, 0.8, False, True, 0.05)
+  assert first is not None and first >= 0.8 - TP.SLOW_JERK * 0.05 - 1e-6   # starts from the current accel, no step
+  for d in np.linspace(55, 7, 30):
+    s.update(TP.TURN, "right", d, 90.0, "right", v, -0.5, False, True, 0.05)
+  held = [s.update(TP.TURN, "right", 3.0, 90.0, "right", TP.V_TURN_RIGHT + 2, -0.5, False, True, 0.05) for _ in range(5)]
+  assert all(c is not None and c < 0 for c in held)                        # through the junction: hold turn speed
+  rel = _release(s, plan_kind=TP.NONE, plan_side="", plan_distance=-1.0, plan_angle=0.0, side="", v_ego=TP.V_TURN_RIGHT,
+                 a_prev=0.0, gas_pressed=False, long_active=True, dt=0.05)  # blinker off: ramps off
+  assert all(b >= a for a, b in zip(rel, rel[1:]))
 
 
 # ---- DesireHelper hook
@@ -243,3 +297,14 @@ def test_dh_below_20_mph_is_sunnypilots():
   dh = _dh(True)
   dh.update(_cs(v_mph=12.0), True, 0.0, fm_turn_plan=_plan(distance=150.0), fm_turn_plan_age=0.0)
   assert dh.lane_turn_direction == TurnDirection.turnRight   # sunnypilot's own turn desire, as before
+
+
+def test_dh_never_aborts_a_started_lane_change():
+  dh = _dh(True)
+  dh.update(_cs(right=False), True, 0.0)
+  dh.lane_change_state = log.LaneChangeState.laneChangeStarting   # e.g. Nudgeless ALC, before fm_turnd caught up
+  dh.lane_change_direction = log.LaneChangeDirection.right
+  dh.prev_one_blinker = True
+  dh.update(_cs(), True, 0.5, fm_turn_plan=_plan(distance=40.0), fm_turn_plan_age=0.0)
+  assert dh.lane_change_state == log.LaneChangeState.laneChangeStarting
+  assert dh.lane_turn_direction == TurnDirection.none

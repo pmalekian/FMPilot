@@ -12,7 +12,7 @@ primary intercept and a red panda on the front-object network, instead of xnor's
 Off `fm-evp-sync` `a4b1f043`. What the blinker means, where the turn is, and how fast to take it. The driver still
 signals every turn; nothing steers or brakes without the blinker.
 - **Turn Plan** (`FM_TurnPlan`): new process `fm_turnd` (5 Hz) publishes `fmTurnPlan` (custom.capnp `FmTurnPlan`, the
-  CustomReserved12 slot, Event @138: free on the FM line too, where @143 is fmPlan). Map: the offline OSM tiles sunnypilot's mapd already downloads (Settings > OSM,
+  CustomReserved11 slot, Event @137; @138 is map-lanes' fmMap and @143 the FM line's fmPlan). Map: the offline OSM tiles sunnypilot's mapd already downloads (Settings > OSM,
   `/data/media/0/osm/offline`), read with mapd's own schema (`fm_osm_offline.capnp`) into a small road graph
   (`fm_osm_map.py`; areas load on a thread and are cached as .npz in `osm/fm_turnplan_cache`). Route: `navInstruction`
   (comma's navd, `NavigationEnabled`) when a route is active. With the blinker on (`fm_turn_plan.decide`): a turn when
@@ -20,23 +20,34 @@ signals every turn; nothing steers or brakes without the blinker.
   road leaving that way within 150 m and the road under the truck has 1 lane our way (or isn't tagged); otherwise a lane
   change (2+ lanes our way, or nothing leaves that way). Logged with the desire/slowdown "shadow" values, so a drive with
   only this on shows what the two options would do.
-- **Turn Desire Above 20 mph** (`FM_TurnPlanDesire`): in `DesireHelper`, above the turn-desire speed a planned turn
-  blocks the lane change and starts the turn desire at max(35 m, 5.5 s) before the turn, held for the blinker (max 25 s;
-  a stale plan never starts one, a started one stays). OSM alone up to 35 mph, with the route up to 45 mph. A wheel nudge
-  toward the blinker before the turn desire starts cancels the plan for that blinker and lets the lane change start (the
-  held blinker counts as fresh). A car in the blind spot never starts it. Under the turn-desire speed nothing changes.
+- **Turn Desire Above 20 mph** (`FM_TurnPlanDesire`): in `DesireHelper`, above the turn-desire speed (LaneTurnValue,
+  20 mph max) a planned turn blocks the lane change and starts the turn desire at max(35 m, 5.5 s) before the turn. Per
+  blinker (`DesireGate`): the block is latched; it is released only once and for good by a nudge toward the blinker
+  before the turn desire starts, a lane change already under way (never aborted, e.g. Nudgeless ALC), going more than
+  5 mph over the trusted speed (map alone 35 mph, with the route 45 mph), or passing the turn point by 15 m. A started
+  turn desire is held through the turn (also as speed drops below the turn-desire speed) until the blinker goes off,
+  the turn point is 15 m behind without the truck turning, or 25 s. A car in the blind spot never starts it.
 - **Slow Down for the Turn** (`FM_TurnPlanSlow`): in the longitudinal planner, a planned turn adds an acceleration cap
   (`TurnSlowPlanner`, like Camera Curve Speed) that brings the truck to 12.5 mph (right) / 13.7 mph (left) / 18 mph
-  (30-60 deg) at the junction, at most -1.0 m/s^2, jerk-limited 1 m/s^3; same speed limits as the desire; the gas pedal
-  cancels it for that blinker. Needs openpilot longitudinal.
+  (30-60 deg) at the junction and holds it through the junction (max 10 s), at most -1.0 m/s^2, rate-limited in
+  (1 m/s^3) and out (1.5 m/s^3); same speed limits as the desire; the gas pedal, a nudge toward the blinker or a lane
+  change (`modelV2.meta.laneChangeState`) cancels it for that blinker. Needs openpilot longitudinal.
+- **Robustness:** `fm_turnd` is in selfdrived's ignored processes (a crash or restart never disengages; consumers see a
+  stale plan and ignore it); runs at nice 10; keeps at most 6 map areas; a missing/unreadable area is retried after
+  2 min; .npz cache compressed, at most 40 files. PC: 4-area build 0.5 s from cache (2.7 s cold), ~110 MB RSS.
 - **Offline checks (Dec 12, Frankie's 537 blinker events, mapd tiles, scripts `~/fm-scratch/turnplan/`):** at >= 20 mph
-  the turn desire would start on 84 % of turns (202/240; 185 before the turn spot, median 4.4 s ahead) and on 0 of 40
-  lane changes; 6 of 40 lane changes would be blocked (a nudge still changes lanes). Slowdown, closed loop: acts on 282
-  of 454 located turns, starts a median 47 m before the turn, peak -1.0 m/s^2 (late blinkers); his own turn speeds were
-  12.5 mph right / 13.7 mph left. Chronos replays (Dec 11): the turn desire raises the turn on 5/5 lefts and 7/9 rights at
-  low speed; at 20-50 mph (MLP session, 12 turns) it adds ~10 % turn curvature and ~0.15 m earlier lean vs a lane change.
-- **Not verified:** on-device CPU and map load time; closed-loop driving; nav (off on Frankie's comma); OSM lane tags
-  are missing on many roads (untagged = 1 lane our way).
+  the turn desire would start on 75 % of turns (181/240, median 4.5 s ahead; 35+ mph turns mostly left to the lane
+  change by the speed limit) and on 0 of 40 lane changes; 0 of 40 lane changes blocked. Slowdown, closed loop: starts a
+  median 47 m before the turn, peak -1.0 m/s^2 (late blinkers); his own turn speeds were 12.5 mph right / 13.7 mph
+  left. Chronos replays (Dec 11): the turn desire raises the turn on 5/5 lefts and 7/9 rights at low speed; at 20-50 mph
+  (MLP session, 12 turns) it adds ~10 % turn curvature and ~0.15 m earlier lean vs a lane change. `fm_turnd` run on the
+  PC on a replayed drive: map in ~1-2 s, the left turn planned 45 m ahead with the shadow turn desire on.
+- **Independent review (Dec 12)** found 2 blockers (selfdrived process check; Event slot clash) and 8 should-fixes
+  (lane change abort/flicker, block speed limit, latch outliving the junction, slowdown ignoring lane changes and
+  stepping, map build cost, failed-area retry); all fixed in the follow-up commits, with tests.
+- **Not verified:** on-device CPU, memory and map load time; closed-loop driving; nav (off on Frankie's comma); OSM lane
+  tags are missing on many roads (untagged = 1 lane our way); mapd's oneWay is a bool (oneway=-1 ways and untagged
+  roundabouts read as two-way); at 35-45 mph (route only) the turn desire comes up to ~110 m early.
 - Credits: mapd offline schema (pfeiferj/openpilot-mapd, MIT); the nav maneuver -> turn mapping follows
   lukasloetkolben's rivian-nav-intent `nav_intent.py` (MIT).
 

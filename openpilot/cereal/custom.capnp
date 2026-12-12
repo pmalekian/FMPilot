@@ -610,7 +610,7 @@ struct GpsLocationSP @0xcb9fd56c7057593a {
   fused @8 :Bool;  # false while passing the raw fix through
 }
 
-struct CustomReserved11 @0xc2243c65e0340384 {
+struct CustomReserved12 @0x9ccdc8676701b412 {
 }
 
 struct CustomReserved13 @0xcd96dafb67a082d0 {
@@ -716,9 +716,10 @@ struct FmCarState @0xfc6241ed8877b611 {
 
 # FM Pilot (fm-sync/evp-turn-plan): fmTurnPlan (fm_turnd, 5 Hz), FM Turn Plan: what the blinker means and where the turn
 # is, from mapd's offline OSM tiles and the navigation route. Logged whenever FM_TurnPlan is on; the *Shadow fields say
-# what the turn desire / slowdown would do even when their toggles are off. Takes the CustomReserved12 slot (same id;
-# free on the FM line too, where @143 is fmPlan).
-struct FmTurnPlan @0x9ccdc8676701b412 {
+# what the turn desire / slowdown would do even when their toggles are off. Takes the CustomReserved11 slot (same id; Event @137).
+# Every slot 136-145 is used on some FM branch: @137 only by the parked Nov fm-dev-nav* (fmJetlinkStatus); @138 is
+# map-lanes' fmMap, @143 the FM line's fmPlan.
+struct FmTurnPlan @0xc2243c65e0340384 {
   mapValid @0 :Bool;            # the truck is matched to a road in the offline map
   loading @1 :Bool;             # map areas are being loaded
   kind @2 :Kind;

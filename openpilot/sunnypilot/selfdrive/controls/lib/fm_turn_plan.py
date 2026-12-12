@@ -13,7 +13,8 @@ The driver still decides with the blinker. The plan only says what that blinker 
   wheel nudge toward the blinker before the turn desire starts cancels the plan for that blinker (you meant a lane change).
 - TurnSlow (FM_TurnPlanSlow, off by default): a planned turn caps acceleration so the truck reaches turn speed at the
   intersection (12.5 mph for a right, 13.7 mph for a left: Frankie's own medians at the turn on 454 turns, Dec 11; 18 mph for a
-  slight turn). At most -1.0 m/s^2, jerk-limited; the gas pedal cancels it for that blinker.
+  slight turn), held through the junction. At most -1.0 m/s^2, rate-limited in and out; the gas pedal, a nudge toward the
+  blinker or a lane change cancels it for that blinker.
   It starts only under the turn desire's speed limits (OSM alone up to 35 mph, with the route up to 45 mph).
 
 Credits: the nav maneuver -> turn mapping follows lukasloetkolben's rivian-nav-intent nav_intent.py (openpilot fork,
@@ -21,6 +22,7 @@ MIT); the map is pfeiferj's mapd offline tiles (fm_osm_map.py).
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 from openpilot.common.constants import CV
@@ -33,6 +35,8 @@ DESIRE_LEAD_MIN = 35.0           # m, never later than this
 OSM_ONLY_MAX_SPEED = 35 * CV.MPH_TO_MS
 NAV_MAX_SPEED = 45 * CV.MPH_TO_MS
 MAX_LATCH_S = 25.0               # a held turn desire ends after this even with the blinker still on
+SPEED_MARGIN = 5 * CV.MPH_TO_MS  # above the trusted speed by this, the plan lets go for that blinker
+PASSED_M = 15.0                  # m past the turn point without turning: not that turn
 
 V_TURN_RIGHT = 5.6               # m/s (12.5 mph) for a turn of 60 deg or more: Frankie's median at the turn (Dec 11)
 V_TURN_LEFT = 6.1                # m/s (13.7 mph), his median for lefts
@@ -42,6 +46,9 @@ SLOW_AIM_BEFORE = 6.0            # m: reach turn speed this far before the junct
 SLOW_START_DECEL = -0.25         # m/s^2: the cap starts once the needed decel is at least this
 SLOW_A_MIN = -1.0                # m/s^2: a gentle assist; a late blinker arrives faster and the driver/model finish it
 SLOW_JERK = 1.0                  # m/s^3, how fast the cap may tighten
+SLOW_RELEASE_JERK = 1.5          # m/s^3, how fast it lets go
+SLOW_RELEASE_DONE = 0.5          # m/s^2: released once the cap is this high
+SLOW_HOLD_S = 10.0               # s at most holding turn speed at the junction
 
 NONE, TURN, LANE_CHANGE, UNKNOWN = "none", "turn", "laneChange", "unknown"
 _LEFT = {"left", "sharp left", "slight left"}
@@ -114,37 +121,58 @@ def decide(osm: dict | None, nav: dict | None, side: str) -> Plan:
 
 
 class DesireGate:
-  """per blinker: does the planned turn take over from the lane change, and is the turn desire on yet"""
+  """per blinker: does the planned turn take over from the lane change, and is the turn desire on yet.
+
+  Once a blinker is a planned turn the lane change stays blocked for that blinker; the only ways out are final for the
+  blinker (no start/abort cycling): a nudge toward the blinker before the turn desire starts, a lane change that had
+  already started, going faster than the plan is trusted for, passing the turn point by PASSED_M without turning, or
+  MAX_LATCH_S. A started turn desire is held until then or the blinker goes off."""
 
   def __init__(self):
     self.reset()
 
   def reset(self, side: str = ""):
-    self.side, self.latched, self.cancelled, self.t_latched = side, False, False, 0.0
+    self.side, self.blocked, self.latched, self.cancelled = side, False, False, False
+    self.t_latched, self.remaining, self.max_v = 0.0, math.inf, OSM_ONLY_MAX_SPEED
+
+  def _cancel(self) -> tuple[bool, bool]:
+    self.cancelled, self.blocked, self.latched = True, False, False
+    return False, False
 
   def update(self, plan_kind: str, plan_side: str, plan_distance: float, plan_source: str, side: str, v_ego: float,
-             dt: float, nudge_toward: bool) -> tuple[bool, bool]:
+             dt: float, nudge_toward: bool, turned: bool = False, lane_change_started: bool = False) -> tuple[bool, bool]:
     """-> (turn desire on, lane change blocked)"""
     if side != self.side:
       self.reset(side)
     if not side or self.cancelled:
       return False, False
+    is_turn = plan_kind == TURN and plan_side == side
+    if is_turn:
+      self.max_v = NAV_MAX_SPEED if plan_source in ("nav", "navOsm") else OSM_ONLY_MAX_SPEED
+    if lane_change_started and not self.latched:
+      return self._cancel()           # a lane change under way is never aborted by the plan
+    if not self.latched and nudge_toward:
+      return self._cancel()           # a nudge toward the blinker before the turn starts: the driver wants the lane change
+    if v_ego > self.max_v + SPEED_MARGIN:
+      return self._cancel()           # faster than the plan is trusted for
     if self.latched:
       self.t_latched += dt
-      if self.t_latched > MAX_LATCH_S:
-        self.cancelled = True
-        return False, False
+      self.remaining -= v_ego * dt
+      if self.t_latched > MAX_LATCH_S or (self.remaining < -PASSED_M and not turned):
+        return self._cancel()         # drove past the turn (or held too long): no turn desire left on
       return True, True
-    if plan_kind != TURN or plan_side != side:
-      return False, False
-    if nudge_toward:            # a nudge toward the blinker before the turn starts: the driver wants the lane change
-      self.cancelled = True
-      return False, False
-    max_v = NAV_MAX_SPEED if plan_source in ("nav", "navOsm") else OSM_ONLY_MAX_SPEED
-    if 0.0 <= plan_distance <= max(DESIRE_LEAD_MIN, v_ego * DESIRE_LEAD_S) and v_ego <= max_v:
-      self.latched, self.t_latched = True, 0.0
-      return True, True
-    return False, True
+    if is_turn and plan_distance >= 0.0:
+      self.blocked, self.remaining = True, plan_distance
+      if plan_distance <= max(DESIRE_LEAD_MIN, v_ego * DESIRE_LEAD_S) and v_ego <= self.max_v:
+        self.latched, self.t_latched = True, 0.0
+        return True, True
+      return False, True
+    if self.blocked:
+      self.remaining -= v_ego * dt
+      if self.remaining < -PASSED_M:
+        return self._cancel()         # went past the road without turning, blinker still on: a lane change after all
+      return False, True
+    return False, False
 
 
 def turn_speed(angle: float, side: str) -> float:
@@ -154,35 +182,59 @@ def turn_speed(angle: float, side: str) -> float:
 
 
 class TurnSlow:
-  """acceleration cap that brings the truck to turn speed at a planned turn"""
+  """acceleration cap that brings the truck to turn speed at a planned turn and holds it through the junction.
+
+  Both onset and release are rate-limited (no step in the planner's output). Cancelled for the blinker by the gas
+  pedal, a nudge toward the blinker or a lane change under way."""
 
   def __init__(self):
-    self.side, self.cancelled, self.active = "", False, False
-    self.v_turn, self.a_cap = 0.0, 0.0
+    self.side = ""
+    self.reset()
+
+  def reset(self, side: str = ""):
+    self.side, self.cancelled, self.active, self.near = side, False, False, False
+    self.v_turn, self.a_cap, self.t_near = 0.0, 0.0, 0.0
+
+  def _release(self, dt: float) -> float | None:
+    if not self.active:
+      return None
+    self.a_cap += SLOW_RELEASE_JERK * dt
+    if self.a_cap >= SLOW_RELEASE_DONE:
+      self.active, self.near = False, False
+      return None
+    return self.a_cap
 
   def update(self, plan_kind: str, plan_side: str, plan_distance: float, plan_angle: float, side: str, v_ego: float,
-             a_prev: float, gas_pressed: bool, long_active: bool, dt: float, plan_source: str = "osm") -> float | None:
+             a_prev: float, gas_pressed: bool, long_active: bool, dt: float, plan_source: str = "osm",
+             lane_change: bool = False) -> float | None:
     if side != self.side:
-      self.side, self.cancelled, self.active = side, False, False
-    if gas_pressed and side:
+      active, cap = self.active, self.a_cap
+      self.reset(side)
+      self.active, self.a_cap = active, cap  # a cap still on is ramped off, never dropped in one step
+    if side and (gas_pressed or lane_change):
       self.cancelled = True
+    if not side or self.cancelled or not long_active:
+      return self._release(dt)
+    turn_ok = plan_kind == TURN and plan_side == side
+    if turn_ok:
+      self.v_turn = turn_speed(plan_angle, side)
     max_v = NAV_MAX_SPEED if plan_source in ("nav", "navOsm") else OSM_ONLY_MAX_SPEED  # same trust as the turn desire
-    ok = (side and not self.cancelled and long_active and plan_kind == TURN and plan_side == side
-          and SLOW_AIM_BEFORE <= plan_distance <= SLOW_MAX_DIST and (self.active or v_ego <= max_v))
-    if not ok:
-      self.active = False
-      return None
-    self.v_turn = turn_speed(plan_angle, side)
-    d_eff = max(plan_distance - SLOW_AIM_BEFORE, 1.0)
-    a_req = (self.v_turn ** 2 - v_ego ** 2) / (2.0 * d_eff)
-    if a_req > (-0.05 if self.active else SLOW_START_DECEL):
-      self.active = False
-      return None
-    cap = max(a_req, SLOW_A_MIN)
-    if self.active:
-      cap = max(cap, self.a_cap - SLOW_JERK * dt)
+    if turn_ok and SLOW_AIM_BEFORE <= plan_distance <= SLOW_MAX_DIST and not self.near and (self.active or v_ego <= max_v):
+      d_eff = max(plan_distance - SLOW_AIM_BEFORE, 1.0)
+      a_req = (self.v_turn ** 2 - v_ego ** 2) / (2.0 * d_eff)
+      if not self.active and a_req > SLOW_START_DECEL:
+        return None
+      target = max(a_req, SLOW_A_MIN)
+    elif self.active and (self.near or (turn_ok and plan_distance < SLOW_AIM_BEFORE)):
+      self.near = True              # at the junction: hold turn speed while the blinker is on (at most SLOW_HOLD_S)
+      self.t_near += dt
+      if self.t_near > SLOW_HOLD_S:
+        return self._release(dt)
+      target = min(max(0.8 * (self.v_turn - v_ego), SLOW_A_MIN), 0.5)
     else:
-      cap = max(cap, min(a_prev, 0.0) - SLOW_JERK * dt)
+      return self._release(dt)
+    prev = self.a_cap if self.active else a_prev
+    cap = min(max(target, prev - SLOW_JERK * dt), prev + SLOW_RELEASE_JERK * dt)
     self.active, self.a_cap = True, cap
     return cap
 
@@ -226,6 +278,9 @@ class TurnSlowPlanner:
         dist = float(tp.distance) - CS.vEgo * max(age, 0.0) if tp.distance >= 0 else -1.0
         angle, source = float(tp.angle), str(tp.source)
     gas = CS.gasPressed or sm['carControl'].cruiseControl.override
+    # a lane change under way, or a nudge toward the blinker, means lane change: no slowing for a turn
+    nudge = CS.steeringPressed and ((CS.steeringTorque > 0 and side == "left") or (CS.steeringTorque < 0 and side == "right"))
+    lane_change = nudge or sm['modelV2'].meta.laneChangeState != 0
     self.cap = self.slow.update(kind, plan_side, dist, angle, side, CS.vEgo, a_prev, gas, sm['carControl'].longActive,
-                                self.dt, source)
+                                self.dt, source, lane_change)
     return self.cap

@@ -14,9 +14,10 @@ data): the same walk had the road he turned onto at the turn spot for 98 % of tu
 """
 from __future__ import annotations
 
+import glob
 import math
 import os
-import glob
+import time
 
 import numpy as np
 
@@ -30,6 +31,9 @@ STRAIGHT_DEG = 30.0    # a junction branch within this of straight ahead continu
 SIDE_MIN, SIDE_MAX = 30.0, 150.0  # a branch this far left/right is a road leaving to that side
 BRANCH_PROBE_M = 15.0  # a branch's direction is measured this far out (past shape nodes)
 M_PER_DEG = 111320.0
+MAX_AREAS = 6          # 0.25 deg areas kept loaded
+RETRY_S = 120.0        # s before a missing / unreadable area is tried again
+MAX_CACHE_FILES = 40   # .npz area caches kept (oldest deleted)
 SCHEMA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fm_osm_offline.capnp")
 
 
@@ -151,7 +155,8 @@ class OsmGraph:
     seg_len = np.hypot((la[v] - la[u]) * M_PER_DEG, (lo[v] - lo[u]) * M_PER_DEG * np.cos(np.radians(la[u])))
     ns = np.maximum(2, np.ceil(seg_len / SAMPLE_M).astype(np.int64) + 1)
     e = np.repeat(np.arange(len(u)), ns)
-    f = np.concatenate([np.linspace(0, 1, n) for n in ns]) if len(ns) else np.zeros(0)
+    starts = np.repeat(np.cumsum(ns) - ns, ns)
+    f = (np.arange(len(e)) - starts) / np.repeat(ns - 1, ns)  # 0..1 along each segment, vectorized
     plat = la[u][e] + f * (la[v][e] - la[u][e])
     plon = lo[u][e] + f * (lo[v][e] - lo[u][e])
     cell = np.floor(plat / CELL).astype(np.int64) * 1_000_000 + np.floor(plon / CELL).astype(np.int64)
@@ -282,7 +287,7 @@ class OsmMap:
     self.root = root
     self.cache_dir = cache_dir if cache_dir is not None else os.path.join(root, "fm_turnplan_cache")
     self.graph = OsmGraph()
-    self.missing: set[tuple[float, float]] = set()
+    self.missing: dict[tuple[float, float], float] = {}  # area -> when it was found missing / unreadable
 
   def needed_areas(self, lat: float, lon: float, margin_deg: float = 0.004) -> list[tuple[float, float]]:
     out = []
@@ -293,8 +298,14 @@ class OsmMap:
           out.append(o)
     return out
 
+  def _skip(self, o: tuple[float, float]) -> bool:
+    t = self.missing.get(o)
+    return t is not None and time.monotonic() - t < RETRY_S  # no tile / a failed read: try again later, not at 5 Hz
+
   def pending(self, lat: float, lon: float) -> list[tuple[float, float]]:
-    return [o for o in self.needed_areas(lat, lon) if o not in self.graph.areas and o not in self.missing]
+    if not (math.isfinite(lat) and math.isfinite(lon)):
+      return []
+    return [o for o in self.needed_areas(lat, lon) if o not in self.graph.areas and not self._skip(o)]
 
   def ensure(self, lat: float, lon: float) -> bool:
     """load whatever areas within ~400 m of here aren't loaded yet; False if the truck's own area has no map.
@@ -303,13 +314,19 @@ class OsmMap:
     if todo:
       areas = dict(self.graph.areas)
       for o in todo:
-        edges = self._load(o)
+        try:
+          edges = self._load(o)
+        except Exception:
+          edges = None  # e.g. a tile mapd is still writing; retried after RETRY_S
         if edges is None:
-          self.missing.add(o)
+          self.missing[o] = time.monotonic()
         else:
+          self.missing.pop(o, None)
           areas[o] = edges
-      # areas far behind are dropped to keep the graph small (anything over ~30 km away)
-      areas = {o: e for o, e in areas.items() if abs(o[0] - lat) < 0.5 and abs(o[1] - lon) < 0.5}
+      # keep the MAX_AREAS areas nearest the truck (the graph is rebuilt on each new area; fewer = cheaper)
+      c = (lat - AREA_DEG / 2, lon - AREA_DEG / 2)
+      keep = sorted(areas, key=lambda o: (o[0] - c[0]) ** 2 + (o[1] - c[1]) ** 2)[:MAX_AREAS]
+      areas = {o: areas[o] for o in keep}
       g = OsmGraph()
       g.areas = areas
       g._build()
@@ -333,9 +350,12 @@ class OsmMap:
     try:
       os.makedirs(self.cache_dir, exist_ok=True)
       tmp = cache + ".tmp.npz"
-      np.savez(tmp, **{k: d[k] for k in ("ku", "kv", "fwd", "rev", "lanes", "lanes_total", "oneway", "name")},
-               names=np.array(d["names"], dtype=str))
+      np.savez_compressed(tmp, **{k: d[k] for k in ("ku", "kv", "fwd", "rev", "lanes", "lanes_total", "oneway", "name")},
+                          names=np.array(d["names"], dtype=str))
       os.replace(tmp, cache)
+      old = sorted(glob.glob(os.path.join(self.cache_dir, "*.npz")), key=os.path.getmtime)
+      for f in old[:-MAX_CACHE_FILES]:
+        os.remove(f)
     except OSError:
       pass
     return d
