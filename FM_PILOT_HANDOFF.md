@@ -113,6 +113,11 @@ road at the turn spot for 81 % of 453 located turns (0-10 mph 87 %, 10-20 75 %, 
 distance median 19 / 32 / 54 / 132 m by those bands, so OSM can also time the desire. Misses: 78 of 87 residential,
 46 of 87 in 5 repeat spots (driveways / lot entrances / OSM gaps, not inspected). Below 20 mph there's 1 lane change in
 257 events, so there OSM's value is the turn's location and timing, not turn vs lane change.
+**v3 (`eval3.py`, `REPORT3.md`): graph walk instead of a straight line**, counting your own road bending at a junction,
+T branches, and parking-lot/service roads (driveways excluded; turns with no OSM junction within 25 m, i.e. into
+driveways, dropped per Frankie). OSM has the road at the turn spot for 98 % of 432 scored turns (0-10 mph 100 %,
+10-20 97 %, 20-35 100 %, 35+ 88 %; v2 84 % on the same turns). Lane changes still see a side road within 150 m 46 % of
+the time, so at speed the lane count (1 lane: 88 % of turns vs 8 % of lane changes) does the separating.
 
 ## Dec 11: Chronos DOES respond to turn desires, left and right (replay); lukasloetkolben rivian-nav-intent reviewed
 
