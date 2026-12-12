@@ -24,6 +24,23 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 12 (14:00): FM Bench, the shared replay bench (`~/fmbench`, local git only)
+Every session now submits replays to one bench instead of running its own workers: open-loop replay (all E2 desire
+variants, lat smoothing on/off, full per-frame record) and closed-loop turn simulation.
+- Plant presets: as_installed (EVPilot's car-side limits asserted against the real code, lat smoothing, measured
+  servo), panda_only, physics_only, legacy.
+- Controllers: human, action, clean, current, tracker variants.
+- Infrastructure: SQLite job queue, GPU/RAM-aware scheduler (2 GPU workers), watchdog, result cache stamped with
+  config + code + input files, status page on localhost:8790.
+
+Usage: `~/fmbench/README.md`; CLI `~/fmbench/bin/fmbench submit|status|wait|report|results|log`.
+- Acceptance 1-7 passed on NVIDIA driver 621.47 (log `~/fmbench/var/log/acceptance.log`). The old closed-loop
+  outputs (cl/c11) and the E2 baseline reproduce bit-identically.
+- Still to come: "as driven" (the real FM chain at the logged commit) and closed loop on Frankie's own drives.
+- New FM features: add a line to `~/fmbench/FEATURES.md` (CLAUDE.md rule). `fmbench features <ref>` lists unknown
+  `FM_*` params; fm-sync/evp-turn-plan's 3 `FM_TurnPlan*` params aren't covered yet.
+- The bench manages resources, not permission: ask Frankie before full-set runs.
+
 ## Dec 12 (02:15): E2 done: the Turn Tracker cuts turn error to about a third (open loop); MLP not needed yet
 
 E2 (Frankie's go-ahead, 3 workers, then GPU at his request): Chronos 1.1 + Smoked Cheddar on the 280 community turns,
