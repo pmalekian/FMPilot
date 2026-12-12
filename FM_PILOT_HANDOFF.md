@@ -24,6 +24,32 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 12 (overnight): FM Turn Plan built on `fm-sync/evp-turn-plan` (pushed, NOT installed; all off by default)
+
+Branch off `fm-evp-sync` `a4b1f043`, head `36ccc525`, worktree `~/fm-evp-tp`. Frankie asked (Dec 11 night) for
+blinker + navigation + OSM -> a proper turn desire, plus slowing for the turn, all decided by Claude, then an
+independent review. Details, numbers and limits: `FM_EVP_DEV.md` on the branch (top section).
+- **Toggles (Sunnylink > Steering > Turn Plan):** `FM_TurnPlan` (runs `fm_turnd`, logs `fmTurnPlan`, shadow only),
+  `FM_TurnPlanDesire` (above the turn-desire speed a planned turn = turn desire from ~5.5 s out, no lane change; map
+  alone <= 35 mph, route <= 45 mph; nudge = lane change), `FM_TurnPlanSlow` (cap to 12.5/13.7 mph at the turn, <= -1 m/s^2).
+- **Map:** mapd's offline OSM tiles already on the comma (`OsmLocal=1`, IL downloaded) read with mapd's schema; no
+  file to copy. **Nav:** comma navd is on the branch but `NavigationEnabled=0` on his comma, so it's OSM-only for now.
+- **Logs:** `fmTurnPlan` = Event **@137** (CustomReserved11). @138 is map-lanes' `fmMap`, @143 the FM line's `fmPlan`;
+  the parked Nov `fm-dev-nav*` used @137 for fmJetlinkStatus (its old logs would misread). The FM line's schema should
+  give @137 the same struct before it reads these logs.
+- **Offline (his 537 blinker events, mapd tiles):** >= 20 mph turn desire on 75 % of turns (median 4.5 s ahead), 0/40
+  lane changes; 0/40 lane changes blocked. Slowdown peaks at the -1.0 cap with late blinkers. Daemon on the PC: map in
+  1-2 s, ~110 MB RSS. 589 controls tests pass; Sunnylink compile/validate pass; ruff clean (upstream tools/scripts
+  aside); scons OK except model pkls (LFS skipped in this worktree).
+- **Review (independent agent):** 2 blockers (fm_turnd missing from selfdrived's ignored processes; Event slot clash)
+  and 8 should-fixes (lane change abort/flicker, block speed limit, latch outliving the junction, slowdown ignoring lane
+  changes and stepping, map build cost, failed-area retry): all fixed + tested in `36ccc525`.
+- **Before he drives it:** install, turn on only `FM_TurnPlan` first (shadow) for a few drives; check `fm_turnd` CPU
+  (`top` on the comma), that `fmTurnPlan.mapValid` is true, and compare `desireShadow` / `slowCapShadow` to the turns.
+  Unverified: on-device CPU/memory/map load, closed-loop driving, nav.
+- Scratch: offline sim `~/fm-scratch/turnplan/` (sim.py, slow_sim.py, e2e.py), mapd tiles `~/fm-scratch/mapd-tiles`,
+  mapd source `~/fm-scratch/mapd-src`, Valhalla study `~/fm-valhalla/`.
+
 ## Dec 12: CAN decode sweep over all 1040 local segments (13 new decodes, 12 partial)
 
 - **Method (`~/fm-scratch/dec11-decode/`, PC only):** `extract.py` caches every ID not already decoded (any bus) at 10 Hz

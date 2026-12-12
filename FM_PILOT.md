@@ -180,6 +180,10 @@ Sunnylink Developer page: Tailscale Remote SSH (`FM_Tailscale`) and, while it's 
 
 ## Credits
 
+- **Turn Plan** (`fm-sync/evp-turn-plan`, Dec 12, 2026): `fm_osm_offline.capnp` is pfeiferj's mapd offline tile
+  schema (openpilot-mapd v1.12.0, MIT, Copyright 2023 Jacob Pfeifer), read from the tiles sunnypilot's mapd downloads.
+  The nav maneuver -> turn mapping in `fm_turn_plan.py` follows lukasloetkolben's `rivian-nav-intent` `nav_intent.py`
+  (openpilot fork, MIT). The graph walk, desire gate and slowdown are FM Pilot's own.
 - **External panda over USB** (`fm-dev-sync-a`): `openpilot/selfdrive/pandad/panda_comms.cc` is openpilot's USB comms as
   it was before "pandad: remove multi-panda + USB support" (#37217, `96d1b876`, Feb 14, 2026, comma.ai, MIT), with
   finite timeouts and bounded retries; the per-panda bus offset comes from the same revision. The separate thread for
