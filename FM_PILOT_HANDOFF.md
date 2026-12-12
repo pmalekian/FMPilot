@@ -24,6 +24,35 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 11 (late night): consistent-turns proposal (Turn Tracker); nothing built, awaiting Frankie's OK
+
+Proposal: `~/rivian-community-logs/turn_study/SOLUTIONS.md` (on the PC, outside the repo). New numbers come from the
+existing community replay files; no new replay was run.
+- **Chronos's plan is consistent where its action isn't** (280 community turns, open loop):
+  - Mid-turn size: plan / human 1.01 (p25-p75 0.93-1.09) vs action / human 0.72 (0.59-0.88).
+  - Timing: the plan at 1 s leads the human by 0.70 s (0.60-0.80); the action leads by 0.30 s (0.05-0.75).
+  - So both turn followers read the plan at the wrong time. FM's 1 s read is ~0.4 s early, so its ceiling can pull the
+    exit in early. EVPilot's 0.3 s read is ~0.3 s late. The expected best read is ~0.6 s ahead (extrapolated, unverified).
+- **Turn features drop out during the exit** (code paths, to check per turn in his logs):
+  - The Rivian blinker cancels itself mid-unwind in 141 of 282 human turns, at a median 50 % of peak wheel. All turn
+    features key off laneTurnDirection and fade within 0.5 s.
+  - FM Follow the Plan fades from 15 to 20 mph and EVPilot's follower from 12 to 18 mph, while humans are at 14-16 mph
+    by heading 80 deg.
+  - EVPilot's follower latches "exit" on the first 20 % dip of the action.
+  - sunnypilot Repeat re-pulses every 4.9 s even mid-turn (EVPilot calls a post-turn pulse a phantom turn). This is
+    input for the session that owns Repeat.
+  - Blind spot mid-turn: 0 of 282 community turns.
+- **Proposed:**
+  - **Turn Tracker** (third Turn Follow option, off by default; replaces both followers and covers No Swing-Out): a turn
+    state that survives blinker cancel, speed fades and action dips; a multi-frame fused plan read ~0.6 s ahead; the
+    request held within +/-10 % of the plan; FM's queued-car gate kept.
+  - **Optional MLP:** a learned plan-to-steering map, trained leave-one-truck-out on the community turns, shipped only if
+    it beats the rule.
+  - **Later:** turn-shape fit; a probe of a longer action_t in turns.
+- **Plan E1-E5** (each step needs his OK): E1 score the rules on existing files; E2 Chronos 1.1 replay of the 280
+  turns saving the full plan (~1-1.5 h); E3 MLP vs rules; E4 tuner chain regression on his Dec 8-11 turns vs
+  `3232264f`; E5 build `fm-sync/evp-turn-tracker`.
+
 ## Dec 11 (night): Baby Kronos / Medium Kronos (sunnypilot dev builds) examined + replayed
 
 **What they are:** sunnypilot HF `sunnypilot_models_v1` recompiled1 -931 (BK, Dec 10) and -932 (MK, Dec 11), by
