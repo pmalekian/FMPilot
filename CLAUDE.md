@@ -154,6 +154,13 @@ Sunnylink settings after any change to its YAML. Add or update tests for behavio
 - Update `FM_PILOT_HANDOFF.md` when a build, finding or decision changes what the next session needs (including which
   branch is on the comma); update `FM_PILOT.md` when features, settings or credits change. This repo is public: keep
   device IDs, serials and private links out of it.
+- **New features and the FM Bench** (`~/fmbench/`, the shared replay / closed-loop bench). When you build a driving
+  feature:
+  - keep it inside the normal modeld / controlsd / car-controller chain where possible, so the bench can replay it
+    from the logged commit and settings;
+  - add a one-line entry to `~/fmbench/FEATURES.md`: param name, where it hooks in, inputs it needs (say if they
+    aren't in normal rlogs, e.g. bus 4, map, ultrasonics) and default (off).
+  - The bench warns about `FM_*` params it doesn't model.
 
 ## Decisions on hold (don't re-propose without new evidence or his go-ahead)
 
