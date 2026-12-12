@@ -39,7 +39,7 @@ turn (turn-in, peak curvature, heading; max |dk| 0.0045 1/m), so neither would h
 (BK up to 0.4 m/s^2 more braking after turns, MK within 0.2). 160 --1 baseline doesn't match the log (corr 0.18).
 Not verified: behavior on curves without a turn desire (where curve_lat can act) and stops (stop_long).
 
-## Dec 11: Chronos DOES respond to turn desires (replay); lukasloetkolben rivian-nav-intent reviewed
+## Dec 11: Chronos DOES respond to turn desires, left and right (replay); lukasloetkolben rivian-nav-intent reviewed
 
 - **Replay** (tuner `model_replay.py`, c10-onnx = Chronos 1.1 steering; baselines match logged request corr 0.992-0.999):
   6 of Frankie's Chronos turns (5 left, 1 right), desire as logged vs none vs single pulse vs 1.5 s early. On all 5
@@ -47,7 +47,11 @@ Not verified: behavior on curves without a turn desire (where curve_lat can act)
   (147--0 +49: 0.110 vs 0.069 1/m, 1.97 vs 1.27 rad). The one right (155--0 +36) barely changes. Single pulse vs
   repulse: same on these short turns. 1.5 s earlier desire: more turn on 3 of 6, slightly less on 2. So turn desires
   are not ignored by Chronos; a turn-vs-lane-change decider would change the path. Only 6 turns / 1 right: rights
-  and 25-40 mph turns are unverified. Data: `~/fm-scratch/dec11/desire-test/` (run.py, results.json, results.md).
+  and 25-40 mph turns are unverified.
+  **Rights (8 more, same day):** the desire also works on rights: 6 of 7 trusted turns get +15-80 % peak curvature and
+  +0.4-0.6 rad heading (15d--16 +43: 0.73 vs 0.10 rad); 15f--7 +58 (turn crosses the segment end, a feature changed the
+  request) slightly reversed; 15e--55 +31 baseline corr 0.67 (not trusted). With 155--0, 7 of 9 rights respond.
+  Repulse vs single pulse identical except 15e--55. `results_right.md` in the same folder (memory-lean run.py). Data: `~/fm-scratch/dec11/desire-test/` (run.py, results.json, results.md).
 - **rivian-nav-intent** (github lukasloetkolben/openpilot, `4330c0c6`): fine-tuned comma big model (run17, needs the
   Chestnut) with turn intent through desire turnLeft/turnRight, from the blinker under 8.5 m/s or Mapbox nav maneuvers
   within 60 m, repulsed every 5 s. His code says stock models never saw turn desires; the replay above says Chronos
