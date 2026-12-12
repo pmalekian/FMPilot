@@ -231,6 +231,15 @@ existing community replay files; no new replay was run.
   turns saving the full plan (~1-1.5 h); E3 MLP vs rules; E4 tuner chain regression on his Dec 8-11 turns vs
   `3232264f`; E5 build `fm-sync/evp-turn-tracker`.
 
+## Dec 12: Medium Kronos Milkshake (MKM, HF -933): from the files only, not replayed
+
+Built on Medium Kronos (sunnypilot ref 65d836c, parent = MK's commit; ONNX = Actions artifact of run 49006152687, sha
+7fe5a510, tuner `--model mkm-onnx`). Vs MK: the traffic-light module (`light.f/o/d/tb`, light_img path) fine-tuned
+(weights corr 0.97-1.0, 1-19 % change, largest in its last conv layer) and `pace_long` retrained (corr 0.25-0.8, output
+bias 0.133 -> 0.054). The pace_long gating was rewritten (Where/Or -> arithmetic mask) but is mathematically the same.
+Every threshold constant, the steering adapters, `stop_long`, policy and vision are identical to MK, so steering
+should match MK (= Chronos 1.1 on our turns). Changes are longitudinal only: red lights and pace.
+
 ## Dec 11 (night): Baby Kronos / Medium Kronos (sunnypilot dev builds) examined + replayed
 
 **What they are:** sunnypilot HF `sunnypilot_models_v1` recompiled1 -931 (BK, Dec 10) and -932 (MK, Dec 11), by
@@ -238,7 +247,7 @@ discountchubbs, "development", not in our Sunnylink list. Same 128x256 crop inpu
 Chronos 1.1 byte-identical (vision = CHD frozen, policy, accel head) **minus** Chronos's curve-slowdown head
 (`curve_speed`, recurrent `state_curve`: subtracts a non-negative brake from desired accel, last value fed back for
 smoothness) **plus** gated adapters on the action: `curve_lat` + `lowspeed_lat` (curvature; curve_lat off while a turn /
-lane-change desire is active), `pace_long` (accel, slow-down only), MK adds `stop_long`. ONNX aren't on LFS (404); they
+lane-change desire is active), `pace_long` (accel: can only add braking while the model is braking, either direction otherwise), MK adds `stop_long`. ONNX aren't on LFS (404); they
 are GitHub Actions artifacts of sunnypilot's "Build Single Tinygrad Model" runs (copies: `~/fm-scratch/dec11/kronos/onnx`,
 tuner `models/`). **Replay** (Frankie asked; tuner `model_replay.py --model c11-onnx|bk-onnx|mk-onnx`, baseline only) on
 7 of today's problem turns (0000015f --5, --7; 00000160 --1, --3 x2, --8, --9): steering same as Chronos 1.1 on every
