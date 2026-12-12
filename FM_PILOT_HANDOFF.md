@@ -24,6 +24,21 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 11 (night): Baby Kronos / Medium Kronos (sunnypilot dev builds) examined + replayed
+
+**What they are:** sunnypilot HF `sunnypilot_models_v1` recompiled1 -931 (BK, Dec 10) and -932 (MK, Dec 11), by
+discountchubbs, "development", not in our Sunnylink list. Same 128x256 crop inputs as Chronos (not full frame). Weights:
+Chronos 1.1 byte-identical (vision = CHD frozen, policy, accel head) **minus** Chronos's curve-slowdown head
+(`curve_speed`, recurrent `state_curve`: subtracts a non-negative brake from desired accel, last value fed back for
+smoothness) **plus** gated adapters on the action: `curve_lat` + `lowspeed_lat` (curvature; curve_lat off while a turn /
+lane-change desire is active), `pace_long` (accel, slow-down only), MK adds `stop_long`. ONNX aren't on LFS (404); they
+are GitHub Actions artifacts of sunnypilot's "Build Single Tinygrad Model" runs (copies: `~/fm-scratch/dec11/kronos/onnx`,
+tuner `models/`). **Replay** (Frankie asked; tuner `model_replay.py --model c11-onnx|bk-onnx|mk-onnx`, baseline only) on
+7 of today's problem turns (0000015f --5, --7; 00000160 --1, --3 x2, --8, --9): steering same as Chronos 1.1 on every
+turn (turn-in, peak curvature, heading; max |dk| 0.0045 1/m), so neither would have fixed today's turns; accel differs
+(BK up to 0.4 m/s^2 more braking after turns, MK within 0.2). 160 --1 baseline doesn't match the log (corr 0.18).
+Not verified: behavior on curves without a turn desire (where curve_lat can act) and stops (stop_long).
+
 ## Dec 11: Chronos DOES respond to turn desires (replay); lukasloetkolben rivian-nav-intent reviewed
 
 - **Replay** (tuner `model_replay.py`, c10-onnx = Chronos 1.1 steering; baselines match logged request corr 0.992-0.999):
