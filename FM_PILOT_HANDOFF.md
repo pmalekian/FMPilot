@@ -59,6 +59,19 @@ Not verified: behavior on curves without a turn desire (where curve_lat can act)
   Borrowable: maneuver -> turn mapping (map project), lane guard, angle + torque fallback (rx-master port). Notes:
   `~/fm-scratch/nav-intent/NOTES.md`. Not a model to drive (model swap + Chestnut).
 
+## Dec 11 (evening): turns run wide because Chronos's request is softer than its own plan (community + own logs)
+
+- Community replay (280 human turns, Chronos 1.0 ONNX, independently reviewed; `~/rivian-community-logs/turn_study/`
+  REPORT.md + review/REVIEW.md): mid-turn, the model's request is about 0.75x the human curvature (robust per truck,
+  speed and tightness), and about 0.73x the model's own plan; the plan matches the humans. Timing is fine. Desire
+  expiry (6.6 s) costs a further 15-25 % on long waits.
+- Frankie's own Dec 8-11 turns (`~/fm-scratch/dec11-turns/FINDINGS.md`): he grabbed the wheel in 65 of 92 Chronos
+  turns. Before the grab, request/plan was 0.74x (n=19); hands-off turns were 0.88x and went fine. Command and EPS
+  follow the request hands-off, and desire age is about 2 s (not expiry).
+- FM Follow the Plan (FM_TurnFollowPlan) mostly shows "no effect": its band (20 % + 0.01 1/m) still allows about 0.75x.
+  Candidate: a stronger Follow the Plan (narrower band / strength slider), tested offline with the tuner chain replay
+  on these turns before any drive. Needs Frankie's go-ahead.
+
 ## Dec 11: community Rivian logs, blinker turn/lane-change decider, turn study steps 1-2
 
 - Idea from comma's ML lead (Discord): forks can pick the desire outside the model with a small MLP. Above 20 mph
