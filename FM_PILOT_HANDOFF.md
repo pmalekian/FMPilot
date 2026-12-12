@@ -36,7 +36,16 @@ variants, lat smoothing on/off, full per-frame record) and closed-loop turn simu
 Usage: `~/fmbench/README.md`; CLI `~/fmbench/bin/fmbench submit|status|wait|report|results|log`.
 - Acceptance 1-7 passed on NVIDIA driver 621.47 (log `~/fmbench/var/log/acceptance.log`). The old closed-loop
   outputs (cl/c11) and the E2 baseline reproduce bit-identically.
-- Still to come: "as driven" (the real FM chain at the logged commit) and closed loop on Frankie's own drives.
+- "As driven" (added 14:30): the closed loop runs the logged build's real DesireHelper + controlsd lateral chain
+  with Frankie's settings (`~/fmbench/profiles/asdriven-2026-12-11.json`, from 00000160--9), one feature off at a time
+  for ablation. Checked bit-identical to the tuner's turn_chain.replay on 00000160 --3/--8.
+- His Dec 11 settings differ from the old bench's "current" controller: Turn Follow = EVPilot (2), Repeat = EVPilot
+  (2), No Swing-Out on, off-tracking 0.75, Lane Guard on, Live Delay off.
+- First as_driven turn (f31268b4…2_18.3, as_installed): action 7.4 m wide, as driven 3.1 m, EVPilot follower off
+  5.4 m.
+- Not modeled yet: Blendful, Lane Guard; closed loop on Frankie's own drives.
+- Finding: under as_installed even the human's own path goes wide on tight turns (7-15 m on 3 of the few turns
+  tried). clip_curvature's 3.0 m/s^2 cap plus EVPilot's EPAS envelope bind; physics_only human floor is 0.4-0.5 m.
 - New FM features: add a line to `~/fmbench/FEATURES.md` (CLAUDE.md rule). `fmbench features <ref>` lists unknown
   `FM_*` params; fm-sync/evp-turn-plan's 3 `FM_TurnPlan*` params aren't covered yet.
 - The bench manages resources, not permission: ask Frankie before full-set runs.
