@@ -24,6 +24,22 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 11: Chronos DOES respond to turn desires (replay); lukasloetkolben rivian-nav-intent reviewed
+
+- **Replay** (tuner `model_replay.py`, c10-onnx = Chronos 1.1 steering; baselines match logged request corr 0.992-0.999):
+  6 of Frankie's Chronos turns (5 left, 1 right), desire as logged vs none vs single pulse vs 1.5 s early. On all 5
+  lefts the turn desire raises the model's requested curvature: peak +15-60 %, heading over the window +0.3-0.7 rad
+  (147--0 +49: 0.110 vs 0.069 1/m, 1.97 vs 1.27 rad). The one right (155--0 +36) barely changes. Single pulse vs
+  repulse: same on these short turns. 1.5 s earlier desire: more turn on 3 of 6, slightly less on 2. So turn desires
+  are not ignored by Chronos; a turn-vs-lane-change decider would change the path. Only 6 turns / 1 right: rights
+  and 25-40 mph turns are unverified. Data: `~/fm-scratch/dec11/desire-test/` (run.py, results.json, results.md).
+- **rivian-nav-intent** (github lukasloetkolben/openpilot, `4330c0c6`): fine-tuned comma big model (run17, needs the
+  Chestnut) with turn intent through desire turnLeft/turnRight, from the blinker under 8.5 m/s or Mapbox nav maneuvers
+  within 60 m, repulsed every 5 s. His code says stock models never saw turn desires; the replay above says Chronos
+  reacts anyway. Above 19 mph without a route the blinker still means a lane change (the gap FM's decider targets).
+  Borrowable: maneuver -> turn mapping (map project), lane guard, angle + torque fallback (rx-master port). Notes:
+  `~/fm-scratch/nav-intent/NOTES.md`. Not a model to drive (model swap + Chestnut).
+
 ## Dec 11: community Rivian logs, blinker turn/lane-change decider, turn study steps 1-2
 
 - Idea from comma's ML lead (Discord): forks can pick the desire outside the model with a small MLP. Above 20 mph
