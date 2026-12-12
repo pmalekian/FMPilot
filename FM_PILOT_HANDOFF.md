@@ -71,6 +71,16 @@ existing community replay files; no new replay was run.
   - **Optional MLP:** a learned plan-to-steering map, trained leave-one-truck-out on the community turns, shipped only if
     it beats the rule.
   - **Later:** turn-shape fit; a probe of a longer action_t in turns.
+- **Later phase (Frankie asked):** make it adapt to whichever model drives. Groundwork is a per-model settings table;
+  then bench calibration on the community turns; then on-truck learning from where the truck went vs the model's
+  earlier plan (SOLUTIONS.md 5b).
+- **E1 done** (existing rows, open loop, SOLUTIONS.md 6b): a Tracker proxy (action held within +/-10 % of the
+  averaged plan, read ~0.6 s ahead) halves the error vs today's action (0.17 to 0.08 of human peak).
+  - Mid-turn: 0.95 [0.87-1.03] vs 0.72 [0.60-0.88]. Timing spread: 0.25 s vs 0.75 s.
+  - FM Follow the Plan as built (emulated): 0.80 mid-turn.
+  - Every plan variant still unwinds ~0.3 s early (partly open-loop).
+  - Pursuit needs E2's full plan.
+  - E2 is not approved yet.
 - **Plan E1-E5** (each step needs his OK): E1 score the rules on existing files; E2 Chronos 1.1 replay of the 280
   turns saving the full plan (~1-1.5 h); E3 MLP vs rules; E4 tuner chain regression on his Dec 8-11 turns vs
   `3232264f`; E5 build `fm-sync/evp-turn-tracker`.
