@@ -1,5 +1,6 @@
 """FM Pilot Turn Plan: the OSM road graph walk (fm_osm_map), the blinker decision, desire gate and slowdown
 (fm_turn_plan), and the DesireHelper hook (FM_TurnPlanDesire)."""
+import itertools
 import math
 
 import numpy as np
@@ -188,11 +189,11 @@ def test_turn_slow():
   assert s.update(TP.TURN, "right", 140.0, 90.0, "right", v, 0.0, False, True, 0.05) is not None
   caps = [s.update(TP.TURN, "right", d, 90.0, "right", v, -0.5, False, True, 0.05) for d in np.linspace(120, 40, 40)]
   assert all(c is not None and c >= TP.SLOW_A_MIN for c in caps)
-  assert all(b >= a - TP.SLOW_JERK * 0.05 - 1e-9 for a, b in zip(caps, caps[1:]))          # tightens at most 1 m/s^3
+  assert all(b >= a - TP.SLOW_JERK * 0.05 - 1e-9 for a, b in itertools.pairwise(caps))          # tightens at most 1 m/s^3
   rel = _release(s, plan_kind=TP.TURN, plan_side="right", plan_distance=40.0, plan_angle=90.0, side="right", v_ego=v,
                  a_prev=-0.5, gas_pressed=True, long_active=True, dt=0.05)                   # gas: ramps off, no step
   assert rel and rel[0] <= caps[-1] + TP.SLOW_RELEASE_JERK * 0.05 + 1e-9
-  assert all(b >= a for a, b in zip(rel, rel[1:]))
+  assert all(b >= a for a, b in itertools.pairwise(rel))
   assert s.update(TP.TURN, "right", 30.0, 90.0, "right", v, -0.5, False, True, 0.05) is None   # cancelled for the blinker
   s = TP.TurnSlow()
   assert s.update(TP.TURN, "right", 100.0, 90.0, "right", 5.0, 0.0, False, True, 0.05) is None  # already slow
@@ -213,7 +214,7 @@ def test_turn_slow_jerk_limited_and_holds_at_the_junction():
   assert all(c is not None and c < 0 for c in held)                        # through the junction: hold turn speed
   rel = _release(s, plan_kind=TP.NONE, plan_side="", plan_distance=-1.0, plan_angle=0.0, side="", v_ego=TP.V_TURN_RIGHT,
                  a_prev=0.0, gas_pressed=False, long_active=True, dt=0.05)  # blinker off: ramps off
-  assert all(b >= a for a, b in zip(rel, rel[1:]))
+  assert all(b >= a for a, b in itertools.pairwise(rel))
 
 
 # ---- DesireHelper hook
