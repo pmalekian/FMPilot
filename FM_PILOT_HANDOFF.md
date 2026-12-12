@@ -70,6 +70,15 @@ turn (turn-in, peak curvature, heading; max |dk| 0.0045 1/m), so neither would h
 (BK up to 0.4 m/s^2 more braking after turns, MK within 0.2). 160 --1 baseline doesn't match the log (corr 0.18).
 Not verified: behavior on curves without a turn desire (where curve_lat can act) and stops (stop_long).
 
+## Dec 11: OSM (Valhalla) turn-vs-lane-change test on the PC
+
+Valhalla (pyvalhalla, offline, Illinois OSM tiles) in `~/fm-valhalla/` (REPORT.md, build.sh, extract_gps.py, eval.py).
+Map-matched the 20 s of GPS before each of Frankie's 538 blinker events (MLP session auto-labels; no future GPS used,
+the trace is extended straight ahead). At >= 20 mph (240 turns, 40 lane changes): "turn if OSM says 1 lane in our
+direction" catches 90 % of turns and calls 12 % of lane changes turns; "side road ahead AND 1 lane" catches 67 % with
+2.5 % false. Compare the MLP session's vision rule (road edge < 2.5 m). Caveats: untagged OSM roads default to 1
+lane; only 40 lane changes; PC only (running Valhalla on the comma is unproven). Candidate input for the decider.
+
 ## Dec 11: Chronos DOES respond to turn desires, left and right (replay); lukasloetkolben rivian-nav-intent reviewed
 
 - **Replay** (tuner `model_replay.py`, c10-onnx = Chronos 1.1 steering; baselines match logged request corr 0.992-0.999):
