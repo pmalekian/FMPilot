@@ -12,7 +12,7 @@ primary intercept and a red panda on the front-object network, instead of xnor's
 Off `fm-evp-sync` `a4b1f043`. What the blinker means, where the turn is, and how fast to take it. The driver still
 signals every turn; nothing steers or brakes without the blinker.
 - **Turn Plan** (`FM_TurnPlan`): new process `fm_turnd` (5 Hz) publishes `fmTurnPlan` (custom.capnp `FmTurnPlan`, the
-  CustomReserved17 slot). Map: the offline OSM tiles sunnypilot's mapd already downloads (Settings > OSM,
+  CustomReserved12 slot, Event @138: free on the FM line too, where @143 is fmPlan). Map: the offline OSM tiles sunnypilot's mapd already downloads (Settings > OSM,
   `/data/media/0/osm/offline`), read with mapd's own schema (`fm_osm_offline.capnp`) into a small road graph
   (`fm_osm_map.py`; areas load on a thread and are cached as .npz in `osm/fm_turnplan_cache`). Route: `navInstruction`
   (comma's navd, `NavigationEnabled`) when a route is active. With the blinker on (`fm_turn_plan.decide`): a turn when

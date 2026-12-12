@@ -2666,12 +2666,12 @@ struct Event {
     modelDataV2SP @116 :Custom.ModelDataV2SP;
     gpsLocationSP @136 :Custom.GpsLocationSP;
     customReserved11 @137 :Custom.CustomReserved11;
-    customReserved12 @138 :Custom.CustomReserved12;
+    fmTurnPlan @138 :Custom.FmTurnPlan;  # FM Pilot Turn Plan (fm_turnd; was customReserved12, free on both FM lines)
     customReserved13 @139 :Custom.CustomReserved13;
     customReserved14 @140 :Custom.CustomReserved14;
     customReserved15 @141 :Custom.CustomReserved15;
     fmCarState @142 :Custom.FmCarState;
-    fmTurnPlan @143 :Custom.FmTurnPlan;  # FM Pilot Turn Plan (fm_turnd)
+    customReserved17 @143 :Custom.CustomReserved17;
     customReserved18 @144 :Custom.CustomReserved18;
     customReserved19 @145 :Custom.CustomReserved19;
 
