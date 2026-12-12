@@ -28,7 +28,9 @@ The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36
 
 **Installed on the comma (athena getVersion, Dec 12 01:00): `fm-sync/evp-sensor-ui` `70778be0`**, not fm-evp-sync.
 **FM Pilot Android app** (`apps/fm-pilot-android/`, APK `FM-Pilot-0.1.apk` in Windows Downloads): Google Maps Share ->
-comma nav destination via athena `setNavDestination` (queued 15 min if offline). Needs Navigation (Alpha) on.
+comma nav destination via athena `setNavDestination` (queued 15 min if offline). Needs Navigation (Alpha) on (it is,
+Dec 12). Send path verified end-to-end Dec 12 01:15: the app's exact RPC set NavDestination on the comma (read back over
+SSH), then clearNavDestination removed it. Untested: a real Maps share, a route on the road, the offline queue.
 
 Branch rebased onto `fm-sync/evp-sensor-ui` `70778be0` (what the comma runs as of Dec 12, 01:00), worktree `~/fm-evp-tp`. Frankie asked (Dec 11 night) for
 blinker + navigation + OSM -> a proper turn desire, plus slowing for the turn, all decided by Claude, then an
