@@ -7,6 +7,39 @@ dual-intercept angle harness needs, moved from EVPilot's AGNOS 19.9 to 20.6. The
 Speed Assist, lead sensitivity, angle and torque steering, settings, UI), on Frankie's 2022 R1S with the comma 4 on the
 primary intercept and a red panda on the front-object network, instead of xnor's angle box.
 
+## fm-sync/evp-turn-plan (Dec 12, 2026): FM Turn Plan (blinker + navigation + OSM), all off by default
+
+Off `fm-evp-sync` `a4b1f043`. What the blinker means, where the turn is, and how fast to take it. The driver still
+signals every turn; nothing steers or brakes without the blinker.
+- **Turn Plan** (`FM_TurnPlan`): new process `fm_turnd` (5 Hz) publishes `fmTurnPlan` (custom.capnp `FmTurnPlan`, the
+  CustomReserved17 slot). Map: the offline OSM tiles sunnypilot's mapd already downloads (Settings > OSM,
+  `/data/media/0/osm/offline`), read with mapd's own schema (`fm_osm_offline.capnp`) into a small road graph
+  (`fm_osm_map.py`; areas load on a thread and are cached as .npz in `osm/fm_turnplan_cache`). Route: `navInstruction`
+  (comma's navd, `NavigationEnabled`) when a route is active. With the blinker on (`fm_turn_plan.decide`): a turn when
+  the route's next turn is that way within 200 m, or (no route, or the blinker disagrees: the blinker wins) when OSM has a
+  road leaving that way within 150 m and the road under the truck has 1 lane our way (or isn't tagged); otherwise a lane
+  change (2+ lanes our way, or nothing leaves that way). Logged with the desire/slowdown "shadow" values, so a drive with
+  only this on shows what the two options would do.
+- **Turn Desire Above 20 mph** (`FM_TurnPlanDesire`): in `DesireHelper`, above the turn-desire speed a planned turn
+  blocks the lane change and starts the turn desire at max(35 m, 5.5 s) before the turn, held for the blinker (max 25 s;
+  a stale plan never starts one, a started one stays). OSM alone up to 35 mph, with the route up to 45 mph. A wheel nudge
+  toward the blinker before the turn desire starts cancels the plan for that blinker and lets the lane change start (the
+  held blinker counts as fresh). A car in the blind spot never starts it. Under the turn-desire speed nothing changes.
+- **Slow Down for the Turn** (`FM_TurnPlanSlow`): in the longitudinal planner, a planned turn adds an acceleration cap
+  (`TurnSlowPlanner`, like Camera Curve Speed) that brings the truck to 12.5 mph (right) / 13.7 mph (left) / 18 mph
+  (30-60 deg) at the junction, at most -1.0 m/s^2, jerk-limited 1 m/s^3; same speed limits as the desire; the gas pedal
+  cancels it for that blinker. Needs openpilot longitudinal.
+- **Offline checks (Dec 12, Frankie's 537 blinker events, mapd tiles, scripts `~/fm-scratch/turnplan/`):** at >= 20 mph
+  the turn desire would start on 84 % of turns (202/240; 185 before the turn spot, median 4.4 s ahead) and on 0 of 40
+  lane changes; 6 of 40 lane changes would be blocked (a nudge still changes lanes). Slowdown, closed loop: acts on 282
+  of 454 located turns, starts a median 47 m before the turn, peak -1.0 m/s^2 (late blinkers); his own turn speeds were
+  12.5 mph right / 13.7 mph left. Chronos replays (Dec 11): the turn desire raises the turn on 5/5 lefts and 7/9 rights at
+  low speed; at 20-50 mph (MLP session, 12 turns) it adds ~10 % turn curvature and ~0.15 m earlier lean vs a lane change.
+- **Not verified:** on-device CPU and map load time; closed-loop driving; nav (off on Frankie's comma); OSM lane tags
+  are missing on many roads (untagged = 1 lane our way).
+- Credits: mapd offline schema (pfeiferj/openpilot-mapd, MIT); the nav maneuver -> turn mapping follows
+  lukasloetkolben's rivian-nav-intent `nav_intent.py` (MIT).
+
 ## fm-evp-sync (Dec 11, 2026): EVPilot dev bff1afbd + everything on fm-sync/evp-rivian-sensors
 
 `fm-evp-dev` + EVPilot `dev` `bff1afbd` (sunnypilot master `291ec773`, **AGNOS 20.8**: the first boot reflashes) +
