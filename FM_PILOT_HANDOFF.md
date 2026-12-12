@@ -26,9 +26,13 @@ The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36
 
 ## Dec 12 (overnight): FM Turn Plan built on `fm-sync/evp-turn-plan` (pushed, NOT installed; all off by default)
 
-Branch off `fm-evp-sync` `a4b1f043`, head `36ccc525`, worktree `~/fm-evp-tp`. Frankie asked (Dec 11 night) for
+**Installed on the comma (athena getVersion, Dec 12 01:00): `fm-sync/evp-sensor-ui` `70778be0`**, not fm-evp-sync.
+**FM Pilot Android app** (`apps/fm-pilot-android/`, APK `FM-Pilot-0.1.apk` in Windows Downloads): Google Maps Share ->
+comma nav destination via athena `setNavDestination` (queued 15 min if offline). Needs Navigation (Alpha) on.
+
+Branch rebased onto `fm-sync/evp-sensor-ui` `70778be0` (what the comma runs as of Dec 12, 01:00), worktree `~/fm-evp-tp`. Frankie asked (Dec 11 night) for
 blinker + navigation + OSM -> a proper turn desire, plus slowing for the turn, all decided by Claude, then an
-independent review. Head now `b8e232f0` (test lint). Details, numbers and limits: `FM_EVP_DEV.md` on the branch (top section).
+independent review. Head: see `git log origin/fm-sync/evp-turn-plan`. Details, numbers and limits: `FM_EVP_DEV.md` on the branch (top section).
 - **Toggles (Sunnylink > Steering > Turn Plan):** `FM_TurnPlan` (runs `fm_turnd`, logs `fmTurnPlan`, shadow only),
   `FM_TurnPlanDesire` (above the turn-desire speed a planned turn = turn desire from ~5.5 s out, no lane change; map
   alone <= 35 mph, route <= 45 mph; nudge = lane change), `FM_TurnPlanSlow` (cap to 12.5/13.7 mph at the turn, <= -1 m/s^2).
