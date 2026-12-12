@@ -24,6 +24,30 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 11: community Rivian logs, blinker turn/lane-change decider, turn study steps 1-2
+
+- Idea from comma's ML lead (Discord): forks can pick the desire outside the model with a small MLP. Above 20 mph
+  the blinker always means a lane change (`lane_turn_desire.py` caps LaneTurnValue at 20 mph), so on a one-lane
+  road the model leans toward a lane that isn't there. Plan: a turn / lane change / none decider (rule baseline
+  first, then MLP), off by default. Chronos's response to a turn desire at 25-40 mph needs an offline replay first,
+  which needs Frankie's go-ahead.
+- Data: 42 public routes from other owners (6 Gen 1 trucks: 4 R1T, 2 R1S, about 15 h) are kept OUTSIDE the repo in
+  `~/rivian-community-logs/`. Never mix them with Frankie's logs or commit them. `blinker_events_v2.csv` holds the
+  labels from the labeling session. 83 manual turns started with the blinker above 20 mph, the case of interest.
+  On the blinker side the outer-line prob is about 0, and the near-line prob is 0.45 before turns vs 0.94 before
+  lane changes. These logs have no bus 4, carState.yawRate is always 0 (use cameraOdometry rot.z), and the model
+  is unknown.
+- Step 1 (`turn_study/REPORT.md`): at turn angles, measured curvature matches the VM (sR 15.2, wheelbase 3.45 /
+  3.08) within 1-5 % on all 6 trucks, left and right alike. The angle mapping is not a cause of wide or late turns.
+  On the highway the trucks understeer 1-8 % more than the VM (paramsd absorbs most of it).
+- Step 2: 282 manual turns. About 9-13 mph at turn-in and 11-12 mph at peak steering, 255-295 deg peak angle,
+  165-195 deg/s wind-up, about 3 s from heading 10 to 80 deg, about 2.8 m/s^2 peak lateral accel. openpilot's Rivian
+  angle limits (250 deg/s, 3.6 m/s^2, 3.6 m/s^3; also in panda safety) clip only the brisker 20-30 % of human
+  turns, at the start of wind-up. Changing them is a panda safety change: discuss with Frankie first.
+- Next (on hold for his go-ahead): step 3, Chronos replay on these turns vs the humans (needs fcamera downloads for
+  the turn segments). Later steps: landing lanes vs map rules, and stock openpilot's engaged turns as a baseline.
+  Separate sessions are checking lukasloetkolben's `rivian-nav-intent` branch and fixing the lane-change labeler.
+
 ## Dec 11: red-light stop point, Chronos 1.1 vs 1.0 (CORRECTED same day) + tuner turn reports
 
 **Stops.** The two hands-free red-light stops without a car ahead, `0000015d` --5 +9.3 s (41 mph, 3232264f) and
