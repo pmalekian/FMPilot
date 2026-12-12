@@ -41,6 +41,13 @@ E2 (Frankie's go-ahead, 3 workers, then GPU at his request): Chronos 1.1 + Smoke
   (or EVPilot's before-the-turn rule).
 - action_t 0.6 s is not a lever.
 - Still open: exit ~0.15 s early, peak ~1.06x; closed loop unverified.
+- **After the bench review (REVIEW_BENCH.md):**
+  - Re-baselined for modeld's missing lat smoothing (+ action_t), from existing files: the plan barely moves
+    (0.1 %). Action 0.75x / 0.160; Tracker unchanged at 1.00x / 0.062. The conclusions hold.
+  - The fork's closed loop (Tracker 89/273 turns near the human path vs 35 for the Dec 11 settings) found an early
+    inside cut (~1 s after turn-in). Fix that on the closed-loop bench before E4.
+  - The EPAS angle envelope (EVPilot's unverified values) is tighter than the humans' own path in 186/280 turns, so
+    part of "wide" may be the envelope. That's a steering-limit question for Frankie.
 - **Next (each needs Frankie's OK):** E4, a tuner chain regression on his Chronos turns vs what the comma runs (now
   `fm-sync/evp-sensor-ui` `70778be0`); then E5, build the Tracker as a third Turn Follow option (off by default).
   FM Turn Plan (`fm-sync/evp-turn-plan`) decides when the desire is sent; the Tracker shapes the curvature, so they
