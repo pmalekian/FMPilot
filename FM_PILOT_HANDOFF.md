@@ -24,6 +24,26 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 11 (late night): Rivian speed-limit display = `0x370` byte 3; camera-read, changes at the sign
+
+- **Decode:** `0x370` `ACM_tsrCmd` on bus 1 (HS), byte 3 `ACM_tsrSpdDisClsMain` = the limit the truck shows, in the
+  dash's units (mph here); 0 = none shown. Bytes 4-7 (`...CluCon1/2/M`, add-info, overlap, status) stayed 0. Already
+  in opendbc's `rivian_primary_actuator.dbc`; EVPilot reads it since Dec 10 (`evp/dev` `5df23c083`, holds the last
+  limit across the 0s, 253 = unlimited, clears in park), so `fm-evp-sync` carries it. AdventurePilot `dev-a` doesn't.
+- **Behaviour (route `0000015a`, Dec 10):** values 20/25/35/40; drops to 0 for 4-6 s mid-road (`--8 +494.8s`,
+  `--6 +365s`); 0 for all of route `00000136`.
+- **Camera, timing (video vs CAN, `fcamera` frames, sheets in `~/fm-scratch/tsr/` on the PC):** every change lines up
+  with a physical sign, incl. a school-zone "20 when children present" (`--4` frame 95; shown regardless of time,
+  unknown whether school hours). In 4 of 5 checked it changed as the sign left the frame (sign readable 2-3 s
+  earlier): `--9` f849 40, `--11` f583 25, `--6` f1082 40, `--4` f511 35. The school 20 changed with the sign ~50 m
+  ahead.
+- **No early copy on our buses:** all logged CAN (buses 0-2, 4-6) scanned over 9 changes for (a) a byte holding the
+  new limit (mph, km/h, /5, x2, nibbles) >= 0.3 s before 0x370 and steady until it, (b) a rarely changing byte that
+  flips 0.2-4 s before each change. Nothing beyond chance (best 3/9 vs ~1.4 expected). The read-ahead, if any, stays
+  inside the camera/ACM or on a network we don't log. Scripts: `~/fm-scratch/tsr/{match2,trig}.py`.
+- **Context:** AdventurePilot issue #23 (Speed Limit Assist on Rivian, OSM only, no 0x370). 0x370 = a second,
+  non-OSM source that reacts at the sign; OSM gives the lead. Discussed only; nothing posted, nothing built.
+
 ## Dec 11 (late night): consistent-turns proposal (Turn Tracker); nothing built, awaiting Frankie's OK
 
 Proposal: `~/rivian-community-logs/turn_study/SOLUTIONS.md` (on the PC, outside the repo). New numbers come from the
@@ -750,6 +770,9 @@ park-assist ultrasonics. Found so far (correlation, not yet scaled):
   limit field; `0x131a` "road class" r 0.58 is speed. **The `0x26d` byte 3 bits 6-7 "curve ahead" reading is
   doubtful:** value 2 occurs 8261 times on Dec 3, in town and even stopped (route `00000127` at 0 mph), so it is a
   general notice state; 08:43:43 matched one notice. The rest of `0x26d` is notice flags (byte 2 bits 0-1 counter).
+- **Speed-limit display (Dec 11): `0x370` `ACM_tsrCmd` byte 3 = shown limit in dash units (0 = none).** Camera sign
+  recognition: changes as the truck passes the sign (video-checked), drops to 0 for seconds mid-road; no earlier copy
+  found on any logged bus. Details in the Dec 11 (late night) section above.
 - **Same road, day vs night (Dec 3, `rivian_research/night_vs_day.py`):** I-290 this morning (routes `00000124`-
   `00000126`, `00000128`, 8.8 min calm, Highway Assist steering much of it) vs tonight 17:07-17:24 after sunset (route
   `00000138`--41..57, 16.7 min, openpilot steering). Lines seen ~100% by both systems day and night; flicker <= ~3/min
