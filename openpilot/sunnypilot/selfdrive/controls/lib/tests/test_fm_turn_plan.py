@@ -1,0 +1,245 @@
+"""FM Pilot Turn Plan: the OSM road graph walk (fm_osm_map), the blinker decision, desire gate and slowdown
+(fm_turn_plan), and the DesireHelper hook (FM_TurnPlanDesire)."""
+import math
+
+import numpy as np
+
+from openpilot.cereal import custom, log
+from openpilot.common.constants import CV
+from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper, FM_TURN_PLAN_DESIRE_PARAM
+from openpilot.sunnypilot.selfdrive.controls.lib import fm_turn_plan as TP
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_osm_map import OsmGraph, edges_from_ways, lanes_our_way
+
+TurnDirection = custom.ModelDataV2SP.TurnDirection
+LAT0, LON0 = 41.9, -88.2
+M = 111320.0
+
+
+def ll(north_m, east_m):
+  return LAT0 + north_m / M, LON0 + east_m / (M * math.cos(math.radians(LAT0)))
+
+
+def graph(ways):
+  """ways: list of (points [(north, east)], lanes, oneway, name)"""
+  lat, lon, way_of, lanes, oneway, names = [], [], [], [], [], []
+  for i, (pts, ln, ow, nm) in enumerate(ways):
+    for n, e in pts:
+      a, b = ll(n, e)
+      lat.append(a)
+      lon.append(b)
+      way_of.append(i)
+    lanes.append(ln)
+    oneway.append(ow)
+    names.append(nm)
+  g = OsmGraph()
+  g.add_area((0, 0), edges_from_ways(np.array(lat), np.array(lon), np.array(way_of), np.array(lanes), np.array(oneway), names))
+  return g
+
+
+# a road north from (0,0) to (0,300); a side road east at 100 m; a side road west at 200 m; it ends at a T at 300 m
+TOWN = [([(0, 0), (50, 0), (100, 0), (200, 0), (300, 0)], 0, False, "Main"),
+        ([(100, 0), (100, 80)], 0, False, "East St"),
+        ([(200, 0), (200, -80)], 0, False, "West St"),
+        ([(300, -100), (300, 0), (300, 100)], 0, False, "Cross Rd")]
+
+
+def test_lanes_our_way():
+  assert lanes_our_way(0, False) == 0
+  assert lanes_our_way(2, False) == 1
+  assert lanes_our_way(3, False) == 1  # a center turn lane
+  assert lanes_our_way(4, False) == 2
+  assert lanes_our_way(2, True) == 2
+
+
+def test_side_roads_and_t_end():
+  g = graph(TOWN)
+  assert [round(x[0]) for x in g.look_ahead(*ll(10, 0), heading=0.0)["right"]] == [90]   # 200 m look-ahead by default
+  r = g.look_ahead(*ll(10, 0), heading=0.0, max_dist=400.0)
+  assert r is not None and r["name"] == "Main"
+  assert [round(x[0]) for x in r["right"]] == [90, 290]   # East St, then the T's right branch
+  assert [round(x[0]) for x in r["left"]] == [190, 290]   # West St, then the T's left branch
+  assert abs(r["right"][0][1] - 90) < 2 and abs(r["left"][0][1] + 90) < 2
+  assert round(r["end"]) == 290
+
+
+def test_driving_the_other_way_mirrors_the_sides():
+  g = graph(TOWN)
+  r = g.look_ahead(*ll(250, 0), heading=180.0)
+  assert [round(x[0]) for x in r["right"]] == [50]   # West St is on the right going south
+  assert [round(x[0]) for x in r["left"]] == [150]
+
+
+def test_own_road_bending_at_a_junction_counts():
+  # Main bends 60 deg right at 100 m while another road carries straight on
+  bend = [([(0, 0), (100, 0), (150, 87)], 0, False, "Main"), ([(100, 0), (200, 0)], 0, False, "Straight")]
+  r = graph(bend).look_ahead(*ll(10, 0), heading=0.0)
+  assert [round(x[0]) for x in r["right"]] == [90]
+  assert abs(r["right"][0][1] - 60) < 3
+
+
+def test_one_way_is_not_matched_against_traffic():
+  g = graph([([(0, 0), (200, 0)], 1, True, "One Way")])
+  assert g.look_ahead(*ll(50, 0), heading=0.0) is not None
+  assert g.look_ahead(*ll(50, 0), heading=180.0) is None
+
+
+def test_off_road_or_wrong_heading_is_none():
+  g = graph(TOWN)
+  assert g.look_ahead(*ll(50, 60), heading=0.0) is None     # 60 m off the road
+  assert g.look_ahead(*ll(50, 0), heading=90.0) is None     # crossing it
+
+
+def _osm(lanes=0, right=((80.0, 90.0, 0),), left=()):
+  return {"lanes": lanes, "lanes_total": lanes, "one_way": False, "name": "x", "match_m": 1.0,
+          "right": list(right), "left": list(left), "end": None}
+
+
+def test_decide():
+  p = TP.decide(_osm(), None, "right")
+  assert (p.kind, p.source, p.distance) == (TP.TURN, "osm", 80.0)
+  assert TP.decide(_osm(), None, "left").kind == TP.LANE_CHANGE          # nothing leaves left
+  assert TP.decide(_osm(lanes=2), None, "right").kind == TP.LANE_CHANGE  # 2 lanes our way, no route
+  assert TP.decide(None, None, "right").kind == TP.UNKNOWN
+  assert TP.decide(_osm(), None, "").kind == TP.NONE
+  nav = {"distance": 90.0, "type": "turn", "modifier": "right"}
+  p = TP.decide(_osm(lanes=2), nav, "right")                             # the route says turn: a turn even on 2 lanes
+  assert (p.kind, p.source, p.distance) == (TP.TURN, "navOsm", 80.0)
+  p = TP.decide(None, nav, "right")
+  assert (p.kind, p.source, p.distance) == (TP.TURN, "nav", 90.0)
+  p = TP.decide(_osm(left=((60.0, -90.0, 0),)), nav, "left")             # blinker disagrees with the route: OSM decides
+  assert (p.kind, p.source) == (TP.TURN, "osm")
+  assert TP.nav_turn_side("continue", "slight right") == ""              # the road bending, not a turn
+  assert TP.nav_turn_side("turn", "slight left") == "left"
+  assert TP.nav_turn_side("depart", "right") == ""
+
+
+def test_desire_gate_timing_and_speed_limits():
+  g = TP.DesireGate()
+  v = 25 * CV.MPH_TO_MS
+  assert g.update(TP.TURN, "right", 150.0, "osm", "right", v, 0.05, False) == (False, True)   # blocked, not yet
+  assert g.update(TP.TURN, "right", v * 5.0, "osm", "right", v, 0.05, False) == (True, True)  # within 5.5 s
+  assert g.update(TP.LANE_CHANGE, "right", -1.0, "", "right", v, 0.05, False) == (True, True)  # latched for the blinker
+  assert g.update(TP.TURN, "right", 50.0, "osm", "", v, 0.05, False) == (False, False)        # blinker off resets
+  fast = 40 * CV.MPH_TO_MS
+  assert g.update(TP.TURN, "left", 30.0, "osm", "left", fast, 0.05, False) == (False, True)   # map alone: not at 40 mph
+  g.reset()
+  assert g.update(TP.TURN, "left", 30.0, "nav", "left", fast, 0.05, False) == (True, True)    # with the route: yes
+
+
+def test_desire_gate_nudge_and_timeout():
+  g = TP.DesireGate()
+  v = 25 * CV.MPH_TO_MS
+  assert g.update(TP.TURN, "right", 120.0, "osm", "right", v, 0.05, True) == (False, False)  # nudge: lane change
+  assert g.update(TP.TURN, "right", 20.0, "osm", "right", v, 0.05, False) == (False, False)  # stays cancelled
+  g = TP.DesireGate()
+  assert g.update(TP.TURN, "right", 20.0, "osm", "right", v, 0.05, False) == (True, True)
+  assert g.update(TP.TURN, "right", 20.0, "osm", "right", v, 0.05, True) == (True, True)     # a nudge mid-turn is help
+  for _ in range(int(TP.MAX_LATCH_S / 0.05) + 2):
+    out = g.update(TP.TURN, "right", 20.0, "osm", "right", v, 0.05, False)
+  assert out == (False, False)
+
+
+def test_turn_slow():
+  s = TP.TurnSlow()
+  v = 30 * CV.MPH_TO_MS
+  assert s.update(TP.TURN, "right", 140.0, 90.0, "right", v, 0.0, False, True, 0.05) is not None
+  caps = [s.update(TP.TURN, "right", d, 90.0, "right", v, -0.5, False, True, 0.05) for d in np.linspace(120, 40, 40)]
+  assert all(c is not None and c >= TP.SLOW_A_MIN for c in caps)
+  assert min(caps) == TP.SLOW_A_MIN or min(caps) > TP.SLOW_A_MIN
+  assert s.update(TP.TURN, "right", 40.0, 90.0, "right", v, -0.5, True, True, 0.05) is None    # gas cancels
+  assert s.update(TP.TURN, "right", 30.0, 90.0, "right", v, -0.5, False, True, 0.05) is None   # for this blinker
+  s = TP.TurnSlow()
+  assert s.update(TP.TURN, "right", 100.0, 90.0, "right", 5.0, 0.0, False, True, 0.05) is None  # already slow
+  assert s.update(TP.TURN, "right", 100.0, 90.0, "right", 40 * CV.MPH_TO_MS, 0.0, False, True, 0.05) is None  # map, 40 mph
+  assert s.update(TP.TURN, "right", 100.0, 90.0, "right", v, 0.0, False, False, 0.05) is None  # no openpilot long
+  assert TP.turn_speed(90.0, "right") < TP.turn_speed(-90.0, "left") < TP.turn_speed(45.0, "right")
+
+
+def test_turn_slow_jerk_limited():
+  s = TP.TurnSlow()
+  v = 35 * CV.MPH_TO_MS
+  first = s.update(TP.TURN, "right", 30.0, 90.0, "right", v, 0.0, False, True, 0.05)
+  assert first is not None and first >= -TP.SLOW_JERK * 0.05 - 1e-6   # starts from where accel was, not a step
+
+
+# ---- DesireHelper hook
+class FakeParams:
+  def __init__(self, values):
+    self.values = values
+
+  def get(self, key, return_default=False):
+    return 0
+
+  def get_bool(self, key):
+    return bool(self.values.get(key, False))
+
+
+def _plan(kind="turn", side=1, distance=60.0, source="osm"):
+  p = log.Event.new_message(fmTurnPlan={}).fmTurnPlan
+  p.kind, p.side, p.distance, p.source = kind, side, distance, source
+  return p
+
+
+def _cs(v_mph=25.0, right=True, pressed=False, torque=0.0):
+  cs = log.Event.new_message(carState={}).carState
+  cs.vEgo = v_mph * CV.MPH_TO_MS
+  cs.rightBlinker = right
+  cs.steeringPressed = pressed
+  cs.steeringTorque = torque
+  return cs
+
+
+def _dh(on: bool):
+  dh = DesireHelper()
+  dh.fm_params = FakeParams({FM_TURN_PLAN_DESIRE_PARAM: on})
+  dh.alc.update_params = lambda: None
+  dh.lane_turn_controller.update_params = lambda: None
+  dh.lane_turn_controller.lane_turn_value = 20 * CV.MPH_TO_MS
+  return dh
+
+
+def test_dh_off_is_unchanged():
+  dh = _dh(False)
+  for _ in range(5):
+    dh.update(_cs(), True, 0.0, fm_turn_plan=_plan(distance=20.0), fm_turn_plan_age=0.0)
+  assert dh.lane_turn_direction == TurnDirection.none
+  assert dh.lane_change_state == log.LaneChangeState.preLaneChange
+
+
+def test_dh_planned_turn_above_20_mph():
+  dh = _dh(True)
+  dh.update(_cs(), True, 0.0, fm_turn_plan=_plan(distance=120.0), fm_turn_plan_age=0.0)
+  assert dh.lane_turn_direction == TurnDirection.none and dh.desire == log.Desire.none
+  assert dh.lane_change_state == log.LaneChangeState.off          # no lane change toward a turn
+  dh.update(_cs(), True, 0.0, fm_turn_plan=_plan(distance=40.0), fm_turn_plan_age=0.0)
+  assert dh.lane_turn_direction == TurnDirection.turnRight and dh.desire == log.Desire.turnRight
+  dh.update(_cs(), True, 0.0, fm_turn_plan=None)                  # fm_turnd gone mid-turn: the turn stays
+  assert dh.lane_turn_direction == TurnDirection.turnRight
+  dh.update(_cs(right=False), True, 0.0, fm_turn_plan=None)
+  assert dh.lane_turn_direction == TurnDirection.none
+
+
+def test_dh_nudge_means_lane_change():
+  dh = _dh(True)
+  dh.update(_cs(), True, 0.0, fm_turn_plan=_plan(distance=120.0), fm_turn_plan_age=0.0)
+  assert dh.lane_change_state == log.LaneChangeState.off
+  for _ in range(3):
+    dh.update(_cs(pressed=True, torque=-1.0), True, 0.0, fm_turn_plan=_plan(distance=110.0), fm_turn_plan_age=0.0)
+  assert dh.lane_turn_direction == TurnDirection.none
+  assert dh.lane_change_state in (log.LaneChangeState.preLaneChange, log.LaneChangeState.laneChangeStarting)
+
+
+def test_dh_stale_or_lane_change_plan_keeps_lane_change():
+  dh = _dh(True)
+  dh.update(_cs(), True, 0.0, fm_turn_plan=_plan(distance=40.0), fm_turn_plan_age=5.0)   # stale
+  assert dh.lane_turn_direction == TurnDirection.none
+  assert dh.lane_change_state == log.LaneChangeState.preLaneChange
+  dh = _dh(True)
+  dh.update(_cs(), True, 0.0, fm_turn_plan=_plan(kind="laneChange"), fm_turn_plan_age=0.0)
+  assert dh.lane_change_state == log.LaneChangeState.preLaneChange
+
+
+def test_dh_below_20_mph_is_sunnypilots():
+  dh = _dh(True)
+  dh.update(_cs(v_mph=12.0), True, 0.0, fm_turn_plan=_plan(distance=150.0), fm_turn_plan_age=0.0)
+  assert dh.lane_turn_direction == TurnDirection.turnRight   # sunnypilot's own turn desire, as before

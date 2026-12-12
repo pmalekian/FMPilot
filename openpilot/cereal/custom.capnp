@@ -717,7 +717,40 @@ struct FmCarState @0xfc6241ed8877b611 {
   }
 }
 
-struct CustomReserved17 @0xa30662f84033036c {
+# FM Pilot (fm-sync/evp-turn-plan): fmTurnPlan (fm_turnd, 5 Hz), FM Turn Plan: what the blinker means and where the turn
+# is, from mapd's offline OSM tiles and the navigation route. Logged whenever FM_TurnPlan is on; the *Shadow fields say
+# what the turn desire / slowdown would do even when their toggles are off. Takes the CustomReserved17 slot (same id).
+struct FmTurnPlan @0xa30662f84033036c {
+  mapValid @0 :Bool;            # the truck is matched to a road in the offline map
+  loading @1 :Bool;             # map areas are being loaded
+  kind @2 :Kind;
+  side @3 :Int8;                # blinker side the plan is for: -1 left, 1 right, 0 none
+  distance @4 :Float32;         # m to the planned turn (-1: none)
+  angle @5 :Float32;            # deg of the road turned onto, + right
+  source @6 :Text;              # "nav", "navOsm", "osm" or ""
+  lanes @7 :UInt8;              # lanes our way on the road under the truck (0: not tagged)
+  oneWay @8 :Bool;
+  roadName @9 :Text;
+  leftRoads @10 :List(Float32); # m to each road leaving left within 150 m
+  rightRoads @11 :List(Float32);
+  navValid @12 :Bool;           # a route is active
+  navSide @13 :Int8;            # side of the route's next turn (-1, 1, 0 none)
+  navDistance @14 :Float32;     # m to it
+  matchError @15 :Float32;      # m from the matched road
+  heading @16 :Float32;         # deg, the heading the plan used
+  desireShadow @17 :Bool;       # the turn desire would be on now (FM_TurnPlanDesire on or not)
+  laneChangeBlockShadow @18 :Bool;
+  slowTarget @19 :Float32;      # m/s turn speed for the planned turn (0: none)
+  slowCapShadow @20 :Float32;   # m/s^2 the slowdown cap would be now (0: none)
+  latitude @21 :Float64;
+  longitude @22 :Float64;
+
+  enum Kind {
+    none @0;
+    turn @1;
+    laneChange @2;
+    unknown @3;
+  }
 }
 
 struct CustomReserved18 @0xc86a3d38d13eb3ef {

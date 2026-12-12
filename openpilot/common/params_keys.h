@@ -317,6 +317,9 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_SoftFinalStop", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: hold the request through the last ~0.7 s of a stop (Rivian)
     {"FM_SoftFinalStopFeedback", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: send the Soft Final Stop feedback candidate (Rivian; hidden, off until long-active logs check it)
     {"FM_TurnQueueGuard", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Queue Guard
+    {"FM_TurnPlan", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Turn Plan: fm_turnd logs fmTurnPlan (mapd OSM + nav)
+    {"FM_TurnPlanDesire", {PERSISTENT | BACKUP, BOOL, "0"}},  // Turn Plan: turn desire above 20 mph, timed to the turn
+    {"FM_TurnPlanSlow", {PERSISTENT | BACKUP, BOOL, "0"}},  // Turn Plan: slow to turn speed before a planned turn
     {"FM_YellowLineLaneChangeBlock", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: Rivian camera's yellow line blocks a left lane change
     {"FM_ParkBlindspot", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Low-Speed Blind Spot (side ultrasonics hold a turn's start)
     {"FM_ParkSensorsUI", {PERSISTENT | BACKUP, INT, "0"}},  // FM Pilot Park Sensors: 0 Off, 1 On (icon), 2 Test Mode (raw numbers)

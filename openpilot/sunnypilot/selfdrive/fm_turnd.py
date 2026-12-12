@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""FM Pilot Turn Plan daemon (FM_TurnPlan, off by default): publishes fmTurnPlan at 5 Hz.
+
+Matches the truck to mapd's offline OSM map (fm_osm_map.py), reads the navigation's next maneuver when a route is
+active (navInstruction), and with a blinker on decides what that blinker means (fm_turn_plan.decide). It also runs the
+turn desire gate and the slowdown in shadow, so a drive with only FM_TurnPlan on records what FM_TurnPlanDesire and
+FM_TurnPlanSlow would have done. Map areas load on a background thread; nothing here changes how the truck drives
+(modeld and plannerd read fmTurnPlan, each behind its own toggle).
+"""
+import math
+import threading
+import time
+from collections import deque
+
+import openpilot.cereal.messaging as messaging
+from openpilot.common.realtime import Ratekeeper
+from openpilot.common.swaglog import cloudlog
+from openpilot.sunnypilot.selfdrive.controls.lib import fm_turn_plan as TP
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_osm_map import OsmMap
+
+RATE = 5.0
+GPS_MAX_AGE = 2.0
+NAV_MAX_AGE = 3.0
+HEADING_BACK_M = 15.0
+KIND = {TP.NONE: "none", TP.TURN: "turn", TP.LANE_CHANGE: "laneChange", TP.UNKNOWN: "unknown"}
+SIDE = {"left": -1, "right": 1, "": 0}
+
+
+def _dm(a, b) -> float:
+  return math.hypot((b[0] - a[0]) * 111320.0, (b[1] - a[1]) * 111320.0 * math.cos(math.radians(a[0])))
+
+
+def _brg(a, b) -> float:
+  return math.degrees(math.atan2((b[1] - a[1]) * math.cos(math.radians(a[0])), b[0] - a[0])) % 360
+
+
+class Heading:
+  """direction of travel from recent GPS positions (GPS bearing is noise when slow or stopped)"""
+
+  def __init__(self):
+    self.pts: deque = deque(maxlen=200)
+    self.value: float | None = None
+
+  def update(self, lat: float, lon: float, bearing: float, speed: float) -> float | None:
+    p = (lat, lon)
+    if not self.pts or _dm(self.pts[-1], p) > 0.5:
+      self.pts.append(p)
+    for q in reversed(self.pts):
+      if _dm(q, p) >= HEADING_BACK_M:
+        self.value = _brg(q, p)
+        return self.value
+    if speed > 2.0:
+      self.value = bearing
+    return self.value
+
+
+class Loader(threading.Thread):
+  def __init__(self, osm: OsmMap):
+    super().__init__(daemon=True)
+    self.osm, self.want, self.busy = osm, None, False
+    self.ev = threading.Event()
+
+  def request(self, lat: float, lon: float) -> None:
+    if self.osm.pending(lat, lon):
+      self.want = (lat, lon)
+      self.ev.set()
+
+  def run(self) -> None:
+    while True:
+      self.ev.wait()
+      self.ev.clear()
+      if self.want is None:
+        continue
+      self.busy = True
+      try:
+        self.osm.ensure(*self.want)
+      except Exception:
+        cloudlog.exception("fm_turnd: map load failed")
+      self.busy = False
+
+
+def nav_from(sm) -> dict | None:
+  if not (sm.seen['navInstruction'] and sm.valid['navInstruction']):
+    return None
+  if time.monotonic() - sm.recv_time['navInstruction'] > NAV_MAX_AGE:
+    return None
+  n = sm['navInstruction']
+  if n.maneuverDistance <= 0:
+    return None
+  return {"distance": float(n.maneuverDistance), "type": str(n.maneuverType), "modifier": str(n.maneuverModifier)}
+
+
+def main():
+  sm = messaging.SubMaster(['carState', 'carControl', 'gpsLocation', 'gpsLocationExternal', 'navInstruction'])
+  pm = messaging.PubMaster(['fmTurnPlan'])
+  osm = OsmMap()
+  loader = Loader(osm)
+  loader.start()
+  heading = Heading()
+  gate, slow = TP.DesireGate(), TP.TurnSlow()
+  rk = Ratekeeper(RATE, print_delay_threshold=None)
+  dt = 1.0 / RATE
+  while True:
+    sm.update(0)
+    msg = messaging.new_message('fmTurnPlan', valid=True)
+    tp = msg.fmTurnPlan
+    tp.distance, tp.navDistance = -1.0, -1.0
+    now = time.monotonic()
+    srcs = [s for s in ('gpsLocationExternal', 'gpsLocation')
+            if sm.seen[s] and sm.valid[s] and sm[s].hasFix and now - sm.recv_time[s] < GPS_MAX_AGE]
+    cs = sm['carState']
+    side = TP.blinker_side(cs.leftBlinker, cs.rightBlinker)
+    if srcs:
+      g = sm[max(srcs, key=lambda s: sm.logMonoTime[s])]
+      lat, lon = g.latitude, g.longitude
+      h = heading.update(lat, lon, g.bearingDeg, g.speed)
+      loader.request(lat, lon)
+      tp.loading = loader.busy
+      tp.latitude, tp.longitude = lat, lon
+      look = None
+      if h is not None:
+        try:
+          look = osm.look_ahead(lat, lon, h)
+        except Exception:
+          cloudlog.exception("fm_turnd: look_ahead failed")
+        tp.heading = h
+      nav = nav_from(sm)
+      plan = TP.decide(look, nav, side)
+      tp.mapValid = look is not None
+      if look is not None:
+        tp.matchError = look["match_m"]
+      tp.kind = KIND[plan.kind]
+      tp.side = SIDE[side]
+      tp.distance = plan.distance
+      tp.angle = plan.angle
+      tp.source = plan.source
+      tp.lanes = max(0, min(255, plan.lanes))
+      tp.oneWay = plan.one_way
+      tp.roadName = plan.name
+      tp.leftRoads = [float(r[0]) for r in plan.left]
+      tp.rightRoads = [float(r[0]) for r in plan.right]
+      tp.navValid = nav is not None
+      tp.navSide = SIDE[plan.nav_side]
+      tp.navDistance = plan.nav_distance
+      on, blk = gate.update(plan.kind, side, plan.distance, plan.source, side, cs.vEgo, dt, False)
+      tp.desireShadow, tp.laneChangeBlockShadow = on, blk
+      cap = slow.update(plan.kind, side, plan.distance, plan.angle, side, cs.vEgo, cs.aEgo, cs.gasPressed,
+                        sm['carControl'].longActive, dt, plan.source)
+      tp.slowTarget = TP.turn_speed(plan.angle, side) if plan.kind == TP.TURN else 0.0
+      tp.slowCapShadow = cap if cap is not None else 0.0
+    else:
+      tp.kind = "none"
+    pm.send('fmTurnPlan', msg)
+    rk.keep_time()
+
+
+if __name__ == "__main__":
+  main()

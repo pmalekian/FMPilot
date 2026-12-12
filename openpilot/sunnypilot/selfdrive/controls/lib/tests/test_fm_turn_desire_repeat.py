@@ -14,6 +14,9 @@ class FakeParams:
     # FM_TurnDesireRepeat is a selector now: True (the old toggle's "1") = sunnypilot's repeat
     return int(self.values.get(key, 0))
 
+  def get_bool(self, key):  # Params API; FM Turn Plan reads FM_TurnPlanDesire this way (off here)
+    return bool(self.values.get(key, False))
+
 
 def _cs(left=True, v_ego=3.0):
   cs = log.Event.new_message(carState={}).carState

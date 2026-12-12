@@ -66,6 +66,9 @@ def only_onroad(started: bool, params: Params, CP: car.CarParams) -> bool:
 def navigation(started: bool, params: Params, CP: car.CarParams) -> bool:
   return started and params.get_bool("NavigationEnabled")
 
+def fm_turn_plan(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return started and params.get_bool("FM_TurnPlan")  # FM Pilot Turn Plan (off by default)
+
 def only_offroad(started: bool, params: Params, CP: car.CarParams) -> bool:
   return not started
 
@@ -188,6 +191,7 @@ procs += [
   # mapd
   NativeProcess("mapd", Paths.mapd_root(), ["bash", "-c", f"{MAPD_PATH} > /dev/null 2>&1"], mapd_ready),
   PythonProcess("mapd_manager", "openpilot.sunnypilot.mapd.mapd_manager", always_run),
+  PythonProcess("fm_turnd", "openpilot.sunnypilot.selfdrive.fm_turnd", fm_turn_plan),  # FM Pilot Turn Plan
 
   PythonProcess("gps_fuser", "openpilot.sunnypilot.selfdrive.locationd.gps_fuser", only_onroad),
 ]

@@ -9,6 +9,7 @@ See the LICENSE.md file in the root directory for more details.
 from collections.abc import Callable
 from functools import partial
 import gc
+import math
 import os
 os.environ['GMMU'] = '0'
 from tinygrad.device import Device
@@ -359,7 +360,7 @@ def main(demo=False):
   pub_socks = ["modelV2", "drivingModelData", "cameraOdometry", "modelDataV2SP"] + (["chestnutGpuState"] if CHESTNUT else [])
   pm = PubMaster(pub_socks)
   sm = SubMaster(["deviceState", "carState", "narrowRoadCameraState", "extrinsicsCalibration", "driverMonitoringState",
-                  "carControl", "controlsState", "lateralDelay", "radarState", "fmCarState"])
+                  "carControl", "controlsState", "lateralDelay", "radarState", "fmCarState", "fmTurnPlan"])
 
   publish_state = PublishState()
   chestnut_state = ChestnutGpuState(pm, model.chestnut) if CHESTNUT else None
@@ -566,7 +567,10 @@ def main(demo=False):
       DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, left_edge, right_edge,
                 lead=sm['radarState'].leadOne if sm.seen['radarState'] else None, curvature=sm['controlsState'].curvature,
                 fm_car_state=sm['fmCarState'], fm_fresh=fm_fresh,
-                road_edges=road_edges_at_truck(modelv2_send.modelV2))
+                road_edges=road_edges_at_truck(modelv2_send.modelV2),
+                # FM Pilot Turn Plan (fm_turnd; only acts with FM_TurnPlanDesire on)
+                fm_turn_plan=sm['fmTurnPlan'] if sm.seen['fmTurnPlan'] and sm.alive['fmTurnPlan'] else None,
+                fm_turn_plan_age=time.monotonic() - sm.recv_time['fmTurnPlan'] if sm.seen['fmTurnPlan'] else math.inf)
       modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
       mdv2sp_send.valid = modelv2_send.valid

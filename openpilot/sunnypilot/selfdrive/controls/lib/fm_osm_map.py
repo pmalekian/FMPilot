@@ -1,0 +1,344 @@
+"""FM Pilot Turn Plan: the OSM road network around the truck, from the offline map tiles mapd already keeps on the comma.
+
+sunnypilot's mapd_manager downloads pfeiferj's mapd offline tiles (Settings > OSM) into <mapd_root>/offline/<lat>/<lon>/,
+one packed capnp file per 0.25 x 0.25 degree area (fm_osm_offline.capnp: ways with their node coordinates, lane count,
+one-way flag and name; public roads only, motorway to residential). This module turns the areas around the truck into
+a small road graph (ways that share a node coordinate meet at that node) and walks it ahead of the truck:
+
+  look_ahead(lat, lon, heading) -> the road under the truck (lanes our way, one-way, name) and every road that leaves
+  toward the left or right within max_dist, with its distance along the road and its angle.
+
+The walk follows the road (at each junction it continues on the straightest branch; a T or dead end stops it), so a
+road that bends, a T and a side road all show up. Offline test (Dec 11, Frankie's 432 non-driveway turns, Geofabrik
+data): the same walk had the road he turned onto at the turn spot for 98 % of turns. Pure numpy; no network.
+"""
+from __future__ import annotations
+
+import math
+import os
+import glob
+
+import numpy as np
+
+AREA_DEG = 0.25
+TILE_DEG = 2
+CELL = 1e-3            # spatial index cell, deg (~111 m x 83 m here)
+SAMPLE_M = 40.0        # long segments are indexed every SAMPLE_M along their length
+MATCH_RADIUS = 25.0    # m, how far the truck may be from a road and still be on it
+MATCH_HEADING = 40.0   # deg, how far the road's direction may be from the truck's
+STRAIGHT_DEG = 30.0    # a junction branch within this of straight ahead continues the road
+SIDE_MIN, SIDE_MAX = 30.0, 150.0  # a branch this far left/right is a road leaving to that side
+BRANCH_PROBE_M = 15.0  # a branch's direction is measured this far out (past shape nodes)
+M_PER_DEG = 111320.0
+SCHEMA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fm_osm_offline.capnp")
+
+
+def _key(lat, lon):
+  """int64 node identity from coordinates (mapd keeps OSM's 1e-7 deg values, so a shared node has identical ones)"""
+  return (np.round(np.asarray(lat) * 1e7).astype(np.int64) + 900_000_000) * 4_000_000_000 + \
+         (np.round(np.asarray(lon) * 1e7).astype(np.int64) + 1_800_000_000)
+
+
+def _unkey(k):
+  k = np.asarray(k, dtype=np.int64)
+  return (k // 4_000_000_000 - 900_000_000) / 1e7, (k % 4_000_000_000 - 1_800_000_000) / 1e7
+
+
+def area_origin(lat: float, lon: float) -> tuple[float, float]:
+  return math.floor(lat / AREA_DEG) * AREA_DEG, math.floor(lon / AREA_DEG) * AREA_DEG
+
+
+def area_path(root: str, lat0: float, lon0: float) -> str | None:
+  t_lat, t_lon = int(math.floor(lat0 / TILE_DEG) * TILE_DEG), int(math.floor(lon0 / TILE_DEG) * TILE_DEG)
+  name = f"{lat0:.6f}_{lon0:.6f}_{lat0 + AREA_DEG:.6f}_{lon0 + AREA_DEG:.6f}"
+  p = os.path.join(root, "offline", str(t_lat), str(t_lon), name)
+  if os.path.isfile(p):
+    return p
+  hits = glob.glob(os.path.join(root, "offline", str(t_lat), str(t_lon), f"{lat0:.6f}_{lon0:.6f}_*"))
+  return hits[0] if hits else None
+
+
+def lanes_our_way(lanes_total: int, one_way: bool) -> int:
+  """lanes in the truck's direction; 0 = not tagged (most residential streets: one each way)"""
+  if lanes_total <= 0:
+    return 0
+  return lanes_total if one_way else max(1, lanes_total // 2)
+
+
+def read_area(path: str) -> dict:
+  """one mapd area file -> edge arrays (node keys of both ends, which way they may be driven, lanes, name index)"""
+  import capnp  # pycapnp, on the comma with cereal
+  schema = capnp.load(SCHEMA)
+  with open(path, "rb") as f:
+    o = schema.Offline.from_bytes_packed(f.read(), traversal_limit_in_words=2 ** 62)
+  lat, lon, way_of = [], [], []
+  lanes, oneway, names = [], [], []
+  for wi, w in enumerate(o.ways):
+    nodes = w.nodes
+    for c in nodes:
+      lat.append(c.latitude)
+      lon.append(c.longitude)
+    way_of.extend([wi] * len(nodes))
+    lanes.append(w.lanes)
+    oneway.append(w.oneWay)
+    names.append(w.name)
+  return edges_from_ways(np.array(lat), np.array(lon), np.array(way_of, dtype=np.int64),
+                         np.array(lanes, dtype=np.int64), np.array(oneway, dtype=bool), names)
+
+
+def edges_from_ways(lat, lon, way_of, lanes, oneway, names) -> dict:
+  """consecutive nodes of the same way -> one edge each"""
+  same = way_of[1:] == way_of[:-1]
+  i = np.flatnonzero(same)
+  k = _key(lat, lon)
+  w = way_of[i]
+  return {"ku": k[i], "kv": k[i + 1], "fwd": np.ones(len(i), bool), "rev": ~oneway[w],
+          "lanes": np.array([lanes_our_way(int(lanes[x]), bool(oneway[x])) for x in w], dtype=np.int16),
+          "lanes_total": lanes[w].astype(np.int16), "oneway": oneway[w], "name": w, "names": list(names)}
+
+
+class OsmGraph:
+  """road graph over the loaded areas; rebuilt (vectorized) when an area is added"""
+
+  def __init__(self):
+    self.areas: dict[tuple[float, float], dict] = {}
+    self.n = 0
+
+  def add_area(self, origin: tuple[float, float], edges: dict) -> None:
+    self.areas[origin] = edges
+    self._build()
+
+  def _build(self) -> None:
+    parts = list(self.areas.values())
+    names: list[str] = []
+    cat = {k: [] for k in ("ku", "kv", "fwd", "rev", "lanes", "lanes_total", "oneway", "name")}
+    for p in parts:
+      for k in cat:
+        cat[k].append(p[k] + len(names) if k == "name" else p[k])  # name indexes shift past earlier areas' names
+      names.extend(p["names"])
+    if not parts or not sum(len(x) for x in cat["ku"]):
+      self.n = 0
+      return
+    E = {k: np.concatenate(v) for k, v in cat.items()}
+    keys, inv = np.unique(np.concatenate([E["ku"], E["kv"]]), return_inverse=True)
+    m = len(E["ku"])
+    u, v = inv[:m], inv[m:]
+    # directed arcs both ways (degree counts every neighbor; ok says whether that direction may be driven)
+    src = np.concatenate([u, v])
+    dst = np.concatenate([v, u])
+    ok = np.concatenate([E["fwd"], E["rev"]])
+    eid = np.concatenate([np.arange(m), np.arange(m)])
+    keep = src != dst
+    src, dst, ok, eid = src[keep], dst[keep], ok[keep], eid[keep]
+    # duplicates from area overlap: keep one arc per (src, dst), drivable if any copy is
+    pair = src.astype(np.int64) * len(keys) + dst
+    order = np.lexsort((~ok, pair))
+    pair, src, dst, ok, eid = pair[order], src[order], dst[order], ok[order], eid[order]
+    first = np.ones(len(pair), bool)
+    first[1:] = pair[1:] != pair[:-1]
+    src, dst, ok, eid = src[first], dst[first], ok[first], eid[first]
+    order = np.argsort(src, kind="stable")
+    self.src, self.dst, self.ok, self.eid = src[order], dst[order], ok[order], eid[order]
+    self.ptr = np.searchsorted(self.src, np.arange(len(keys) + 1))
+    self.lat, self.lon = _unkey(keys)
+    self.E, self.names, self.n = E, names, len(keys)
+    self.eu, self.ev = u, v
+    self._index()
+
+  def _index(self) -> None:
+    la, lo = self.lat, self.lon
+    u, v = self.eu, self.ev
+    seg_len = np.hypot((la[v] - la[u]) * M_PER_DEG, (lo[v] - lo[u]) * M_PER_DEG * np.cos(np.radians(la[u])))
+    ns = np.maximum(2, np.ceil(seg_len / SAMPLE_M).astype(np.int64) + 1)
+    e = np.repeat(np.arange(len(u)), ns)
+    f = np.concatenate([np.linspace(0, 1, n) for n in ns]) if len(ns) else np.zeros(0)
+    plat = la[u][e] + f * (la[v][e] - la[u][e])
+    plon = lo[u][e] + f * (lo[v][e] - lo[u][e])
+    cell = np.floor(plat / CELL).astype(np.int64) * 1_000_000 + np.floor(plon / CELL).astype(np.int64)
+    _, idx = np.unique(cell * len(u) + e, return_index=True)
+    cells, es = cell[idx], e[idx]
+    order = np.argsort(cells, kind="stable")
+    self.cells, self.cell_edges = cells[order], es[order]
+
+  # ---- queries
+  def _cell_edges(self, lat: float, lon: float) -> np.ndarray:
+    ci, cj = math.floor(lat / CELL), math.floor(lon / CELL)
+    out = []
+    for di in (-1, 0, 1):
+      for dj in (-1, 0, 1):
+        c = (ci + di) * 1_000_000 + cj + dj
+        a, b = np.searchsorted(self.cells, [c, c + 1])
+        out.append(self.cell_edges[a:b])
+    return np.unique(np.concatenate(out)) if out else np.zeros(0, np.int64)
+
+  def dist_m(self, a: int, b: int) -> float:
+    return math.hypot((self.lat[b] - self.lat[a]) * M_PER_DEG,
+                      (self.lon[b] - self.lon[a]) * M_PER_DEG * math.cos(math.radians(self.lat[a])))
+
+  def bearing(self, a: int, b: int) -> float:
+    return math.degrees(math.atan2((self.lon[b] - self.lon[a]) * math.cos(math.radians(self.lat[a])),
+                                   self.lat[b] - self.lat[a])) % 360
+
+  def neighbors(self, a: int):
+    s, e = self.ptr[a], self.ptr[a + 1]
+    return self.dst[s:e], self.ok[s:e], self.eid[s:e]
+
+  def match(self, lat: float, lon: float, heading: float):
+    """(from_node, to_node, fraction along, metres off, edge) of the road the truck is on, driving toward to_node"""
+    if not self.n:
+      return None
+    k = math.cos(math.radians(lat)) * M_PER_DEG
+    best = None
+    for e in self._cell_edges(lat, lon):
+      a, b = int(self.eu[e]), int(self.ev[e])
+      bx, by = (self.lon[b] - self.lon[a]) * k, (self.lat[b] - self.lat[a]) * M_PER_DEG
+      px, py = (lon - self.lon[a]) * k, (lat - self.lat[a]) * M_PER_DEG
+      L = bx * bx + by * by
+      f = max(0.0, min(1.0, (px * bx + py * by) / L)) if L else 0.0
+      d = math.hypot(px - f * bx, py - f * by)
+      if d > MATCH_RADIUS:
+        continue
+      for x, y, ff, okd in ((a, b, f, bool(self.E["fwd"][e])), (b, a, 1 - f, bool(self.E["rev"][e]))):
+        if not okd:
+          continue
+        dh = abs(_ang(self.bearing(x, y) - heading))
+        if dh < MATCH_HEADING:
+          score = d + 0.3 * dh
+          if best is None or score < best[0]:
+            best = (score, x, y, ff, d, int(e))
+    return None if best is None else best[1:]
+
+  def branch_heading(self, j: int, nb: int) -> float:
+    prev, cur, d = j, nb, self.dist_m(j, nb)
+    while d < BRANCH_PROBE_M:
+      nbr = [int(x) for x in self.neighbors(cur)[0] if x != prev]
+      if len(nbr) != 1:
+        break
+      prev, cur = cur, nbr[0]
+      d += self.dist_m(prev, cur)
+    return self.bearing(j, cur)
+
+  def look_ahead(self, lat: float, lon: float, heading: float, max_dist: float = 200.0) -> dict | None:
+    m = self.match(lat, lon, heading)
+    if m is None:
+      return None
+    x, y, f, off, e = m
+    E = self.E
+    out = {"lanes": int(E["lanes"][e]), "lanes_total": int(E["lanes_total"][e]), "one_way": bool(E["oneway"][e]),
+           "name": self.names[int(E["name"][e])] if int(E["name"][e]) < len(self.names) else "", "match_m": float(off),
+           "left": [], "right": [], "end": None}
+    dist = self.dist_m(x, y) * (1 - f)
+    prev, node, head = x, y, self.bearing(x, y)
+    for _ in range(400):
+      if dist > max_dist:
+        break
+      nbr, ok, eids = self.neighbors(node)
+      onward = [(int(n), bool(o), int(ei)) for n, o, ei in zip(nbr, ok, eids, strict=True) if n != prev]
+      if not onward:
+        out["end"] = float(dist)
+        break
+      if len(onward) == 1:  # a shape node: the road just curves here
+        n, o, _ = onward[0]
+        if not o:
+          out["end"] = float(dist)
+          break
+        head = self.bearing(node, n)
+        dist += self.dist_m(node, n)
+        prev, node = node, n
+        continue
+      br = [(_ang(self.branch_heading(node, n) - head), n, ei) for n, o, ei in onward if o]
+      if not br:
+        out["end"] = float(dist)
+        break
+      straight = min(br, key=lambda t: abs(t[0]))
+      for rel, n, ei in br:
+        if (rel, n, ei) == straight and abs(rel) < STRAIGHT_DEG:
+          continue
+        item = (round(float(dist), 1), round(float(rel), 1), int(E["lanes"][ei]))
+        if SIDE_MIN <= rel <= SIDE_MAX:
+          out["right"].append(item)
+        elif -SIDE_MAX <= rel <= -SIDE_MIN:
+          out["left"].append(item)
+      if abs(straight[0]) >= STRAIGHT_DEG:   # a T or a fork with no straight way on: the road ends here
+        out["end"] = float(dist)
+        break
+      head = self.bearing(node, straight[1])
+      dist += self.dist_m(node, straight[1])
+      prev, node = node, straight[1]
+    return out
+
+
+def _ang(a: float) -> float:
+  return (a + 180.0) % 360.0 - 180.0
+
+
+class OsmMap:
+  """loads the mapd areas around the truck as it drives; caches each area's edges as .npz so a restart is quick"""
+
+  def __init__(self, root: str | None = None, cache_dir: str | None = None):
+    if root is None:
+      from openpilot.common.hardware.hw import Paths
+      root = Paths.mapd_root()
+    self.root = root
+    self.cache_dir = cache_dir if cache_dir is not None else os.path.join(root, "fm_turnplan_cache")
+    self.graph = OsmGraph()
+    self.missing: set[tuple[float, float]] = set()
+
+  def needed_areas(self, lat: float, lon: float, margin_deg: float = 0.004) -> list[tuple[float, float]]:
+    out = []
+    for dlat in (-margin_deg, 0.0, margin_deg):
+      for dlon in (-margin_deg, 0.0, margin_deg):
+        o = area_origin(lat + dlat, lon + dlon)
+        if o not in out:
+          out.append(o)
+    return out
+
+  def pending(self, lat: float, lon: float) -> list[tuple[float, float]]:
+    return [o for o in self.needed_areas(lat, lon) if o not in self.graph.areas and o not in self.missing]
+
+  def ensure(self, lat: float, lon: float) -> bool:
+    """load whatever areas within ~400 m of here aren't loaded yet; False if the truck's own area has no map.
+    A new graph is built aside and swapped in whole, so another thread may keep calling look_ahead meanwhile."""
+    todo = self.pending(lat, lon)
+    if todo:
+      areas = dict(self.graph.areas)
+      for o in todo:
+        edges = self._load(o)
+        if edges is None:
+          self.missing.add(o)
+        else:
+          areas[o] = edges
+      # areas far behind are dropped to keep the graph small (anything over ~30 km away)
+      areas = {o: e for o, e in areas.items() if abs(o[0] - lat) < 0.5 and abs(o[1] - lon) < 0.5}
+      g = OsmGraph()
+      g.areas = areas
+      g._build()
+      self.graph = g
+    return area_origin(lat, lon) in self.graph.areas
+
+  def _load(self, o: tuple[float, float]) -> dict | None:
+    path = area_path(self.root, *o)
+    if path is None:
+      return None
+    cache = os.path.join(self.cache_dir, f"{o[0]:.2f}_{o[1]:.2f}_{int(os.path.getmtime(path))}.npz")
+    if os.path.isfile(cache):
+      try:
+        z = np.load(cache, allow_pickle=False)
+        d = {k: z[k] for k in ("ku", "kv", "fwd", "rev", "lanes", "lanes_total", "oneway", "name")}
+        d["names"] = [str(s) for s in z["names"]]
+        return d
+      except Exception:
+        pass
+    d = read_area(path)
+    try:
+      os.makedirs(self.cache_dir, exist_ok=True)
+      tmp = cache + ".tmp.npz"
+      np.savez(tmp, **{k: d[k] for k in ("ku", "kv", "fwd", "rev", "lanes", "lanes_total", "oneway", "name")},
+               names=np.array(d["names"], dtype=str))
+      os.replace(tmp, cache)
+    except OSError:
+      pass
+    return d
+
+  def look_ahead(self, lat: float, lon: float, heading: float, max_dist: float = 200.0) -> dict | None:
+    return self.graph.look_ahead(lat, lon, heading, max_dist)

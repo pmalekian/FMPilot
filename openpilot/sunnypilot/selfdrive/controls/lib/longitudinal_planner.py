@@ -12,6 +12,7 @@ from openpilot.selfdrive.car.cruise import V_CRUISE_MAX
 from openpilot.selfdrive.controls.lib.curve_speed import CurveSpeed
 from openpilot.sunnypilot.selfdrive.controls.lib.e2e_alerts_helper import E2EAlertsHelper
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_camera_curve import FmCameraCurveSpeed
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn_plan import TurnSlowPlanner
 from openpilot.sunnypilot.selfdrive.controls.lib.smart_cruise_control.smart_cruise_control import SmartCruiseControl
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_assist import SpeedLimitAssist
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_follow import SpeedLimitFollow
@@ -45,6 +46,7 @@ class LongitudinalPlannerSP:
     self.e2e_alerts_helper = E2EAlertsHelper()
     self.openpilot_longitudinal = CP.openpilotLongitudinalControl
     self.fm_curve = FmCameraCurveSpeed()  # FM Pilot Camera Curve Speed, run by LongitudinalPlanner.update
+    self.fm_turn_slow = TurnSlowPlanner(0.05)  # FM Pilot Turn Plan slowdown, run by LongitudinalPlanner.update (20 Hz)
 
     self.output_v_target = 0.
     self.output_a_target = 0.

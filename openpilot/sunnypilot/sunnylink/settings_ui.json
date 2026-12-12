@@ -512,6 +512,47 @@
           ]
         },
         {
+          "id": "turn_plan",
+          "title": "Turn Plan (OSM + Navigation)",
+          "description": "",
+          "items": [
+            {
+              "key": "FM_TurnPlan",
+              "widget": "toggle",
+              "title": "Turn Plan",
+              "description": "(FM Pilot) Reads the offline OpenStreetMap data the OSM setting downloads (Settings > OSM; download your state first) and the navigation route when one is set, and works out what your blinker means - a turn (and how far ahead it is) or a lane change. On its own it only records this in your drives; the two options below act on it. Uses some CPU on the comma while driving.",
+              "sub_items": [
+                {
+                  "key": "FM_TurnPlanDesire",
+                  "widget": "toggle",
+                  "title": "Turn Plan: Turn Desire Above 20 mph",
+                  "description": "Above 20 mph the blinker normally always means a lane change, so on a one-lane road the truck leans toward a lane that isn't there. With this on, when the route's next turn is that way, or the map shows a road leaving that way ahead and you are on a one-lane road, the blinker is a turn - no lane change, and the turn starts about 5 seconds before the intersection. Map only up to 35 mph, with the route up to 45 mph. Nudge the wheel toward the blinker before the turn starts to change lanes instead. Under 20 mph nothing changes.",
+                  "enablement": [
+                    {
+                      "type": "param",
+                      "key": "FM_TurnPlan",
+                      "equals": true
+                    }
+                  ]
+                },
+                {
+                  "key": "FM_TurnPlanSlow",
+                  "widget": "toggle",
+                  "title": "Turn Plan: Slow Down for the Turn",
+                  "description": "With the blinker on for a planned turn (as above), eases off and brakes gently (at most 1 m/s2) so you reach about 12.5 mph for a right or 14 mph for a left (18 mph for a slight turn) at the intersection. A late blinker arrives faster; the gas pedal cancels it for that blinker. Needs openpilot longitudinal.",
+                  "enablement": [
+                    {
+                      "type": "param",
+                      "key": "FM_TurnPlan",
+                      "equals": true
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
           "id": "torque",
           "title": "Torque Control",
           "description": "Steering torque tuning and lateral control method",

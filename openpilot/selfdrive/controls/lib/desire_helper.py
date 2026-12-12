@@ -7,6 +7,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.auto_lane_change import AutoLan
 from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_desire import LaneTurnController
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_queue_guard import FmQueueGuard, APPROACH_MODEL_PROB
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_park_blindspot import FmParkBlindspot
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn_plan import DesireGate, TURN as FM_PLAN_TURN
 
 LaneChangeState = log.LaneChangeState
 LaneChangeDirection = log.LaneChangeDirection
@@ -45,6 +46,9 @@ TURN_COOLDOWN = 5.                              # s
 # turn_frames at 0 so the drop never comes. Only the model's input changes: laneTurnDirection (the alerts, FM's turn
 # features) does not.
 FM_TURN_REPEAT_PARAM = "FM_TurnDesireRepeat"
+# FM Pilot Turn Plan (fm_turn_plan.py, fm_turnd): FM_TurnPlanDesire, off by default
+FM_TURN_PLAN_DESIRE_PARAM = "FM_TurnPlanDesire"
+FM_TURN_PLAN_MAX_AGE = 1.0  # s, an older fmTurnPlan is ignored (a turn desire already on stays on)
 FM_PARAMS_PERIOD_FRAMES = 50
 # Turn request repeat selector (FM_TurnDesireRepeat, Dec 11 2026): 0 Off, 1 sunnypilot #2097's lines, 2 EVPilot's
 # repeat-until-turned + cooldown (above). A stored "1" from the old on/off toggle still means sunnypilot's. Only one runs.
@@ -69,6 +73,10 @@ class DesireHelper:
     self.fm_queue_hold = False
     self.fm_queue_straight = 0
     self.fm_turn_repeat = False
+    self.fm_turn_plan_desire = False
+    self.fm_turn_plan_gate = DesireGate()
+    self.fm_plan_turn = False   # Turn Plan: this blinker is a turn the plan has started the turn desire for
+    self.fm_plan_block = False  # Turn Plan: this blinker is a planned turn, so no lane change
     self.fm_params = None
     self.fm_params_frame = 0
     self.lane_change_state = LaneChangeState.off
@@ -97,10 +105,12 @@ class DesireHelper:
     return LaneChangeDirection.left if CS.leftBlinker else LaneChangeDirection.right
 
   def update(self, carstate, lateral_active, lane_change_prob, left_edge_detected=False, right_edge_detected=False,
-             lead=None, curvature=0.0, fm_car_state=None, fm_fresh=False, road_edges=(math.nan, math.nan)):
+             lead=None, curvature=0.0, fm_car_state=None, fm_fresh=False, road_edges=(math.nan, math.nan),
+             fm_turn_plan=None, fm_turn_plan_age=math.inf):
     """lead: radarState.leadOne (or None); curvature: controlsState.curvature, both for FM Pilot's Queue Guard.
     fm_car_state / fm_fresh: fmCarState and whether it is alive; road_edges: the model's road edges at the truck
-    (roadEdges[0].y[0], roadEdges[1].y[0]); for FM Pilot's Low-Speed Blind Spot."""
+    (roadEdges[0].y[0], roadEdges[1].y[0]); for FM Pilot's Low-Speed Blind Spot. fm_turn_plan / fm_turn_plan_age:
+    fmTurnPlan and its age in s (None when fm_turnd isn't running), for FM Pilot Turn Plan."""
     self.alc.update_params()
     self.lane_turn_controller.update_params()
     self.fm_read_params()
@@ -126,6 +136,12 @@ class DesireHelper:
     self.lane_turn_controller.update_lane_turn(blindspot_left=bs_left, blindspot_right=bs_right,
                                                left_blinker=carstate.leftBlinker, right_blinker=carstate.rightBlinker, v_ego=v_ego)
     self.lane_turn_direction = self.lane_turn_controller.get_turn_direction()
+    # FM Pilot Turn Plan (FM_TurnPlanDesire, off by default): above the turn-desire speed, a blinker the plan calls a
+    # turn (route or OSM) is a turn, not a lane change: no lane change, and the turn desire once the turn is close
+    self.fm_plan_turn, self.fm_plan_block = self.fm_turn_plan_update(carstate, lateral_active, fm_turn_plan, fm_turn_plan_age,
+                                                                     bs_left, bs_right)
+    if self.fm_plan_turn and self.lane_turn_direction == TurnDirection.none:
+      self.lane_turn_direction = TurnDirection.turnLeft if carstate.leftBlinker else TurnDirection.turnRight
     self.turn_cooldown = max(0., self.turn_cooldown - DT_MDL) if self.evp_turn_repeat else 0.
     turn_signalled = self.lane_turn_direction != TurnDirection.none
     if not turn_signalled:
@@ -162,7 +178,8 @@ class DesireHelper:
     self.steering_pressed = lateral_active and carstate.steeringPressed and (self.steering_pressed or not self.prev_steering_pressed)
     self.prev_steering_pressed = carstate.steeringPressed
 
-    if not lateral_active or self.lane_change_timer > LANE_CHANGE_TIME_MAX or self.alc.lane_change_set_timer == AutoLaneChangeMode.OFF:
+    if not lateral_active or self.lane_change_timer > LANE_CHANGE_TIME_MAX or self.alc.lane_change_set_timer == AutoLaneChangeMode.OFF \
+       or self.fm_plan_block:
       self.lane_change_state = LaneChangeState.off
       self.lane_change_direction = LaneChangeDirection.none
       self.lane_change_timer = 0.0
@@ -210,6 +227,8 @@ class DesireHelper:
             self.lane_change_direction = LaneChangeDirection.none
 
     self.prev_one_blinker = one_blinker and lateral_active
+    if self.fm_plan_block:
+      self.prev_one_blinker = False  # FM Turn Plan: once the plan lets go (a nudge), the held blinker can start a lane change
 
     if self.lane_turn_direction != TurnDirection.none:
       self.turn_frames += 1
@@ -253,4 +272,29 @@ class DesireHelper:
         mode = 0
       self.fm_turn_repeat = mode == FM_TURN_REPEAT_SP
       self.evp_turn_repeat = mode == FM_TURN_REPEAT_EVP
+      self.fm_turn_plan_desire = self.fm_params.get_bool(FM_TURN_PLAN_DESIRE_PARAM)
     self.fm_params_frame += 1
+
+  def fm_turn_plan_update(self, carstate, lateral_active, plan, age, bs_left, bs_right) -> tuple[bool, bool]:
+    """FM Pilot Turn Plan -> (turn desire on, lane change blocked). Only above the turn-desire speed (below it the turn
+    desire is sunnypilot's, as before); the plan's own gate latches per blinker (fm_turn_plan.DesireGate)."""
+    left, right = carstate.leftBlinker, carstate.rightBlinker
+    side = "left" if left and not right else ("right" if right and not left else "")
+    if not self.fm_turn_plan_desire:
+      self.fm_turn_plan_gate.reset(side)
+      return False, False
+    kind, plan_side, dist, source = "", "", -1.0, ""
+    if plan is not None and age <= FM_TURN_PLAN_MAX_AGE:
+      kind = str(plan.kind)
+      plan_side = "left" if plan.side < 0 else ("right" if plan.side > 0 else "")
+      dist = float(plan.distance) - carstate.vEgo * max(age, 0.0) if plan.distance >= 0 else -1.0
+      source = str(plan.source)
+    if (side == "left" and bs_left) or (side == "right" and bs_right):
+      kind = ""  # a car in the blind spot never starts it (as sunnypilot's turn desire); a started one stays
+    nudge = lateral_active and carstate.steeringPressed and \
+      ((carstate.steeringTorque > 0 and side == "left") or (carstate.steeringTorque < 0 and side == "right"))
+    on, block = self.fm_turn_plan_gate.update(kind if kind == FM_PLAN_TURN else "", plan_side, dist, source, side,
+                                             carstate.vEgo, DT_MDL, nudge)
+    if carstate.vEgo < self.lane_turn_controller.lane_turn_value:
+      return False, False  # sunnypilot's own turn desire covers this speed (and no lane change starts below it)
+    return on, block
