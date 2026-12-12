@@ -51,7 +51,13 @@ Not verified: behavior on curves without a turn desire (where curve_lat can act)
   **Rights (8 more, same day):** the desire also works on rights: 6 of 7 trusted turns get +15-80 % peak curvature and
   +0.4-0.6 rad heading (15d--16 +43: 0.73 vs 0.10 rad); 15f--7 +58 (turn crosses the segment end, a feature changed the
   request) slightly reversed; 15e--55 +31 baseline corr 0.67 (not trusted). With 155--0, 7 of 9 rights respond.
-  Repulse vs single pulse identical except 15e--55. `results_right.md` in the same folder (memory-lean run.py). Data: `~/fm-scratch/dec11/desire-test/` (run.py, results.json, results.md).
+  Repulse vs single pulse identical except 15e--55. `results_right.md` in the same folder (memory-lean run.py).
+  **4-model comparison, same 14 turns** (`models.py`, `results_models.md`; 13 trusted): Baby and Medium Kronos steer
+  like Chronos 1.1 with and without the desire (max |dk| 0.006 1/m; matches the Kronos session's 7 windows); only
+  braking differs a little (MK up to 0.4 m/s^2 more on 147--1). Their curve_lat adapter (on when no desire) made no
+  difference on these intersection turns; highway curves untested. Crumbly Cheddar barely uses the turn desire
+  (heading +0.06 rad with it vs Chronos +0.36), turns more than Chronos without one (1.30 vs 1.10 rad) and less than
+  Chronos with one (1.36 vs 1.46; peak k 0.072 vs 0.083). Open loop: what each model requests, not how it drives. Data: `~/fm-scratch/dec11/desire-test/` (run.py, results.json, results.md).
 - **rivian-nav-intent** (github lukasloetkolben/openpilot, `4330c0c6`): fine-tuned comma big model (run17, needs the
   Chestnut) with turn intent through desire turnLeft/turnRight, from the blinker under 8.5 m/s or Mapbox nav maneuvers
   within 60 m, repulsed every 5 s. His code says stock models never saw turn desires; the replay above says Chronos
