@@ -49,6 +49,28 @@ E2 (Frankie's go-ahead, 3 workers, then GPU at his request): Chronos 1.1 + Smoke
   CUDA, claim-based workers; 5 GPU + 2 CPU workers ~26 runs/min vs ~18 CPU+GPU before), watchdog
   `e2_gpu_watchdog.sh`, live status page `e2_status.py` (localhost:8765).
 
+## Dec 12 (04:45, turns fork): closed-loop turn bench; the Tracker fixes the wide bias but cuts inside more often
+
+From the forked turns session. The new closed-loop bench drives the 273 community turns with Chronos 1.1 seeing its
+own path: nearest-pose re-projection of the recorded frames, plant = clip_curvature + 250 deg/s + 0.25 s delay.
+Details, validation and caveats: `~/fm-scratch/dec11-turnfork/CLOSED_LOOP.md`. Code: `cl_core.py`, `cl_bench.py`,
+`gpu_state.py` (GPU-resident model state: 20.7 -> 5.5 ms per step, bit-identical; reuse it for any GPU replay).
+
+| stays within 1.5 m / 12 deg of the human path through the turn | turns (of 273) |
+|---|---|
+| human (bench floor) | 224 |
+| Chronos alone | 17 |
+| Dec 11 settings (FM Follow the Plan + sunnypilot Repeat) | 35 |
+| Tracker (plan@0.6 avg6 +/-10 %) | 89 |
+
+- Chronos alone and the Dec 11 settings run wide / under-turn in closed loop too: max 3.7 m and 2.2 m wide (median).
+  The Tracker: 0.8 m.
+- The Tracker's exits are balanced: 96 wide/under vs 88 inside/over. It cuts inside about twice as often as the
+  Dec 11 settings (45 vs 28 exits), early (~1 s after turn-in). On the truck that is a left toward oncoming traffic /
+  a right toward the curb.
+- Next before he drives a Tracker: bench variants (read-ahead 0.4/0.5 s, no lift above 1.0x the plan, turn-state
+  gating) and Smoked. No lane check yet ("inside of the human" is not "out of lane").
+
 ## Dec 12 (01:30, turns fork): an expired turn desire causes soft turns on Chronos; Smoked Cheddar responds differently
 
 From the forked turns session (the Turn Tracker session continues separately). Data: E2 open-loop replay of 275
