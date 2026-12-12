@@ -24,6 +24,31 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 12 (02:15): E2 done: the Turn Tracker cuts turn error to about a third (open loop); MLP not needed yet
+
+E2 (Frankie's go-ahead, 3 workers, then GPU at his request): Chronos 1.1 + Smoked Cheddar on the 280 community turns,
+1404/1410 runs (2 turns have no video). Full plan, lanes and desire are saved per frame:
+`~/rivian-community-logs/turn_study/e2/` (FORMAT.md, results.md). Summary in SOLUTIONS.md 6c.
+- **Chronos, error vs the human (RMS / human peak):**
+  - action (today) 0.17, mid-turn 0.72x, timing spread 0.75 s
+  - FM Follow the Plan as built 0.12 (0.79x); EVPilot's follower as built 0.14 (0.86x)
+  - **Tracker (plan 0.6 s ahead, 0.3 s average, request held within +/-10 %) 0.06, 0.98x, lag 0.00 s**
+  - MLP (leave-one-truck-out) 0.05: too small a gain to ship; the rule wins
+- **Smoked:** the action is softer (0.64x), but the same Tracker read-ahead wins (0.06); only the band differs (+/-5 %).
+  The plan is a target that works for any model, so the per-model table needs a band setting, not a new design.
+- **Expired desire (n = 69):** the plan doesn't fade (1.07x); only the action does (0.61x). Tracker alone: 0.97x with 3
+  overshoots; adding a re-pulse (repeat-sp): 0.99x with 12. With the Tracker, Repeat the Turn Desire should be off
+  (or EVPilot's before-the-turn rule).
+- action_t 0.6 s is not a lever.
+- Still open: exit ~0.15 s early, peak ~1.06x; closed loop unverified.
+- **Next (each needs Frankie's OK):** E4, a tuner chain regression on his Chronos turns vs what the comma runs (now
+  `fm-sync/evp-sensor-ui` `70778be0`); then E5, build the Tracker as a third Turn Follow option (off by default).
+  FM Turn Plan (`fm-sync/evp-turn-plan`) decides when the desire is sent; the Tracker shapes the curvature, so they
+  complement each other.
+- GPU replay pipeline: `~/fm-scratch/dec11-turnsol/e2_gpu_replay.py` (NVDEC decode bit-identical to the CPU, models on
+  CUDA, claim-based workers; 5 GPU + 2 CPU workers ~26 runs/min vs ~18 CPU+GPU before), watchdog
+  `e2_gpu_watchdog.sh`, live status page `e2_status.py` (localhost:8765).
+
 ## Dec 12 (01:30, turns fork): an expired turn desire causes soft turns on Chronos; Smoked Cheddar responds differently
 
 From the forked turns session (the Turn Tracker session continues separately). Data: E2 open-loop replay of 275
