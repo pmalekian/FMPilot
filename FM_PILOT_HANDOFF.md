@@ -24,6 +24,29 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 12: CAN decode sweep over all 1040 local segments (13 new decodes, 12 partial)
+
+- **Method (`~/fm-scratch/dec11-decode/`, PC only):** `extract.py` caches every ID not already decoded (any bus) at 10 Hz
+  plus 157 references (Rivian DBC signals from buses 0/1, carState, comma IMU/GPS/camera exposure, panda voltage) per
+  segment; `pack.py` packs them; `search.py` tries every bit field (Intel/Motorola, 1-16 bits, signed/unsigned) vs every
+  reference on 12-14 V rows only (parked-asleep vs driving made everything correlate otherwise); `verify.py` checks a
+  field on the full data; `mono.py` looks for odometer/clock counters; `daynight.py` lists light-level transitions.
+- **Decoded (bit numbers DBC-style):** bus 0 `0x220` Motorola u12@23 = friction brake torque (= `ESP_BrkTrq`, r 1.000);
+  bus 5 `0x245` door states 2 bits each (16 rear passenger, 18 rear driver, 20 front passenger, 22 driver; 1 open,
+  2 closed); bus 5 `0x246` bit 12 brake lights, bits 16-17 / 28-29 left / right turn lamps; bus 5 `0x247` Motorola
+  s10@15 x 0.1 + 10 C = outside temperature (r 0.9996); buses 4/5 `0x340` Motorola s11@21 = yaw rate (~0.00082 rad/s per
+  step, positive right); buses 4/5 `0x341` Motorola s12@20 = longitudinal accel incl. grade, s12@36 = lateral accel
+  (~0.004 m/s2 per step); bus 1 `0x4e0` Motorola u10@49 x 0.0625 m/s = speed; bus 0 `0x554` Motorola u24@47 = distance
+  in m (r 1.000 vs odometer while driving); bus 0 `0x3f0` bit 18 / `0x555` bit 5 = passenger airbag / belt lamp copies;
+  bus 0 `0x600` bits 12-16 = driver present / door open.
+- **Partial:** bus 5 `0x345`/`0x34c` bytes 0-3 = Rivian's GPS latitude, `0x344`/`0x34b` = longitude (20 / 75 m p90 vs
+  the comma GPS; scale not pinned, logs span too small an area); bus 1 `0x201` bit 3 on after dusk and in the dark garage
+  (headlights?), `0x214` bits 7-8 (2 at night); bus 4 `0x2d0` Motorola 2 bits @56 = camera light level (1 day, 2 dusk,
+  3 night); bus 1 `0x217` bit 43 = stopped; `0x5f0` (buses 0/2) and `0x5c2`/`0x5c3` = clocks; bus 1 `0x1a1`/`0x203`
+  follow ADAS fault (19 samples). No match for the rest (106 bus/ID pairs). Video was not needed for these (DBC
+  signals and comma sensors are the references); headlight bits still need a manual on/off test in the truck.
+- The Claude Doc's "Every ID at a glance" tab carries the full list.
+
 ## Dec 11 (late night): Rivian speed-limit display = `0x370` byte 3; camera-read, changes at the sign
 
 - **Decode:** `0x370` `ACM_tsrCmd` on bus 1 (HS), byte 3 `ACM_tsrSpdDisClsMain` = the limit the truck shows, in the
