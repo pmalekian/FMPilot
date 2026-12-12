@@ -41,6 +41,21 @@ The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36
   new limit (mph, km/h, /5, x2, nibbles) >= 0.3 s before 0x370 and steady until it, (b) a rarely changing byte that
   flips 0.2-4 s before each change. Nothing beyond chance (best 3/9 vs ~1.4 expected). The read-ahead, if any, stays
   inside the camera/ACM or on a network we don't log. Scripts: `~/fm-scratch/tsr/{match2,trig}.py`.
+- **All local routes (1040 segments, 107 routes; `~/fm-scratch/tsr/fullscan.py`, `agg.py`, `sign2e.py`):** values 20,
+  25, 30, 35, 40, 45, 55 (and 255 twice); bytes 4-7 = 0 except `00000004` 167 frames. 29 routes never showed a limit.
+  537 changes to a limit, 332 to a new value. Blanks (0) mid-road: n 294, median 8.6 s, p90 25.4 s; the dash goes
+  blank too (Frankie), so 0 is real, not a CAN gap.
+- **Camera sign reports = bus 4 `0x2e2` (64 B, 3 slots x 21 B; empty slot `00 0a 01 40 00 0f ff ...`), count in `0x2e0`
+  byte 0.** A slot fills for one frame **0.39-0.50 s (median 0.45 s) before** 0x370 changes (367 of 403 changes with a
+  report before them): a "sign passed" report, not an early read. Slot byte 0 = sign type (0x08 for speed-limit signs,
+  333 of 367; others 0x04/0x18/0x6c...), bytes 2-4 vary (likely position), **sign class = byte 5 low nibble + byte 6
+  high nibble: 20->0x01, 30->0x02, 40->0x03, 25->0x66, 35->0x67, 45->0x68, 55->0x69** (from 4 samples each, all agree).
+  Reports also come for signs that don't change 0x370 (e.g. 2 slots at `0000015a--11 +47.8s`).
+- **Early-copy search on all 252 eligible new-value changes: nothing.** Best "holds the new value" hit was the blind-spot
+  message `0x350`/`0x1350` byte 2 (45/252, can't know limits: chance); `0x2e0`/`0x2e2` were the only real trigger hit
+  (z 11-12), and they lead by only ~0.45 s.
+- **OSM vs 0x370 at each new value (330):** OSM had no limit for 269 (82 %). Of the 61 with one: 46 OSM already showed the
+  new limit (OSM led), 6 had it as "ahead", 9 disagreed (e.g. car 30 vs OSM 45 x5, car 20 school zone vs OSM 35).
 - **Context:** AdventurePilot issue #23 (Speed Limit Assist on Rivian, OSM only, no 0x370). 0x370 = a second,
   non-OSM source that reacts at the sign; OSM gives the lead. Discussed only; nothing posted, nothing built.
 
