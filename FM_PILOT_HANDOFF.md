@@ -28,7 +28,7 @@ The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36
 
 Branch off `fm-evp-sync` `a4b1f043`, head `36ccc525`, worktree `~/fm-evp-tp`. Frankie asked (Dec 11 night) for
 blinker + navigation + OSM -> a proper turn desire, plus slowing for the turn, all decided by Claude, then an
-independent review. Details, numbers and limits: `FM_EVP_DEV.md` on the branch (top section).
+independent review. Head now `b8e232f0` (test lint). Details, numbers and limits: `FM_EVP_DEV.md` on the branch (top section).
 - **Toggles (Sunnylink > Steering > Turn Plan):** `FM_TurnPlan` (runs `fm_turnd`, logs `fmTurnPlan`, shadow only),
   `FM_TurnPlanDesire` (above the turn-desire speed a planned turn = turn desire from ~5.5 s out, no lane change; map
   alone <= 35 mph, route <= 45 mph; nudge = lane change), `FM_TurnPlanSlow` (cap to 12.5/13.7 mph at the turn, <= -1 m/s^2).
