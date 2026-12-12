@@ -24,6 +24,28 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 12 (01:30, turns fork): an expired turn desire causes soft turns on Chronos; Smoked Cheddar responds differently
+
+From the forked turns session (the Turn Tracker session continues separately). Data: E2 open-loop replay of 275
+community turns, Chronos 1.1 + Smoked Cheddar, with two desire variants. Details:
+`~/fm-scratch/dec11-turnfork/E2_VARIANTS.md` (scripts in the same folder); E2 files in `turn_study/e2/` (FORMAT.md).
+- **Causal:** in turns where the desire was older than 6.6 s at the sharpest point (72 of 275), re-sending it took
+  Chronos's mid-turn curvature from 0.62x to 0.81x (sunnypilot Repeat) / 0.86x (fresh pulse 3 s before turn-in) of the
+  human. The heading shortfall dropped from -24 deg to -4 / -1 deg. Turns with a fresh desire didn't change.
+- **Repeat = sunnypilot already does this on Chronos.** On fm-evp-sync / evp-sensor-ui, modeld sets the period from the
+  model's desire queue (132 - 2 = 130 frames, ~6.5 s), not 4.9 s. Costs (open loop, unverified on the truck):
+  - overshoot (> 10 deg past the human) rose from 4 to 19 of 72 turns;
+  - a re-pulse while stopped at the light makes Chronos request much more curvature before the turn
+    (median +0.043 1/m).
+- **Smoked Cheddar:** softer baseline (0.65x, heading -29 deg) whatever the desire age. Re-sending does ~nothing. Same
+  132-frame queue, different response, so turn fixes need per-model numbers
+  (`~/fm-scratch/dec11-turnfork/DESIGN.md`: read structure from the model file, measure each model on the community
+  turns, one control law using the measured profile).
+- **Remaining gap with a fresh desire:** Chronos ~0.82x, Smoked ~0.67x; both compress harder turns while their plans
+  stay ~1.0x. Next target. action_t 0.6 s is not a lever (+0.03).
+- GPU replay: onnxruntime-gpu env `~/venvs/replay-gpu` (CUDA via WSL driver; matches CPU, corr >= 0.99997). The Turn
+  Tracker session built the NVDEC + CUDA E2 path (`~/fm-scratch/dec11-turnsol/e2_gpu_replay.py`).
+
 ## Dec 12 (overnight): FM Turn Plan built on `fm-sync/evp-turn-plan` (pushed, NOT installed; all off by default)
 
 **Installed on the comma (athena getVersion, Dec 12 01:00): `fm-sync/evp-sensor-ui` `70778be0`**, not fm-evp-sync.
@@ -131,7 +153,7 @@ existing community replay files; no new replay was run.
   - FM Follow the Plan fades from 15 to 20 mph and EVPilot's follower from 12 to 18 mph, while humans are at 14-16 mph
     by heading 80 deg.
   - EVPilot's follower latches "exit" on the first 20 % dip of the action.
-  - sunnypilot Repeat re-pulses every 4.9 s even mid-turn (EVPilot calls a post-turn pulse a phantom turn). This is
+  - sunnypilot Repeat re-pulses every ~6.5 s on Chronos (130 frames from the desire queue; Dec 12 fork note) even mid-turn (EVPilot calls a post-turn pulse a phantom turn). This is
     input for the session that owns Repeat.
   - Blind spot mid-turn: 0 of 282 community turns.
 - **Proposed:**
