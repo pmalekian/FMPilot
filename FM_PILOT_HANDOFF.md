@@ -78,6 +78,11 @@ the trace is extended straight ahead). At >= 20 mph (240 turns, 40 lane changes)
 direction" catches 90 % of turns and calls 12 % of lane changes turns; "side road ahead AND 1 lane" catches 67 % with
 2.5 % false. Compare the MLP session's vision rule (road edge < 2.5 m). Caveats: untagged OSM roads default to 1
 lane; only 40 lane changes; PC only (running Valhalla on the comma is unproven). Candidate input for the decider.
+**All speeds (v2, `eval2.py`, `REPORT2.md`):** scored against where each turn really happened, OSM has a blinker-side
+road at the turn spot for 81 % of 453 located turns (0-10 mph 87 %, 10-20 75 %, 20-35 82 %, 35+ 88 %). Blinker-to-turn
+distance median 19 / 32 / 54 / 132 m by those bands, so OSM can also time the desire. Misses: 78 of 87 residential,
+46 of 87 in 5 repeat spots (driveways / lot entrances / OSM gaps, not inspected). Below 20 mph there's 1 lane change in
+257 events, so there OSM's value is the turn's location and timing, not turn vs lane change.
 
 ## Dec 11: Chronos DOES respond to turn desires, left and right (replay); lukasloetkolben rivian-nav-intent reviewed
 
