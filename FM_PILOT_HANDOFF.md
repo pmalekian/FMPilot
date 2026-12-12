@@ -240,6 +240,12 @@ bias 0.133 -> 0.054). The pace_long gating was rewritten (Where/Or -> arithmetic
 Every threshold constant, the steering adapters, `stop_long`, policy and vision are identical to MK, so steering
 should match MK (= Chronos 1.1 on our turns). Changes are longitudinal only: red lights and pace.
 
+**Pace experiment (PE, HF -930, Dec 10; ref 2e69500, parent = Chronos 1.1's commit; sha f6de1a2b, `--model pe-onnx`)**
+is the first step of the same line: Chronos 1.1 minus the curve head, plus `lowspeed_lat` (identical to BK's) and its own
+`pace_long` (output bias 0.64, ~5x BK's 0.13; weights corr 0.19 with BK's); no `curve_lat`, no `stop_long`. Line:
+C1.1 -> PE -> BK (+curve_lat, pace retrained) -> MK (+stop_long) -> MKM (light + pace retuned). Impala (-928) is a big
+model: skipped.
+
 ## Dec 11 (night): Baby Kronos / Medium Kronos (sunnypilot dev builds) examined + replayed
 
 **What they are:** sunnypilot HF `sunnypilot_models_v1` recompiled1 -931 (BK, Dec 10) and -932 (MK, Dec 11), by
