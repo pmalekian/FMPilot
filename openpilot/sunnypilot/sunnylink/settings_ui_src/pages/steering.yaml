@@ -248,6 +248,14 @@ sections:
         label: sunnypilot
       - value: 2
         label: EVPilot
+    - key: FM_TurnDesireClear
+      widget: toggle
+      title: Forget a Cancelled Turn
+      description: The model remembers a blinker turn for about 6.5 seconds after the turn desire starts. With this on,
+        when you cancel the blinker before turning (or speed back up past the turn-desire speed), the model stops trying
+        to turn right away instead of up to 6.5 seconds later. A blinker that ends once the turn is under way (the
+        truck already turning, or the wheel 30 degrees into the turn) is unaffected, so the turn still finishes. Off by
+        default.
 - id: turn_plan
   title: Turn Plan (OSM + Navigation)
   description: ''

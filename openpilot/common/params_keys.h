@@ -335,6 +335,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_TurnFollowPlan", {PERSISTENT | BACKUP, INT, "0"}},  // Turn Follow: 0 Off, 1 FM Pilot, 2 EVPilot
     {"FM_TurnNoSwingOut", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"FM_TurnDesireRepeat", {PERSISTENT | BACKUP, INT, "0"}},  // Turn request repeat: 0 Off, 1 sunnypilot #2097, 2 EVPilot
+    {"FM_TurnDesireClear", {PERSISTENT | BACKUP, BOOL, "0"}},  // Forget a Cancelled Turn: erase the turn from the model's desire history
     {"FM_OfftrackSplit", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: separate off-tracking gain on lefts
     {"FM_OfftrackLeftGain", {PERSISTENT | BACKUP, FLOAT, "0.5"}},
     {"FM_LongMpcMode", {PERSISTENT | BACKUP, INT, "0"}},  // FM Pilot MPC: 0 EP MPC (EVPilot's), 1 OP MPC (openpilot #39445)

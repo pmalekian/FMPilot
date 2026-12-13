@@ -45,6 +45,7 @@ from openpilot.sunnypilot.modeld_v2.parse_model_outputs import Parser
 from openpilot.sunnypilot.modeld_v2.blendful import Blendful
 from openpilot.sunnypilot.modeld_v2.fm_lane_borrow import FmLaneBorrow, blend_pair, borrow_inputs, borrow_suppressed, \
   PARAM as FM_BORROW_PARAM
+from openpilot.sunnypilot.modeld_v2.fm_turn_clear import forget_cancelled_turn, PARAM as FM_TURN_CLEAR_PARAM
 from openpilot.sunnypilot.modeld_v2.constants import ModelConstants, Plan
 from openpilot.sunnypilot.modeld_v2.meta_helper import load_meta_constants
 from openpilot.sunnypilot.modeld_v2.camera_offset_helper import CameraOffsetHelper
@@ -405,6 +406,7 @@ def main(demo=False):
   FM_BORROW = FmLaneBorrow()
   blendful_alt = Blendful()
   fm_borrow_on = False
+  fm_turn_clear_on = False  # FM Pilot Forget a Cancelled Turn (fm_turn_clear.py)
 
   while True:
     # Keep receiving frames until we are at least 1 frame ahead of previous extra frame
@@ -450,6 +452,7 @@ def main(demo=False):
       camera_offset_helper.load_offset(params)
       blendful_enabled = params.get_bool("Blendful")
       fm_borrow_on = params.get_bool(FM_BORROW_PARAM)
+      fm_turn_clear_on = params.get_bool(FM_TURN_CLEAR_PARAM)
     lat_smooth_seconds = get_lat_smooth_seconds(v_ego, model.LAT_SMOOTH_SECONDS)
     lat_delay = model.lat_delay + lat_smooth_seconds
     if sm.updated["extrinsicsCalibration"] and sm.seen['narrowRoadCameraState'] and sm.seen['deviceState']:
@@ -571,6 +574,9 @@ def main(demo=False):
                 # FM Pilot Turn Plan (fm_turnd; only acts with FM_TurnPlanDesire on)
                 fm_turn_plan=sm['fmTurnPlan'] if sm.seen['fmTurnPlan'] and sm.alive['fmTurnPlan'] else None,
                 fm_turn_plan_age=time.monotonic() - sm.recv_time['fmTurnPlan'] if sm.seen['fmTurnPlan'] else math.inf)
+      # FM Pilot Forget a Cancelled Turn (FM_TurnDesireClear, off by default): the turn request ended before the turn
+      # started, so erase the turn from the model's desire history before its next run (logs fm_turn_desire_clear)
+      forget_cancelled_turn(model, DH.turn_cancelled, fm_turn_clear_on)
       modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
       mdv2sp_send.valid = modelv2_send.valid

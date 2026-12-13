@@ -1117,7 +1117,8 @@ def _fm_steps_on(params: dict[str, bytes]) -> list[str]:
     out.append(repeat)
   for key, name in (("LaneGuardEnabled", "Lane Guard"),
                     ("RivianOfftrackCompensationEnabled", "off-tracking"), ("FM_TurnQueueStraight", "Keep Straight"),
-                    ("FM_TurnNoSwingOut", "No Swing-Out"), ("FM_AngleCurbGuard", "Curb Guard")):
+                    ("FM_TurnNoSwingOut", "No Swing-Out"), ("FM_AngleCurbGuard", "Curb Guard"),
+                    ("FM_TurnDesireClear", "Forget a Cancelled Turn")):
     if p.get_bool(key):
       out.append(name)
   return out
