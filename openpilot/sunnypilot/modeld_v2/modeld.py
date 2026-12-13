@@ -25,6 +25,7 @@ from openpilot.cereal import log
 from opendbc.car.structs import car
 from openpilot.cereal.services import SERVICE_LIST
 from openpilot.cereal.messaging import PubMaster, SubMaster
+from openpilot.sunnypilot.modeld_v2.speed_limit_input import SpeedLimitInput
 from openpilot.cereal.visionipc import VisionStreamType
 from msgq.visionipc import VisionIpcClient, VisionBuf
 from opendbc.car.car_helpers import get_demo_car_params
@@ -363,7 +364,9 @@ def main(demo=False):
   pub_socks = ["modelV2", "drivingModelData", "cameraOdometry", "modelDataV2SP"] + (["chestnutGpuState"] if CHESTNUT else [])
   pm = PubMaster(pub_socks)
   sm = SubMaster(["deviceState", "carState", "narrowRoadCameraState", "extrinsicsCalibration", "driverMonitoringState",
-                  "carControl", "controlsState", "lateralDelay", "radarState", "fmCarState", "fmTurnPlan"])
+                  "carControl", "controlsState", "lateralDelay", "radarState", "fmCarState", "fmTurnPlan",
+                  "longitudinalPlanSP", "radarTracks"])
+  speed_limit_input = SpeedLimitInput(1)
 
   publish_state = PublishState()
   chestnut_state = ChestnutGpuState(pm, model.chestnut) if CHESTNUT else None
@@ -509,10 +512,9 @@ def main(demo=False):
       inputs['lateral_control_params'] = np.array([v_ego, lat_delay], dtype=np.float32)
 
     if 'speed_limit' in model.numpy_inputs:
-      inputs['speed_limit'] = np.zeros(1, dtype=np.float32)
-
-    if 'speed_limit' in model.numpy_inputs:
-      inputs['speed_limit'] = np.zeros(1, dtype=np.float32)
+      if speed_limit_input.width != model.numpy_inputs['speed_limit'].size:
+        speed_limit_input = SpeedLimitInput(model.numpy_inputs['speed_limit'].size)
+      inputs['speed_limit'] = speed_limit_input.update(sm).reshape(model.numpy_inputs['speed_limit'].shape)
 
     if 'fidx' in model.numpy_inputs:
       inputs['fidx'] = np.array([model_fidx], dtype=np.float32)
