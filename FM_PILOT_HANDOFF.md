@@ -24,6 +24,34 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 12 (21:40, turns fork): comma now runs `fm-sync/evp-turn-tracker` `b5f255fd6` (Tracker + Forget a Cancelled Turn)
+
+**Installed on the comma (Dec 12 21:40 CST): `fm-sync/evp-turn-tracker` `b5f255fd6`** = evp-turn-plan c707ad2b + two
+new FM features, both off by default, both turned ON on his truck. Chronos 1.1 confirmed active after the reboot.
+- **Turn Follow = Tracker** (`FM_TurnFollowPlan` 3, `649e9513e`, fm_follow_plan.py): during the turn desire the request
+  is held within -10 % / +0 % of the plan's curvature 0.5 s ahead, averaged over 6 model frames. Keeps the queued-car
+  gate, the near-stop scale-out and the 0.5 s fade.
+- **Forget a Cancelled Turn** (`FM_TurnDesireClear`, `b5f255fd6`, desire_helper.py + modeld_v2/fm_turn_clear.py): when
+  the turn request ends before the turn started (blinker cancelled / timed out / back above 20 mph; started = heading
+  30 deg or wheel 150 deg, or wheel 30 deg into the turn), modeld zeroes turnLeft / turnRight in Chronos's desire
+  history (state_desire_q). Fixes the Dec 12 00000163 --10 +38.6 s incident (cancelled blinker, Chronos kept turning
+  for 4 s): replay with the clear, turnLeft 1.00 -> 0.001 within 0.4 s. On 280 community turns it changed no outcome.
+- **Settings set over SSH:** Repeat = Off; Turn Plan = On (shadow logging only); Turn Plan Desire / Slow = Off; the
+  rest unchanged (No Swing-Out, Queue Guard, Lane Guard, Blendful on). He keeps sending nav routes, so the shadow logs
+  record what nav would do.
+- **Bench evidence (FM Bench closed loop, real build code, Chronos 1.1, installed limits, 273 community turns):**
+  turns staying within 1.5 m / 12 deg of the human path: Tracker build 66 vs today's stack 25 (FM follower) / 31
+  (EVPilot follower, Dec 11); inside cuts unchanged (64 vs 63); fewer lost (48 vs 53). From-stop turns 23 vs 7 close.
+  His own 13 Dec 12 turns: median max wide 0.7 vs 1.1 m, heading error 5 vs 15 deg, 1 regression (00000163 --10
+  ~38 s left). Nav desire emulation: neutral. Details:
+  `~/fm-scratch/dec11-turnfork/CLOSED_LOOP.md` and FM Bench jobs 33-37.
+- **Open:**
+  - from-stop turns can still over-rotate (Tracker doesn't fix that fully; a pull-away ease-in only traded tight for
+    wide);
+  - the real-code Tracker scores below the bench prototype (66 vs 81); look at desire / lag profile differences;
+  - EVPilot's software angle limits block human-like turns in ~40 % of community turns (panda-only preset: human floor
+    247 vs 166). They're fork limits, so changing them is possible, but discuss first.
+
 ## Dec 12 (14:00): FM Bench, the shared replay bench (`~/fmbench`, local git only)
 Every session now submits replays to one bench instead of running its own workers: open-loop replay (all E2 desire
 variants, lat smoothing on/off, full per-frame record) and closed-loop turn simulation.
