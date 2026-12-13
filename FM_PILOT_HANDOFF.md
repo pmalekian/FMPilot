@@ -285,6 +285,16 @@ existing community replay files; no new replay was run.
   turns saving the full plan (~1-1.5 h); E3 MLP vs rules; E4 tuner chain regression on his Dec 8-11 turns vs
   `3232264f`; E5 build `fm-sync/evp-turn-tracker`.
 
+## Dec 13: Medium large Kronos (MLK, HF -934): from the files only, not replayed
+
+Built on Milkshake (ref 92b3be8, parent = MKM's commit; Actions run 49151924748, sha 9b8188c8, tuner `--model mlk-onnx`).
+New: a second traffic-light branch `light.wide_f` (5 conv layers, same shape as `light.f`) that reads the **wide**
+camera frame the model already gets (`new_img[1]`, top 112 of 128 rows), next to the narrow zoomed light crop;
+the light output layer takes both (input 194 -> 386). The narrow light branch and light heads were fine-tuned again
+(corr 0.97-1.0). Inputs and outputs unchanged; pace_long, stop_long, steering adapters, policy and vision identical to
+MKM. Steering should match MKM / Chronos 1.1. Hypothesis (unverified): the wide view keeps the light in sight close to
+the stop line, where it can leave the narrow crop: relevant to Chronos 1.1's early red-light stops, needs a replay.
+
 ## Dec 12: Medium Kronos Milkshake (MKM, HF -933): from the files only, not replayed
 
 Built on Medium Kronos (sunnypilot ref 65d836c, parent = MK's commit; ONNX = Actions artifact of run 49006152687, sha
