@@ -28,7 +28,8 @@ from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 from openpilot.sunnypilot.selfdrive.controls.controlsd_ext import ControlsExt
 from openpilot.sunnypilot.selfdrive.controls.lib.rivian_offtrack import offtrack_curvature, offtrack_side_gain
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_queue_straight import FmQueueStraight
-from openpilot.sunnypilot.selfdrive.controls.lib.fm_follow_plan import FmFollowPlan, TURN_FOLLOW_EVP, TURN_FOLLOW_FM, read_turn_follow_mode
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_follow_plan import (FmFollowPlan, TURN_FOLLOW_EVP, TURN_FOLLOW_FM, TURN_FOLLOW_TRACKER,
+                                                                        read_turn_follow_mode)
 from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_gain import LaneTurnGain, plan_curvature
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn_start import FmTurnStart
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_lane_guard_ultrasonic import PARAM as FM_LG_US_PARAM, UltrasonicObjects
@@ -66,7 +67,7 @@ class Controls(ControlsExt):
     self.offtrack_gain = 0.0
     self.offtrack_left_gain = 0.0  # FM Pilot: off-tracking gain on lefts (the same as offtrack_gain unless split)
     self.fm_queue_straight = FmQueueStraight(self.params)  # FM Pilot: Keep Steering Straight During a Hold
-    self.fm_follow_plan = FmFollowPlan(self.params)  # FM Pilot: Follow the Plan in Turns (Turn Follow = FM Pilot)
+    self.fm_follow_plan = FmFollowPlan(self.params)  # FM Pilot: Follow the Plan in Turns (Turn Follow = FM Pilot or Tracker)
     self.lane_turn_gain = LaneTurnGain()  # EVPilot's turn follower (Turn Follow = EVPilot)
     self.turn_follow_mode = read_turn_follow_mode(self.params)
     self.fm_turn_start = FmTurnStart(self.params)  # FM Pilot: No Swing-Out at the Start of a Turn
@@ -203,20 +204,21 @@ class Controls(ControlsExt):
       new_desired_curvature = self.sm['lateralManeuverPlan'].desiredCurvature if CC.latActive else self.curvature
     else:
       # FM Pilot Follow the Plan in Turns (Turn Follow = FM Pilot, FM_TurnFollowPlan 1, off by default): the model's request kept near its own
-      # plan's curve 1 s ahead during a blinker turn under 20 mph
+      # plan's curve 1 s ahead during a blinker turn under 20 mph. Tracker (FM_TurnFollowPlan 3, off by default), same class:
+      # the request held within -10 %/+0 % of the plan's curve 0.5 s ahead (averaged over 6 model frames) during the turn desire
       ltd = self.sm['modelDataV2SP'].laneTurnDirection if self.sm.seen['modelDataV2SP'] else TurnDirection.none
       turn_sign = 1 if ltd == TurnDirection.turnRight else (-1 if ltd == TurnDirection.turnLeft else 0)
       lead = self.sm['radarState'].leadOne if self.sm.seen['radarState'] else None
-      # Turn Follow: one follower at a time, even across a picker switch mid-turn: FM Pilot's waits until EVPilot's
-      # has blended out, and EVPilot's (below) until FM Pilot's is at zero
-      fm_allowed = self.turn_follow_mode == TURN_FOLLOW_FM and self.lane_turn_gain.blend <= 0.0
+      # Turn Follow: one follower at a time, even across a picker switch mid-turn: FM Pilot's (or Tracker) waits until
+      # EVPilot's has blended out, and EVPilot's (below) until FM Pilot's / Tracker is at zero
+      fm_allowed = self.turn_follow_mode in (TURN_FOLLOW_FM, TURN_FOLLOW_TRACKER) and self.lane_turn_gain.blend <= 0.0
       model_curvature = self.fm_follow_plan.update(model_v2.action.desiredCurvature, turn_sign, CS.vEgo, CC.latActive,
                                                    model_v2.meta.laneChangeState != LaneChangeState.off, model_v2, lead,
                                                    CS.steeringAngleDeg, allowed=fm_allowed)
       new_desired_curvature = model_curvature + lane_guard_curvature if CC.latActive else self.curvature
     if CC.latActive:
       # EVPilot's turn follower (lane_turn_gain.py), only with Turn Follow = EVPilot (FM_TurnFollowPlan 2, off by default):
-      # FM Pilot's follower above is then off, so the two never stack. Switched off mid-turn it blends out over 0.5 s.
+      # FM Pilot's follower / Tracker above is then off, so they never stack. Switched off mid-turn it blends out over 0.5 s.
       evp_follow = (self.turn_follow_mode == TURN_FOLLOW_EVP and not self.sm.valid['lateralManeuverPlan']
                     and self.fm_follow_plan.amount <= 0.0)
       lane_turn_direction = self.sm['modelDataV2SP'].laneTurnDirection if self.sm.alive['modelDataV2SP'] else None

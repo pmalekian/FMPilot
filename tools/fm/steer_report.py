@@ -573,14 +573,14 @@ def replay_controls(ctl: list[dict], params: dict[str, bytes], wheelbase: float)
   settings: what each FM step added (1/m, positive right). Checked against the logged desiredCurvature."""
   from openpilot.selfdrive.controls.lib.drive_helpers import clip_curvature
   from openpilot.sunnypilot.selfdrive.controls.lib.fm_follow_plan import (FmFollowPlan, TURN_FOLLOW_EVP, TURN_FOLLOW_FM,
-                                                                          read_turn_follow_mode)
+                                                                          TURN_FOLLOW_TRACKER, read_turn_follow_mode)
   from openpilot.sunnypilot.selfdrive.controls.lib.fm_queue_straight import FmQueueStraight
   from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_gain import LaneTurnGain, TurnDirection, plan_curvature
   from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn_start import FmTurnStart
   from openpilot.sunnypilot.selfdrive.controls.lib.rivian_offtrack import offtrack_curvature, offtrack_side_gain
   p = InitParams(params)
   fp, qs, ts = FmFollowPlan(p), FmQueueStraight(p), FmTurnStart(p)
-  follow_mode, ltg = read_turn_follow_mode(p), LaneTurnGain()  # Turn Follow: FM Pilot's or EVPilot's follower
+  follow_mode, ltg = read_turn_follow_mode(p), LaneTurnGain()  # Turn Follow: FM Pilot's / Tracker or EVPilot's follower
   on = p.get_bool("RivianOfftrackCompensationEnabled")
   gain = float(p.get("RivianOfftrackCompensationGain") or 0.0) if on else 0.0
   left_gain = float(p.get("FM_OfftrackLeftGain") or 0.0) if on and p.get_bool("FM_OfftrackSplit") else gain
@@ -594,7 +594,7 @@ def replay_controls(ctl: list[dict], params: dict[str, bytes], wheelbase: float)
     lat, lc, v = bool(c["lat"]), bool(c["lc"]), float(c["v"])
     req = float(mv.action.desiredCurvature)
     m = fp.update(req, int(c["turn"]), v, lat, lc, mv, c["lead"], float(c["wheel"]),
-                  allowed=follow_mode == TURN_FOLLOW_FM and ltg.blend <= 0.0)
+                  allowed=follow_mode in (TURN_FOLLOW_FM, TURN_FOLLOW_TRACKER) and ltg.blend <= 0.0)
     n = m + float(c["lg_curv"]) if lat else float(c["curv"])
     n_evp = n
     if lat:
@@ -1109,7 +1109,7 @@ def _driver_vs_model(rows: dict[str, np.ndarray], t_drv: float | None, drv_sign:
 def _fm_steps_on(params: dict[str, bytes]) -> list[str]:
   p = InitParams(params)
   out = []
-  follow = {1: "Turn Follow: FM Pilot", 2: "Turn Follow: EVPilot"}.get(int(p.get("FM_TurnFollowPlan") or 0))
+  follow = {1: "Turn Follow: FM Pilot", 2: "Turn Follow: EVPilot", 3: "Turn Follow: Tracker"}.get(int(p.get("FM_TurnFollowPlan") or 0))
   if follow:
     out.append(follow)
   repeat = {1: "Repeat Turn Desire: sunnypilot", 2: "Repeat Turn Desire: EVPilot"}.get(int(p.get("FM_TurnDesireRepeat") or 0))

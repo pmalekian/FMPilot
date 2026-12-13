@@ -27,8 +27,16 @@ Stopped mid-turn (Dec 9): the plan's curve is its yaw rate over its own speed, a
 speed and yaw rate both go to about zero, so its curve reads near straight. 00000148 --1 +69-73 s (stopped mid right turn,
 wheel at -173 deg, request 0.068): the band pulled the request to 0.011, unwinding the wheel at a standstill. Now the
 boost scales out as the plan's speed at LOOK falls from PLAN_SPEED_FULL to PLAN_SPEED_LOW.
+
+Tracker (Turn Follow = Tracker, FM_TurnFollowPlan 3, Dec 12 2026; from the Turns fork research): during the same blinker
+turn desire the request is held between TRACKER_SOFT softer than the model's own plan and no harder than it (the plan's
+curve TRACKER_LOOK s ahead, the mean of the last TRACKER_AVG model frames, no low-pass): -10 %/+0 % of the plan, never a
+lift above 1.0x it. No 15-20 mph fade (the turn desire itself ends by 20 mph); the fade in/out, the queued car gate and
+the near-stop scale-out (plan speed at TRACKER_LOOK) are FM Pilot's above. Closed-loop bench on 280 community turns: the
+best of the variants tested (read-ahead, averaging, band, gating).
 """
 import math
+from collections import deque
 
 import numpy as np
 
@@ -37,8 +45,8 @@ from openpilot.common.realtime import DT_CTRL
 
 PARAM = "FM_TurnFollowPlan"
 # Turn Follow selector (Dec 11 2026): one setting picks which turn follower runs, so the two can't stack. Stored "1" from
-# the old on/off toggle still means FM Pilot's.
-TURN_FOLLOW_OFF, TURN_FOLLOW_FM, TURN_FOLLOW_EVP = 0, 1, 2
+# the old on/off toggle still means FM Pilot's. Tracker (3, Dec 12 2026) runs in this class, like FM Pilot's.
+TURN_FOLLOW_OFF, TURN_FOLLOW_FM, TURN_FOLLOW_EVP, TURN_FOLLOW_TRACKER = 0, 1, 2, 3
 
 
 def read_turn_follow_mode(params) -> int:
@@ -46,7 +54,7 @@ def read_turn_follow_mode(params) -> int:
     value = int(params.get(PARAM, return_default=True))
   except (TypeError, ValueError):
     return TURN_FOLLOW_OFF
-  return value if value in (TURN_FOLLOW_FM, TURN_FOLLOW_EVP) else TURN_FOLLOW_OFF
+  return value if value in (TURN_FOLLOW_FM, TURN_FOLLOW_EVP, TURN_FOLLOW_TRACKER) else TURN_FOLLOW_OFF
 LOOK = 1.0        # s ahead on the plan
 BAND = 0.2        # the request may differ from the plan's curve by this share of it...
 MARGIN = 0.01     # ...plus this (1/m): near-straight plans still leave room for lane keeping
@@ -63,6 +71,10 @@ GATE_SEEN = 0.3        # s: the car must be seen this long...
 GATE_WHEEL = 30.0      # deg: ...while the wheel is less than this into the turn
 PLAN_SPEED_LOW = 1.0   # m/s: the plan's speed 1 s ahead under this: no change (its curve is unreliable near a stop)
 PLAN_SPEED_FULL = 2.0  # m/s: full change from here
+TRACKER_LOOK = 0.5     # s ahead on the plan (Tracker)
+TRACKER_AVG = 6        # model frames (20 Hz) the plan's curve is averaged over (Tracker)
+TRACKER_SOFT = 0.1     # the request may be up to this share softer than the plan... (Tracker)
+TRACKER_HARD = 0.0     # ...and this share harder: never above 1.0x the plan (Tracker)
 
 
 def plan_yaw_curvature(model_v2, t: float) -> float:
@@ -98,6 +110,7 @@ class FmFollowPlan:
       from openpilot.common.params import Params
       params = Params()
     self.params = params
+    self.mode = TURN_FOLLOW_OFF
     self.enabled = False
     self.frame = 0
     self.amount = 0.0     # 0..1 fade
@@ -106,30 +119,54 @@ class FmFollowPlan:
     self.change = 0.0     # what it changed this frame (1/m, positive right)
     self.gate_s = GATE_HOLD  # time since a queued car was last in the path (>= GATE_HOLD: no block)
     self.seen_s = 0.0  # how long a queued car has been seen
+    self.plan_avg: deque[float] = deque(maxlen=TRACKER_AVG)  # Tracker: the plan's curve, one per model frame
+    self.plan_frame: int | None = None  # Tracker: modelV2.frameId last added to plan_avg
     self.read_params()
 
   def read_params(self) -> None:
-    self.enabled = read_turn_follow_mode(self.params) == TURN_FOLLOW_FM
+    mode = read_turn_follow_mode(self.params)
+    if mode != self.mode:  # switched mid-drive (e.g. FM Pilot <-> Tracker): start over, fading in again
+      self.amount, self.plan_filt = 0.0, None
+      self._reset_tracker()
+    self.mode = mode
+    self.enabled = mode in (TURN_FOLLOW_FM, TURN_FOLLOW_TRACKER)
+
+  def _reset_tracker(self) -> None:
+    self.plan_avg.clear()
+    self.plan_frame = None
+
+  def _track_plan(self, model_v2) -> None:
+    """Tracker: add the plan's curve TRACKER_LOOK s ahead once per new model frame (controlsd runs 5x as often)."""
+    frame_id = getattr(model_v2, 'frameId', None)
+    if frame_id is None or frame_id != self.plan_frame or not self.plan_avg:
+      self.plan_avg.append(plan_yaw_curvature(model_v2, TRACKER_LOOK))
+      self.plan_frame = frame_id
 
   def update(self, desired_curvature: float, turn_sign: int, v_ego: float, lat_active: bool, lane_changing: bool,
              model_v2, lead=None, steering_angle_deg: float = 0.0, allowed: bool = True) -> float:
     """desired_curvature: the model's request (1/m, positive right); turn_sign: +1 right, -1 left, 0 no turn desire;
     lead: radarState.leadOne (or None), for the queued car gate; steering_angle_deg: the wheel (positive left);
-    allowed: controlsd's Turn Follow says FM Pilot and EVPilot's follower has fully blended out (False: off at once)."""
+    allowed: controlsd's Turn Follow says FM Pilot or Tracker and EVPilot's follower has fully blended out (False: off at
+    once)."""
     self.frame += 1
     if self.frame % PARAMS_PERIOD_FRAMES == 0:
       self.read_params()
     self.change = 0.0
+    tracker = self.mode == TURN_FOLLOW_TRACKER
     on = self.enabled and allowed and lat_active and not lane_changing and turn_sign != 0
     if on and turn_sign != self.sign:
       self.sign, self.plan_filt, self.amount = turn_sign, None, 0.0
+      self._reset_tracker()
     queued = bool(lead is not None and getattr(lead, 'present', False) and float(lead.dRel) < GATE_LEAD
                   and float(lead.vLead) < GATE_LEAD_SPEED
                   and -(turn_sign or self.sign) * steering_angle_deg < GATE_WHEEL)  # angle positive left, turn +1 right
     self.seen_s = self.seen_s + DT_CTRL if queued else 0.0
     self.gate_s = 0.0 if self.seen_s >= GATE_SEEN - 1e-6 else min(self.gate_s + DT_CTRL, GATE_HOLD)
     gated = self.gate_s < GATE_HOLD
-    target = float(np.interp(v_ego, [FULL_SPEED, MAX_SPEED], [1.0, 0.0])) if on and not gated else 0.0
+    if tracker:
+      target = 1.0 if on and not gated else 0.0  # no speed fade: the turn desire itself ends by 20 mph
+    else:
+      target = float(np.interp(v_ego, [FULL_SPEED, MAX_SPEED], [1.0, 0.0])) if on and not gated else 0.0
     step = DT_CTRL / FADE_TIME
     self.amount = min(max(target, self.amount - step), self.amount + step)
     if not self.enabled or not allowed or not lat_active:
@@ -137,7 +174,13 @@ class FmFollowPlan:
     if self.amount <= 0.0 or self.sign == 0:
       if not on:
         self.sign, self.plan_filt = 0, None
+        self._reset_tracker()
+      elif tracker:
+        self._track_plan(model_v2)  # held at zero by the gate: keep the average current for when it lifts
       return desired_curvature
+
+    if tracker:
+      return self._update_tracker(desired_curvature, model_v2)
 
     plan = self.sign * plan_yaw_curvature(model_v2, LOOK)
     if self.plan_filt is None:
@@ -151,3 +194,15 @@ class FmFollowPlan:
     new = toward + (guarded - toward) * self.amount * plan_speed_scale(model_v2, LOOK)
     self.change = self.sign * (new - toward)
     return self.sign * new
+
+  def _update_tracker(self, desired_curvature: float, model_v2) -> float:
+    """Tracker: the request held within [1 - TRACKER_SOFT, 1 + TRACKER_HARD] x the averaged plan curve, in road terms
+    (1/m, positive right, either way of the turn), as the closed-loop bench (fmbench controllers.py 'tracker')."""
+    self._track_plan(model_v2)
+    tgt = float(np.mean(self.plan_avg))
+    s = 1.0 if tgt >= 0.0 else -1.0
+    lo, hi = sorted((s * abs(tgt) * (1.0 - TRACKER_SOFT), s * abs(tgt) * (1.0 + TRACKER_HARD)))
+    guarded = min(max(desired_curvature, lo), hi)
+    new = desired_curvature + (guarded - desired_curvature) * self.amount * plan_speed_scale(model_v2, TRACKER_LOOK)
+    self.change = new - desired_curvature
+    return new
