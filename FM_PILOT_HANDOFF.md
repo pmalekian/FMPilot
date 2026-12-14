@@ -24,6 +24,26 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 13 (evening, models session): full-frame model trial started; 36 turn-study "human" turns were openpilot-steered
+
+Frankie wants to train FM's own **full-frame driving model** (wider view than the stock 512x256 crop). Notes, scripts
+and findings: `~/fm-scratch/dec13-models/NOTES.md` (PC only). Training work lives in `~/fm-train/` (PC only; community
+data is fine to process in the cloud, just never publish raw videos on a public GitHub).
+- Why full-frame: Chronos sees +-29 deg of the wide camera (comma 4 sensor ~+-55). On 238 community turns the exit lane
+  sits ~52 deg off-axis at turn-in and enters the model's view only after ~46 deg of rotation; at the same turn stage
+  Chronos's plan expects 0.88-0.94x the human's rotation while the exit is hidden vs 1.02-1.07x once visible.
+- Nobody has publicly released a full-frame openpilot model. sunnypilot's `full-frame-modeld` branch (PR #2144; tip
+  `fc86a6c8c` Dec 13) is car-side plumbing only: 512x352 foveated canvas, `fidx` input, speed limit + 32 radar tracks
+  input. Recipe: comma's openpilot.distill (MIT) + cristianku's fork (export) + sahilapage's fork (DAgger/eval).
+- **Step 1 done (Dec 13):** comma's localizer ran on 1,029 comma 4 community segments with HD video: 877 ok (130
+  failures are parked segments). Per-frame human mask from `carControl.latActive`. Lists in `~/fm-train/data/splits.json`:
+  777 teacher segments, 510 path segments (~8 h human-steered), two held-out test trucks (one R1S, one R1T).
+  Frankie's own drives are NOT used for training.
+- **Finding for every turn session:** Gemini's "manual" labels and the turn study's "manual" filter missed sunnypilot's
+  steering-only mode (MADS). **36 of the 302 turn-study turns had openpilot steering on** (28 for >25 % of the window;
+  mostly two of the trucks). List: `~/fm-train/step1/turns_with_op_steering.json`. Bench "human" results that
+  include these turns are slightly contaminated; exclude them in new runs. One community truck is only ~10 % human-steered.
+
 ## Dec 12 (21:40, turns fork): comma now runs `fm-sync/evp-turn-tracker` `b5f255fd6` (Tracker + Forget a Cancelled Turn)
 
 **Installed on the comma (Dec 12 21:40 CST): `fm-sync/evp-turn-tracker` `b5f255fd6`** = evp-turn-plan c707ad2b + two
