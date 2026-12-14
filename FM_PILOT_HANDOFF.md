@@ -24,6 +24,12 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 14 (evening): Turn Slow needs blinker AND route (`dc10a1de3`, pushed, not installed)
+
+- Frankie: route-only slowing (bb4f3d01f) slowed too early. Now FM_TurnPlanSlow acts only with the blinker on and the
+  route's next turn that way within 300 m; blinker + OSM alone no longer slows. Limit -1.5 kept. Replay: 28 mph left
+  (blinker 56 m) 12.4 mph at the corner vs 15.6 logged; 40 mph right (blinker 96 m) hardest -2.8 vs -3.5 logged.
+
 ## Dec 14 (later): Repeat the Turn Desire "FM Pilot" option + Smooth the Turn Request (`d499f244c`, pushed)
 
 - `FM_TurnDesireRepeat` 3 = FM Pilot: EVPilot's repeat, but none while stopped (< 0.25 m/s until > 0.6 m/s), one right
