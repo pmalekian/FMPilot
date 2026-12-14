@@ -30,10 +30,10 @@ signals every turn; nothing steers or brakes without the blinker.
 - **Slow Down for the Turn** (`FM_TurnPlanSlow`): in the longitudinal planner, a planned turn adds an acceleration cap
   (`TurnSlowPlanner`, like Camera Curve Speed) that brings the truck to 12.5 mph (right) / 13.7 mph (left) / 18 mph
   (30-60 deg) at the junction and holds it through the junction (max 10 s), at most -1.5 m/s^2, rate-limited in
-  (1 m/s^3) and out (1.5 m/s^3); same speed limits as the desire. The turn is the blinker's planned turn, or (Dec 14)
-  with a route the route's next turn within 300 m, before any blinker (`slow_turn`; starts once -0.5 m/s^2 is needed,
-  ~155 m out at 30 mph, 300 m at 45 mph). Gas cancels it for that turn; a lane change (`laneChangeState` or a nudge
-  toward the blinker) cancels blinker slowing and pauses route slowing; a blinker the other way pauses route slowing.
+  (1 m/s^3) and out (1.5 m/s^3); up to 45 mph. Only with the blinker on AND the route's next turn that way within
+  300 m (`slow_turn`; Dec 14: route-only before the blinker was too early, blinker-only too late; starts once
+  -0.5 m/s^2 is needed). Gas cancels it for that turn; a lane change (`laneChangeState` or a nudge toward the blinker)
+  pauses it.
   `fmTurnPlan.navAngle` / `navSlight` carry the route turn's OSM angle. Needs openpilot longitudinal.
 - **Robustness:** `fm_turnd` is in selfdrived's ignored processes (a crash or restart never disengages; consumers see a
   stale plan and ignore it); runs at nice 10; keeps at most 6 map areas; a missing/unreadable area is retried after

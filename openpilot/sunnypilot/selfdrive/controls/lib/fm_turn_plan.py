@@ -13,13 +13,10 @@ The driver still decides with the blinker. The plan only says what that blinker 
   wheel nudge toward the blinker before the turn desire starts cancels the plan for that blinker (you meant a lane change).
 - TurnSlow (FM_TurnPlanSlow, off by default): caps acceleration so the truck reaches turn speed at the intersection
   (12.5 mph for a right, 13.7 mph for a left: Frankie's own medians at the turn on 454 turns, Dec 11; 18 mph for a slight
-  turn), held through the junction. With a route active it slows for the route's next turn from up to 300 m out without
-  waiting for the blinker (Dec 14: a blinker at 50-100 m with a -1.0 cap reached the corner 3-5 mph fast and the model
-  braked hard in the turn); without a route it needs the blinker for a planned turn. At most -1.5 m/s^2 (only a late
-  start needs that much: from 300 m out it is ~0.6), rate-limited in and out. The gas pedal cancels it for that turn; a
-  blinker the other way pauses route slowing (the blinker wins); a lane change cancels blinker slowing and pauses route
-  slowing (moving into the turn lane). It starts only under the turn desire's speed limits (OSM alone up to 35 mph,
-  with the route up to 45 mph).
+  turn), held through the junction. Only with the blinker on AND the navigation route's next turn that way within 300 m
+  (Dec 14: blinker-only came too late, route-only before the blinker too early). At most -1.5 m/s^2 (a blinker at
+  50-100 m with the old -1.0 reached the corner 3-5 mph fast and the model braked hard in the turn), rate-limited in and
+  out. The gas pedal cancels it for that turn; a lane change (into the turn lane) pauses it. Up to 45 mph.
 
 Credits: the nav maneuver -> turn mapping follows lukasloetkolben's rivian-nav-intent nav_intent.py (openpilot fork,
 MIT); the map is pfeiferj's mapd offline tiles (fm_osm_map.py).
@@ -46,11 +43,11 @@ V_TURN_RIGHT = 5.6               # m/s (12.5 mph) for a turn of 60 deg or more: 
 V_TURN_LEFT = 6.1                # m/s (13.7 mph), his median for lefts
 V_TURN_SLIGHT = 8.0              # m/s (~18 mph) for 30-60 deg
 SLOW_MAX_DIST = 150.0            # m: blinker-planned turns
-NAV_SLOW_MAX_DIST = 300.0        # m: the route's next turn this close starts the slowdown without the blinker
+NAV_SLOW_MAX_DIST = 300.0        # m: with the blinker on, the route's next turn that way this close counts
 NAV_NEW_TURN_JUMP = 30.0         # m: the turn distance jumping up by this means a different turn (route moved on)
 SLOW_AIM_BEFORE = 6.0            # m: reach turn speed this far before the junction node
 SLOW_START_DECEL = -0.25         # m/s^2: the cap starts once the needed decel is at least this (blinker turn)
-NAV_SLOW_START_DECEL = -0.5      # m/s^2: same for a route turn before the blinker (30 mph: ~155 m out; 45 mph: 300 m)
+NAV_SLOW_START_DECEL = -0.5      # m/s^2: same for a blinker + route turn (an early blinker at 30 mph: ~155 m out)
 SLOW_A_MIN = -1.5                # m/s^2: only a late start needs this much (was -1.0: arrived 3-5 mph fast, Dec 14)
 SLOW_JERK = 1.0                  # m/s^3, how fast the cap may tighten
 SLOW_RELEASE_JERK = 1.5          # m/s^3, how fast it lets go
@@ -204,23 +201,23 @@ def nav_turn_angle(nav_side: str, nav_angle: float, nav_slight: bool) -> float:
 def slow_turn(plan_kind: str, plan_side: str, plan_distance: float, plan_angle: float, plan_source: str, blinker: str,
               nav_side: str = "", nav_distance: float = -1.0, nav_angle: float = 0.0,
               nav_slight: bool = False) -> tuple[str, float, float, str, bool]:
-  """the turn to slow for -> (side, distance m, angle deg, source, from the route alone); side "" for none.
+  """the turn to slow for -> (side, distance m, angle deg, source, route-backed); side "" for none.
 
-  The blinker's planned turn first; else the route's next turn within NAV_SLOW_MAX_DIST, unless the blinker is on the
-  other way (the blinker wins)."""
-  if blinker and plan_kind == TURN and plan_side == blinker and plan_distance >= 0.0:
-    return blinker, plan_distance, plan_angle, plan_source, False
-  if nav_side and 0.0 <= nav_distance <= NAV_SLOW_MAX_DIST and blinker in ("", nav_side):
-    return nav_side, nav_distance, nav_turn_angle(nav_side, nav_angle, nav_slight), "nav", True
-  return "", -1.0, 0.0, "", False
+  Only a blinker turn the route agrees with (Frankie, Dec 14: slowing from the route alone, before the blinker, came
+  too early; the blinker alone with OSM isn't enough either): the blinker on, and the route's next turn that way within
+  NAV_SLOW_MAX_DIST. The plan's OSM-matched distance and angle when it has them, else the route's."""
+  if not blinker or nav_side != blinker or not (0.0 <= nav_distance <= NAV_SLOW_MAX_DIST):
+    return "", -1.0, 0.0, "", False
+  if plan_kind == TURN and plan_side == blinker and plan_source in ("nav", "navOsm") and plan_distance >= 0.0:
+    return blinker, plan_distance, plan_angle, plan_source, True
+  return blinker, nav_distance, nav_turn_angle(nav_side, nav_angle, nav_slight), "nav", True
 
 
 class TurnSlow:
   """acceleration cap that brings the truck to turn speed at a planned turn and holds it through the junction.
 
-  The turn is the blinker's planned turn, or with a route the route's next turn (slow_turn). Both onset and release are
-  rate-limited (no step in the planner's output). Cancelled for that turn by the gas pedal; a lane change cancels
-  blinker slowing and pauses route slowing."""
+  The turn is a blinker turn the route agrees with (slow_turn). Both onset and release are rate-limited (no step in the
+  planner's output). Cancelled for that turn by the gas pedal; a lane change (into the turn lane) pauses it."""
 
   def __init__(self):
     self.side = ""
@@ -331,8 +328,7 @@ class TurnSlowPlanner:
           nav_dist = max(float(tp.navDistance) - CS.vEgo * max(age, 0.0), 0.0)
           nav_angle, nav_slight = float(tp.navAngle), bool(tp.navSlight)
     gas = CS.gasPressed or sm['carControl'].cruiseControl.override
-    # a lane change under way, or a nudge toward the blinker, means lane change: no slowing for a blinker turn (route
-    # slowing pauses)
+    # a lane change under way, or a nudge toward the blinker (moving into the turn lane): the slowdown pauses
     nudge = CS.steeringPressed and ((CS.steeringTorque > 0 and side == "left") or (CS.steeringTorque < 0 and side == "right"))
     lane_change = nudge or sm['modelV2'].meta.laneChangeState != 0
     self.cap = self.slow.update(kind, plan_side, dist, angle, side, CS.vEgo, a_prev, gas, sm['carControl'].longActive,
