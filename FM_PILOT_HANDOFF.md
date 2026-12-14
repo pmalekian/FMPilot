@@ -24,6 +24,18 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 14 (morning): Sunnylink model list = v27 + Kronos + Hugging Face extras; comma build `31f836ecc`
+
+- Published `driving_models_fm.json` (fm-models `107f9093a`, 112 small models): sunnypilot v27 (83), v26's extras
+  (Pace experiment, Baby / Medium / Medium Kronos Milkshake / Medium large Kronos, folder "Tests") and 24 small models
+  in sunnypilot's HF batch (`models/recompiled1`) that no list carries (folder "Hugging Face extras"; short names that
+  clashed get the build number, e.g. `SCM871`). Big models (Impala, Springbock, Warthog...) skipped. Untested extras:
+  experiments, not vetted by sunnypilot.
+- The EVP line only read v27 (no Kronos) and advertised v27 to Sunnylink. `fm-sync/evp-turn-tracker` `31f836ecc` makes
+  the comma read and advertise the FM list (fallback v27 only if it fails and nothing is cached). **Not installed yet**;
+  not on `fm-sync/evp-rivian-sensors` or other EVP branches (carry it when rebasing). After this build, new models need
+  only `refresh-models`, no build.
+
 ## Dec 14 (overnight, models session): side-view add-on = no-go; Tracker tuning sweeps found nothing to ship
 
 **Nothing changed on the comma or in any FM branch.** Comma still runs `fm-sync/evp-turn-tracker` `b5f255fd6`.
