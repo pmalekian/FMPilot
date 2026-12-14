@@ -24,6 +24,35 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 14 (overnight, models session): side-view add-on = no-go; Tracker tuning sweeps found nothing to ship
+
+**Nothing changed on the comma or in any FM branch.** Comma still runs `fm-sync/evp-turn-tracker` `b5f255fd6`.
+All runs were on RunPod with the FM Bench closed loop (pod-only overlays; `~/fmbench` untouched). Plans, scripts
+and tables: `~/fm-train/SIDEVIEW_PLAN.md`, `~/fm-train/tracker/` (PC only).
+- **Decision set:** 281 community turns, 31 openpilot-steered dropped; 204 human turns on four trucks ("train"), 39 on
+  the two held-out trucks ("sealed"). Good = within 1.5 m / 12 deg of the human path. The bench's own ceiling
+  (replaying the human's steering) is 117 / 204 and 27 / 39, so the score is noisy.
+- **Installed Tracker (baseline):** 50 / 204 train, 9 / 39 sealed good; 37 + 6 lost; misses 106 wide / 48 inside (train).
+- **Side-view add-on (a small net that tells the Tracker where the exit lane is): NO-GO.** Step 0: knowing the true
+  landing point lifts 50 -> 73 (and needs it within ~3 deg / 2 m). Step 2 (Gemini session, DINOv2 ViT-L upper bound on
+  965 comma5k segments + community turns): the wide camera adds nothing over Chronos's own features (4.90 deg both
+  ways leave-one-truck-out; sealed trucks got worse). Comma timing (offroad, standalone compile path): Chronos alone
+  45.5 ms median; + a small wide-only net 51.2 ms; + fastvit 74.4 ms. Not pursued.
+- **Tracker diagnosis:** the Tracker follows Chronos's plan at ~0.9x in every group; angle limits are the main cause
+  in only 4 of 125 analysed misses (the vehicle-model limit binds often but costs < 1 deg). Most misses are the plan
+  itself turning at a different moment than the human: late when slowing into the turn (wide), early when
+  pulling away (inside).
+- **Sweeps (bench-only tunable copy of fm_follow_plan.py, identical to installed when untuned):**
+  - r1 band level by speed: best 65 / 204 train (+21 / -6) but 4-6 / 39 sealed (base 9), inside cuts on the sealed
+    trucks doubled (11 -> 21). Every "follow more of the plan above 9 mph" variant did this. Rejected.
+  - r2 (partial, 148 turns) read-ahead 0.3-0.6 s, averaging 3-10 frames, band width: all within noise.
+  - r3 read the plan by distance instead of by time (to fix the timing): 48 / 204, 9 / 39. No gain.
+- **Conclusion:** the Tracker's band, read-ahead and averaging are not where the remaining turn error is; don't re-run
+  these sweeps. What is left is when Chronos starts the turn, which a follower can't fix without knowing the exit.
+  Caveats: the bench replays the human's speed, and Frankie's own truck is not in this set.
+- **Next candidates (none started):** score his own Tracker-on drives since Dec 12 with `turns.py`; the Turn Plan
+  shadow logs (does nav / map give turn-start timing?); the full-frame model (`~/fm-train/PLAN.md`).
+
 ## Dec 13 (evening, models session): full-frame model trial started; 36 turn-study "human" turns were openpilot-steered
 
 Frankie wants to train FM's own **full-frame driving model** (wider view than the stock 512x256 crop). Notes, scripts
