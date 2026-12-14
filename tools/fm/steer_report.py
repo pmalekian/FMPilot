@@ -1112,13 +1112,14 @@ def _fm_steps_on(params: dict[str, bytes]) -> list[str]:
   follow = {1: "Turn Follow: FM Pilot", 2: "Turn Follow: EVPilot", 3: "Turn Follow: Tracker"}.get(int(p.get("FM_TurnFollowPlan") or 0))
   if follow:
     out.append(follow)
-  repeat = {1: "Repeat Turn Desire: sunnypilot", 2: "Repeat Turn Desire: EVPilot"}.get(int(p.get("FM_TurnDesireRepeat") or 0))
+  repeat = {1: "Repeat Turn Desire: sunnypilot", 2: "Repeat Turn Desire: EVPilot",
+            3: "Repeat Turn Desire: FM Pilot"}.get(int(p.get("FM_TurnDesireRepeat") or 0))
   if repeat:
     out.append(repeat)
   for key, name in (("LaneGuardEnabled", "Lane Guard"),
                     ("RivianOfftrackCompensationEnabled", "off-tracking"), ("FM_TurnQueueStraight", "Keep Straight"),
                     ("FM_TurnNoSwingOut", "No Swing-Out"), ("FM_AngleCurbGuard", "Curb Guard"),
-                    ("FM_TurnDesireClear", "Forget a Cancelled Turn")):
+                    ("FM_TurnDesireClear", "Forget a Cancelled Turn"), ("FM_TurnDesireSmooth", "Smooth Turn Request")):
     if p.get_bool(key):
       out.append(name)
   return out

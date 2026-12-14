@@ -32,6 +32,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.fm_follow_plan import (FmFollow
                                                                         read_turn_follow_mode)
 from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_gain import LaneTurnGain, plan_curvature
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn_start import FmTurnStart
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn_smooth import FmTurnSmooth
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_lane_guard_ultrasonic import PARAM as FM_LG_US_PARAM, UltrasonicObjects
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_soft_stop_fb import PARAM as FM_SOFT_FB_PARAM, BrakeFeedback, Lead
 
@@ -71,6 +72,7 @@ class Controls(ControlsExt):
     self.lane_turn_gain = LaneTurnGain()  # EVPilot's turn follower (Turn Follow = EVPilot)
     self.turn_follow_mode = read_turn_follow_mode(self.params)
     self.fm_turn_start = FmTurnStart(self.params)  # FM Pilot: No Swing-Out at the Start of a Turn
+    self.fm_turn_smooth = FmTurnSmooth(self.params)  # FM Pilot: Smooth the Turn Request
     self.lane_guard = LaneGuard(TUNES.get(self.CP.brand, STOCK))
     self.lane_guard_enabled = self.left_hand_traffic = False
     self.fm_lane_guard_us = False  # FM Pilot Lane Guard: Watch the Side Sensors (Rivian)
@@ -212,7 +214,10 @@ class Controls(ControlsExt):
       # Turn Follow: one follower at a time, even across a picker switch mid-turn: FM Pilot's (or Tracker) waits until
       # EVPilot's has blended out, and EVPilot's (below) until FM Pilot's / Tracker is at zero
       fm_allowed = self.turn_follow_mode in (TURN_FOLLOW_FM, TURN_FOLLOW_TRACKER) and self.lane_turn_gain.blend <= 0.0
-      model_curvature = self.fm_follow_plan.update(model_v2.action.desiredCurvature, turn_sign, CS.vEgo, CC.latActive,
+      # FM Pilot Smooth the Turn Request (FM_TurnDesireSmooth, off by default): a very light low-pass on the model's
+      # request during a blinker turn (fm_turn_smooth.py)
+      model_request = self.fm_turn_smooth.update(model_v2.action.desiredCurvature, turn_sign, CC.latActive)
+      model_curvature = self.fm_follow_plan.update(model_request, turn_sign, CS.vEgo, CC.latActive,
                                                    model_v2.meta.laneChangeState != LaneChangeState.off, model_v2, lead,
                                                    CS.steeringAngleDeg, allowed=fm_allowed)
       new_desired_curvature = model_curvature + lane_guard_curvature if CC.latActive else self.curvature

@@ -495,7 +495,7 @@
                   "key": "FM_TurnDesireRepeat",
                   "widget": "multiple_button",
                   "title": "Repeat the Turn Desire",
-                  "description": "The model is only told about a blinker turn at the moment the turn desire starts, and forgets it about 6 seconds later. sunnypilot: sends it again about every 5 seconds while the turn lasts. EVPilot: sends it again every 3 seconds only until the truck has actually turned (wheel near centre, heading not yet turned 30 degrees), so a light-long wait isn't forgotten, and a blinker back on within 5 seconds after a turn gets no turn desire. Off (the default): once at the start. Alerts and FM Pilot's other turn features are unaffected.",
+                  "description": "The model is only told about a blinker turn at the moment the turn desire starts, and forgets it about 6 seconds later. sunnypilot: sends it again about every 5 seconds while the turn lasts. EVPilot: sends it again every 3 seconds only until the truck has actually turned (wheel near centre, heading not yet turned 30 degrees), so a light-long wait isn't forgotten, and a blinker back on within 5 seconds after a turn gets no turn desire. FM Pilot: EVPilot's, but nothing is repeated while the truck is stopped (waiting at a light), and one is sent right away when it starts moving. Off (the default): once at the start. Alerts and FM Pilot's other turn features are unaffected.",
                   "options": [
                     {
                       "value": 0,
@@ -508,8 +508,18 @@
                     {
                       "value": 2,
                       "label": "EVPilot"
+                    },
+                    {
+                      "value": 3,
+                      "label": "FM Pilot"
                     }
                   ]
+                },
+                {
+                  "key": "FM_TurnDesireSmooth",
+                  "widget": "toggle",
+                  "title": "Smooth the Turn Request",
+                  "description": "During a blinker turn, a very light smoothing (about 0.1 second) on the model's steering request, so a turn desire (the first one or a repeat, whichever Repeat option is picked) or creeping doesn't give small turn / don't-turn jerks. Kept tiny so the turn doesn't start late. Off by default."
                 },
                 {
                   "key": "FM_TurnDesireClear",

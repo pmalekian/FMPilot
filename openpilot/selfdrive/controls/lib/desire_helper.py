@@ -51,8 +51,17 @@ FM_TURN_PLAN_DESIRE_PARAM = "FM_TurnPlanDesire"
 FM_TURN_PLAN_MAX_AGE = 1.0  # s, an older fmTurnPlan is ignored (a turn desire already on stays on)
 FM_PARAMS_PERIOD_FRAMES = 50
 # Turn request repeat selector (FM_TurnDesireRepeat, Dec 11 2026): 0 Off, 1 sunnypilot #2097's lines, 2 EVPilot's
-# repeat-until-turned + cooldown (above). A stored "1" from the old on/off toggle still means sunnypilot's. Only one runs.
-FM_TURN_REPEAT_SP, FM_TURN_REPEAT_EVP = 1, 2
+# repeat-until-turned + cooldown (above), 3 FM Pilot's (Dec 14): EVPilot's, but no repeats while the truck is stopped,
+# and one right away when it starts moving. A stored "1" from the old on/off toggle still means sunnypilot's. Only one runs.
+FM_TURN_REPEAT_SP, FM_TURN_REPEAT_EVP, FM_TURN_REPEAT_FM = 1, 2, 3
+# FM Pilot's repeat (3): Frankie, Dec 14: waiting at a light with the blinker on, EVPilot's repeats every 3 s made Chronos
+# too eager and the turn too tight; without repeats a long blinker is forgotten. Stopped (below FM_REPEAT_STOP_V) no
+# repeat is sent; once moving again (above FM_REPEAT_MOVE_V, the gap stops a creep from flickering) one is sent right
+# away, unless one went out under FM_REPEAT_MOVE_MIN_GAP ago (a creeping queue doesn't get a pulse per inch), then
+# EVPilot's every 3 s until the truck has turned. The first turn desire when the blinker comes on is unchanged.
+FM_REPEAT_STOP_V = 0.25          # m/s: stopped
+FM_REPEAT_MOVE_V = 0.6           # m/s (~1.3 mph): moving again
+FM_REPEAT_MOVE_MIN_GAP = 30      # model frames (1.5 s) since the last pulse before a move-off pulse
 # FM Pilot Forget a Cancelled Turn (FM_TurnDesireClear, off by default; modeld_v2/fm_turn_clear.py acts on it): the model
 # keeps a turn desire pulse in its desire history for ~6.6 s, so a blinker cancelled right after the turn desire came on
 # still turns the truck (route 00000163 --10 +38.5 s, Dec 12: under 20 mph with the left blinker on, cancelled a moment
@@ -106,6 +115,8 @@ class DesireHelper:
     # FM Pilot: EVPilot's turn request repeat + cooldown above (bff1afbd) runs only when picked (off by default); off, a held
     # turn desire is one pulse at the start, as before
     self.evp_turn_repeat = False
+    self.fm_stop_repeat = False   # FM Pilot's repeat (3): EVPilot's, minus repeats while stopped
+    self.fm_repeat_stopped = False
     # FM Pilot Forget a Cancelled Turn (above): set every frame, whatever the toggle; modeld acts on it only with it on
     self.turn_cancelled = False
     self.fm_turn_request = TurnDirection.none  # the turn request before Queue Guard's hold, last frame
@@ -253,7 +264,18 @@ class DesireHelper:
         self.turn_started = True
       before_turn = not self.turn_started and abs(carstate.steeringAngleDeg) < TURN_REPULSE_MAX_ANGLE
       if self.evp_turn_repeat:
-        if self.turn_frames >= min(self.turn_repulse, TURN_REPULSE_INTERVAL) and before_turn:
+        due = self.turn_frames >= min(self.turn_repulse, TURN_REPULSE_INTERVAL)
+        if self.fm_stop_repeat:
+          was_stopped = self.fm_repeat_stopped
+          if v_ego < FM_REPEAT_STOP_V:
+            self.fm_repeat_stopped = True
+          elif v_ego > FM_REPEAT_MOVE_V:
+            self.fm_repeat_stopped = False
+          if self.fm_repeat_stopped:
+            due = False  # FM Pilot: no repeats while stopped
+          elif was_stopped:
+            due = self.turn_frames >= FM_REPEAT_MOVE_MIN_GAP  # moving again: one right away (unless one just went out)
+        if due and before_turn:
           self.turn_frames = 0
           self.desire = log.Desire.none  # one-frame gap so the next frame is a fresh rising edge
         else:
@@ -266,6 +288,7 @@ class DesireHelper:
       self.turn_frames = 0
       self.turn_started = False
       self.turn_heading = 0.0
+      self.fm_repeat_stopped = False
       self.desire = log.Desire.none
       if self.lane_change_state == LaneChangeState.laneChangeStarting:
         if self.lane_change_direction == LaneChangeDirection.left:
@@ -302,7 +325,8 @@ class DesireHelper:
       except (TypeError, ValueError):
         mode = 0
       self.fm_turn_repeat = mode == FM_TURN_REPEAT_SP
-      self.evp_turn_repeat = mode == FM_TURN_REPEAT_EVP
+      self.evp_turn_repeat = mode in (FM_TURN_REPEAT_EVP, FM_TURN_REPEAT_FM)  # FM Pilot's is EVPilot's plus the stop rule
+      self.fm_stop_repeat = mode == FM_TURN_REPEAT_FM
       self.fm_turn_plan_desire = self.fm_params.get_bool(FM_TURN_PLAN_DESIRE_PARAM)
     self.fm_params_frame += 1
 

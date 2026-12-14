@@ -62,7 +62,10 @@ fallback. Merge choices (details in the two merge commits):
 - **Turn Follow** (`FM_TurnFollowPlan`, now a picker, default Off): Off / FM Pilot (the old toggle's "on") / EVPilot
   (`lane_turn_gain.py`: plan 0.3 s ahead, only tighter, rights capped at 1.3x, fades as the turn unwinds). One at a time.
 - **Repeat the Turn Desire** (`FM_TurnDesireRepeat`, now a picker, default Off): Off / sunnypilot #2097 (the old "on") /
-  EVPilot (re-send every 3 s until the truck has turned, 5 s cooldown after a turn).
+  EVPilot (re-send every 3 s until the truck has turned, 5 s cooldown after a turn) / FM Pilot (Dec 14: EVPilot's, but
+  no repeats while stopped (< 0.25 m/s, until > 0.6 m/s), one right away on moving off unless one went out < 1.5 s ago).
+- **Smooth the Turn Request** (`FM_TurnDesireSmooth`, off; Dec 14): during a blinker turn a 0.1 s low-pass on the
+  model's curvature request in controlsd (`fm_turn_smooth.py`), before Turn Follow / No Swing-Out; any repeat choice.
 - **Let Me Tighten Slow Turns** (`FM_TorqueAssistYield`, off): EVPilot's torque yield `85ed55f6`, which EVPilot runs always.
 - **Lead Sensitivity kept** (EVPilot removed it in `eb67e495`).
 - **Accel picker**: upstream replaced EVPilot's gas-override boost with comma's personality boost (#39248). EP: Set
