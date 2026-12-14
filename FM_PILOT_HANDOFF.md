@@ -24,6 +24,15 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 14 (later): Repeat the Turn Desire "FM Pilot" option + Smooth the Turn Request (`d499f244c`, pushed)
+
+- `FM_TurnDesireRepeat` 3 = FM Pilot: EVPilot's repeat, but none while stopped (< 0.25 m/s until > 0.6 m/s), one right
+  away on moving off unless one went out < 1.5 s ago. Why: at a light EVPilot's 3 s repeats made Chronos eager / tight.
+- `FM_TurnDesireSmooth` (off): 0.1 s low-pass on the model's curvature request during a blinker turn (controlsd,
+  before Turn Follow / No Swing-Out), any repeat choice.
+- Unit tests (new `test_fm_turn_repeat_stop.py` + desire tests) pass; controlsd compiled only (worktree unbuilt).
+  Not verified: how Chronos / Kronos respond (model input; needs a drive). Both off by default.
+
 ## Dec 14 (afternoon): Turn Slow slows for the route's turn before the blinker (`bb4f3d01f`, INSTALLED Dec 14)
 
 - Frankie (Dec 14 drives): nav turns slow down too late and turn too hard. Logs: Turn Slow waited for the blinker
