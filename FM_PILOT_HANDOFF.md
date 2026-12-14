@@ -24,6 +24,21 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 14 (afternoon): Turn Slow slows for the route's turn before the blinker (`bb4f3d01f`, pushed, not installed by hand)
+
+- Frankie (Dec 14 drives): nav turns slow down too late and turn too hard. Logs: Turn Slow waited for the blinker
+  (50-100 m out) and was capped at -1.0 m/s^2; 09:29 drive seg 4 left reached the corner at 16.8 vs 13.6 mph target;
+  09:19 drive seg 6 40 mph right: model braked -3.5 m/s^2 (Turn Slow off there). **The 09:29 drive ran Medium large
+  Kronos, not Chronos 1.1** (the other three drives Chronos 1.1). Most other turns today he drove himself.
+- `fm-sync/evp-turn-tracker` `bb4f3d01f`: with a route, FM_TurnPlanSlow slows for the route's next turn from up to
+  300 m out (starts once -0.5 m/s^2 is needed, up to 45 mph) without the blinker; limit -1.5; gas cancels for that
+  turn, a lane change / blinker the other way pauses route slowing. New fmTurnPlan navAngle / navSlight. 24 unit tests
+  pass, ruff, Sunnylink compile OK. Offline replay (logged plan + model accel, closed-loop speed; approximate, not a
+  model replay): 40 mph right: start 278 m, hardest -1.8 vs -3.5 logged; 28 mph left: 12.7 mph at the corner vs 15.6,
+  hardest -1.3 vs -2.1. Unverified: a real drive; turns where the route's maneuver point is off from the corner.
+- Comma may self-update from the push (same branch). Test worktree `~/fm-evp-tt` has no submodules: tests ran with a
+  libparams symlink and `~/fm-evp-tp`'s repos on PYTHONPATH.
+
 ## Dec 14 (morning): Sunnylink model list = v27 + Kronos + Hugging Face extras; comma build `31f836ecc`
 
 - Published `driving_models_fm.json` (fm-models `107f9093a`, 112 small models): sunnypilot v27 (83), v26's extras
