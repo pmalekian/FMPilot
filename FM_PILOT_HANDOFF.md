@@ -32,7 +32,7 @@ The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36
   clashed get the build number, e.g. `SCM871`). Big models (Impala, Springbock, Warthog...) skipped. Untested extras:
   experiments, not vetted by sunnypilot.
 - The EVP line only read v27 (no Kronos) and advertised v27 to Sunnylink. `fm-sync/evp-turn-tracker` `31f836ecc` makes
-  the comma read and advertise the FM list (fallback v27 only if it fails and nothing is cached). **Not installed yet**;
+  the comma read and advertise the FM list (fallback v27 only if it fails and nothing is cached). **Installed Dec 14 morning** (Chronos 1.1 kept; comma list = Sunnylink list, 112);
   not on `fm-sync/evp-rivian-sensors` or other EVP branches (carry it when rebasing). After this build, new models need
   only `refresh-models`, no build.
 
