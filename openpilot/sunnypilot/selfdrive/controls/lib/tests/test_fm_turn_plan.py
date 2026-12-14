@@ -217,6 +217,77 @@ def test_turn_slow_jerk_limited_and_holds_at_the_junction():
   assert all(b >= a for a, b in itertools.pairwise(rel))
 
 
+def _drive_route(s, v0, d0, nav_side="left", blinker_at=None, gas_at=None, lane_change_at=None, dt=0.05):
+  """closed loop: the truck follows the cap exactly (else holds speed); returns (speed at the junction, caps)"""
+  v, d, caps, a = v0, d0, [], 0.0
+  while d > 0.0:
+    side = nav_side if blinker_at is not None and d <= blinker_at else ""
+    if side:
+      kind, p_side, p_dist, p_ang, src = TP.TURN, nav_side, d, (-90.0 if nav_side == "left" else 90.0), "navOsm"
+    else:
+      kind, p_side, p_dist, p_ang, src = TP.NONE, "", -1.0, 0.0, ""
+    gas = gas_at is not None and d <= gas_at
+    lc = lane_change_at is not None and lane_change_at[0] >= d >= lane_change_at[1]
+    c = s.update(kind, p_side, p_dist, p_ang, side, v, a, gas, True, dt, src, lc, nav_side, d, 0.0, False)
+    caps.append(c)
+    a = min(c, 0.0) if c is not None else 0.0
+    v = max(v + a * dt, 0.0)
+    d -= v * dt
+    if v == 0.0:
+      break
+  return v, caps
+
+
+def test_route_slows_before_the_blinker():
+  for mph in (25, 30, 35, 40, 45):
+    v_end, caps = _drive_route(TP.TurnSlow(), mph * CV.MPH_TO_MS, 320.0, "left")
+    assert abs(v_end - TP.V_TURN_LEFT) < 1.0, (mph, v_end)            # at turn speed at the corner, no blinker needed
+    on = [c for c in caps if c is not None]
+    assert on and min(on) >= TP.SLOW_A_MIN
+    if mph <= 40:
+      assert min(on) > -0.8, (mph, min(on))                          # started early: gentle all the way
+  # Dec 14 left (40 mph, blinker 56 m): the old blinker-only -1.0 cap reached the corner ~17 mph
+  v_end, _ = _drive_route(TP.TurnSlow(), 40 * CV.MPH_TO_MS, 320.0, "left", blinker_at=56.0)
+  assert v_end < TP.V_TURN_LEFT + 1.0
+
+
+def test_route_slowing_cancels_and_pauses():
+  v0 = 35 * CV.MPH_TO_MS
+  v_end, _ = _drive_route(TP.TurnSlow(), v0, 300.0, "right", gas_at=150.0)
+  assert v_end > 10.0                                                # gas: cancelled for this turn
+  s = TP.TurnSlow()
+  assert s.update(TP.NONE, "", -1.0, 0.0, "left", v0, 0.0, False, True, 0.05, "", False, "right", 120.0) is None  # blinker the other way wins
+  v_end, _ = _drive_route(TP.TurnSlow(), v0, 300.0, "right", lane_change_at=(200.0, 150.0))
+  assert abs(v_end - TP.V_TURN_RIGHT) < 1.5                          # lane change into the turn lane only pauses it
+  s = TP.TurnSlow()
+  assert s.update(TP.NONE, "", -1.0, 0.0, "", v0, 0.0, False, True, 0.05, "", False, "right", 400.0) is None    # too far
+  assert s.update(TP.NONE, "", -1.0, 0.0, "", 50 * CV.MPH_TO_MS, 0.0, False, True, 0.05, "", False, "right", 250.0) is None  # too fast
+  assert s.update(TP.NONE, "", -1.0, 0.0, "", v0, 0.0, False, False, 0.05, "", False, "right", 120.0) is None   # no op long
+
+
+def test_route_moving_on_releases_smoothly():
+  s, v = TP.TurnSlow(), 30 * CV.MPH_TO_MS
+  caps = [s.update(TP.NONE, "", -1.0, 0.0, "", v, -0.5, False, True, 0.05, "", False, "right", d) for d in np.linspace(140, 40, 60)]
+  assert caps[-1] is not None and caps[-1] < 0
+  rel = _release(s, plan_kind=TP.NONE, plan_side="", plan_distance=-1.0, plan_angle=0.0, side="", v_ego=v, a_prev=-0.5,
+                 gas_pressed=False, long_active=True, dt=0.05, nav_side="left", nav_distance=900.0)  # route recalculated
+  assert all(b >= a for a, b in itertools.pairwise(rel)) and rel[0] <= caps[-1] + TP.SLOW_RELEASE_JERK * 0.05 + 1e-9
+  s = TP.TurnSlow()
+  for d in np.linspace(140, 7, 60):
+    s.update(TP.NONE, "", -1.0, 0.0, "", v, -0.5, False, True, 0.05, "", False, "right", d)
+  held = [s.update(TP.NONE, "", -1.0, 0.0, "", TP.V_TURN_RIGHT + 2, -0.5, False, True, 0.05, "", False, "right", 250.0) for _ in range(5)]
+  assert all(c is not None and c < 0 for c in held)                  # next maneuver already showing: still held through the junction
+
+
+def test_decide_nav_angle():
+  osm = {"lanes": 1, "one_way": False, "name": "", "left": [(80.0, -70.0, 1)], "right": [], "match_m": 1.0}
+  p = TP.decide(osm, {"distance": 90.0, "type": "turn", "modifier": "left"}, "")
+  assert p.nav_side == "left" and p.nav_angle == -70.0 and not p.nav_slight
+  p = TP.decide(osm, {"distance": 200.0, "type": "turn", "modifier": "slight right"}, "")
+  assert p.nav_side == "right" and p.nav_angle == 0.0 and p.nav_slight
+  assert TP.turn_speed(TP.nav_turn_angle("right", 0.0, True), "right") == TP.V_TURN_SLIGHT
+
+
 # ---- DesireHelper hook
 class FakeParams:
   def __init__(self, values):

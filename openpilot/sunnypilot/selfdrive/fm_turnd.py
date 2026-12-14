@@ -151,11 +151,16 @@ def main():
       tp.navValid = nav is not None
       tp.navSide = SIDE[plan.nav_side]
       tp.navDistance = plan.nav_distance
+      tp.navAngle = plan.nav_angle
+      tp.navSlight = plan.nav_slight
       on, blk = gate.update(plan.kind, side, plan.distance, plan.source, side, cs.vEgo, dt, False)
       tp.desireShadow, tp.laneChangeBlockShadow = on, blk
       cap = slow.update(plan.kind, side, plan.distance, plan.angle, side, cs.vEgo, cs.aEgo, cs.gasPressed,
-                        sm['carControl'].longActive, dt, plan.source)
-      tp.slowTarget = TP.turn_speed(plan.angle, side) if plan.kind == TP.TURN else 0.0
+                        sm['carControl'].longActive, dt, plan.source, False, plan.nav_side, plan.nav_distance,
+                        plan.nav_angle, plan.nav_slight)
+      t_side, _, t_angle, _, _ = TP.slow_turn(plan.kind, side, plan.distance, plan.angle, plan.source, side,
+                                              plan.nav_side, plan.nav_distance, plan.nav_angle, plan.nav_slight)
+      tp.slowTarget = TP.turn_speed(t_angle, t_side) if t_side else 0.0
       tp.slowCapShadow = cap if cap is not None else 0.0
     else:
       tp.kind = "none"

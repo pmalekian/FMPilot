@@ -283,10 +283,11 @@ sections:
     - key: FM_TurnPlanSlow
       widget: toggle
       title: 'Turn Plan: Slow Down for the Turn'
-      description: With the blinker on for a planned turn (as above), eases off and brakes gently (at most 1 m/s2) so you
-        reach about 12.5 mph for a right or 14 mph for a left (18 mph for a slight turn) at the intersection. A late
-        blinker arrives faster. The gas pedal, a nudge toward the blinker or a lane change cancels it for that blinker.
-        Needs openpilot longitudinal.
+      description: Eases off and brakes gently so you reach about 12.5 mph for a right or 14 mph for a left (18 mph for a
+        slight turn) at the intersection. With a navigation route it slows for the route's next turn from up to 300 m
+        out without waiting for the blinker (up to 45 mph); without a route it needs the blinker on for a planned turn
+        (as above). At most 1.5 m/s2, usually much less. The gas pedal cancels it for that turn; a blinker the other way
+        or a lane change pauses route slowing. Needs openpilot longitudinal.
       enablement:
       - {type: param, key: FM_TurnPlan, equals: true}
 - id: torque

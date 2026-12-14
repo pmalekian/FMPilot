@@ -743,6 +743,8 @@ struct FmTurnPlan @0xc2243c65e0340384 {
   slowCapShadow @20 :Float32;   # m/s^2 the slowdown cap would be now (0: none)
   latitude @21 :Float64;
   longitude @22 :Float64;
+  navAngle @23 :Float32;        # deg of the OSM road at the route's next turn, + right (0: not matched)
+  navSlight @24 :Bool;          # the route calls its next turn slight
 
   enum Kind {
     none @0;
