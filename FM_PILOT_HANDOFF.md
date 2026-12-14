@@ -376,6 +376,18 @@ existing community replay files; no new replay was run.
   turns saving the full plan (~1-1.5 h); E3 MLP vs rules; E4 tuner chain regression on his Dec 8-11 turns vs
   `3232264f`; E5 build `fm-sync/evp-turn-tracker`.
 
+## Dec 14: medium medium medium kronos (MMMK, HF -935): NEW speed_limit input (files only, not replayed)
+
+Built on MLK (ref 96664db; Actions run 49367887261, sha 76d48870; tuner `--model mmmk-onnx`, which now zero-fills
+inputs the replay doesn't build). **New model input `speed_limit` [1,162]:** [0] speed limit (scaled, x30), [1] valid
+flag (>0.5), then 32 rows x 5 features of a road "track" ahead (feature 4 = row valid mask; features 0-3 not decoded).
+It feeds only `pace_long`, through a new `road_encoder` (5->32->32 per row, masked mean + max pooled; pace_long input
+514 -> 586). pace_long retrained (output bias 0.054 -> 0.006); both light branches fine-tuned again (wide branch most).
+Steering add-ons, stop_long, policy, vision identical to MLK. **Runs on our branch unmodified:** modeld_v2 (sunnypilot's
+and ours, bb4f3d01f modeld.py:506) already sends `speed_limit = zeros(1)`, which broadcasts to all zeros = "no limit, no
+track" (valid flags 0). So it would drive blind to limits until someone fills the 162 values (sunnypilot hasn't either).
+Possible FM tie-in: our route / map data (Turn Slow, Valhalla) could fill it, once features 0-3 are known.
+
 ## Dec 13: Medium large Kronos (MLK, HF -934): from the files only, not replayed
 
 Built on Milkshake (ref 92b3be8, parent = MKM's commit; Actions run 49151924748, sha 9b8188c8, tuner `--model mlk-onnx`).
