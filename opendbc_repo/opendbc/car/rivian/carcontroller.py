@@ -14,9 +14,11 @@ from opendbc.sunnypilot.car.rivian.mads import MadsCarController
 
 GearShifter = structs.CarState.GearShifter
 
-# single-panda xnor-box branch: angle stream on the car-side bus only. (The dual-intercept
-# variant mirrors these on bus 4 for the EPAS 2-of-2 voter - see archive/unified-4h.)
+# xnor box: angle stream on the car-side bus only (the box carries it to the front-object network).
 ANGLE_TX_BUSES = (0,)
+# FM Pilot: the dual-intercept harness has no box for that: the red panda sends the same frames on the front-object
+# network (bus 4), the EPAS takes external angle only with both
+FRONT_OBJECT_TX_BUS = 4
 
 # single-sided hysteresis on the "always torque below speed" threshold: enter torque immediately
 # below the set speed (the guarantee the feature exists for), release only once 3 mph above it so
@@ -53,6 +55,7 @@ class CarController(CarControllerBase, MadsCarController):
     self.standstill_hold = StandstillHold(CP.stopAccel)  # keeps the brake on at a stop until a real move-off
     self.erc = ExternalController(CP)
     self.angle_harness = bool(CP.flags & RivianFlags.ANGLE_HARNESS)
+    self.dual_intercept = bool(CP.flags & RivianFlags.DUAL_INTERCEPT)
 
     # lazy openpilot import: opendbc must stay importable standalone (safety test suite). Used to
     # poll the driver's angle-steering toggle intent / master switch; None outside a device so tests run.
@@ -169,6 +172,12 @@ class CarController(CarControllerBase, MadsCarController):
       for bus in ANGLE_TX_BUSES:
         can_sends.append(create_angle_steering(self.packer, self.frame, self.erc.apply_angle_last, self.erc.angle_active, bus))
         can_sends.append(create_acm_status(self.packer, self.frame, feature_status, bus))
+      if self.dual_intercept:
+        # FM Pilot: the same 0x110 and 0x100 on the front-object network; its 0x100 keeps the stock ACM's ACM_Unkown1
+        can_sends.append(create_angle_steering(self.packer, self.frame, self.erc.apply_angle_last, self.erc.angle_active,
+                                               FRONT_OBJECT_TX_BUS))
+        can_sends.append(create_acm_status(self.packer, self.frame, feature_status, FRONT_OBJECT_TX_BUS,
+                                           CS.acm_unknown1_fo))
 
       # angle channel can't reach the commanded angle -> steerSaturated (read in CarSpecificEventsSP).
       # Edge-write like the phase param; the None sentinel forces a first-frame write (seed).
