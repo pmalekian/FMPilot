@@ -13,7 +13,7 @@ from openpilot.selfdrive.ui.lib.prime_state import PrimeState
 from openpilot.selfdrive.ui.lib.notifications import Notifications
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.common.hardware import HARDWARE, PC
-from openpilot.common.hardware.usb import cable_connected, get_usb_state, is_chestnut_usb_id, usb_host_connected
+from openpilot.common.hardware.usb import cable_connected, get_usb_state, is_chestnut_usb_id, usb_host_connected, panda_on_usb
 from openpilot.selfdrive.modeld.helpers import chestnut_compiled
 from openpilot.selfdrive.selfdrived.alertmanager import OFFROAD_ALERTS
 
@@ -238,9 +238,11 @@ class UIState(UIStateSP):
         self._started_frame = self.sm.frame
         self.started_time = time.monotonic()
         # a cable plus compiled big-model files means a chestnut, unless a USB host is on the port or Jetlink is on:
-        # then the cable is a phone or computer, and the chestnut state would read failed all drive
+        # then the cable is a phone or computer, and the chestnut state would read failed all drive.
+        # FM Pilot: likewise when a panda is on USB (the dual-intercept harness's red panda), like modeld
         self.chestnut_present = self.sm["deviceState"].chestnutPresent or (self.chestnut_compiled and self.usb_connected and
-                                                                            not usb_host_connected() and not jetlink_adapter.link_on())
+                                                                            not usb_host_connected() and not jetlink_adapter.link_on() and
+                                                                            not panda_on_usb())
 
       for callback in self._offroad_transition_callbacks:
         callback()
