@@ -5,6 +5,8 @@ import usb1
 import time
 import signal
 import subprocess
+import threading
+from pathlib import Path
 
 from panda import Panda, PandaDFU, PandaProtocolMismatch, McuType, FW_PATH
 from openpilot.common.basedir import BASEDIR
@@ -122,6 +124,99 @@ def _manage_external_pandas(panda_serials: list[str], internal_serial: str) -> t
   return ignored, known
 
 
+# FM Pilot (fm-dev-sync-a): the comma 4's side USB-C port is the only way an external panda (the dual-intercept
+# harness's red panda) reaches the comma, and it doesn't take the host role on its own for it: it stays in "none" (or
+# goes to device mode while Jetlink holds the port). Force host mode, except while the Jetlink setting is on (jetlinkd
+# may hold the port as a USB gadget, and the ADB-over-USB procedure turns it on for the same reason). Checked again
+# every couple of seconds, so a replug or Jetlink being turned off is picked up.
+USB_ROLE_PATH = Path("/sys/devices/platform/soc/a600000.ssusb/mode")
+USB_ROLE_CHECK_S = 2.0
+_usb_host_failed = False
+
+
+def usb_host_wanted() -> bool:
+  from openpilot.sunnypilot import jetlink_adapter
+  return not jetlink_adapter.link_on()
+
+
+def ensure_usb_host(path: Path = USB_ROLE_PATH) -> bool:
+  """Put the side port in host mode if it should be; True if it was changed."""
+  try:
+    if not path.exists() or not usb_host_wanted() or path.read_text().strip() == "host":
+      return False
+    subprocess.run(["sudo", "tee", str(path)], input=b"host", stdout=subprocess.DEVNULL, check=True, timeout=5)
+    cloudlog.warning("pandad: side USB-C port set to host mode for an external panda")
+    return True
+  except Exception:
+    global _usb_host_failed
+    if not _usb_host_failed:  # once, not every check
+      cloudlog.exception("pandad: couldn't set the side USB-C port to host mode")
+      _usb_host_failed = True
+    return False
+
+
+# After a replug the port can drop its host role while the mode file still reads "host" (seen on the truck, Dec 1:
+# the red panda came back only once host was written again). So with a cable in and nothing enumerated behind it for
+# a few checks, write the role again (none, then host). At most every USB_ROLE_RETRY_S, e.g. for a plain charger.
+USB_ROLE_STALE_CHECKS = 3
+USB_ROLE_RETRY_S = 30.0
+
+
+def side_port_device_present() -> bool:
+  from openpilot.common.hardware.usb import PRIMARY_USB_CONTROLLER, controller, usb_devices
+  for d in usb_devices():
+    ctrl = controller(d)
+    if ctrl is not None and ctrl.name == PRIMARY_USB_CONTROLLER and not d.name.startswith("usb"):  # usbN: root hubs
+      return True
+  return False
+
+
+def reapply_usb_host(path: Path = USB_ROLE_PATH) -> bool:
+  try:
+    for role in (b"none", b"host"):
+      subprocess.run(["sudo", "tee", str(path)], input=role, stdout=subprocess.DEVNULL, check=True, timeout=5)
+      time.sleep(0.5)
+    cloudlog.warning("pandad: side USB-C port: cable in but nothing enumerated, host mode applied again")
+    return True
+  except Exception:
+    cloudlog.exception("pandad: couldn't apply host mode again")
+    return False
+
+
+class UsbHostKeeper:
+  def __init__(self, path: Path = USB_ROLE_PATH):
+    self.path = path
+    self.stale = 0
+    self.last_retry = -USB_ROLE_RETRY_S
+
+  def check(self, now: float) -> None:
+    from openpilot.common.hardware.usb import cable_connected
+    if ensure_usb_host(self.path):
+      self.stale = 0
+      return
+    try:
+      is_host = self.path.exists() and self.path.read_text().strip() == "host"
+    except OSError:
+      is_host = False
+    if is_host and usb_host_wanted() and cable_connected() and not side_port_device_present():
+      self.stale += 1
+    else:
+      self.stale = 0
+    if self.stale >= USB_ROLE_STALE_CHECKS and now - self.last_retry >= USB_ROLE_RETRY_S:
+      self.last_retry = now
+      self.stale = 0
+      reapply_usb_host(self.path)
+
+
+def keep_usb_host(stop: threading.Event) -> None:
+  keeper = UsbHostKeeper()
+  while not stop.wait(USB_ROLE_CHECK_S):
+    try:
+      keeper.check(time.monotonic())
+    except Exception:
+      pass
+
+
 def main() -> None:
   # signal pandad to close the relay and exit
   def signal_handler(signum, frame):
@@ -145,6 +240,12 @@ def main() -> None:
           cloudlog.event("heartbeat lost", deviceState=health)
   except Exception:
     cloudlog.exception("pandad.uncaught_exception")
+
+  # an external panda needs a moment to enumerate once the port is host
+  if ensure_usb_host():
+    time.sleep(2.0)
+  usb_host_stop = threading.Event()
+  threading.Thread(target=keep_usb_host, args=(usb_host_stop,), daemon=True, name="pandad_usb_host").start()
 
   count = 0
   while not do_exit:
