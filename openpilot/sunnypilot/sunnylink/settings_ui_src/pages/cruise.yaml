@@ -47,6 +47,24 @@ sections:
       label: 'OP: Boost'
     enablement:
     - $ref: '#/macros/longitudinal'
+  - key: FM_CurveBoost
+    widget: multiple_button
+    title: Boost in Curves
+    description: 'What the accel boost does in curves (FM Pilot). Off (openpilot): once the plan shows 2.8 m/s² of
+      lateral acceleration within 6 s, openpilot slows 0.5 m/s² and drops the boost; the boost also drops whenever the
+      model holds or lowers speed, which is most curves. Hold: the same boost, but no extra slowdown; the model''s own
+      curve speed stands (a backstop still slows from 3.2 m/s²). Light Boost: Hold, plus half the boost in gentle road
+      curves (above 25 mph, no car ahead, no blinker), fading out by 2.0 m/s² so it never speeds the truck into a
+      sharp curve. Set Speed Assist stays off in curves in every mode. Can be changed while driving.'
+    options:
+    - value: 0
+      label: 'Off'
+    - value: 1
+      label: Hold
+    - value: 2
+      label: Light Boost
+    enablement:
+    - $ref: '#/macros/longitudinal'
   - key: FM_LongMpcMode
     widget: multiple_button
     title: MPC

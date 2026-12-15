@@ -341,6 +341,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_OfftrackLeftGain", {PERSISTENT | BACKUP, FLOAT, "0.5"}},
     {"FM_LongMpcMode", {PERSISTENT | BACKUP, INT, "0"}},  // FM Pilot MPC: 0 EP MPC (EVPilot's), 1 OP MPC (openpilot #39445)
     {"FM_AccelBoostMode", {PERSISTENT | BACKUP, INT, "3"}},  // FM Pilot Accel: 0 Off, 3 EP: Set Speed (EVPilot's gas boost + Set Speed Assist), 5 OP: Boost (openpilot #39248)
+    {"FM_CurveBoost", {PERSISTENT | BACKUP, INT, "0"}},  // FM Pilot Boost in Curves: 0 Off (openpilot's curve slowdown + no boost), 1 Hold, 2 Light Boost
 
     // Custom Lead Sensitivity
     {"CustomLeadSensitivity", {PERSISTENT | BACKUP, BOOL, "0"}},

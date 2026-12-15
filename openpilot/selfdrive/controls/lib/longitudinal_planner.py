@@ -7,7 +7,6 @@ from openpilot.common.constants import CV
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.modeld.constants import ModelConstants
-from openpilot.selfdrive.controls.lib.accel_boost import AccelBoost
 from openpilot.selfdrive.controls.lib.curve_speed import CurveSpeed
 from openpilot.selfdrive.controls.lib.longcontrol import LongCtrlState
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LongitudinalMpc, LongitudinalPlanSource
@@ -16,9 +15,10 @@ from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_accel_
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.common.swaglog import cloudlog
 
-from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerSP
+from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerSP, NoCurveSpeed
 from openpilot.sunnypilot.selfdrive.controls.lib.set_speed_assist import SetSpeedAssist
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_evp_long_modes import ACCEL_OFF, ACCEL_OP_BOOST, FmEvpLongModes
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_curve_boost import CurveAccelBoost, FmCurveBoost
 
 J_CRUISE_VALS = [1.6, 1.2, 0.8, 0.6]
 J_CRUISE_BP = [0., 10.0, 25., 40.]
@@ -42,9 +42,10 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     LongitudinalPlannerSP.__init__(self, self.CP, CP_SP, self.mpc)
     self.fcw = False
     self.dt = dt
-    self.accel_boost = AccelBoost()
+    self.accel_boost = CurveAccelBoost()  # openpilot's AccelBoost; FM Light Boost can floor its gate in curves
     self.set_speed_assist = SetSpeedAssist()
     self.curve_speed = CurveSpeed(dt)
+    self.fm_curve_boost = FmCurveBoost(dt)  # FM Pilot Boost in Curves (FM_CurveBoost), fm_curve_boost.py
     self.accel_boost_total = 0.
     # FM Pilot: Sunnylink MPC (EP / OP MPC) and Accel (Off / EP: Set Speed / OP: Boost) pickers, fm_evp_long_modes.py
     self.fm_modes = FmEvpLongModes()
@@ -85,6 +86,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
       self.a_cruise = self.output_a_target
       self.accel_boost.reset()
       self.curve_speed.reset()
+      self.fm_curve_boost.reset()
 
     # Prevent divergence, smooth in current v_ego
     self.v_desired_filter.x = max(0.0, self.v_desired_filter.update(v_ego))
@@ -124,7 +126,10 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
                                               action_t=action_t)
     output_should_stop_mpc = should_stop(v_ego, output_a_target_mpc)
     curve_offset = self.curve_speed.update(sm['modelV2'], sm['vehicleParameters'].roll)
-    output_a_target_e2e = sm['modelV2'].action.desiredAcceleration + curve_offset
+    # FM Pilot Boost in Curves: Off keeps openpilot's slowdown; Hold / Light Boost swap in a later backstop, Light eases the boost gate
+    fm_curve = self.fm_curve_boost
+    fm_curve.update(sm, curve_offset, self.fm_modes.curve_mode, scc_vision=isinstance(self.curve_speed, NoCurveSpeed))
+    output_a_target_e2e = sm['modelV2'].action.desiredAcceleration + fm_curve.slow_offset
     output_should_stop_e2e = sm['modelV2'].action.shouldStop
 
     self.a_cruise = get_cruise_accel(v_cruise, self.v_desired_filter.x, self.a_cruise, prev_output_a_target, self.dt, a_cruise_min)
@@ -138,9 +143,9 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
       self.set_speed_assist = SetSpeedAssist()
     output_a_target_model = output_a_target_e2e
     if self.accel_mode != ACCEL_OFF:
-      output_a_target_e2e = self.accel_boost.update(sm, output_a_target_e2e, curve_offset)
+      output_a_target_e2e = self.accel_boost.update(sm, output_a_target_e2e, fm_curve.boost_curve_offset, fm_curve.gate_floor)
     if self.accel_mode not in (ACCEL_OFF, ACCEL_OP_BOOST):
-      output_a_target_e2e = self.set_speed_assist.update(sm, output_a_target_e2e, self.a_cruise, curve_offset)
+      output_a_target_e2e = self.set_speed_assist.update(sm, output_a_target_e2e, self.a_cruise, fm_curve.assist_curve_offset)
     self.accel_boost_total = output_a_target_e2e - output_a_target_model  # comma's personality boost + Set Speed Assist
 
     candidates = [(output_a_target_mpc, self.mpc.source, output_should_stop_mpc),

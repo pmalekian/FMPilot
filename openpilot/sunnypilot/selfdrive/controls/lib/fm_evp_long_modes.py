@@ -16,12 +16,14 @@ Accel (FM_AccelBoostMode):
                  Assist. Stored as 3, FM's "EVP Set Speed". EVPilot's own SetSpeedAssist toggle is not read: this picker
                  replaces it.
   OP: Boost      5, FM's "OP Personality": comma's AccelBoost alone, as openpilot runs it.
-Both boosts are held off in curves by openpilot's CurveSpeed, whose slowdown the planner now adds for every mode.
+Both boosts are held off in curves by openpilot's CurveSpeed, whose slowdown the planner now adds for every mode, unless
+Boost in Curves (FM_CurveBoost, fm_curve_boost.py) says otherwise.
 Each accel mode starts clean when picked: nothing carries over from the other.
 """
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import MPC_MODE_DEFAULT, MPC_MODE_OP
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_curve_boost import CURVE_OFF, PARAM_CURVE_BOOST, parse_curve_mode
 
 PARAM_MPC = "FM_LongMpcMode"
 PARAM_ACCEL = "FM_AccelBoostMode"
@@ -51,11 +53,13 @@ class FmEvpLongModes:
     self.frame = 0
     self.mpc_mode = MPC_MODE_DEFAULT
     self.accel_mode = ACCEL_EP_SET_SPEED
+    self.curve_mode = CURVE_OFF
     self.read()
 
   def read(self) -> None:
     self.mpc_mode = parse_mpc_mode(_read_int(self.params, PARAM_MPC))
     self.accel_mode = parse_accel_mode(_read_int(self.params, PARAM_ACCEL))
+    self.curve_mode = parse_curve_mode(_read_int(self.params, PARAM_CURVE_BOOST))
 
   def update(self) -> None:
     self.frame += 1
