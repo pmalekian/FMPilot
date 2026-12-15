@@ -44,13 +44,14 @@ def create_angle_steering(packer, frame, angle, active, bus=0):
   return packer.make_can_msg("ACM_SteeringControl", bus, values)
 
 
-def create_acm_status(packer, frame, feature_status, bus=0):
+def create_acm_status(packer, frame, feature_status, bus=0, unknown1=0):
+  # FM Pilot: bus 4 is the dual-intercept harness's front-object copy, it keeps the stock ACM's ACM_Unkown1 there
   values = {
     "ACM_Status_Counter": frame % 15,
     "ACM_FeatureStatus": feature_status,
     "ACM_FaultStatus": 0,
     "ACM_FaultSupervisorState": 0,
-    "ACM_Unkown1": 0,
+    "ACM_Unkown1": unknown1,
   }
 
   return packer.make_can_msg("ACM_Status", bus, values)

@@ -15,6 +15,25 @@ GearShifter = structs.CarState.GearShifter
 # (within a few frames) does not flash the warning.
 TOI_FAULT_FRAMES = 30  # 0.3 s at 100 Hz
 
+# FM Pilot: the stock ACM's ACM_Status on the front-object network, as the dual-intercept harness's red panda receives it
+# from the ACM side (bus 6). Its ACM_Unkown1 is often 1 there (always 0 on primary; route 0000010e--df3403a37f), so the
+# copy sent on front-object keeps that field.
+FRONT_OBJECT_ACM_BUS = 6
+FRONT_OBJECT_STALE_NS = 50_000_000  # older than this (e.g. the red panda is gone): the field falls back to 0
+# its parser's slot: AP uses Bus.pt/adas/cam, Bus.main (refused torque, bus 192) and Bus.alt (park-assist, carstate_ext)
+FRONT_OBJECT_PARSER = Bus.chassis
+
+
+class OptionalParser(CANParser):
+  """A parser that never makes CAN invalid: the front-object network is only there with the red panda."""
+  @property
+  def can_valid(self) -> bool:
+    return True
+
+  @property
+  def bus_timeout(self) -> bool:
+    return False
+
 
 class CarState(CarStateBase, CarStateExt):
   def __init__(self, CP, CP_SP):
@@ -41,6 +60,8 @@ class CarState(CarStateBase, CarStateExt):
     self.toi_dropout_warn = False
     # the speed limit the truck's camera shows on the dash, held through blanks (see speed_limit.py)
     self.camera_speed_limit = CameraSpeedLimit()
+    # FM Pilot: the stock ACM's ACM_Unkown1 on front-object (bus 6), 0 when not fresh
+    self.acm_unknown1_fo = 0
 
   def update(self, can_parsers) -> tuple[structs.CarState, structs.CarStateSP]:
     cp = can_parsers[Bus.pt]
@@ -137,6 +158,12 @@ class CarState(CarStateBase, CarStateExt):
 
     # Messages needed by carcontroller
     self.acm_fault_supervisor_state = int(cp_cam.vl["ACM_Status"]["ACM_FaultSupervisorState"])
+    cp_fo = can_parsers.get(FRONT_OBJECT_PARSER)
+    self.acm_unknown1_fo = 0
+    if cp_fo is not None:
+      seen = cp_fo.ts_nanos["ACM_Status"]["ACM_Unkown1"]
+      if seen > 0 and cp_fo._last_update_nanos - seen < FRONT_OBJECT_STALE_NS:
+        self.acm_unknown1_fo = int(cp_fo.vl["ACM_Status"]["ACM_Unkown1"])
     self.acm_lka_hba_cmd = copy.copy(cp_cam.vl["ACM_lkaHbaCmd"])
     if not (self.CP.flags & RivianFlags.GEN2):
       self.sccm_wheel_touch = copy.copy(cp.vl["SCCM_WheelTouch"])
@@ -159,7 +186,7 @@ class CarState(CarStateBase, CarStateExt):
 
   @staticmethod
   def get_can_parsers(CP, CP_SP):
-    return {
+    parsers = {
       Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 0),
       # ACM_tsrCmd (camera speed limit) is optional: NaN frequency, so a truck that does not send it keeps canValid
       Bus.adas: CANParser(DBC[CP.carFingerprint][Bus.pt], [("ACM_tsrCmd", float('nan'))], 1),
@@ -167,3 +194,6 @@ class CarState(CarStateBase, CarStateExt):
       Bus.main: refused_torque_parser(DBC[CP.carFingerprint][Bus.pt]),
       **CarStateExt.get_parser(CP, CP_SP),
     }
+    if CP.flags & RivianFlags.DUAL_INTERCEPT:
+      parsers[FRONT_OBJECT_PARSER] = OptionalParser(DBC[CP.carFingerprint][Bus.pt], [("ACM_Status", float("nan"))], FRONT_OBJECT_ACM_BUS)
+    return parsers
