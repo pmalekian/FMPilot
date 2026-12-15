@@ -7,6 +7,19 @@ from opendbc.car.rivian.values import CAR, CRAWL_HOLD_SPEED, LAT_SMOOTH_SECONDS,
 from opendbc.sunnypilot.car.rivian.values import RivianFlagsSP
 
 
+# FM Pilot: the dual-intercept harness's external red panda carries the front-object network on its CAN0/CAN2 (global
+# buses 4/6) and park-assist on its tap (bus 5). Wired the other way round park-assist shows on bus 4, and the comma
+# can't replace front-object frames, so no angle.
+FRONT_OBJECT_BUS = 4
+PARK_ASSIST_SIGNATURE = {0x31a, 0x350}  # WheelButtons, BSM_BlindSpotIndicator (rivian_park_assist_can.dbc)
+
+
+def angle_harness_present(fingerprint) -> bool:
+  """FM Pilot's dual-intercept angle harness: front-object traffic on bus 4 without the park-assist signature."""
+  front_object = fingerprint.get(FRONT_OBJECT_BUS, {})
+  return len(front_object) > 0 and not (set(front_object) & PARK_ASSIST_SIGNATURE)
+
+
 class CarInterface(CarInterfaceBase):
   CarState = CarState
   CarController = CarController
@@ -48,7 +61,15 @@ class CarInterface(CarInterfaceBase):
     # capability by live CAN: the xnor extreme angle harness announces 0x1310 on bus 1. A base
     # harness is a valid torque config, never dashcam. The long flag is OR'd in independently
     # below, so angle+long gives safetyParam 5.
-    if 0x1310 in fingerprint[1]:
+    # FM Pilot: the dual-intercept harness steers on angle without xnor's box. The internal panda gets exactly the xnor
+    # box's angle setup (below); the red panda gets a second config (SECONDARY_TX) that lets it send only the matching
+    # 0x110/0x100 copies on the front-object network (carcontroller sends them on bus 4).
+    dual_intercept = angle_harness_present(fingerprint)
+    if dual_intercept:
+      ret.flags |= RivianFlags.DUAL_INTERCEPT.value
+      ret.safetyConfigs = [get_safety_config(structs.CarParams.SafetyModel.rivian),
+                           get_safety_config(structs.CarParams.SafetyModel.rivian, RivianSafetyFlags.SECONDARY_TX.value)]
+    if 0x1310 in fingerprint[1] or dual_intercept:
       CarInterface._apply_angle_caps(ret)
     CarInterfaceBase.configure_torque_tune(candidate, ret.lateralTuning)
 
