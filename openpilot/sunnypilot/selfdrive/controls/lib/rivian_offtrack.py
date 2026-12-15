@@ -14,10 +14,18 @@ import numpy as np
 
 
 def offtrack_curvature(curvature: float, wheelbase: float, gain: float) -> float:
+  # The guard is unchanged: 1/|k| never raises (it is inf for a subnormal k and nan for nan), so the same curvatures
+  # are left alone as before.
   radius = 1. / abs(curvature) if curvature else math.inf
   if gain <= 0. or not wheelbase < radius < math.inf:
     return curvature
-  return math.copysign(1. / (radius + gain * (radius - math.sqrt(radius ** 2 - wheelbase ** 2))), curvature)
+  # EVPilot (Gerrylum, a05009167): worked in curvature (k = 1/r) so a near-zero curvature can't blow up. The cut-in is
+  # r - sqrt(r^2 - L^2) = r * c with c = 1 - sqrt(1 - (L*k)^2), written as (L*k)^2 / (1 + sqrt(1 - (L*k)^2)) to stay
+  # exact for small k; 1 / (r + gain * r * c) = k / (1 + gain * c). The old radius form squared r and raised
+  # OverflowError (crashing controlsd) for |k| below ~1e-154.
+  x = wheelbase * curvature
+  cut = x * x / (1. + math.sqrt(max(0., 1. - x * x)))
+  return curvature / (1. + gain * cut)
 
 
 class RivianOfftrack:
