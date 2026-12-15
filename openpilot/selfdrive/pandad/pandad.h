@@ -3,6 +3,7 @@
 #include <string>
 
 #include "common/params.h"
+#include "selfdrive/pandad/external_panda.h"
 #include "selfdrive/pandad/panda.h"
 
 void pandad_main_thread(std::string serial);
@@ -17,7 +18,7 @@ static const std::vector<cereal::PandaState::PandaType> SUPPORTED_PANDA_TYPES = 
 
 class PandaSafety {
 public:
-  PandaSafety(Panda *panda) : panda_(panda) {}
+  PandaSafety(Panda *panda, ExternalPanda *external = nullptr) : panda_(panda), external_(external) {}
   void configureSafetyMode(bool is_onroad);
   bool getOffroadMode();
 
@@ -31,5 +32,6 @@ private:
   bool safety_configured_ = false;
   bool prev_obd_multiplexing_ = false;
   Panda *panda_;
+  ExternalPanda *external_;
   Params params_;
 };
