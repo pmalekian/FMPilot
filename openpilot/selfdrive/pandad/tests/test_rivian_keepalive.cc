@@ -166,6 +166,52 @@ int main() {
   }
 
   {
+    // FM Pilot: the dual-intercept harness's front-object copies (bus 4) are filled like the originals, each from its
+    // own last frame: the bus-4 ACM_Status keeps the stock ACM's ACM_Unkown1 (byte 2 bit 2) with its own checksum
+    KA ka;
+    uint8_t buf[4][8];
+    uint8_t s4[8], a4[8];
+    real_message(ka, 3, 1000 * MS, buf);
+    memcpy(a4, REFS[0].c3, 8);
+    memcpy(s4, REFS[1].c3, 8);
+    s4[2] |= 0x04;
+    s4[0] = KA::checksum(s4, 8, 0x5F);
+    assert(!ka.on_frame(0x110, 4, a4, 8, 1000 * MS));
+    assert(!ka.on_frame(0x100, 4, s4, 8, 1000 * MS));
+    ka.on_real_message(1000 * MS);
+
+    auto f = ka.fill(1025 * MS);
+    assert(f.size() == 6);
+    const KeepaliveFrame *f110_0 = nullptr, *f110_4 = nullptr, *f100_4 = nullptr;
+    for (const auto &fr : f) {
+      if (fr.addr == 0x110 && fr.bus == 0) f110_0 = &fr;
+      if (fr.addr == 0x110 && fr.bus == 4) f110_4 = &fr;
+      if (fr.addr == 0x100 && fr.bus == 4) f100_4 = &fr;
+    }
+    assert(f110_0 != nullptr && f110_4 != nullptr && f100_4 != nullptr);
+    assert(memcmp(f110_4->dat, f110_0->dat, 8) == 0);  // byte-identical angle command on both networks
+    assert(memcmp(f110_4->dat, REFS[0].c4, 8) == 0);
+    assert((f100_4->dat[1] & 0x0F) == 4 && (f100_4->dat[2] & 0x04) != 0);
+    assert(f100_4->dat[0] == KA::checksum(f100_4->dat, 8, 0x5F));
+
+    // card resumes: the bus-4 copies' counters move on like the originals
+    real_message(ka, 4, 1035 * MS, buf);
+    memcpy(a4, REFS[0].c4, 8);
+    assert(ka.on_frame(0x110, 4, a4, 8, 1035 * MS));
+    assert((a4[1] & 0x0F) == 5 && memcmp(a4, buf[0], 8) == 0);
+    ka.on_real_message(1035 * MS);
+  }
+
+  {
+    // no copies on bus 4 (the xnor box, or no harness): nothing is filled there
+    KA ka;
+    uint8_t buf[4][8];
+    real_message(ka, 3, 1000 * MS, buf);
+    ka.on_real_message(1000 * MS);
+    for (const auto &fr : ka.fill(1025 * MS)) assert(fr.bus == 0);
+  }
+
+  {
     // fills stay on a 10 ms grid when the poll comes a little late (2 ms poll: 25, 35, 45 ... not 27, 37, 47)
     KA ka;
     uint8_t buf[4][8];
