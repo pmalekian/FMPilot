@@ -391,6 +391,17 @@ existing community replay files; no new replay was run.
   turns saving the full plan (~1-1.5 h); E3 MLP vs rules; E4 tuner chain regression on his Dec 8-11 turns vs
   `3232264f`; E5 build `fm-sync/evp-turn-tracker`.
 
+## Dec 15: MMMK's speed_limit input decoded from sunnypilot PR #2144 (CORRECTS Dec 14)
+
+discountchubbs: none of the Kronos builds are full checkpoints, and MMMK needs sunnypilot PR #2144 (`full-frame-modeld`,
+open, not merged; also carries full_img / foveated warps / `fidx` for full-frame models). Its
+`modeld_v2/speed_limit_input.py`: the 162 values = [speed limit / 30, limit valid] + up to 32 **radar tracks** (not a road
+track): `radarTracks` dRel/100, yRel/10, vRel/30, aRel, valid flag; kept if 0 < d < 150 m and |y| < 15 m, nearest first.
+Limit = `longitudinalPlanSP.speedLimit.resolver`. Our branches (incl. installed bb4f3d01f) don't have the PR, so MMMK would
+get all zeros. Both sources exist on the truck: `00000166 --6` has radarTracks with up to 27 points (radarUnavailable
+False) and the resolver valid all segment (20/35 mph). Port = speed_limit_input.py + modeld subscribing
+longitudinalPlanSP and radarTracks; the full-frame parts aren't needed for MMMK. Not ported (needs Frankie's go-ahead).
+
 ## Dec 14: medium medium medium kronos (MMMK, HF -935): NEW speed_limit input (files only, not replayed)
 
 Built on MLK (ref 96664db; Actions run 49367887261, sha 76d48870; tuner `--model mmmk-onnx`, which now zero-fills
