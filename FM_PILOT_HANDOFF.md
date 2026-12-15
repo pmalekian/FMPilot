@@ -24,6 +24,21 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 15: Boost in Curves picker `FM_CurveBoost` (`c6f282951` on fm-sync/evp-turn-tracker, pushed, not installed)
+
+- Why: Frankie felt OP: Boost got weak in curves. Upstream comma unchanged since Dec 5; the change came with the Dec 11
+  EVPilot dev merge (`99d642a5e`): comma's #39248 boost + #39307 curve slowdown (-0.5 at 2.8 m/s^2 predicted). On his
+  drives the boost is cut in curves mostly by #39248's plan-ahead gate (66-92 % of curve frames), not the 2.8 check.
+- Picker (Cruise, off by default): 0 Off = openpilot; 1 Hold = no 2.8 slowdown, backstop -0.5 from 3.2; 2 Light Boost =
+  Hold + half the boost (gate floor 0.5) in curves 1.0-1.5 m/s^2 predicted, fading to 0 at 2.0, >25 mph, no lead,
+  no blinker, model >= -0.5. Never less boost than Off; Set Speed Assist keeps the 2.8 check; SCC vision on = no backstop.
+- Limits from 1067 segs (`~/fm-scratch/dec15-curveboost/report.txt`): prediction runs 0.2-0.4 under realised; manual
+  p95/p99 per-curve peak 2.64/3.24 (25-45 mph), 2.22/2.93 (45-65). No openpilot-long data above 65 mph.
+- Open-loop planner replay vs Off (routes 15d, 15e, 160, accel 3 and 5): Light adds <= +0.14 m/s^2 in gentle curves
+  (<= +1.1 mph per curve); Hold's largest change is dropping the 2.8 slowdown (+1.7 mph in a 16 mph, 3.18 m/s^2 turn).
+  Closed-loop / bench not run. Tests: 59 pass (test_fm_curve_boost, test_fm_evp_long_modes, test_curve_speed_swap).
+  `~/fm-evp-tt` tests need a libparams built with the new key (built by hand in /tmp; symlink restored to fm-evp-tp's).
+
 ## Dec 14 (evening): Turn Slow needs blinker AND route (`dc10a1de3`, pushed, not installed)
 
 - Frankie: route-only slowing (bb4f3d01f) slowed too early. Now FM_TurnPlanSlow acts only with the blinker on and the
