@@ -42,8 +42,12 @@ class RivianPlatformConfig(PlatformConfig):
 
 class RivianFlags(IntFlag):
   GEN2 = 1
-  # angle-capable lateral hardware present (xnor extreme box, announced as 0x1310 on bus 1)
+  # angle-capable lateral hardware present (xnor extreme box, announced as 0x1310 on bus 1, or FM Pilot's
+  # dual-intercept harness below)
   ANGLE_HARNESS = 2
+  # FM Pilot: the dual-intercept angle harness, an external red panda carrying the front-object network on buses 4/6
+  # instead of xnor's box (interface.py). Always set together with ANGLE_HARNESS.
+  DUAL_INTERCEPT = 4
 
 
 class RivianAngleSteerPhase(IntEnum):
