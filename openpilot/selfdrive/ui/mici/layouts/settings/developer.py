@@ -29,6 +29,18 @@ class AlphaLongConfirmPage(NavScroller):
     ])
 
 
+class ModelFidxSelectPage(NavScroller):
+  def __init__(self, on_select: Callable[[int], None]):
+    super().__init__()
+    current = ui_state.params.get("ModelFidx", return_default=True)
+    check_icon = gui_app.texture("icons_mici/settings/device/up_to_date.png", 64, 64)
+    for value in range(1, 7):
+      button = BigButton(f"{value} s", "default" if value == 3 else "", check_icon if value == current else None)
+      button.set_enabled(lambda: not ui_state.engaged)
+      button.set_click_callback(lambda v=value: self.dismiss(lambda: on_select(v)))
+      self._scroller.add_widgets([button])
+
+
 class DeveloperLayoutMici(NavScroller):
   def __init__(self):
     super().__init__()
@@ -104,6 +116,11 @@ class DeveloperLayoutMici(NavScroller):
     except UnknownKeyName:
       self._opview_toggle = None
 
+    self._model_fidx = BigButton("model FIDX", f'{ui_state.params.get("ModelFidx", return_default=True)} s',
+                                  description="Future anchor time in seconds for the driving model. Default: 3. Changes apply immediately.")
+    self._model_fidx.set_click_callback(lambda: gui_app.push_widget(ModelFidxSelectPage(self._on_model_fidx)))
+    self._model_fidx.set_enabled(lambda: not ui_state.engaged)
+
     self._scroller.add_widgets([
       self._adb_toggle,
       self._ssh_toggle,
@@ -115,6 +132,7 @@ class DeveloperLayoutMici(NavScroller):
       self._alpha_long_toggle,
       self._debug_mode_toggle,
       self._navigation_toggle,
+      self._model_fidx,
     ] + ([self._opview_toggle] if self._opview_toggle is not None else []))
 
     # Toggle lists
@@ -167,6 +185,7 @@ class DeveloperLayoutMici(NavScroller):
 
   def _update_toggles(self):
     ui_state.update_params()
+    self._model_fidx.set_value(f'{ui_state.params.get("ModelFidx", return_default=True)} s')
 
     # CP gating
     if ui_state.CP is not None:
@@ -193,6 +212,10 @@ class DeveloperLayoutMici(NavScroller):
 
   def _open_branch_selector(self):
     gui_app.push_widget(BranchSelectorMici(back_callback=gui_app.pop_widget))
+
+  def _on_model_fidx(self, value: int):
+    ui_state.params.put("ModelFidx", value, block=True)
+    self._model_fidx.set_value(f"{value} s")
 
   def _on_joystick_debug_mode(self, state: bool):
     ui_state.params.put_bool("JoystickDebugMode", state, block=True)
