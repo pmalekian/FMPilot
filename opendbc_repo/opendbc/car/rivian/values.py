@@ -62,7 +62,9 @@ class RivianAngleSteerPhase(IntEnum):
 
 class RivianSafetyFlags(IntFlag):
   LONG_CONTROL = 1
-  # 2 is unused (was the dual-intercept ext panda's SECONDARY_TX)
+  # FM Pilot: the dual-intercept harness's external red panda (second safety config): it may send only the matching
+  # 0x110/0x100 copies on the front-object network (rivian.h)
+  SECONDARY_TX = 2
   # unlock the angle channel on the primary panda (0x110/0x100 TX + VM angle checks)
   ANGLE_CONTROL = 4
 
