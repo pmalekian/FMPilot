@@ -391,6 +391,26 @@ existing community replay files; no new replay was run.
   turns saving the full plan (~1-1.5 h); E3 MLP vs rules; E4 tuner chain regression on his Dec 8-11 turns vs
   `3232264f`; E5 build `fm-sync/evp-turn-tracker`.
 
+## Dec 15: Chronos/Kronos weight dissection (files only)
+
+Script + full output: `~/fm-scratch/kronos-tools/dissect.py`, `dissection.txt` (ONNX in `~/fm-scratch/dec11/kronos/onnx`).
+- Size: all ~22.9 M params (vision 7.0 M, off-policy 7.4 M, point policy 3.6 M, residual hydra 3.2 M). Each Kronos adapter
+  is ~66 k (0.3 %); the removed curve-slowdown head was 391 k, more than all four adapters together.
+- Chronos 1.0 -> 1.1 accel: residual long head's final layer changed 57 %, its MLP ~8 %, light encoder 2nd layer 15 %,
+  plus new `long_extra` = 1.5*tanh(w.x) added to accel (can move it up to +-1.5 m/s^2) reading scene + previous action +
+  **light encoding**. So 1.1's accel change is light-aware: fits its earlier red-light stops.
+- Adapters: independent random inits (curve_lat vs lowspeed_lat cos 0.03). Gates biased shut: need +5.5 to +6 from the
+  hidden layer before opening at all; curve_lat has the strongest output (|w| 0.85), lowspeed_lat the weakest (0.14).
+  Effective rank 40-57 of 64 (capacity used). They read the 512-d scene summary (98-100 % of first-layer weight);
+  action_t ~1 %.
+- pace_long lineage (cosine): PE -> BK 0.18 (mostly retrained), BK -> MK 0.42, MK -> MKM 0.61, MKM = MLK (1.00), MMMK
+  0.03-0.05 = re-initialised. MMMK's pace input (586) = scene + prev action + light encoding (new) + action_t + 5 plan
+  speeds (plan v_x at ~0.16/0.6/1.4/2.5/3.9 s, /10) + limit, valid + radar masked max (32) + mean (32) + count. Weight
+  share: radar 15 %, plan speeds 1.5 %, limit 0.2 % (input scales differ: share != importance).
+- Wide light branch (MLK) was initialised as a copy of the narrow one (cos 0.99 early layers, 0.89 last) and fine-tuned;
+  the light head puts 80 % of its input weight on narrow, 20 % on wide. Narrow light drift vs 1.1: MKM 10 %, MLK 15 %,
+  MMMK 16 %.
+
 ## Dec 15: MMMK's speed_limit input decoded from sunnypilot PR #2144 (CORRECTS Dec 14)
 
 discountchubbs: none of the Kronos builds are full checkpoints, and MMMK needs sunnypilot PR #2144 (`full-frame-modeld`,
