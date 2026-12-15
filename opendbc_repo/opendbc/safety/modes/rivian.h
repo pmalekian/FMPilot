@@ -3,6 +3,16 @@
 
 #include "opendbc/safety/declarations.h"
 
+// FM Pilot: AdventurePilot's Rivian safety, plus one mode for the dual-intercept angle harness's external red panda on
+// the front-object network. With SECONDARY_TX that panda may send nothing but the matching copies of
+// ACM_SteeringControl (0x110) and ACM_Status (0x100), with the angle inside the absolute range. No check there depends
+// on that panda's own state, so the two streams can't diverge: a frame the internal panda refuses never reaches the
+// EPAS on the primary network, and the EPAS doesn't act on an angle that only one network carries. The internal
+// panda's rules (every config without SECONDARY_TX) are AdventurePilot's, unchanged. From FM Pilot c6f282951
+// (714707148, fm-dev-sync-a 15e7eeec), after AdventurePilot's archived unified-4h (Jul 2026, MIT).
+#define RIVIAN_MAX_ANGLE_CAN 5000  // 500 deg, the EPAS's own limit at low speed
+static bool rivian_secondary_tx = false;
+
 static uint8_t rivian_get_counter(const CANPacket_t *msg) {
   // Signal: ESP_Status_Counter, VDM_PropStatus_Counter, VDM_AdasStatus_Counter
   return msg->data[1] & 0xFU;
@@ -209,7 +219,10 @@ static bool rivian_tx_hook(const CANPacket_t *msg) {
     int desired_angle = ((msg->data[2] << 7) | (msg->data[3] >> 1)) - 16384U;
     bool lka_active = GET_BIT(msg, 12U);
 
-    if (steer_angle_cmd_checks_vm(desired_angle, lka_active, RIVIAN_ANGLE_STEERING_LIMITS, RIVIAN_ANGLE_STEERING_PARAMS)) {
+    if (rivian_secondary_tx) {
+      // the external panda's copy: inside the absolute range only, the internal panda checks the original
+      tx = (desired_angle <= RIVIAN_MAX_ANGLE_CAN) && (desired_angle >= -RIVIAN_MAX_ANGLE_CAN);
+    } else if (steer_angle_cmd_checks_vm(desired_angle, lka_active, RIVIAN_ANGLE_STEERING_LIMITS, RIVIAN_ANGLE_STEERING_PARAMS)) {
       tx = false;
     }
   }
@@ -278,11 +291,26 @@ static safety_config rivian_init(uint16_t param) {
     {.msg = {{0x390, 0, 7, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // EPAS_AdasStatus (measured angle)
   };
 
+  // FM Pilot: the external panda on the front-object network sends the matching copies only
+  static const CanMsg RIVIAN_SECONDARY_TX_MSGS[] = {
+    {0x100, 0, 8, .check_relay = true},
+    {0x110, 0, 8, .check_relay = true},
+  };
+  // the stock ACM's own ACM_Status there, from the module side. It only shows the network is there (its checksum and
+  // counter aren't checked: the copy there may differ)
+  static const RxCheck rivian_secondary_rx_checks[] = {
+    {.msg = {{0x100, 2, 8, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+  };
+
   rivian_prev_user_adas_request = 0U;
   safety_config ret = BUILD_SAFETY_CFG(rivian_rx_checks, RIVIAN_TX_MSGS);
 
   const uint16_t RIVIAN_PARAM_SP_ENHANCED_MADS = 1;
   rivian_enhanced_mads = GET_FLAG(safety_setup.current_safety_param_sp, RIVIAN_PARAM_SP_ENHANCED_MADS);
+
+  // FM Pilot: the dual-intercept harness's external red panda (see the top of this file)
+  const uint16_t FLAG_RIVIAN_SECONDARY_TX = 2U;
+  rivian_secondary_tx = GET_FLAG(param, FLAG_RIVIAN_SECONDARY_TX);
 
   // uint16_t not int: MISRA essential-type in the checked build (ford precedent). Read OUTSIDE
   // ALLOW_DEBUG so the angle channel works on release pandas.
@@ -309,6 +337,12 @@ static safety_config rivian_init(uint16_t param) {
     ret = BUILD_SAFETY_CFG(rivian_angle_rx_checks, RIVIAN_ANGLE_TX_MSGS);
   }
 #endif
+
+  // FM Pilot: the red panda's config replaces whatever the other flags picked: it sends only the two copies, with no
+  // torque, no longitudinal and no angle check that depends on its own state
+  if (rivian_secondary_tx) {
+    ret = BUILD_SAFETY_CFG(rivian_secondary_rx_checks, RIVIAN_SECONDARY_TX_MSGS);
+  }
 
   return ret;
 }
