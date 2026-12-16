@@ -110,6 +110,7 @@ class UIStateSP:
     self.custom_interactive_timeout: int = 0
     self.developer_ui = None
     self.hide_v_ego_ui: bool = False
+    self.always_show_set_speed: bool = False
     self.live_speed_correction: bool = False
     self.gps_badge_enabled: bool = False
     self.gps_badge_acc_max_ms: float = 1.5
@@ -249,6 +250,7 @@ class UIStateSP:
     self.custom_interactive_timeout = self.params.get("InteractivityTimeout", return_default=True)
     self.developer_ui = self.params.get("DevUIInfo")
     self.hide_v_ego_ui = self.params.get_bool("HideVEgoUI")
+    self.always_show_set_speed = self.params.get_bool("AlwaysShowSetSpeed")
     self.lane_centering_display = self.params.get_bool("LaneCenteringDisplay")
     self.lane_centering_enabled = self.params.get_bool("LaneCenteringEnabled")
     self.onroad_brightness = int(float(self.params.get("OnroadScreenOffBrightness", return_default=True)))

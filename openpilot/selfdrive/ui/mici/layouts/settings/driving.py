@@ -30,6 +30,9 @@ class DrivingLayoutMici(NavScroller):
     ldw_toggle = BigParamControl("lane departure warnings", "IsLdwEnabled",
                                  description="Warn when you drift across a detected lane line.\n" +
                                              "Only above 31 mph (50 km/h), with no turn signal.")
+    always_show_set_speed_toggle = BigParamControl("always show set speed", "AlwaysShowSetSpeed",
+                                                   description="Keep a small set speed in the top corner while engaged,\n" +
+                                                               "instead of hiding it a few seconds after a change.")
     always_on_dm_toggle = BigParamControl("always-on driver monitor", "AlwaysOnDM", description="Monitor the driver even when sunnypilot is not engaged.")
     green_light_chime = BigParamControl("green light chime", "GreenLightAlert")
     enable_openpilot = BigParamControl("enable sunnypilot", "OpenpilotEnabledToggle", toggle_callback=restart_needed_callback,
@@ -42,6 +45,7 @@ class DrivingLayoutMici(NavScroller):
       self._initial_cruise_speed,
       self._curve_speed_toggle,
       self._model_controls_speed_toggle,
+      always_show_set_speed_toggle,
       always_on_dm_toggle,
       ldw_toggle,
       green_light_chime,
@@ -53,6 +57,7 @@ class DrivingLayoutMici(NavScroller):
       ("CurveSpeedControl", self._curve_speed_toggle),
       ("LegacySpeedControl", self._model_controls_speed_toggle),
       ("IsLdwEnabled", ldw_toggle),
+      ("AlwaysShowSetSpeed", always_show_set_speed_toggle),
       ("AlwaysOnDM", always_on_dm_toggle),
       ("GreenLightAlert", green_light_chime),
       ("OpenpilotEnabledToggle", enable_openpilot),
