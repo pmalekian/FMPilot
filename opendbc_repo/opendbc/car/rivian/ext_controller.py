@@ -8,6 +8,7 @@ from opendbc.car.lateral import (
   apply_driver_steer_torque_limits, common_fault_avoidance,
   get_max_angle_delta_vm, get_max_angle_vm,
 )
+from opendbc.car.rivian.fm_curb_guard import CurbGuard
 from opendbc.car.rivian.torque_rt import TorqueRtLimiter
 from opendbc.car.rivian.values import CarControllerParams as CCP, RivianFlags
 from opendbc.car.vehicle_model import VehicleModel
@@ -254,6 +255,9 @@ class ExternalController:
     self.angle_saturated = False
     self.angle_sat_frames = 0
     self.rate_budget = _RateBudget()
+    # FM Pilot Curb Guard (FM_AngleCurbGuard, off by default, dual-intercept harness only; fm_curb_guard.py), set by
+    # carcontroller
+    self.curb_guard = CurbGuard()
     # FM Pilot "Let Me Tighten Slow Turns" (FM_TorqueAssistYield), set by carcontroller
     self.assist_yield = False
     # vehicleParameters, pushed in from card each frame
@@ -510,7 +514,9 @@ class ExternalController:
   def _update_angle(self, CS, lat_active: bool, desired_angle: float, desired_lat_accel: float):
     self.angle_active = lat_active and not self.torque_active
 
-    apply_angle = desired_angle
+    # FM Pilot Curb Guard: no further into a slow turn than when the inside ultrasonics saw something close; the angle
+    # passes through unchanged while it is off. AdventurePilot's limits below apply after it.
+    apply_angle = self.curb_guard.update(CS, self.angle_active, desired_angle, self.apply_angle_last)
     saturated = False
 
     # use future v_ego so the jerk limit ramps the angle down before the lat-accel envelope shrinks

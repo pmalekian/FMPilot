@@ -384,6 +384,10 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_AngleLowSpeedSmoothing", {PERSISTENT | BACKUP, BOOL, "1"}},  // FM Pilot: AP's 0.4 s crawl smoothing (CP.lateralSmoothSeconds); per drive
     {"FM_AngleCrawlHold", {PERSISTENT | BACKUP, BOOL, "1"}},  // FM Pilot: AP's crawl hold while the plan is straight (CP.lateralCrawlHoldSpeed); per drive
     {"FM_TorqueAssistYield", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot "Let Me Tighten Slow Turns" (EVPilot's torque yield)
+    {"FM_AngleCurbGuard", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Curb Guard (front ultrasonics, angle, red panda)
+    {"FM_AngleCurbGuardRear", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Curb Guard: also the inside rear ultrasonics
+    {"FM_CurbGuardSlowDist", {PERSISTENT | BACKUP, FLOAT, "1.6"}},  // FM Pilot Curb Guard: Slow From, m (0.8-3.0)
+    {"FM_CurbGuardHoldDist", {PERSISTENT | BACKUP, FLOAT, "0.9"}},  // FM Pilot Curb Guard: Hold At, m (0.3-1.5)
 
     // Stop Distance
     {"SPStopDistance",            {PERSISTENT | BACKUP, INT, "60"}},

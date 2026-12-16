@@ -161,8 +161,13 @@ class CarController(CarControllerBase, MadsCarController):
           self._angle_phase_last = phase
 
     # FM Pilot toggles, polled once a second: "Let Me Tighten Slow Turns" (FM_TorqueAssistYield, EVPilot's torque yield)
+    # and Curb Guard (FM_AngleCurbGuard and its sliders; the dual-intercept harness only: the ultrasonics come from it)
     if self._params is not None and self.frame % 100 == 0:
       self.erc.assist_yield = self._params.get_bool("FM_TorqueAssistYield")
+      self.erc.curb_guard.enabled = self.dual_intercept and self._params.get_bool("FM_AngleCurbGuard")
+      self.erc.curb_guard.rear = self._params.get_bool("FM_AngleCurbGuardRear")
+      self.erc.curb_guard.set_distances(self._params.get("FM_CurbGuardSlowDist", return_default=True),
+                                        self._params.get("FM_CurbGuardHoldDist", return_default=True))
 
     if getattr(CS, "torque_tx_refused", False):
       self.erc.notify_torque_refused()
