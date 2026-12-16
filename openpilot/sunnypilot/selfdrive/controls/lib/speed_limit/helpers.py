@@ -23,6 +23,11 @@ def compare_cluster_target(v_cruise_cluster: float, target_set_speed: float, is_
   return req_plus, req_minus
 
 
+def speed_limit_follow_available(CP: car.CarParams) -> bool:
+  """FM Pilot: EVPilot's Speed Limit Follow moves the set speed openpilot keeps for the Rivian (CarStateExt)."""
+  return CP.brand == "rivian" and CP.openpilotLongitudinalControl
+
+
 def set_speed_limit_assist_availability(CP: car.CarParams, CP_SP: custom.CarParamsSP, params: Params | None = None) -> bool:
   if params is None:
     params = Params()
@@ -42,6 +47,11 @@ def set_speed_limit_assist_availability(CP: car.CarParams, CP_SP: custom.CarPara
   # Not for an unrecognized (mock) car: one failed fingerprint must not downgrade the driver's setting
   if not allowed and CP.brand != "mock":
     if params.get("SpeedLimitMode", return_default=True) == SpeedLimitMode.assist:
+      params.put("SpeedLimitMode", int(SpeedLimitMode.warning), block=True)
+
+  # FM Pilot: "Follow" (EVPilot's Speed Limit Follow) is for the Rivian with openpilot longitudinal only
+  if not speed_limit_follow_available(CP) and CP.brand != "mock":
+    if params.get("SpeedLimitMode", return_default=True) == SpeedLimitMode.follow:
       params.put("SpeedLimitMode", int(SpeedLimitMode.warning), block=True)
 
   return allowed

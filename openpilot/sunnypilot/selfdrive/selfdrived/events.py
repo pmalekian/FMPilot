@@ -27,6 +27,29 @@ EVENT_NAME_SP = {v: k for k, v in EventNameSP.schema.enumerants.items()}
 IS_MICI = HARDWARE.get_device_type() == 'mici'
 
 
+def speed_limit_follow_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
+  # EVPilot (Rivian): the set speed moves to the new limit after the deny window, unless the driver changes it
+  conv = CV.MS_TO_KPH if metric else CV.MS_TO_MPH
+  unit = "km/h" if metric else "mph"
+  follow = sm['longitudinalPlanSP'].speedLimit.follow
+  target, keep = round(follow.target * conv), round(follow.keep * conv)
+  # raises get their own sound, which plays even in Quiet Mode
+  sound = AudibleAlertSP.promptSpeedLimitRaise if target > keep else AudibleAlertSP.promptSingleHigh
+  if follow.confirm:
+    return Alert(
+      f"Speed limit {target} {unit}: click + to set",
+      f"Otherwise staying at {keep} {unit}",
+      AlertStatus.normal, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, sound, .2)
+  # FM Pilot: a lower map limit ahead handed on early (follow.ahead; EVPilot read the resolver's distance, which AP's
+  # resolver also sets for its own approach)
+  return Alert(
+    f"{'Limit ahead: set speed to' if follow.ahead else 'Set speed changing to'} {target} {unit}",
+    f"Click set speed to keep {keep} {unit}",
+    AlertStatus.normal, AlertSize.mid,
+    Priority.LOW, VisualAlert.none, sound, .2)
+
+
 def speed_limit_adjust_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
   speedLimit = sm['longitudinalPlanSP'].speedLimit.resolver.speedLimit
   speed = round(speedLimit * (CV.MS_TO_KPH if metric else CV.MS_TO_MPH))
@@ -361,5 +384,10 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       "Ended by the truck, not openpilot",
       AlertStatus.userPrompt, AlertSize.mid,
       Priority.MID, VisualAlert.none, AudibleAlert.prompt, 4.),
+  },
+
+  # EVPilot (Rivian, FM Pilot: Speed Limit Mode "Follow"): the set speed moves to the new limit unless the driver changes it
+  EventNameSP.speedLimitFollowPending: {
+    ET.WARNING: speed_limit_follow_alert,
   },
 }

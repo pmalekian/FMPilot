@@ -16,6 +16,8 @@ from openpilot.sunnypilot.selfdrive.controls.lib.e2e_alerts_helper import E2EAle
 from openpilot.sunnypilot.selfdrive.controls.lib.smart_cruise_control.smart_cruise_control import SmartCruiseControl
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_assist import SpeedLimitAssist
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_resolver import SpeedLimitResolver
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_follow import FmSpeedLimitFollow
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.helpers import speed_limit_follow_available
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
 from openpilot.sunnypilot.models.helpers import get_active_bundle
 
@@ -33,6 +35,7 @@ class NoCurveSpeed:
 class LongitudinalPlannerSP:
   dt: float
   fm_camera_curve = None  # FM Pilot Camera Curve Speed, set and run by LongitudinalPlanner (fm_camera_curve.py)
+  slf = None  # FM Pilot: EVPilot's Speed Limit Follow (Speed Limit Mode "Follow", Rivian with openpilot long)
 
   def __init__(self, CP: structs.CarParams, CP_SP: structs.CarParamsSP, mpc):
     self.events_sp = EventsSP()
@@ -40,6 +43,7 @@ class LongitudinalPlannerSP:
     self.scc = SmartCruiseControl()
     self.resolver = SpeedLimitResolver()
     self.sla = SpeedLimitAssist(CP, CP_SP)
+    self.slf = FmSpeedLimitFollow() if speed_limit_follow_available(CP) else None
     self.generation = int(model_bundle.generation) if (model_bundle := get_active_bundle()) else None
     self.source = LongitudinalPlanSource.cruise
     self.e2e_alerts_helper = E2EAlertsHelper()
@@ -91,6 +95,11 @@ class LongitudinalPlannerSP:
     self.sla.update(long_enabled, long_override, v_ego, a_ego, v_cruise_cluster, self.resolver.speed_limit,
                     self.resolver.speed_limit_final_last, has_speed_limit, self.resolver.distance, self.events_sp,
                     self.resolver.approach_v_target, self.resolver.next_speed_limit_final, self.resolver.limit_event)
+
+    # EVPilot Speed Limit Follow (FM Pilot: Speed Limit Mode "Follow"; Assist above only runs on "Assist", so never both).
+    # It moves the set speed through the car port (card -> carcontroller); it adds no planner target of its own.
+    if self.slf is not None:
+      self.slf.update(self.resolver, long_enabled, v_cruise_cluster, v_ego, has_speed_limit, self.events_sp)
 
     # Curve-aware longitudinal: feedforward profile, with the reactive lateral-load governor folded in as a
     # tighter speed cap (whichever wants the lower speed). Both return UNSET when not constraining.
@@ -257,6 +266,8 @@ class LongitudinalPlannerSP:
     assist.active = self.sla.is_active
     assist.vTarget = float(self.sla.output_v_target)
     assist.aTarget = float(self.sla.output_a_target)
+    if self.slf is not None:
+      self.slf.fill(speedLimit.follow)
 
     # E2E Alerts
     e2eAlerts = longitudinalPlanSP.e2eAlerts

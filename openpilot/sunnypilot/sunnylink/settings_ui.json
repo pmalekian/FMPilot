@@ -1380,7 +1380,7 @@
                   "key": "SpeedLimitMode",
                   "widget": "multiple_button",
                   "title": "Speed Limit Assist Mode",
-                  "details": "Rivian (openpilot longitudinal only): Assist keeps the vehicle at or below the current road's speed limit + offset,\nnever above your set speed, and slows down before a lower limit ahead so it is reached at the sign. Changing the\nset speed pauses Assist until the next new limit.\nMap speed limits come from OpenStreetMap and are often missing or wrong: you remain responsible for your speed.",
+                  "details": "One choice: what is shown, and what (if anything) acts on the speed limit. Off, Information and Warning only show\nit; Assist and Follow also show the warning. Only one of Assist and Follow can act.\nAssist (AdventurePilot; on a Rivian with openpilot longitudinal): keeps the vehicle at or below the current road's\nspeed limit + offset, never above your set speed, and slows down before a lower limit ahead so it is reached at\nthe sign. Changing the set speed pauses Assist until the next new limit.\nFollow (EVPilot, Rivian with openpilot longitudinal): moves your set speed to the new limit + offset after a chime,\n2.5 s for a lower limit and 5 s for a higher one; a lower map limit ahead is set early enough to reach it at the\nsign. Click the set speed during the wait to keep yours. A raise below 50 mph (80 km/h) needs a + click.\nMap speed limits come from OpenStreetMap and are often missing or wrong: you remain responsible for your speed.",
                   "options": [
                     {
                       "value": 0,
@@ -1430,6 +1430,22 @@
                               }
                             ]
                           }
+                        }
+                      ]
+                    },
+                    {
+                      "value": 4,
+                      "label": "Follow",
+                      "enablement": [
+                        {
+                          "type": "capability",
+                          "field": "brand",
+                          "equals": "rivian"
+                        },
+                        {
+                          "type": "capability",
+                          "field": "has_longitudinal_control",
+                          "equals": true
                         }
                       ]
                     }

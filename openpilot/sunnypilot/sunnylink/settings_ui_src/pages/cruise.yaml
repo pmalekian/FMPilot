@@ -233,9 +233,14 @@ sections:
       widget: multiple_button
       title: Speed Limit Assist Mode
       details: |-
-        Rivian (openpilot longitudinal only): Assist keeps the vehicle at or below the current road's speed limit + offset,
-        never above your set speed, and slows down before a lower limit ahead so it is reached at the sign. Changing the
-        set speed pauses Assist until the next new limit.
+        One choice: what is shown, and what (if anything) acts on the speed limit. Off, Information and Warning only show
+        it; Assist and Follow also show the warning. Only one of Assist and Follow can act.
+        Assist (AdventurePilot; on a Rivian with openpilot longitudinal): keeps the vehicle at or below the current road's
+        speed limit + offset, never above your set speed, and slows down before a lower limit ahead so it is reached at
+        the sign. Changing the set speed pauses Assist until the next new limit.
+        Follow (EVPilot, Rivian with openpilot longitudinal): moves your set speed to the new limit + offset after a chime,
+        2.5 s for a lower limit and 5 s for a higher one; a lower map limit ahead is set early enough to reach it at the
+        sign. Click the set speed during the wait to keep yours. A raise below 50 mph (80 km/h) needs a + click.
         Map speed limits come from OpenStreetMap and are often missing or wrong: you remain responsible for your speed.
       options:
       - value: 0
@@ -265,6 +270,15 @@ sections:
             - type: capability
               field: is_sp_release
               equals: true
+      - value: 4
+        label: Follow
+        enablement:
+        - type: capability
+          field: brand
+          equals: rivian
+        - type: capability
+          field: has_longitudinal_control
+          equals: true
     - key: SpeedLimitPolicy
       widget: multiple_button
       title: Speed Limit Source

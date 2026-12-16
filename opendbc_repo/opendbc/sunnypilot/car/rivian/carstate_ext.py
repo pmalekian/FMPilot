@@ -80,6 +80,12 @@ class CarStateExt:
       return max(0.0, ret.vEgo - self.cruise_speed_offset_ms)
     return ret.vEgo
 
+  def apply_set_speed(self, speed: float, cruise_enabled: bool) -> None:
+    """EVPilot Speed Limit Follow: a speed limit change the driver didn't deny (carcontroller, from
+    longitudinalPlanSP.speedLimit.follow). Only while cruise is on; clamped like the buttons."""
+    if cruise_enabled and speed > 0:
+      self.set_speed = max(MIN_SET_SPEED, min(speed, MAX_SET_SPEED))
+
   def update_stalk_controls(self, ret: structs.CarState, can_parsers: dict[StrEnum, CANParser]) -> list:
     cp = can_parsers[Bus.pt]
     vdm = int(cp.vl["VDM_AdasSts"]["VDM_UserAdasRequest"])

@@ -62,6 +62,10 @@ class CarController(CarControllerBase, MadsCarController):
     self.engage_press_low_speed = False
     self.cancel_frames = 0
     self.standstill_hold = StandstillHold(CP.stopAccel)  # keeps the brake on at a stop until a real move-off
+    # EVPilot Speed Limit Follow (FM Pilot: Speed Limit Mode "Follow"): card sets set_speed_request (m/s, counter) from
+    # longitudinalPlanSP.speedLimit.follow; a new counter moves the set speed openpilot keeps (CarStateExt)
+    self.set_speed_counter = 0
+    self.set_speed_request = (0., 0)
     self.erc = ExternalController(CP)
     # FM Pilot "Torque Limit" (FM_TorqueLimitMode), fixed for the drive at onroad start (sunnypilot setup_interfaces):
     # AdventurePilot's curve unless EVPilot's is set, or FM Max Torque above 385 with a panda that enforces the same level
@@ -110,6 +114,12 @@ class CarController(CarControllerBase, MadsCarController):
 
   def update(self, CC, CC_SP, CS, now_nanos):
     MadsCarController.update_mads(self, CC, CC_SP, CS)
+    # EVPilot: a speed limit change the driver didn't deny moves the set speed (openpilot long keeps it in CarStateExt)
+    speed, counter = self.set_speed_request
+    if counter != self.set_speed_counter:
+      self.set_speed_counter = counter
+      if self.CP.openpilotLongitudinalControl:
+        CS.apply_set_speed(speed, CS.out.cruiseState.enabled)
     # Stop steering on this frame's brake press when MADS drops lateral on the brake. The panda reads the
     # pedal straight off the bus and revokes lateral at once, a few frames before carControl catches up,
     # and rejects every 0x110 still asking for angle in between. The EPAS sees those missing frames as a

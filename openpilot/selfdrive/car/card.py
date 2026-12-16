@@ -315,6 +315,10 @@ class Car:
       # tell the car port whether selfdrived would refuse an engagement (any NO_ENTRY event), so ports whose stock
       # cruise ECU faults when it enters ACC without openpilot following (e.g. Rivian ACM) can keep it out of ACC
       self.CI.CC.openpilot_engageable = not any(e.noEntry for e in self.sm['onroadEvents'])
+      # EVPilot Speed Limit Follow: a speed limit change the driver didn't deny (longitudinalPlanSP.speedLimit.follow), for
+      # ports that keep their own set speed (Rivian; others don't read it)
+      follow = self.sm['longitudinalPlanSP'].speedLimit.follow
+      self.CI.CC.set_speed_request = (float(follow.target), int(follow.counter))
       self.last_actuators_output, can_sends = self.CI.apply(CC, CC_SP, now_nanos)
       self.pm.send('sendcan', can_list_to_can_capnp(can_sends, msgtype='sendcan', valid=CS.canValid))
 

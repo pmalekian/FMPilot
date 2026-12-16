@@ -27,4 +27,5 @@ class Mode(IntEnumBase):
   off = 0
   information = 1
   warning = 2
-  assist = 3
+  assist = 3  # AdventurePilot's Speed Limit Assist (on the Rivian: caps below the set speed)
+  follow = 4  # FM Pilot: EVPilot's Speed Limit Follow (Rivian with openpilot longitudinal: moves the set speed)
