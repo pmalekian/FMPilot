@@ -390,7 +390,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"RivianAngleSaturated",            {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, BOOL, "0"}},
     {"RivianOfftrackCompensationEnabled", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"RivianOfftrackCompensationGain", {PERSISTENT | BACKUP, FLOAT, "0.5"}},
-    {"FM_AngleHandBack", {PERSISTENT | BACKUP, INT, "0"}},  // FM Pilot hand-back torque -> angle: 0 AdventurePilot, 1 EVPilot; per drive
+    {"FM_AngleHandBack", {PERSISTENT | BACKUP, INT, "0"}},  // FM Pilot hand-back torque -> angle: 0 AdventurePilot, 1 EVPilot; polled once a second
     {"FM_AngleLowSpeedSmoothing", {PERSISTENT | BACKUP, BOOL, "1"}},  // FM Pilot: AP's 0.4 s crawl smoothing (CP.lateralSmoothSeconds); per drive
     {"FM_AngleCrawlHold", {PERSISTENT | BACKUP, BOOL, "1"}},  // FM Pilot: AP's crawl hold while the plan is straight (CP.lateralCrawlHoldSpeed); per drive
     {"FM_TorqueAssistYield", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot "Let Me Tighten Slow Turns" (EVPilot's torque yield)

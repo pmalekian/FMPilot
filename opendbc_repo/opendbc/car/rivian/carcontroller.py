@@ -100,8 +100,8 @@ class CarController(CarControllerBase, MadsCarController):
     if self._params is not None:
       self._angle_master_on = self._params.get_bool("RivianEnableAngleSteering")
       self._angle_min_speed_ms = int(self._params.get("RivianAngleSteerMinSpeed", return_default=True)) * CV.MPH_TO_MS
-      # FM Pilot "Hand-Back Between Torque and Angle": AdventurePilot's (0, default) or EVPilot's (1), for the whole
-      # drive; angle hardware only (a base truck never hands back)
+      # FM Pilot "Hand-Back Between Torque and Angle": AdventurePilot's (0, default) or EVPilot's (1); angle hardware only
+      # (a base truck never hands back). Read here for the first frame, then polled once a second below.
       if self.angle_harness:
         self.erc.handback_mode = read_handback_mode(self._params)
 
@@ -177,10 +177,13 @@ class CarController(CarControllerBase, MadsCarController):
           self._params.put("RivianAngleSteerPhase", phase)  # INT param: must be an int, not str
           self._angle_phase_last = phase
 
-    # FM Pilot toggles, polled once a second: "Let Me Tighten Slow Turns" (FM_TorqueAssistYield, EVPilot's torque yield)
-    # and Curb Guard (FM_AngleCurbGuard and its sliders; the dual-intercept harness only: the ultrasonics come from it)
+    # FM Pilot toggles, polled once a second: "Let Me Tighten Slow Turns" (FM_TorqueAssistYield, EVPilot's torque yield),
+    # Curb Guard (FM_AngleCurbGuard and its sliders; the dual-intercept harness only: the ultrasonics come from it) and
+    # the hand-back rule (FM_AngleHandBack; ext_controller._resolve_handback_mode applies a change without a step)
     if self._params is not None and self.frame % 100 == 0:
       self.erc.assist_yield = self._params.get_bool("FM_TorqueAssistYield")
+      if self.angle_harness:
+        self.erc.handback_request = read_handback_mode(self._params)
       self.erc.curb_guard.enabled = self.dual_intercept and self._params.get_bool("FM_AngleCurbGuard")
       self.erc.curb_guard.rear = self._params.get_bool("FM_AngleCurbGuardRear")
       self.erc.curb_guard.set_distances(self._params.get("FM_CurbGuardSlowDist", return_default=True),

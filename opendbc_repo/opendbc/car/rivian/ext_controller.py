@@ -46,12 +46,17 @@ HANDS_OFF_EXIT_FRAMES = 100      # 1.0 s clear of hands-on and presence before h
 HANDOFF_MAX_ANGLE_DEG = 25.0     # never hand back to angle beyond this wheel angle
 EAC_RECOVER_FRAMES = 15     # angle frames with the EPAS EAC not active before falling back to torque (~0.15s, normal activation is under 0.05s)
 
-# FM Pilot "Hand-Back Between Torque and Angle" (FM_AngleHandBack, read once per drive by carcontroller). AdventurePilot
+# FM Pilot "Hand-Back Between Torque and Angle" (FM_AngleHandBack, polled once a second by carcontroller). AdventurePilot
 # (0, the default) is everything above, unchanged. EVPilot (1) is EVPilot's hand-back from its angle control (evpilotgo
 # adbd5d2b4, "Rivian: angle control", lukasloetkolben, MIT): the hand torque is estimated by subtracting the wheel's own
 # reaction to the angle servo (a torsion-bar model of the steering wheel) from the measured torsion, hands-on at 3.0 Nm
 # of that estimate (no sign-flip reset), light-touch presence = 0.3 s above 1.5 Nm of it (no filter, either sign),
 # 0.75 s clear before handing back, and no hand-back past the lateral-accel limit the panda would let us command.
+# Both hands-on estimators run every frame, each on its own state, so either rule is warm when the setting changes
+# mid-drive. A change made while the truck steers on angle (or lateral is off) applies on the next frame. A change made
+# during a torque stint (the driver holding the wheel, a hand-over waiting for hands-off, forced torque) finishes that
+# stint under BOTH rules: hands on if either estimator sees hands, back to angle only once both hands-off dwells have
+# run out and EVPilot's lateral-accel envelope also allows it. The new rule alone applies from the end of that stint.
 HANDBACK_AP = 0
 HANDBACK_EVP = 1
 EVP_TORSION_THRESHOLD = 3.0       # Nm of estimated hand torque
@@ -219,9 +224,22 @@ class ExternalController:
     self.presence_sign = 0
     self.presence_hold = 0
     self.hands_off_frames = 0
-    # FM Pilot hand-back mode (HANDBACK_AP / HANDBACK_EVP), set by carcontroller before the first update
+    # FM Pilot hand-back mode (HANDBACK_AP / HANDBACK_EVP): the rule in force, set by carcontroller before the first
+    # update. handback_request: the setting as last polled (None = nothing asked); a change becomes handback_mode on the
+    # next frame off a torque stint, and a stint it arrives in finishes under both rules (handback_both).
     self.handback_mode = HANDBACK_AP
-    # EVPilot's steering wheel model (HANDBACK_EVP only)
+    self.handback_request = None
+    self.handback_both = False
+    # each rule's own hands-on and hands-off dwell, every frame (hands_on / hands_off_frames are the rule in force's)
+    self.ap_hands_on = False
+    self.ap_hands_off_frames = 0
+    self.evp_hands_on = False
+    self.evp_hands_off_frames = 0
+    # EVPilot's estimator state (AdventurePilot's is torsion_cnt / torsion_sign / presence_* above)
+    self.evp_torsion_cnt = 0
+    self.evp_presence_cnt = 0
+    self.evp_presence_hold = 0
+    # EVPilot's steering wheel model
     self.wheel_angle = None  # rad
     self.wheel_rate = 0.0    # rad/s
     self.column_angle_last = 0.0
@@ -315,6 +333,8 @@ class ExternalController:
     desired_lat_accel = float(actuators.curvature) * CS.out.vEgo ** 2
     self._update_angle(CS, lat_active, desired_angle, desired_lat_accel)
     self._update_torque(CS, actuators, desired_angle)
+    # FM Pilot: a hand-back setting change polled before this frame, in force from the next frame
+    self._resolve_handback_mode()
 
   def _update_wheel_touched(self, wheel_touched, wheel_touched_min_count):
     self.wheel_touch_cnt += 1 if wheel_touched else -1
@@ -349,21 +369,21 @@ class ExternalController:
       self.presence_hold -= 1
     return self.presence_hold > 0
 
-  # FM Pilot: EVPilot's hand detection (HANDBACK_EVP), as in evpilotgo adbd5d2b4
+  # FM Pilot: EVPilot's hand detection (HANDBACK_EVP), as in evpilotgo adbd5d2b4, on its own counters
   def _update_torsion_evp(self, torque, torque_threshold, torsion_min_count):
     abs_torque = abs(torque)
-    self.torsion_cnt += max(1, math.ceil(abs_torque / torque_threshold)) if abs_torque > torque_threshold else -1
-    self.torsion_cnt = int(np.clip(self.torsion_cnt, 0, torsion_min_count * 2 + 1))
-    return self.torsion_cnt > torsion_min_count
+    self.evp_torsion_cnt += max(1, math.ceil(abs_torque / torque_threshold)) if abs_torque > torque_threshold else -1
+    self.evp_torsion_cnt = int(np.clip(self.evp_torsion_cnt, 0, torsion_min_count * 2 + 1))
+    return self.evp_torsion_cnt > torsion_min_count
 
   def _update_torsion_presence_evp(self, torque):
     # sustained light torque, latched
-    self.presence_cnt = self.presence_cnt + 1 if abs(torque) > PRESENCE_TORQUE_THRESHOLD else 0
-    if self.presence_cnt >= PRESENCE_MIN_FRAMES:
-      self.presence_hold = PRESENCE_HOLD_FRAMES
-    elif self.presence_hold > 0:
-      self.presence_hold -= 1
-    return self.presence_hold > 0
+    self.evp_presence_cnt = self.evp_presence_cnt + 1 if abs(torque) > PRESENCE_TORQUE_THRESHOLD else 0
+    if self.evp_presence_cnt >= PRESENCE_MIN_FRAMES:
+      self.evp_presence_hold = PRESENCE_HOLD_FRAMES
+    elif self.evp_presence_hold > 0:
+      self.evp_presence_hold -= 1
+    return self.evp_presence_hold > 0
 
   def _update_driver_torque_evp(self, CS):
     # EPAS angle control itself loads the torsion bar: model the wheel's reaction and subtract it
@@ -389,20 +409,49 @@ class ExternalController:
       wheel_touch = self._update_wheel_touched(CS.sccm_wheel_touch["SCCM_WheelTouch_CapacitiveValue"] > calibration * 0.9, 25)
     else:
       wheel_touch = False
-    if self.handback_mode == HANDBACK_EVP:
-      driver_torque = self._update_driver_torque_evp(CS)
-      torsion = self._update_torsion_evp(driver_torque, EVP_TORSION_THRESHOLD, 9)
-      self.hands_on = wheel_touch or torsion or CS.hands_on_level > 1
-      presence = self._update_torsion_presence_evp(driver_torque)
-    else:
-      torsion = self._update_torsion(CS.out.steeringTorque, 4.0, 9)
-      self.hands_on = wheel_touch or torsion or CS.hands_on_level > 1
-      presence = self._update_torsion_presence(CS.out.steeringTorque)
+    # FM Pilot: both rules' estimators every frame, each on its own state (the hand-back setting can change mid-drive)
+    torsion = self._update_torsion(CS.out.steeringTorque, 4.0, 9)
+    self.ap_hands_on = wheel_touch or torsion or CS.hands_on_level > 1
+    presence = self._update_torsion_presence(CS.out.steeringTorque)
+    driver_torque = self._update_driver_torque_evp(CS)
+    evp_torsion = self._update_torsion_evp(driver_torque, EVP_TORSION_THRESHOLD, 9)
+    self.evp_hands_on = wheel_touch or evp_torsion or CS.hands_on_level > 1
+    evp_presence = self._update_torsion_presence_evp(driver_torque)
     # Deliberately never reset on engage, disengage or a switch between angle and torque: this is one
     # continuous stretch clear of hands, disengaged time included. A driver who was hands-off through a
     # disengage really has been hands-off. Taking the wheel zeroes it in the same frame, so the full
     # second always applies after real hand contact.
-    self.hands_off_frames = 0 if (self.hands_on or presence) else self.hands_off_frames + 1
+    self.ap_hands_off_frames = 0 if (self.ap_hands_on or presence) else self.ap_hands_off_frames + 1
+    self.evp_hands_off_frames = 0 if (self.evp_hands_on or evp_presence) else self.evp_hands_off_frames + 1
+    if self.handback_both:
+      # a setting change during this torque stint: hands on if either rule sees hands (hands_off_frames is not used for
+      # the hand-back while both rules apply: _handback_dwell_done checks each rule's own dwell)
+      self.hands_on = self.ap_hands_on or self.evp_hands_on
+      self.hands_off_frames = min(self.ap_hands_off_frames, self.evp_hands_off_frames)
+    elif self.handback_mode == HANDBACK_EVP:
+      self.hands_on, self.hands_off_frames = self.evp_hands_on, self.evp_hands_off_frames
+    else:
+      self.hands_on, self.hands_off_frames = self.ap_hands_on, self.ap_hands_off_frames
+
+  def _resolve_handback_mode(self):
+    """FM Pilot: apply a polled FM_AngleHandBack change. Off a torque stint (on angle, or lateral off) the new rule takes
+    over now; during one, the stint finishes under both rules and the new rule takes over when it ends."""
+    stint = self.torque_active or self.torque_prearm
+    if self.handback_request is not None and self.handback_request != self.handback_mode:
+      if stint:
+        self.handback_both = True
+      else:
+        self.handback_mode = self.handback_request
+    if not stint:
+      self.handback_both = False
+
+  def _handback_dwell_done(self) -> bool:
+    """Hands clear for long enough under the rule in force; while both rules apply, under each one's own dwell."""
+    ap_done = self.ap_hands_off_frames >= HANDS_OFF_EXIT_FRAMES
+    evp_done = self.evp_hands_off_frames >= EVP_HANDS_OFF_EXIT_FRAMES
+    if self.handback_both:
+      return ap_done and evp_done
+    return evp_done if self.handback_mode == HANDBACK_EVP else ap_done
 
   def _reset_prearm(self):
     self.torque_prearm = False
@@ -496,7 +545,8 @@ class ExternalController:
     eac_active = CS.eac_status == 2
     # how far the wheel is from the angle openpilot wants
     gap = abs(desired_angle - CS.out.steeringAngleDeg)
-    evp = self.handback_mode == HANDBACK_EVP
+    # EVPilot's envelope check applies under EVPilot's rule, and under both rules after a mid-stint change
+    evp = self.handback_mode == HANDBACK_EVP or self.handback_both
 
     if not lat_active:
       self.torque_active = False
@@ -511,7 +561,7 @@ class ExternalController:
       self.torque_active = True
     # hand back to angle once hands off and the wheel is settled near the commanded angle
     elif (self.torque_active and self.torque_active_frames >= MIN_TORQUE_FRAMES and
-          self.hands_off_frames >= (EVP_HANDS_OFF_EXIT_FRAMES if evp else HANDS_OFF_EXIT_FRAMES) and epas_ready):
+          self._handback_dwell_done() and epas_ready):
       fw_max = float(np.interp(CS.out.vEgoRaw, EPAS_FW_MAX_ANGLE_BP, EPAS_FW_MAX_ANGLE_V)) * EPAS_FW_ANGLE_MARGIN
       # fw_max alone is 500 deg below 2.78 m/s, i.e. no constraint at all; cap it so a handback can
       # never happen mid-corner

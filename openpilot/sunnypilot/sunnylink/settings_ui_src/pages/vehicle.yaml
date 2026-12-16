@@ -43,15 +43,14 @@ sections:
       steering once your hands are off. AdventurePilot (default): hands on at 4 Nm of measured wheel torque, a
       light-touch latch on filtered torque, and a full second clear before handing back. EVPilot: estimates your hand
       torque by taking out the wheel''s own pull from the angle motor (hands on at 3 Nm of that), 0.75 s clear, and never
-      hands back at a wheel angle past the lateral-acceleration limit. Angle steering only. Applies from the next drive.'
+      hands back at a wheel angle past the lateral-acceleration limit. Angle steering only. Can be changed while
+      driving: applies within about a second. A change made while openpilot is steering with torque (you holding the
+      wheel, or waiting to hand back) finishes that hand-over under both rules: back to angle only once both would.'
     options:
     - value: 0
       label: AdventurePilot
     - value: 1
       label: EVPilot
-    needs_onroad_cycle: true
-    enablement:
-    - $ref: '#/macros/offroad'
   - key: FM_AngleLowSpeedSmoothing
     widget: toggle
     title: Slow-Speed Steering Smoothing
