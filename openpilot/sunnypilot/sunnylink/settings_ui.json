@@ -542,6 +542,37 @@
           ]
         },
         {
+          "id": "turns",
+          "title": "Turns",
+          "description": "",
+          "items": [
+            {
+              "key": "FM_TurnDesireRepeat",
+              "widget": "multiple_button",
+              "title": "Repeat the Turn Desire",
+              "description": "(FM Pilot) The model is only told about a blinker turn at the moment the turn desire starts, and forgets it about 6 seconds later. sunnypilot: sends it again about every 5 seconds while the turn lasts (what AdventurePilot always did). EVPilot: sends it again every 3 seconds only until the truck has actually turned (wheel near centre, heading not yet turned 30 degrees), so a light-long wait isn't forgotten, and a blinker back on within 5 seconds after a turn gets no turn desire. FM Pilot: EVPilot's, but nothing is repeated while the truck is stopped (waiting at a light), and one is sent right away when it starts moving. Off (the default): once at the start. Alerts and FM Pilot's other turn features are unaffected.",
+              "options": [
+                {
+                  "value": 0,
+                  "label": "Off"
+                },
+                {
+                  "value": 1,
+                  "label": "sunnypilot"
+                },
+                {
+                  "value": 2,
+                  "label": "EVPilot"
+                },
+                {
+                  "value": 3,
+                  "label": "FM Pilot"
+                }
+              ]
+            }
+          ]
+        },
+        {
           "id": "torque",
           "title": "Torque Control",
           "description": "Steering torque tuning and lateral control method",

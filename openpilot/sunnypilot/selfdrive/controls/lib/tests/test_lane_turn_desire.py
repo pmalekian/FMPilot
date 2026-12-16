@@ -3,7 +3,8 @@ from openpilot.common.params import Params
 from openpilot.common.parameterized import parameterized
 from openpilot.common.test import OpenpilotTestCase
 
-from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper, LaneChangeState, LaneChangeDirection
+from openpilot.common.realtime import DT_MDL
+from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper, LaneChangeState, LaneChangeDirection, TURN_COOLDOWN
 from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_desire import LaneTurnController, LANE_CHANGE_SPEED_MIN
 from openpilot.sunnypilot.selfdrive.controls.lib.auto_lane_change import AutoLaneChangeMode
 
@@ -72,8 +73,9 @@ class TestLaneTurnDesire(OpenpilotTestCase):
 
 class DummyCarState:
   def __init__(self, vEgo=0, leftBlinker=False, rightBlinker=False, leftBlindspot=False, rightBlindspot=False,
-               steeringPressed=False, steeringTorque=0, brakePressed=False):
+               steeringPressed=False, steeringTorque=0, brakePressed=False, steeringAngleDeg=0.):
     self.vEgo = vEgo
+    self.steeringAngleDeg = steeringAngleDeg  # the turn re-pulse reads it
     self.leftBlinker = leftBlinker
     self.rightBlinker = rightBlinker
     self.leftBlindspot = leftBlindspot
@@ -166,3 +168,95 @@ class TestDesireHelperIntegration(OpenpilotTestCase):
       dh.update(carstate, True, 1.0, left_edge_detected=False, right_edge_detected=True)
     assert dh.lane_change_state == LaneChangeState.laneChangeStarting
     assert dh.desire == log.Desire.laneChangeLeft
+
+
+class TestTurnCooldown(OpenpilotTestCase):
+  """A blinker back on soon after a completed turn gets no second turn desire (route 2e5e/00000057, 488.5 s).
+  FM Pilot: EVPilot's repeat + cooldown runs only with Repeat the Turn Desire = EVPilot (FM_TurnDesireRepeat 2)."""
+
+  @staticmethod
+  def _evp_dh(mode=2):
+    Params().put("FM_TurnDesireRepeat", mode)
+    return DesireHelper()
+
+  @staticmethod
+  def _run(dh, frames, **cs):
+    out = []
+    for _ in range(frames):
+      dh.update(DummyCarState(vEgo=7., **cs), True, 0., left_edge_detected=False, right_edge_detected=False)
+      out.append(dh.desire)
+    return out
+
+  def _turn_right(self, dh):
+    self._run(dh, 10, rightBlinker=True)
+    out = self._run(dh, 40, rightBlinker=True, steeringAngleDeg=-200.)  # a real turn trips the started latch
+    assert dh.turn_started
+    return out
+
+  def test_blinker_back_on_right_after_a_turn_gets_no_turn_desire(self, set_lane_turn_params):
+    dh = self._evp_dh()
+    self._turn_right(dh)
+    self._run(dh, 30)  # blinker off 1.5 s
+    out = self._run(dh, 120, rightBlinker=True)  # longer than the cooldown: stays suppressed for the episode
+    assert all(d == log.Desire.none for d in out)
+    assert dh.lane_turn_direction == TurnDirection.none
+
+  def test_blinker_on_after_the_cooldown_turns(self, set_lane_turn_params):
+    dh = self._evp_dh()
+    self._turn_right(dh)
+    self._run(dh, int(TURN_COOLDOWN / DT_MDL) + 2)
+    out = self._run(dh, 5, rightBlinker=True)
+    assert out[-1] == log.Desire.turnRight
+
+  def test_suppressed_episode_ends_with_the_blinker(self, set_lane_turn_params):
+    dh = self._evp_dh()
+    self._turn_right(dh)
+    self._run(dh, 20)
+    self._run(dh, 20, rightBlinker=True)  # suppressed
+    self._run(dh, int(TURN_COOLDOWN / DT_MDL) + 2)  # off long enough
+    assert self._run(dh, 5, leftBlinker=True)[-1] == log.Desire.turnLeft
+
+  def test_no_cooldown_without_a_completed_turn(self, set_lane_turn_params):
+    dh = self._evp_dh()
+    self._run(dh, 40, rightBlinker=True, steeringAngleDeg=-60.)  # lining up only
+    assert not dh.turn_started
+    self._run(dh, 20)
+    assert self._run(dh, 5, rightBlinker=True)[-1] == log.Desire.turnRight
+
+  def test_turn_desire_held_through_the_turn(self, set_lane_turn_params):
+    dh = self._evp_dh()
+    out = self._turn_right(dh)
+    assert all(d == log.Desire.turnRight for d in out)
+
+  def test_off_by_default_no_cooldown(self, set_lane_turn_params):
+    # FM Pilot: with the selector Off (the default) a blinker right after a turn turns as before
+    dh = self._evp_dh(0)
+    self._turn_right(dh)
+    self._run(dh, 30)
+    assert self._run(dh, 5, rightBlinker=True)[-1] == log.Desire.turnRight
+
+  def test_sunnypilot_repeat_has_no_cooldown(self, set_lane_turn_params):
+    dh = self._evp_dh(1)
+    self._turn_right(dh)
+    self._run(dh, 30)
+    assert self._run(dh, 5, rightBlinker=True)[-1] == log.Desire.turnRight
+
+
+class TestTurnHeadingWheelbase(OpenpilotTestCase):
+  """FM Pilot: the 'turn started' heading estimate uses the car's own wheelbase (R1S 3.08 m, R1T 3.45 m)."""
+
+  @staticmethod
+  def _heading(dh, frames=20):
+    Params().put("FM_TurnDesireRepeat", 2)
+    for _ in range(frames):
+      dh.update(DummyCarState(vEgo=4., rightBlinker=True, steeringAngleDeg=-100.), True, 0.)
+    return dh.turn_heading
+
+  def test_shorter_wheelbase_turns_faster(self, set_lane_turn_params):
+    r1s, r1t = self._heading(DesireHelper(3.08, 15.2)), self._heading(DesireHelper(3.45, 15.2))
+    assert r1s > r1t > 0.
+    assert abs(r1s / r1t - 3.45 / 3.08) < 0.02
+
+  def test_defaults_without_car_params(self, set_lane_turn_params):
+    for wb in (None, 0.0):
+      assert DesireHelper(wb).turn_heading_wheelbase == 3.45

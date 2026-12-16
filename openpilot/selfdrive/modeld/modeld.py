@@ -368,7 +368,7 @@ def main(demo=False):
   prev_action = log.ModelDataV2.Action()
   crawl_hold = CrawlHold()
 
-  DH = DesireHelper()
+  DH = DesireHelper(CP.wheelbase, CP.steerRatio)  # FM Pilot: the car's own wheelbase for the turn heading estimate
   RELC = RoadEdgeLaneChangeController()
 
   while True:

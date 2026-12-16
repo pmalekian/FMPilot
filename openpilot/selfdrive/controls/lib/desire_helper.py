@@ -1,3 +1,5 @@
+import math
+
 from openpilot.cereal import log, custom
 from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_MDL
@@ -12,6 +14,52 @@ LANE_CHANGE_SPEED_MIN = 20 * CV.MPH_TO_MS
 LANE_CHANGE_TIME_MAX = 10.
 LANE_CHANGE_START_TIME = 0.5
 
+# EVPilot (evpilotgo/openpilot bff1afbd9, MIT): the model only sees a turn desire on its rising edge, and forgets it
+# ~6.5 s later, so a turn signalled early (approaching, waiting at a light, lining up) is dropped
+# before the truck gets there. Re-send it until the truck has actually turned: wheel
+# near centre, and the heading hasn't changed TURN_STARTED_HEADING toward the signal
+# yet. A pulse once the truck has turned reads as a request for another turn.
+# Lining up before a turn moves the wheel 75-80 deg but the heading only ~5-15 deg.
+# Early in a turn the heading lags the wheel (the pulses that caused phantom turns on
+# route 0000009c fired at 14-29 deg heading but 166-237 deg wheel), so the wheel limit
+# is what keeps pulses out of a turn; the heading latch covers the wheel coming back
+# to centre after the turn with the blinker still on.
+# FM Pilot: the started latch (turn_started / turn_heading) is computed whatever the repeat picker says, Off included:
+# FM's other turn features (Forget a Cancelled Turn, Turn Plan) read it.
+TURN_REPULSE_MAX_ANGLE = 30.                    # deg
+TURN_REPULSE_INTERVAL = 60                      # model frames (3 s), keeps the pulse well under the ~6.5 s forget time
+TURN_STARTED_HEADING = math.radians(30.)        # rad, latched until the turn desire ends
+TURN_STARTED_ANGLE = 150.                       # deg, a wheel this far is a real turn (lining up reaches ~80), also latched
+TURN_HEADING_STEER_RATIO = 15.2                 # kinematic heading estimate (R1), a rough latch only
+TURN_HEADING_WHEELBASE = 3.45                   # m; FM Pilot: defaults only, the car's own CarParams values are used
+# After a completed turn (started latch tripped, then the blinker went off), a blinker
+# that comes back on within TURN_COOLDOWN gets no turn desire for that whole blinker
+# episode: route 2e5e/00000057 488.5 s, blinker back on 1.5 s after a right turn sent
+# the truck toward the next side street. Lane changes are unaffected.
+TURN_COOLDOWN = 5.                              # s
+# FM Pilot Repeat the Turn Desire (FM_TurnDesireRepeat, a picker, Off by default; FM c6f282951):
+#   0 Off: a held turn desire is one pulse at the start (modeld only feeds the model a desire on the frame it turns on).
+#     AdventurePilot had option 1 always on; Off is the owner's chosen default here.
+#   1 sunnypilot: sunnypilot #2097 (Discountchubbs, Nov 28 2026, MIT), the turn_frames / turn_repulse lines below, kept
+#     exactly as upstream: the desire drops to none for one frame every turn_repulse model frames (98 = ~4.9 s; modeld_v2
+#     sets it from the model's desire history), so the model gets the pulse again during a long turn. With any other
+#     choice, update() holds turn_frames at 0 so that drop never comes.
+#   2 EVPilot: EVPilot's repeat-until-turned + cooldown (above).
+#   3 FM Pilot (Dec 14): EVPilot's, but no repeats while the truck is stopped, and one right away when it starts moving.
+# A stored "1" from the old on/off toggle still means sunnypilot's. Only one runs. Only the model's input changes:
+# laneTurnDirection (the alerts, FM's turn features) does not.
+FM_TURN_REPEAT_PARAM = "FM_TurnDesireRepeat"
+FM_TURN_REPEAT_OFF, FM_TURN_REPEAT_SP, FM_TURN_REPEAT_EVP, FM_TURN_REPEAT_FM = 0, 1, 2, 3
+FM_PARAMS_PERIOD_FRAMES = 50
+# FM Pilot's repeat (3): Frankie, Dec 14: waiting at a light with the blinker on, EVPilot's repeats every 3 s made Chronos
+# too eager and the turn too tight; without repeats a long blinker is forgotten. Stopped (below FM_REPEAT_STOP_V) no
+# repeat is sent; once moving again (above FM_REPEAT_MOVE_V, the gap stops a creep from flickering) one is sent right
+# away, unless one went out under FM_REPEAT_MOVE_MIN_GAP ago (a creeping queue doesn't get a pulse per inch), then
+# EVPilot's every 3 s until the truck has turned. The first turn desire when the blinker comes on is unchanged.
+FM_REPEAT_STOP_V = 0.25          # m/s: stopped
+FM_REPEAT_MOVE_V = 0.6           # m/s (~1.3 mph): moving again
+FM_REPEAT_MOVE_MIN_GAP = 30      # model frames (1.5 s) since the last pulse before a move-off pulse
+
 TURN_DESIRES = {
   TurnDirection.none: log.Desire.none,
   TurnDirection.turnLeft: log.Desire.turnLeft,
@@ -19,7 +67,18 @@ TURN_DESIRES = {
 }
 
 class DesireHelper:
-  def __init__(self):
+  def __init__(self, wheelbase: float | None = None, steer_ratio: float | None = None):
+    # FM Pilot (a4b1f04384): the heading estimate uses the identified car's wheelbase and steer ratio (CarParams: R1S
+    # 3.08 m, R1T 3.45 m), not EVPilot's fixed R1T values, which made an R1S's "turn started" latch trip ~11 % late
+    self.turn_heading_wheelbase = wheelbase if wheelbase is not None and wheelbase > 1.0 else TURN_HEADING_WHEELBASE
+    self.turn_heading_steer_ratio = steer_ratio if steer_ratio is not None and steer_ratio > 1.0 else TURN_HEADING_STEER_RATIO
+    # FM Pilot state (kept apart from upstream's lines so syncs merge cleanly)
+    self.fm_turn_repeat = False   # Repeat the Turn Desire = sunnypilot
+    self.evp_turn_repeat = False  # = EVPilot or FM Pilot
+    self.fm_stop_repeat = False   # = FM Pilot: EVPilot's, minus repeats while stopped
+    self.fm_repeat_stopped = False
+    self.fm_params = None
+    self.fm_params_frame = 0
     self.lane_change_state = LaneChangeState.off
     self.lane_change_direction = LaneChangeDirection.none
     self.lane_change_timer = 0.0
@@ -31,7 +90,12 @@ class DesireHelper:
     self.lane_turn_controller = LaneTurnController(self)
     self.lane_turn_direction = TurnDirection.none
     self.turn_frames = 0
-    self.turn_repulse = 98
+    self.turn_repulse = 98  # set by modeld from the desire history length
+    self.turn_started = False
+    self.turn_heading = 0.0  # rad turned toward the signalled side since the turn desire came on
+    self.turn_cooldown = 0.0  # s left in which a new blinker gets no turn desire
+    self.turn_suppressed = False  # this blinker episode came on during the cooldown
+    self.prev_turn_signalled = False
 
   @staticmethod
   def get_lane_change_direction(CS):
@@ -40,6 +104,9 @@ class DesireHelper:
   def update(self, carstate, lateral_active, lane_change_prob, left_edge_detected=False, right_edge_detected=False):
     self.alc.update_params()
     self.lane_turn_controller.update_params()
+    self.fm_read_params()
+    if not self.fm_turn_repeat and not self.evp_turn_repeat:
+      self.turn_frames = 0  # FM Pilot: Repeat the Turn Desire Off, sunnypilot's turn desire drop never comes
     v_ego = carstate.vEgo
     one_blinker = carstate.leftBlinker != carstate.rightBlinker
     below_lane_change_speed = v_ego < LANE_CHANGE_SPEED_MIN
@@ -48,6 +115,16 @@ class DesireHelper:
     self.lane_turn_controller.update_lane_turn(blindspot_left=carstate.leftBlindspot, blindspot_right=carstate.rightBlindspot,
                                                left_blinker=carstate.leftBlinker, right_blinker=carstate.rightBlinker, v_ego=v_ego)
     self.lane_turn_direction = self.lane_turn_controller.get_turn_direction()
+    # EVPilot's cooldown, only with its repeat (Repeat the Turn Desire = EVPilot or FM Pilot)
+    self.turn_cooldown = max(0., self.turn_cooldown - DT_MDL) if self.evp_turn_repeat else 0.
+    turn_signalled = self.lane_turn_direction != TurnDirection.none
+    if not turn_signalled:
+      self.turn_suppressed = False
+    elif not self.prev_turn_signalled and self.turn_cooldown > 0.:
+      self.turn_suppressed = True
+    self.prev_turn_signalled = turn_signalled
+    if self.turn_suppressed:
+      self.lane_turn_direction = TurnDirection.none
 
     # only count steering presses that start after engaging (openpilot #39549)
     self.steering_pressed = lateral_active and carstate.steeringPressed and (self.steering_pressed or not self.prev_steering_pressed)
@@ -104,9 +181,39 @@ class DesireHelper:
 
     if self.lane_turn_direction != TurnDirection.none:
       self.turn_frames += 1
-      self.desire = TURN_DESIRES[self.lane_turn_direction] if self.turn_frames % self.turn_repulse else log.Desire.none
+      # EVPilot's started latch, every frame of a turn request whatever the repeat picker says
+      turn_sign = 1. if self.lane_turn_direction == TurnDirection.turnLeft else -1.  # steering angle + = left
+      yaw_rate = v_ego * math.tan(math.radians(carstate.steeringAngleDeg) / self.turn_heading_steer_ratio) / self.turn_heading_wheelbase
+      self.turn_heading += turn_sign * yaw_rate * DT_MDL
+      if self.turn_heading > TURN_STARTED_HEADING or abs(carstate.steeringAngleDeg) > TURN_STARTED_ANGLE:
+        self.turn_started = True
+      before_turn = not self.turn_started and abs(carstate.steeringAngleDeg) < TURN_REPULSE_MAX_ANGLE
+      if self.evp_turn_repeat:
+        due = self.turn_frames >= min(self.turn_repulse, TURN_REPULSE_INTERVAL)
+        if self.fm_stop_repeat:
+          was_stopped = self.fm_repeat_stopped
+          if v_ego < FM_REPEAT_STOP_V:
+            self.fm_repeat_stopped = True
+          elif v_ego > FM_REPEAT_MOVE_V:
+            self.fm_repeat_stopped = False
+          if self.fm_repeat_stopped:
+            due = False  # FM Pilot: no repeats while stopped
+          elif was_stopped:
+            due = self.turn_frames >= FM_REPEAT_MOVE_MIN_GAP  # moving again: one right away (unless one just went out)
+        if due and before_turn:
+          self.turn_frames = 0
+          self.desire = log.Desire.none  # one-frame gap so the next frame is a fresh rising edge
+        else:
+          self.desire = TURN_DESIRES[self.lane_turn_direction]
+      else:
+        self.desire = TURN_DESIRES[self.lane_turn_direction] if self.turn_frames % self.turn_repulse else log.Desire.none
     else:
+      if self.turn_started and self.evp_turn_repeat:
+        self.turn_cooldown = TURN_COOLDOWN
       self.turn_frames = 0
+      self.turn_started = False
+      self.turn_heading = 0.0
+      self.fm_repeat_stopped = False
       self.desire = log.Desire.none
       if self.lane_change_state == LaneChangeState.laneChangeStarting:
         if self.lane_change_direction == LaneChangeDirection.left:
@@ -115,3 +222,17 @@ class DesireHelper:
           self.desire = log.Desire.laneChangeRight
 
     self.alc.update_state()
+
+  def fm_read_params(self) -> None:
+    if self.fm_params_frame % FM_PARAMS_PERIOD_FRAMES == 0:
+      if self.fm_params is None:
+        from openpilot.common.params import Params
+        self.fm_params = Params()
+      try:
+        mode = int(self.fm_params.get(FM_TURN_REPEAT_PARAM, return_default=True))
+      except (TypeError, ValueError):
+        mode = FM_TURN_REPEAT_OFF
+      self.fm_turn_repeat = mode == FM_TURN_REPEAT_SP
+      self.evp_turn_repeat = mode in (FM_TURN_REPEAT_EVP, FM_TURN_REPEAT_FM)  # FM Pilot's is EVPilot's plus the stop rule
+      self.fm_stop_repeat = mode == FM_TURN_REPEAT_FM
+    self.fm_params_frame += 1
