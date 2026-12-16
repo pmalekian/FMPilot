@@ -29,10 +29,11 @@ def set_core_affinity(cores: set[int]):
 
 def main():
   cores = {5, }
-  # the threads it starts don't inherit realtime priority, so they can't hold off the renderer
-  config_realtime_process(0, Priority.CTRL_HIGH)
+  # EVPilot: stay below the control processes (upstream: CTRL_HIGH). Rivian EPAS/ACM fault on ~100 ms control stalls
+  config_realtime_process(0, Priority.CTRL_LOW - 1)
   if COMMA_HARDWARE:
-    os.sched_setscheduler(0, os.SCHED_FIFO | os.SCHED_RESET_ON_FORK, os.sched_param(Priority.CTRL_HIGH))
+    # the threads it starts don't inherit realtime priority, so they can't hold off the renderer
+    os.sched_setscheduler(0, os.SCHED_FIFO | os.SCHED_RESET_ON_FORK, os.sched_param(Priority.CTRL_LOW - 1))
     try:
       set_core_affinity(cores)
     except OSError:  # offline in power save, the render loop moves us once it's back
