@@ -24,6 +24,21 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 15: Rivian maps route from the Rivian cloud (test works on the Gen 1 R1S; PC only, nothing built)
+
+Frankie wants Rivian-map navigation to reach the comma without sharing from Google Maps to the FM Pilot app.
+Test script `~/fm-rivian-nav/rivian_nav_watch.py` (local, outside the repo: it holds his Rivian login) logs in
+with rivian-python-client and subscribes to the `parallaxMessages` topics
+`navigation.navigation_service.trip_info` + `trip_progress`. Confirmed live on his 2022 R1S:
+- trip_info arrives within seconds of starting, changing, adding a stop to or ending a route (empty = not navigating).
+- It carries the whole planned route: per stop (3.3.1) name, place id, coords + entrance coords, ETA; per route
+  section (3.4) metres, seconds, road name, Google-encoded polyline; full-route polyline at 3.10 (962 points for 46 mi).
+  3.4.10 holds index ranges into the polyline (meaning unknown). Sections are coarse (2 per leg), not maneuvers:
+  turns would come from the polyline (+ OSM), as in the Turn Plan work.
+- trip_progress every ~5 s: 4 = leg metres left, 5 = leg seconds left (doubles), 6 = GPS fix.
+Layout credit: walthowd/rivian-gen2-key-poc, zentered-studios/rivian-mcp. Next (when he says go): feed this into
+the FM Pilot Android app so the route reaches the comma over the existing share path.
+
 ## Dec 15: Boost in Curves picker `FM_CurveBoost` (`c6f282951` on fm-sync/evp-turn-tracker, pushed, not installed)
 
 - Why: Frankie felt OP: Boost got weak in curves. Upstream comma unchanged since Dec 5; the change came with the Dec 11
