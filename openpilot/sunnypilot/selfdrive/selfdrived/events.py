@@ -336,12 +336,14 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       Priority.LOW, VisualAlert.none, AudibleAlert.none, 2.),
     },
 
+  # FM Pilot: a small gray message with no sound instead of the orange alert and beep (FM Pilot's quiet road-edge block,
+  # 4536b020b / f527f60cb1, always on as on FM)
   EventNameSP.laneChangeRoadEdge: {
     ET.WARNING: Alert(
       "Lane Change Unavailable: Road Edge",
       "",
-      AlertStatus.userPrompt, AlertSize.small,
-      Priority.LOW, VisualAlert.none, AudibleAlert.prompt, 0.1),
+      AlertStatus.normal, AlertSize.small,
+      Priority.LOW, VisualAlert.none, AudibleAlert.none, 0.1),
   },
 
   EventNameSP.bigModelReady: {
