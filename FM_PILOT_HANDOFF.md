@@ -24,6 +24,22 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 15 (night): comma follows Rivian's route: `fm-sync/evp-rivian-route` `7c520983a` (pushed, NOT installed) + app 0.3
+
+Frankie: the app's Rivian destination worked on the road (the comma's nav waited for a GPS fix downtown, then routed).
+He asked for the whole route to match Rivian's, and a nicer app with the keyboard not covering the login fields.
+- Comma: branch `fm-sync/evp-rivian-route` off `c6f282951` (turn-tracker FM tip; origin turn-tracker has 11 newer
+  non-FM foveation commits since, not included), worktree `~/fm-evp-rr`. athena `setNavDestination(lat, lon, route)`;
+  navd asks Mapbox through up to 23 silent vias (`waypoints=0;N`, bearings, radiuses 30) picked mid-stretch on the next
+  25 km of Rivian's route, re-asked every 10 km; plain routing off-route / without a route / if Mapbox refuses (4xx:
+  not asked again for that route). Tests: nav + athena 67 passed (new `test_route_vias.py`), ruff clean. NOT verified:
+  comma's Mapbox proxy (`api.commadotai.com/v1/nav`) accepting `waypoints`/`radiuses`/25 coordinates (needs the device
+  token; the comma was offline). If it refuses, navd logs "navd: via route refused" and routes plainly.
+  On his captured 74 km route: 20-23 vias per window, median spacing ~1 km.
+- App 0.3 (`apps/fm-pilot-android`, APK in `release/` + Windows Downloads): sends Rivian's route (3.10, cut at the
+  next stop) with the destination, re-sends on reroute (>150 m), falls back to destination-only on old comma builds.
+  New card UI + keyboard fix. Not checked on a phone (no emulator on the PC).
+
 ## Dec 15: Rivian maps route from the Rivian cloud (test works on the Gen 1 R1S; PC only, nothing built)
 
 Frankie wants Rivian-map navigation to reach the comma without sharing from Google Maps to the FM Pilot app.
