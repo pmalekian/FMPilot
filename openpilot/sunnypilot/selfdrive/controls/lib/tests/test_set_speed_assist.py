@@ -4,7 +4,7 @@ import pytest
 
 from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_MDL
-from openpilot.sunnypilot.selfdrive.controls.lib.set_speed_assist import GRACE, GRACE_JERK, MAX_BOOST, RAMP_DOWN, RAMP_UP, SetSpeedAssist
+from openpilot.sunnypilot.selfdrive.controls.lib.set_speed_assist import GRACE, MAX_BOOST, RAMP_DOWN, RAMP_UP, SetSpeedAssist
 
 
 def run(ssa, frames, a_e2e=0.1, a_cruise=1.2, v_mph=40., should_stop=False, curvature=0., enabled=True, personality=0, a_ego=0., lead=False,
@@ -69,7 +69,7 @@ def test_a_lead_leaving_mid_boost_does_not_step_the_accel_down():
   ssa = SetSpeedAssist()
   run(ssa, 100, a_e2e=-0.12, a_cruise=2.0, a_ego=-0.2, lead=True)  # boost near the cap, a lead far ahead, the truck easing off
   before = run(ssa, 1, a_e2e=-0.12, a_cruise=2.0, a_ego=-0.2, lead=True)
-  assert run(ssa, 1, a_e2e=-0.12, a_cruise=2.0, a_ego=-0.2) >= before  # the lead leaves: grace starts from where we were
+  assert run(ssa, 1, a_e2e=-0.12, a_cruise=2.0, a_ego=-0.2) == pytest.approx(before)  # the lead leaves: the usual capped boost goes on
 
 
 SLOWING = {"a_e2e": -0.8, "a_cruise": -0.5, "a_ego": -1.0}  # the model carries the truck's slowdown past the engage
@@ -105,13 +105,14 @@ def test_engage_grace_holds_a_slowdown_the_model_starts_after_the_engage():
   assert run(ssa, 10, a_e2e=-0.4, a_cruise=0.5, a_ego=-0.5) == pytest.approx(0.5)
 
 
-@pytest.mark.parametrize("a_ego, v_mph, grace", [(-1.0, 15., True), (-1.0, 8., True), (-1.0, 4., False), (0., 15., False)])
-def test_grace_when_a_lead_we_braked_for_leaves(a_ego, v_mph, grace):
+@pytest.mark.parametrize("a_ego, v_mph", [(-1.0, 15.), (-2.0, 47.), (0., 15.)])
+def test_no_grace_when_a_lead_leaves(a_ego, v_mph):
+  # route fc7a/00000106: a 0.5 s phantom lead left while the model braked for a red light, and the old lead-leaves grace sped
+  # the truck up toward it. Now the model's braking stands: no boost while it brakes past MODEL_BRAKING.
   ssa = engaged_ssa()
-  run(ssa, int(GRACE / DT_MDL) + 10, a_e2e=-0.9, a_cruise=2.0, a_ego=a_ego, v_mph=v_mph, lead=True)  # past the engage grace
-  start = max(a_ego, -0.6 + ssa.boost)  # the truck's accel, or the model plus any boost we already had if higher
-  out = run(ssa, 20, a_e2e=-0.6, a_cruise=2.0, a_ego=a_ego, v_mph=v_mph)  # the cruise ramp is far up: ramps from there instead
-  assert out == (pytest.approx(start + 20 * GRACE_JERK * DT_MDL) if grace else -0.6)  # below LEAD_MIN_SPEED or not braking: no grace
+  run(ssa, int(GRACE / DT_MDL) + 10, a_e2e=-2.0, a_cruise=2.0, a_ego=a_ego, v_mph=v_mph)  # past the engage grace, braking
+  run(ssa, 10, a_e2e=-2.0, a_cruise=2.0, a_ego=a_ego, v_mph=v_mph, lead=True)  # a lead blips in
+  assert run(ssa, 60, a_e2e=-2.0, a_cruise=2.0, a_ego=a_ego, v_mph=v_mph) == -2.0  # and leaves: still the model's -2.0
 
 
 def test_leaves_the_planner_curve_slowdown_alone():
