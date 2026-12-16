@@ -768,9 +768,18 @@ def cancelUpload(upload_id: str | list[str]) -> dict[str, int | str]:
   UploadQueueCache.cache(upload_queue)
   return {"success": 1}
 
-@dispatcher.add_method(latitude=number(-90, 90), longitude=number(-180, 180))
-def setNavDestination(latitude: float, longitude: float) -> dict[str, int | str]:
-  Params().put("NavDestination", {"latitude": latitude, "longitude": longitude}, block=True)
+def _polyline(v) -> bool:
+  """FM: a Google encoded polyline (the FM Pilot app's planned route), or nothing."""
+  return v is None or (isinstance(v, str) and len(v) <= 200_000 and all(63 <= ord(c) <= 126 for c in v))
+
+
+@dispatcher.add_method(latitude=number(-90, 90), longitude=number(-180, 180), route=_polyline)
+def setNavDestination(latitude: float, longitude: float, route: str | None = None) -> dict[str, int | str]:
+  # FM: `route`, when given, is the route planned elsewhere (Rivian's) for navd to follow (route_vias.py)
+  destination: dict = {"latitude": latitude, "longitude": longitude}
+  if route:
+    destination["route"] = route
+  Params().put("NavDestination", destination, block=True)
   return {"success": 1}
 
 

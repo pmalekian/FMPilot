@@ -11,6 +11,7 @@ from openpilot.common.realtime import Ratekeeper
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation.helpers import latest_gps_source
 from openpilot.selfdrive.navigation.route import along_path, local_meters
+from openpilot.selfdrive.navigation.route_vias import REFRESH_M, RivianRoute, mapbox_query
 
 REROUTE_DISTANCE = 25
 MANEUVER_TRANSITION_THRESHOLD = 10
@@ -72,12 +73,17 @@ class RouteEngine:
     self.last_bearing = None
 
     self.nav_destination = None
+    self.nav_route_text = None  # FM: the planned route sent with the destination (FM Pilot app, Rivian), if any
+    self.rivian_route = None
+    self.via_failed = None  # route text whose via request Mapbox refused; plain routing for it
+    self.via_progress = None  # progress along the planned route at the last via request
     self.step_idx = None
     self.route = None
     self.route_geometry = None  # an (n, 2) array of (longitude, latitude) per step
 
     self.recompute_hold = 0
     self.reroute_counter = 0
+    self.route_changed = False
 
     self.mapbox_token = os.environ.get("MAPBOX_TOKEN")
     self.api = Api(self.params.get("DongleId")) if self.mapbox_token is None else None
@@ -110,16 +116,39 @@ class RouteEngine:
       self.recompute_hold = 0
       return
     new_destination = (destination['longitude'], destination['latitude'])
+    route_text = destination.get('route') or None
+    if route_text != self.nav_route_text:
+      self.set_rivian_route(route_text)
+    elif self.rivian_route is not None and self.via_progress is not None and self.step_idx is not None and gps_ok:
+      # the vias cover the next stretch only: ask again as the truck gets through it
+      if self.rivian_route.progress(self.last_position)[0] - self.via_progress > REFRESH_M:
+        self.via_progress = None
+        self.route_changed = True
 
     # Don't recompute when GPS drifts in tunnels
     if not gps_ok and self.step_idx is not None:
       return
 
     self.recompute_hold -= 1
-    if (self.should_recompute() or new_destination != self.nav_destination) and self.recompute_hold <= 0:
+    if (self.should_recompute() or new_destination != self.nav_destination or self.route_changed) and self.recompute_hold <= 0:
+      self.route_changed = False
       self.recompute_hold = RECOMPUTE_HOLD
       self.calculate_route(new_destination)
       self.reroute_counter = 0
+
+  def set_rivian_route(self, route_text):
+    """FM: a new planned route came with the destination; the next route request goes through it."""
+    self.nav_route_text = route_text
+    self.rivian_route = None
+    self.via_progress = None
+    self.route_changed = True
+    self.recompute_hold = 0
+    if route_text:
+      try:
+        self.rivian_route = RivianRoute(route_text)
+        cloudlog.warning(f"navd: following a planned route, {self.rivian_route.length:.0f} m")
+      except (ValueError, IndexError):
+        cloudlog.exception("navd: unreadable planned route; plain routing")
 
   def calculate_route(self, destination):
     assert self.last_position is not None
@@ -148,6 +177,27 @@ class RouteEngine:
 
     coords_str = ';'.join(f'{lon},{lat}' for lon, lat in (self.last_position, destination))
     url = self.mapbox_host + '/directions/v5/mapbox/driving-traffic/' + coords_str
+
+    # FM: through the planned route's vias when there is one; if Mapbox refuses, plain routing as before
+    vias = []
+    if self.rivian_route is not None and self.via_failed != self.nav_route_text:
+      vias, progress = self.rivian_route.vias_ahead(self.last_position)
+      self.via_progress = progress if vias else None
+    if vias:
+      via_path, extra = mapbox_query(self.last_position, self.last_bearing, vias, destination)
+      try:
+        resp = requests.get(self.mapbox_host + '/directions/v5/mapbox/driving-traffic/' + via_path, params={**params, **extra}, timeout=10)
+        r = resp.json() if resp.status_code == 200 else {}
+        if r.get('routes') and len(r['routes'][0]['legs']) == 1:
+          self.set_route(r['routes'][0]['legs'][0]['steps'])
+          cloudlog.warning(f"navd: route through {len(vias)} vias of the planned route")
+          return
+        cloudlog.event("navd: via route refused; plain routing", status_code=resp.status_code, text=resp.text[:300], error=True)
+        if 400 <= resp.status_code < 500 or resp.status_code == 200:
+          self.via_failed = self.nav_route_text  # Mapbox won't take this request: don't ask again for this route
+      except (requests.exceptions.RequestException, ValueError):
+        cloudlog.exception("navd: via route failed; plain routing")
+
     try:
       resp = requests.get(url, params=params, timeout=10)
       if resp.status_code != 200:
@@ -156,9 +206,7 @@ class RouteEngine:
 
       r = resp.json()
       if len(r['routes']):
-        self.route = r['routes'][0]['legs'][0]['steps']
-        self.route_geometry = [np.array(step['geometry']['coordinates'], dtype=np.float64).reshape((-1, 2)) for step in self.route]
-        self.step_idx = 0
+        self.set_route(r['routes'][0]['legs'][0]['steps'])
       else:
         cloudlog.warning("Got empty route response")
         self.clear_route()
@@ -166,6 +214,11 @@ class RouteEngine:
     except requests.exceptions.RequestException:
       cloudlog.exception("failed to get route")
       self.clear_route()
+
+  def set_route(self, steps):
+    self.route = steps
+    self.route_geometry = [np.array(step['geometry']['coordinates'], dtype=np.float64).reshape((-1, 2)) for step in self.route]
+    self.step_idx = 0
 
   def send_instruction(self):
     msg = messaging.new_message('navInstruction', valid=True)
