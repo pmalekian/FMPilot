@@ -60,6 +60,14 @@ FM_PARAMS_PERIOD_FRAMES = 50
 FM_REPEAT_STOP_V = 0.25          # m/s: stopped
 FM_REPEAT_MOVE_V = 0.6           # m/s (~1.3 mph): moving again
 FM_REPEAT_MOVE_MIN_GAP = 30      # model frames (1.5 s) since the last pulse before a move-off pulse
+# FM Pilot Forget a Cancelled Turn (FM_TurnDesireClear, off by default; modeld_v2/fm_turn_clear.py acts on it): the model
+# keeps a turn desire pulse in its desire history for ~6.6 s, so a blinker cancelled right after the turn desire came on
+# still turns the truck (route 00000163 --10 +38.5 s, Dec 12: under 20 mph with the left blinker on, cancelled a moment
+# later to go straight; the model asked for more and more left curvature for 6 s). turn_cancelled is set for the one
+# frame the turn request ends (or changes side) before the turn started: the started latch above (heading 30 deg or
+# wheel 150 deg, any frame of the request), or the wheel more than TURN_REPULSE_MAX_ANGLE toward the signalled side
+# when it ends. A blinker that ends mid-turn never sets it. It works with every Repeat the Turn Desire choice, Off
+# included: the latch runs whatever the picker says, and the repeats' one-frame gaps are desire only.
 
 TURN_DESIRES = {
   TurnDirection.none: log.Desire.none,
@@ -81,6 +89,10 @@ class DesireHelper:
     self.evp_turn_repeat = False  # = EVPilot or FM Pilot
     self.fm_stop_repeat = False   # = FM Pilot: EVPilot's, minus repeats while stopped
     self.fm_repeat_stopped = False
+    # FM Pilot Forget a Cancelled Turn (above): set every frame, whatever the toggle; modeld acts on it only with it on
+    self.turn_cancelled = False
+    self.fm_turn_request = TurnDirection.none  # the turn request before Queue Guard's hold, last frame
+    self.fm_request_turned = False  # the started latch tripped during this turn request
     self.fm_params = None
     self.fm_params_frame = 0
     self.lane_change_state = LaneChangeState.off
@@ -132,6 +144,10 @@ class DesireHelper:
     self.prev_turn_signalled = turn_signalled
     if self.turn_suppressed:
       self.lane_turn_direction = TurnDirection.none
+    # FM Pilot Forget a Cancelled Turn: the turn request as it stands here (blinker under the turn-desire speed, cooldown;
+    # FM's Turn Plan, when ported, sets it above this line); not Queue Guard's hold below (the turn comes back), nor the
+    # repeats' one-frame gaps (desire only)
+    fm_turn_request = self.lane_turn_direction
 
     # FM Pilot Queue Guard (FM_TurnQueueGuard, off by default): while the truck waits behind a car, the turn desire is
     # withheld from everything (the model, the "Turning" alert) until that car pulls away; then it comes back as a fresh turn.
@@ -250,7 +266,24 @@ class DesireHelper:
         elif self.lane_change_direction == LaneChangeDirection.right:
           self.desire = log.Desire.laneChangeRight
 
+    self.turn_cancelled = self.fm_turn_cancel_update(fm_turn_request, float(getattr(carstate, 'steeringAngleDeg', 0.0)))
+
     self.alc.update_state()
+
+  def fm_turn_cancel_update(self, request, steering_angle_deg: float) -> bool:
+    """FM Pilot Forget a Cancelled Turn -> True on the frame the turn request ends (or changes side) before the turn
+    started. Runs after the started latch's update: on the frame the request ends that latch is already reset, so
+    fm_request_turned (the latch tripped on any frame of this request, Queue Guard holds included) is what counts."""
+    prev, self.fm_turn_request = self.fm_turn_request, request
+    cancelled = False
+    if prev != TurnDirection.none and request != prev:
+      toward = steering_angle_deg if prev == TurnDirection.turnLeft else -steering_angle_deg  # angle positive left
+      started = self.fm_request_turned or toward > TURN_REPULSE_MAX_ANGLE or abs(steering_angle_deg) > TURN_STARTED_ANGLE
+      cancelled = not started
+      self.fm_request_turned = False
+    if request != TurnDirection.none and self.turn_started:
+      self.fm_request_turned = True
+    return cancelled
 
   def fm_read_params(self) -> None:
     if self.fm_params_frame % FM_PARAMS_PERIOD_FRAMES == 0:
