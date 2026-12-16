@@ -24,6 +24,11 @@ from openpilot.sunnypilot.models.helpers import get_active_bundle
 
 LongitudinalPlanSource = custom.LongitudinalPlanSP.LongitudinalPlanSource
 
+# FM Pilot: the closest Following Distance Offset allowed. AdventurePilot's -20 % fails two of openpilot's lead-planner
+# maneuvers (67 mph, the lead brakes at -5 m/s^2 and the model mispredicts it: the gap bottoms out at 0.35 m, under the
+# 0.4 m rule; 1.40 m at 0 %). -15 % passes all 245 (0.63 m there). A stored -20 is read as -15.
+FOLLOW_TIME_OFFSET_MIN_PCT = -15
+FOLLOW_TIME_OFFSET_MAX_PCT = 20
 
 class NoCurveSpeed:
   def reset(self):
@@ -66,7 +71,7 @@ class LongitudinalPlannerSP:
       mpc.stop_distance = max(30, min(60, raw_stop)) / 10.0
       mpc.personality_linked = _params.get_bool("SPStopDistancePersonality")
       raw_offset = _params.get("SPFollowingTimeOffset", return_default=True)
-      mpc.t_follow_offset_pct = max(-20, min(20, raw_offset))
+      mpc.t_follow_offset_pct = max(FOLLOW_TIME_OFFSET_MIN_PCT, min(FOLLOW_TIME_OFFSET_MAX_PCT, raw_offset))
       self.live_speed_correction = _params.get_bool("SPLiveSpeedCorrectionEnabled")
       raw_spd = _params.get("SPCruiseSpeedOffset", return_default=True)
       # the stored offset only applies with the setting on, as on the speedometer: switched off, cruise aims at the wheel speed

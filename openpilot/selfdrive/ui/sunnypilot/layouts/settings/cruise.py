@@ -147,7 +147,7 @@ class CruiseLayout(Widget):
                      "Negative = follow closer; positive = follow further. " +
                      "Takes effect after changing from OffRoad to OnRoad."),
       param="SPFollowingTimeOffset",
-      min_value=-20,
+      min_value=-15,  # FM Pilot: -20 fails two lead-planner maneuvers (FOLLOW_TIME_OFFSET_MIN_PCT)
       max_value=20,
       value_change_step=5,
       label_callback=_t_follow_offset_label,
