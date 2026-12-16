@@ -167,7 +167,7 @@ class DesireHelper:
     # FM Pilot Turn Plan (FM_TurnPlanDesire, off by default): above the turn-desire speed, a blinker the plan calls a
     # turn (route or OSM) is a turn, not a lane change: no lane change, and the turn desire once the turn is close
     self.fm_plan_turn, self.fm_plan_block = self.fm_turn_plan_update(carstate, lateral_active, fm_turn_plan, fm_turn_plan_age,
-                                                                     carstate.leftBlindspot, carstate.rightBlindspot)
+                                                                     bs_left, bs_right)
     if self.fm_plan_turn and self.lane_turn_direction == TurnDirection.none:
       self.lane_turn_direction = TurnDirection.turnLeft if carstate.leftBlinker else TurnDirection.turnRight
     # EVPilot's cooldown, only with its repeat (Repeat the Turn Desire = EVPilot or FM Pilot)
@@ -341,8 +341,8 @@ class DesireHelper:
   def fm_turn_plan_update(self, carstate, lateral_active, plan, age, bs_left, bs_right) -> tuple[bool, bool]:
     """FM Pilot Turn Plan -> (turn desire on, lane change blocked). Only above the turn-desire speed (below it the turn
     desire is sunnypilot's, as before); the plan's own gate latches per blinker (fm_turn_plan.DesireGate).
-    bs_left / bs_right: the blind spots a turn desire must not start into (carState's today; FM's Low-Speed Blind Spot
-    widens them when it is ported)."""
+    bs_left / bs_right: the blind spots a turn desire must not start into (carState's, widened by FM Pilot's Low-Speed
+    Blind Spot when that is on)."""
     left, right = carstate.leftBlinker, carstate.rightBlinker
     side = "left" if left and not right else ("right" if right and not left else "")
     if not self.fm_turn_plan_desire:
