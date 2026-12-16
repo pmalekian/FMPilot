@@ -47,6 +47,10 @@ memory. Scripts: `~/fm-scratch/apport/lag/` (cpufix, latency, stale, gpu_share, 
   prints benchmark ms), list it with `add_local_model.py --source qcom --like LK` if it helps. Options beyond: a real
   BEAM search on the comma for the untuned kernels; GPU pwrlevel 0 (+~5 % clock, which commaai #35630 dropped for
   onroad overheats).
+- **BEAM table compile done on the comma (Dec 16 evening):** Large Kronos compiled on the comma with the table runs 43.1 ms vs
+  48.0 without (-4.9 ms, model-only benchmark); the no-table build is bit-identical to the downloaded file, the table build
+  differs only by FP16 rounding. Listed in the on-device picker as "Large Kronos (BEAM table, Dec 15)" (short LKBT, folder
+  "Compiled on this comma"); not selected. Next: he drives it; check modelExecutionTime / frameDropPerc and DM timing.
 - StarPilot 7.1.2 runs its extra vision models on the 845's DSP (Qualcomm SNPE, INT8). FM has no CPU-run models to move; the only
   related idea is DM on the DSP to free the GPU for Large Kronos (safety-critical: parity test + his decision first). Notes in picks.md.
 
