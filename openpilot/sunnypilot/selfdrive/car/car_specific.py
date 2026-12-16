@@ -61,7 +61,8 @@ class CarSpecificEventsSP:
       self._angle_phase_prev = RivianAngleSteerPhase.QUIET
       self._angle_frame = 0
 
-  def update(self, CS: structs.CarState, events: Events):
+  def update(self, CS: structs.CarState, events: Events, enabled: bool = False):
+    """enabled: selfdrived's engaged state before this frame"""
     events_sp = EventsSP()
 
     if self.CP.brand == 'chrysler':
@@ -86,6 +87,11 @@ class CarSpecificEventsSP:
             events.remove(EventName.resumeRequired)
 
     elif self.CP.brand == 'rivian':
+      # EVPilot (a84cb5f49): carstate flags the frame the stock ACM leaves ACC with no driver input. Only while
+      # openpilot was engaged: after openpilot disengages first, its spoofed cancel makes the same exit
+      if CS.carFaultedNonCritical and enabled:
+        events_sp.add(EventNameSP.accTurnedOffByCar)
+
       if self._rivian_enhanced_mads:
         in_park = CS.gearShifter == GearShifter.park
         # Set on frames where UP_2, Park or Reverse switches MADS off, so the brake PAUSE below stands aside.
