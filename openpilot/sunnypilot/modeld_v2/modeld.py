@@ -58,6 +58,7 @@ from openpilot.sunnypilot.modeld_v2.model_adapters import get_model_adapter
 from openpilot.sunnypilot.models.helpers import get_active_bundle
 from openpilot.sunnypilot.selfdrive.controls.lib.relc import RoadEdgeLaneChangeController
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_yellow_line import FmYellowLineBlock
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_park_blindspot import road_edges_at_truck
 from openpilot.sunnypilot import jetlink_adapter
 
 PROCESS_NAME = "openpilot.selfdrive.modeld.modeld_tinygrad"
@@ -604,6 +605,7 @@ def main(demo=False):
       DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, left_edge, right_edge,
                 lead=sm['radarState'].leadOne if sm.seen['radarState'] else None, curvature=sm['controlsState'].curvature,
                 fm_car_state=sm['fmCarState'], fm_fresh=fm_fresh,
+                road_edges=road_edges_at_truck(modelv2_send.modelV2),  # FM Pilot Low-Speed Blind Spot
                 # FM Pilot Turn Plan (fm_turnd; only acts with FM_TurnPlanDesire on)
                 fm_turn_plan=sm['fmTurnPlan'] if sm.seen['fmTurnPlan'] and sm.alive['fmTurnPlan'] else None,
                 fm_turn_plan_age=time.monotonic() - sm.recv_time['fmTurnPlan'] if sm.seen['fmTurnPlan'] else math.inf)
@@ -617,6 +619,8 @@ def main(demo=False):
       # FM Pilot Queue Guard (off by default: all false / 0)
       mdv2sp_send.modelDataV2SP.fmQueueHold = DH.fm_queue_hold
       mdv2sp_send.modelDataV2SP.fmQueueStraight = DH.fm_queue_straight
+      mdv2sp_send.modelDataV2SP.fmParkBlindspotLeft = DH.fm_park_bs_left  # FM Pilot Low-Speed Blind Spot (off: false)
+      mdv2sp_send.modelDataV2SP.fmParkBlindspotRight = DH.fm_park_bs_right
       fm_qg = DH.fm_queue_guard
       mdv2sp_send.modelDataV2SP.fmQueueRule = fm_qg.rule
       mdv2sp_send.modelDataV2SP.fmQueueRivianMatch = fm_qg.rivian_match

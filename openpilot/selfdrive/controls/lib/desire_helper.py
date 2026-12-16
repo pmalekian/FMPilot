@@ -7,6 +7,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.auto_lane_change import AutoLan
 from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_desire import LaneTurnController
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_queue_guard import FmQueueGuard, APPROACH_MODEL_PROB
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn_plan import DesireGate, TURN as FM_PLAN_TURN
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_park_blindspot import FmParkBlindspot
 
 LaneChangeState = log.LaneChangeState
 LaneChangeDirection = log.LaneChangeDirection
@@ -90,6 +91,8 @@ class DesireHelper:
     self.turn_heading_steer_ratio = steer_ratio if steer_ratio is not None and steer_ratio > 1.0 else TURN_HEADING_STEER_RATIO
     # FM Pilot state (kept apart from upstream's lines so syncs merge cleanly)
     self.fm_queue_guard = FmQueueGuard()  # FM Pilot: a turn waits while stopped close behind a car
+    self.fm_park_bs = FmParkBlindspot()  # FM Pilot Low-Speed Blind Spot (side ultrasonics)
+    self.fm_park_bs_left = self.fm_park_bs_right = False
     self.fm_queue_hold = False
     self.fm_queue_straight = 0
     self.fm_turn_repeat = False   # Repeat the Turn Desire = sunnypilot
@@ -129,9 +132,12 @@ class DesireHelper:
     return LaneChangeDirection.left if CS.leftBlinker else LaneChangeDirection.right
 
   def update(self, carstate, lateral_active, lane_change_prob, left_edge_detected=False, right_edge_detected=False,
-             lead=None, curvature=0.0, fm_car_state=None, fm_fresh=False, fm_turn_plan=None, fm_turn_plan_age=math.inf):
+             lead=None, curvature=0.0, fm_car_state=None, fm_fresh=False, fm_turn_plan=None, fm_turn_plan_age=math.inf,
+             road_edges=(math.nan, math.nan)):
     """lead: radarState.leadOne (or None); curvature: controlsState.curvature, both for FM Pilot's Queue Guard.
-    fm_car_state / fm_fresh: fmCarState and whether it is alive, for Queue Guard's Catch a Crawling Queue.
+    fm_car_state / fm_fresh: fmCarState and whether it is alive, for Queue Guard's Catch a Crawling Queue and FM Pilot's
+    Low-Speed Blind Spot; road_edges: the model's road edges at the truck (roadEdges[0].y[0], roadEdges[1].y[0]), for
+    the Low-Speed Blind Spot.
     fm_turn_plan / fm_turn_plan_age: fmTurnPlan and its age in s (None when fm_turnd isn't running), for FM Pilot Turn Plan."""
     self.alc.update_params()
     self.lane_turn_controller.update_params()
@@ -142,8 +148,20 @@ class DesireHelper:
     one_blinker = carstate.leftBlinker != carstate.rightBlinker
     below_lane_change_speed = v_ego < LANE_CHANGE_SPEED_MIN
 
+    # FM Pilot Low-Speed Blind Spot (FM_ParkBlindspot, off by default): under 20 mph the side ultrasonics count as a
+    # blind spot for the START of a turn desire; a turn desire already on that side is never cancelled by them
+    if fm_car_state is not None:
+      self.fm_park_bs_left, self.fm_park_bs_right = self.fm_park_bs.update(
+        fm_car_state, fm_fresh, v_ego, float(carstate.steeringAngleDeg), str(carstate.gearShifter) == 'drive',
+        float(road_edges[0]), float(road_edges[1]))
+    # the controller's own turn, not lane_turn_direction: Queue Guard blanks that during a hold, and a held turn is still
+    # a turn already under way
+    prev_turn = self.lane_turn_controller.get_turn_direction()
+    bs_left = carstate.leftBlindspot or (self.fm_park_bs_left and prev_turn != TurnDirection.turnLeft)
+    bs_right = carstate.rightBlindspot or (self.fm_park_bs_right and prev_turn != TurnDirection.turnRight)
+
     # Lane turn controller update
-    self.lane_turn_controller.update_lane_turn(blindspot_left=carstate.leftBlindspot, blindspot_right=carstate.rightBlindspot,
+    self.lane_turn_controller.update_lane_turn(blindspot_left=bs_left, blindspot_right=bs_right,
                                                left_blinker=carstate.leftBlinker, right_blinker=carstate.rightBlinker, v_ego=v_ego)
     self.lane_turn_direction = self.lane_turn_controller.get_turn_direction()
     # FM Pilot Turn Plan (FM_TurnPlanDesire, off by default): above the turn-desire speed, a blinker the plan calls a
