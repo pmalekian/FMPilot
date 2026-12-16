@@ -247,3 +247,16 @@ class TestOffByDefault(unittest.TestCase):
 
 if __name__ == '__main__':
   unittest.main()
+
+
+def test_every_param_the_process_touches_is_registered():
+  """A key that is not in params_keys.h raises UnknownKeyName on the device. The other tests here use fake params, so
+  they cannot see that (IsOnroad, a param on the EVPilot line only, ended every Rivian connection on fm-ap-dev-src)."""
+  import re
+  from pathlib import Path
+  from openpilot.common.params import Params
+  registered = {k.decode() for k in Params().all_keys()}
+  source = (Path(__file__).resolve().parents[1] / "rivian_navd.py").read_text()
+  used = set(re.findall(r'params\.(?:get|get_bool|put|put_bool|remove)\(\s*"([A-Za-z0-9_]+)"', source))
+  assert used, "no param calls found: the pattern no longer matches the code"
+  assert used <= registered, f"not registered: {sorted(used - registered)}"

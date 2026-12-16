@@ -147,7 +147,8 @@ def run_socket(session: dict, nav: RivianNav, params, should_stop) -> None:
     sub_id = str(uuid.uuid4())
     ws.settimeout(5)
     last_ping = time.monotonic()
-    was_onroad = params.get_bool("IsOnroad")
+    # IsOnroad is not a param on the AdventurePilot line (it raised UnknownKeyName here and ended every connection): IsOffroad is
+    was_onroad = not params.get_bool("IsOffroad")
     while not should_stop():
       try:
         raw = ws.recv()
@@ -157,7 +158,7 @@ def run_socket(session: dict, nav: RivianNav, params, should_stop) -> None:
       if now - last_ping > PING_S:
         ws.ping()
         last_ping = now
-      onroad = params.get_bool("IsOnroad")
+      onroad = not params.get_bool("IsOffroad")
       if onroad and not was_onroad:
         nav.reassert()
       was_onroad = onroad
