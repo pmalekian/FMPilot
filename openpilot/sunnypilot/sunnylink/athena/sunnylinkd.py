@@ -23,7 +23,7 @@ from openpilot.common.params import Params, ParamKeyType
 from openpilot.common.realtime import set_core_affinity
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.hardware.hw import Paths
-from openpilot.system.athena.athenad import ws_send, jsonrpc_handler, \
+from openpilot.system.athena.athenad import REDACTED_METHODS, ws_send, jsonrpc_handler, \
   recv_queue, UploadQueueCache, upload_queue, cur_upload_items, backoff, ws_manage, log_handler, start_local_proxy_shim, upload_handler, stat_handler
 from websocket import (ABNF, WebSocket, WebSocketException, WebSocketTimeoutException,
                        create_connection, WebSocketConnectionClosedException)
@@ -44,6 +44,13 @@ PARAM_KEY = regex(r'[A-Za-z0-9_]+')
 BASE64 = regex(r'[A-Za-z0-9+/]*={0,2}')
 # EVPilot (8e1ddd359): saveParams values are checked one by one in saveParams, so a single bad value can't make the whole
 # save fail. sunnylink sends OsmLocationTitle as plain text ("United States"), which BASE64 rejected along with the call.
+
+def loggable(data) -> str:
+  """FM Pilot: what ws_recv may log of an incoming message. sunnylinkd shares athena's methods, so the app's Rivian sign-in
+  (athenad.REDACTED_METHODS) could also arrive here; debug lines go into the rlog (logMessage), so its body is left out."""
+  text = data.decode("utf-8", errors="replace") if isinstance(data, (bytes, bytearray)) else str(data)
+  return "(redacted)" if any(method in text for method in REDACTED_METHODS) else text
+
 def PARAM_VALUE(v) -> bool:
   return isinstance(v, str) and len(v) <= 1_000_000
 
@@ -143,7 +150,7 @@ def ws_recv(ws: WebSocket, end_event: threading.Event) -> None:
         if opcode == ABNF.OPCODE_TEXT:
           data = data.decode("utf-8")
         recv_queue.put_nowait(data)
-        cloudlog.debug(f"sunnylinkd.ws_recv.recv {data}")
+        cloudlog.debug(f"sunnylinkd.ws_recv.recv {loggable(data)}")
       elif opcode in (ABNF.OPCODE_PING, ABNF.OPCODE_PONG):
         cloudlog.debug("sunnylinkd.ws_recv.pong")
         last_ping = int(time.monotonic() * 1e9)

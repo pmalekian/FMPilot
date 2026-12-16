@@ -1,3 +1,4 @@
+import json
 """
 Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 
@@ -123,3 +124,14 @@ class TestSaveParamsReal(OpenpilotTestCase):
     sunnylinkd.saveParams({"OsmLocal": "not base64!", "OsmStateName": "VFg="})
     assert p.get_bool("OsmLocal") is False  # BOOL: skipped, not guessed
     assert p.get("OsmStateName") == "TX"  # the rest of the save still lands
+
+
+def test_a_rivian_sign_in_is_never_in_the_receive_log():
+  """FM Pilot: sunnylinkd logs each incoming message at debug level, which lands in the rlog. A Rivian sign-in session
+  (athena fmSetRivianSession, normally sent through comma connect) must not be in it, whichever socket it arrives on."""
+  secret = "fake-session-token-0123456789"
+  call = json.dumps({"jsonrpc": "2.0", "method": "fmSetRivianSession", "params": {"userSession": secret, "vehicleId": "01-123"}, "id": 1})
+  assert secret not in sunnylinkd.loggable(call)
+  assert secret not in sunnylinkd.loggable(call.encode())
+  other = '{"jsonrpc": "2.0", "method": "getParams", "params": {}, "id": 2}'
+  assert sunnylinkd.loggable(other) == other
