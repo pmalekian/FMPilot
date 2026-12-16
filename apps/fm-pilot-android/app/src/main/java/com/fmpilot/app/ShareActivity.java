@@ -46,7 +46,10 @@ public class ShareActivity extends Activity {
         show("Sending to the comma:\n" + where);
         Comma.Result r = Comma.setDestination(this, p.lat, p.lon);
         out = (r.ok ? (r.queued ? "Queued" : "Sent") : "Not sent") + "\n" + where + "\n\n" + r.message;
-        if (r.ok) Comma.prefs(this).edit().putString("last", where.replace('\n', ' ')).apply();
+        if (r.ok) {
+          Comma.prefs(this).edit().putString("last", where.replace('\n', ' ')).apply();
+          RivianService.forgetSent(this);  // ending Rivian navigation must not clear this destination
+        }
       } catch (Exception e) {
         out = "Not sent\n\n" + e.getMessage();
       }

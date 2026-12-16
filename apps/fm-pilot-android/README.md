@@ -12,3 +12,24 @@ Wi-Fi or LTE. If the comma is offline, athena holds the request for 15 minutes (
 - Plain Java, no libraries. Build: `source ~/opt/jetlink-env.sh && ./gradlew assembleDebug` -> `app/build/outputs/apk/debug/`.
 - Parser check without Gradle: see `MapsLink.coordsIn` (place pins `!3d/!4d`, directions `!1d/!2d` last stop, `q=`,
   `geo:`, plain `lat, lon`, `/@lat,lon`).
+
+## Rivian navigation (0.2)
+
+Navigate on the truck's own map and the next stop goes to the comma by itself. In FM Pilot: log in to Rivian (email,
+password, then the code Rivian sends), turn on **Follow Rivian navigation**, and tap **Let FM Pilot run in the
+background**. A foreground service (notification "FM Pilot") keeps Rivian's subscription web socket
+(`wss://api.rivian.com/gql-consumer-subscriptions/graphql`, `parallaxMessages`, topic
+`navigation.navigation_service.trip_info`) and on each new next stop calls the same `setNavDestination` as a share.
+
+- Stored (app-private): Rivian session tokens and vehicle id. The password is not stored. Log out clears them.
+- Next named stop only (entrance coordinates when the truck gives them); charging stops the truck adds are skipped.
+  An unchanged stop is sent again after 10 minutes (the comma clears `NavDestination` offroad).
+- When Rivian navigation ends, the comma's destination is cleared if it came from Rivian (option; a later Google Maps
+  share is never cleared).
+- Keep-alive: web socket ping every 30 s while awake, plus an alarm every 5 minutes on a dozing phone; reconnects on
+  network change and with backoff (5 s to 5 min); restarts at boot and after an update. A session Rivian rejects turns
+  Follow off and says to log in again.
+- Desktop check of the Rivian classes (no phone needed), with a session saved by `~/fm-rivian-nav/rivian_nav_watch.py`
+  and org.json on the classpath:
+  `javac -d /tmp/rc -cp json.jar app/src/main/java/com/fmpilot/app/Rivian{Api,Socket,Trip}.java tools/RivianCheck.java`
+  then `java -cp /tmp/rc:json.jar RivianCheck live ~/.config/fm-rivian-nav/session.json 60` (or `decode <capture.jsonl>`).

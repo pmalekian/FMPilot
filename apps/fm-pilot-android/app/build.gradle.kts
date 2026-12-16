@@ -1,4 +1,4 @@
-// FM Pilot (Android): share a place or route from Google Maps to the comma's navigation. Plain Java, no libraries.
+// FM Pilot (Android): Google Maps shares and Rivian navigation to the comma's navigation. Plain Java, no libraries.
 plugins {
     id("com.android.application")
 }
@@ -11,8 +11,8 @@ android {
         applicationId = "com.fmpilot.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 2
+        versionName = "0.2"
     }
 
     buildTypes {
