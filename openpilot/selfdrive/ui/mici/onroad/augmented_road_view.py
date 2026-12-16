@@ -244,13 +244,15 @@ class AugmentedRoadView(CameraView):
 
     alert_to_render, not_animating_out = self._alert_renderer.will_render()
     show_navigation = ui_state.navigation_enabled and ui_state.nav_destination_set and alert_to_render is None
+    nav_width = self._navigation.width() if show_navigation else 0
+    camera_nav = show_navigation and nav_width == 0
 
     # Create inner content area with border padding. Without navigation, the black side panel is on the left
     side_panel = 0 if show_navigation else SIDE_PANEL_WIDTH
     self._content_rect = rl.Rectangle(
       self.rect.x + side_panel,
       self.rect.y,
-      self.rect.width - (self._navigation.width() if show_navigation else SIDE_PANEL_WIDTH),
+      self.rect.width - side_panel - nav_width,
       self.rect.height,
     )
 
@@ -267,10 +269,18 @@ class AugmentedRoadView(CameraView):
     super()._render(self._content_rect)
 
     # Draw all UI overlays
+    instruction = None
+    if show_navigation and self.frame is not None and (camera_nav or ui_state.fm_nav_chevrons):
+      instruction = self._navigation.camera_instruction()
+    self._model_renderer.nav_instruction = instruction if ui_state.fm_nav_chevrons else None
     self._model_renderer.render(self._content_rect)
 
     # Fade out bottom of overlays for looks
-    rl.draw_texture_ex(self._fade_texture, rl.Vector2(self._content_rect.x, self._content_rect.y), 0.0, 1.0, rl.WHITE)
+    if camera_nav:
+      source = rl.Rectangle(0, 0, self._fade_texture.width, self._fade_texture.height)
+      rl.draw_texture_pro(self._fade_texture, source, self._content_rect, rl.Vector2(0, 0), 0, rl.WHITE)
+    else:
+      rl.draw_texture_ex(self._fade_texture, rl.Vector2(self._content_rect.x, self._content_rect.y), 0.0, 1.0, rl.WHITE)
 
     self._hud_renderer.set_can_draw_top_icons(alert_to_render is None)
     # EVPilot: with navigation the face and lead icons live in the left column of the camera view, keep the chip right of them
@@ -285,6 +295,8 @@ class AugmentedRoadView(CameraView):
     self._driver_state_renderer.set_warning(warning and event in DM_ALERTS and (ui_state.status != UIStatus.DISENGAGED or ui_state.always_on_dm))
     self._alert_renderer.render(self._content_rect)
     self._hud_renderer.render(self._content_rect)
+    if camera_nav and instruction is not None and not self._hud_renderer.drawing_top_icons():
+      self._navigation.draw_camera(self._content_rect, instruction)
 
     self._confidence_ball.set_hidden(show_navigation or (alert_to_render is not None and not not_animating_out) or
                                      getattr(ui_state, 'fm_park_test_mode', False))  # FM Pilot Park Sensors Test Mode
@@ -300,8 +312,8 @@ class AugmentedRoadView(CameraView):
 
     # Custom UI extension point - add custom overlays here
     # Use self._content_rect for positioning within camera bounds
-    if show_navigation:
-      self._navigation.render(rl.Rectangle(self._content_rect.x + self._content_rect.width, self.rect.y, self._navigation.width(), self.rect.height))
+    if nav_width:
+      self._navigation.render(rl.Rectangle(self._content_rect.x + self._content_rect.width, self.rect.y, nav_width, self.rect.height))
 
     self._bookmark_icon.render(self.rect)
 

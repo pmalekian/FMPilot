@@ -1,4 +1,6 @@
 import itertools
+import math
+import time
 import numpy as np
 import raylib_nb as rl
 
@@ -9,12 +11,14 @@ from openpilot.selfdrive.navigation.helpers import latest_gps_source
 from openpilot.selfdrive.navigation.renderer import EGO, ROUTE_INTENSITY, SIZE
 from openpilot.selfdrive.ui.onroad.cameraview import CONNECTION_RETRY_INTERVAL
 from openpilot.selfdrive.ui.ui_state import ui_state
-from openpilot.system.ui.lib.application import FontWeight, TextAlignment, TextAlignmentVertical
+from openpilot.system.ui.lib.application import FontWeight, TextAlignment, TextAlignmentVertical, gui_app
+from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.label import UnifiedLabel, gui_label
 
 PANEL_WIDTH = 261
 MINI_PANEL_WIDTH = 132  # FM Pilot "Minimal" navigation view (FM_NavView 1): just the next turn's arrow and distance
+CAMERA_VIEW = 2
 STALE_SECONDS = 3
 MARKER_MARGIN = 18  # pixels kept below the ego so its marker stays visible
 
@@ -122,12 +126,34 @@ class NavigationPanel(Widget):
       gui_label(rl.Rectangle(rect.x + 10, rect.y + 12 + i * 28, rect.width - 20, 26), f'{name}: {"yes" if ok else "no"}', 22,
                 self._accent if ok else self._muted, FontWeight.MEDIUM, alignment_vertical=TextAlignmentVertical.TOP)
 
-  @property
-  def minimal(self) -> bool:
-    return getattr(ui_state, 'fm_nav_minimal', False)
+  @staticmethod
+  def width() -> int:
+    if ui_state.fm_nav_view == CAMERA_VIEW:
+      return 0
+    return MINI_PANEL_WIDTH if ui_state.fm_nav_view == 1 else PANEL_WIDTH
 
-  def width(self) -> int:
-    return MINI_PANEL_WIDTH if self.minimal else PANEL_WIDTH
+  def camera_instruction(self):
+    """navd can keep publishing the last position while GPS is lost."""
+    sm = ui_state.sm
+    if not self.routing or not ui_state.received_since_started('navInstruction') or ui_state.fm_park_test_mode:
+      return None
+    if not 0 <= time.monotonic() - sm.recv_time['navInstruction'] < STALE_SECONDS or latest_gps_source(sm) is None:
+      return None
+    nav = sm['navInstruction']
+    if not math.isfinite(nav.maneuverDistance) or nav.maneuverDistance < 0:
+      return None
+    if not nav.maneuverModifier and nav.maneuverType not in ('continue', 'depart', 'arrive'):
+      return None
+    return nav
+
+  def draw_camera(self, rect, nav):
+    """An overlay on the full camera. No map subscriber updates or touch target."""
+    text = format_distance(nav.maneuverDistance)
+    w = max(64, math.ceil(measure_text_cached(gui_app.font(FontWeight.BOLD), text, 17).x) + 14)
+    cx, y = rect.x + rect.width / 2, rect.y + 7
+    rl.draw_rectangle_rounded(rl.Rectangle(cx - w / 2, y, w, 57), 0.42, 8, rl.Color(5, 16, 22, 189))
+    draw_maneuver(cx, y + 18, 0.73, nav.maneuverType, nav.maneuverModifier, self._accent, 4)
+    gui_label(rl.Rectangle(cx - w / 2, y + 32, w, 21), text, 17, rl.WHITE, FontWeight.BOLD, alignment=TextAlignment.CENTER)
 
   def _render_minimal(self, rect):
     """FM: the next turn's arrow in the middle, its distance underneath, the trip's minutes small at the bottom."""
@@ -150,7 +176,7 @@ class NavigationPanel(Widget):
               alignment=TextAlignment.CENTER, alignment_vertical=TextAlignmentVertical.TOP)
 
   def _render(self, rect):
-    if self.minimal:
+    if ui_state.fm_nav_view == 1:
       self._render_minimal(rect)
       return
     x, y = rect.x, rect.y

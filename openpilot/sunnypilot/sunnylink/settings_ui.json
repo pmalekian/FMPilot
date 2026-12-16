@@ -3551,7 +3551,7 @@
               "key": "FM_NavView",
               "widget": "option",
               "title": "Navigation View",
-              "description": "Map: the route map and turn details beside the road view. Minimal: only the next turn's arrow with its distance underneath, in a narrow column, so the road view stays wide.",
+              "description": "Map shows the route beside the road. Minimal shows the next turn and distance in a narrow column. Camera puts just the arrow and distance at the top center of the full road view.",
               "options": [
                 {
                   "value": 0,
@@ -3560,8 +3560,30 @@
                 {
                   "value": 1,
                   "label": "Minimal"
+                },
+                {
+                  "value": 2,
+                  "label": "Camera"
                 }
               ],
+              "visibility": [
+                {
+                  "type": "capability",
+                  "field": "device_type",
+                  "equals": "mici"
+                },
+                {
+                  "type": "param",
+                  "key": "NavigationEnabled",
+                  "equals": true
+                }
+              ]
+            },
+            {
+              "key": "FM_NavChevrons",
+              "widget": "toggle",
+              "title": "Navigation Chevrons",
+              "description": "Show chevrons and a turn marker on the camera in any navigation view. They follow the approximate route, which can differ from the driving path. This setting has no effect on steering.",
               "visibility": [
                 {
                   "type": "capability",

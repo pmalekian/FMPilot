@@ -6,6 +6,7 @@ from openpilot.selfdrive.controls.radard import RADAR_TO_CAMERA
 from openpilot.selfdrive.locationd.calibrationd import HEIGHT_INIT
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 from openpilot.selfdrive.ui.mici.onroad import blend_colors
+from openpilot.selfdrive.ui.mici.onroad.nav_chevrons import TURN_RANGE, TurnRoute, draw_nav_chevrons
 from openpilot.selfdrive.ui.mici.onroad.status import StatusFade
 from openpilot.selfdrive.ui.onroad.model_renderer import ModelRenderer as BaseModelRenderer, CLIP_MARGIN, MAX_DRAW_DISTANCE, STOCK_PATH_GRADIENT
 from openpilot.system.ui.lib.application import gui_app
@@ -103,6 +104,9 @@ class ModelRenderer(BaseModelRenderer, ModelRendererSP):
     self._torque_filter = FirstOrderFilter(0, 0.1, 1 / gui_app.target_fps)
     self._status = StatusFade(0.1)
     self._visible = 0.0
+    self.nav_instruction = None
+    self._turn_route = TurnRoute()
+    self._chevron_phase = 0.
 
   def _draw_offset(self) -> np.ndarray:
     # car space transform maps to rect-origin space
@@ -155,7 +159,18 @@ class ModelRenderer(BaseModelRenderer, ModelRendererSP):
     if self._visible > 1e-2:
       self._draw_lane_lines()
       self.fm_rivian_lines.draw(self)  # FM Pilot: Rivian's lane lines over the comma's (FM_LaneLinesUI; display only)
-      self._draw_path()
+      guidance = self._nav_ground(sm) if self.nav_instruction is not None else None
+      if guidance is None:
+        self._draw_path()
+      else:
+        ground, turn_distance = guidance
+        limit = self._nav_lead_limit(sm)
+        self._draw_path(limit)
+        # A gentle forward flow under a lead. Hold still at a stop or on the approach to a turn.
+        if turn_distance is None and limit < MAX_DRAW_DISTANCE and sm['carState'].vEgo > 0.5:
+          self._chevron_phase = (self._chevron_phase + min(rl.get_frame_time(), 0.1) / 1.75) % 1.
+        draw_nav_chevrons(self._rect, ground, self._car_space_transform, self.nav_instruction, self._visible, limit,
+                          turn_distance, self._chevron_phase if turn_distance is None else 0.)
       self.blendful.draw(self._rect)
 
     if render_lead_indicator:
@@ -165,13 +180,25 @@ class ModelRenderer(BaseModelRenderer, ModelRendererSP):
       self._lead_bars = [LeadVehicle(), LeadVehicle()]
       self._stop_point = StopPoint()
 
-  def _update_lead_bars(self, sm):
+  @staticmethod
+  def _leads(sm):
     plan = sm['longitudinalPlan']
     if plan.longitudinalPlanSource == log.LongitudinalPlan.LongitudinalPlanSource.e2e and len(sm['modelV2'].leadsV3) > 1:
-      leads = [(lead.prob > 0.5, lead.x[0], -lead.y[0]) for lead in list(sm['modelV2'].leadsV3)[:2]]
+      return [(lead.prob > 0.5, lead.x[0], -lead.y[0]) for lead in list(sm['modelV2'].leadsV3)[:2]]
+    radar = sm['radarState']
+    return [(lead.present, lead.dRel + RADAR_TO_CAMERA, lead.yRel) for lead in (radar.leadOne, radar.leadTwo)]
+
+  @classmethod
+  def _nav_lead_limit(cls, sm):
+    if sm.valid['radarState'] and sm.alive['radarState']:
+      distances = [d for present, d, _ in cls._leads(sm) if present]
     else:
-      radar = sm['radarState']
-      leads = [(lead.present, lead.dRel + RADAR_TO_CAMERA, lead.yRel) for lead in (radar.leadOne, radar.leadTwo)]
+      # A visual lead is still useful when no radar state is available.
+      distances = [lead.x[0] for lead in list(sm['modelV2'].leadsV3)[:2] if lead.prob > 0.5 and len(lead.x)]
+    return min((d for d in distances if 0 < d < MAX_DRAW_DISTANCE), default=MAX_DRAW_DISTANCE)
+
+  def _update_lead_bars(self, sm):
+    leads = self._leads(sm)
 
     # both leads can be the same vehicle
     if leads[0][0] and abs(leads[1][1] - leads[0][1]) < 3.0:
@@ -262,11 +289,17 @@ class ModelRenderer(BaseModelRenderer, ModelRendererSP):
       color = self._get_ll_color(float(1.0 - self._road_edge_stds[i]), float(self._lane_line_probs[i + 1]) < 0.25, i == 0)
       draw_polygon(self._rect, road_edge.projected_points + offset, color)
 
-  def _draw_path(self):
-    if not self._path.projected_points.size:
+  def _draw_path(self, limit=MAX_DRAW_DISTANCE):
+    polygon = self._path.projected_points
+    if not polygon.size:
       return
 
-    path_pts = self._path.projected_points + self._draw_offset()
+    # Keep the lead in front of the translucent paint. Do not change the model path or the lead/stop bars.
+    if 0 < limit < MAX_DRAW_DISTANCE:
+      lane = self._path.raw_points
+      idx = self._get_path_length_idx(lane[:, 0], limit)
+      polygon = self._map_line_to_polygon(lane, self._path_half_width, self._path_offset_z, idx, limit, allow_invert=False)
+    path_pts = polygon + self._draw_offset()
 
     if ui_state.rainbow_path:
       draw_polygon(self._rect, path_pts, gradient=_faded(self.rainbow_path.get_gradient(), self._visible))
@@ -278,6 +311,32 @@ class ModelRenderer(BaseModelRenderer, ModelRendererSP):
       draw_polygon(self._rect, path_pts, gradient=_faded(self._path_gradient, self._visible))
     else:
       draw_polygon(self._rect, path_pts, rl.Color(255, 255, 255, round(30 * self._visible)))
+
+  def _nav_ground(self, sm):
+    lane = self._path.raw_points
+    nav = self.nav_instruction
+    if not (sm.valid['modelV2'] and sm.alive['modelV2'] and sm.valid['extrinsicsCalibration'] and sm.alive['extrinsicsCalibration']):
+      return None
+    calib = sm['extrinsicsCalibration']
+    if calib.calStatus != log.ExtrinsicsCalibration.Status.calibrated or len(calib.rpyCalib) != 3:
+      return None
+    if not len(lane) or not self._path.projected_points.size or nav.maneuverType == 'arrive' or 'uturn' in nav.maneuverModifier:
+      return None
+    # Keep the predicted path intact even when the navigation route turns away from it.
+    turn_distance = None
+    if nav.maneuverDistance <= TURN_RANGE and ('left' in nav.maneuverModifier or 'right' in nav.maneuverModifier):
+      if not ui_state.received_since_started('navRoute'):
+        return None
+      route = self._turn_route.points(sm, nav)
+      if route is None:
+        return None  # arrow only when we can't locate the upcoming turn
+      xy, turn_distance = route
+      z = np.interp(xy[:, 0], lane[:, 0], lane[:, 2])
+      ground = np.column_stack((xy[:, 0], xy[:, 1] + self._camera_offset, z))
+    else:
+      ground = lane.copy()
+    ground[:, 2] += self._path_offset_z
+    return ground, turn_distance
 
   def _draw_lead_indicator(self):
     offset = self._draw_offset()
