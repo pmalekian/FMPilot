@@ -34,6 +34,35 @@ def lane_centering_blendful_loser(lane_centering: bool, blendful: bool, prev_lan
   return "LaneCenteringEnabled"
 
 
+# FM Pilot Park Sensors: its zones are Curb Guard's Slow From / Hold At sliders (defaults 1.6 / 0.9 m)
+CURB_SLOW_DEFAULT_M = 1.6
+CURB_HOLD_DEFAULT_M = 0.9
+try:  # Curb Guard (FM_AngleCurbGuard, opendbc/car/rivian/fm_curb_guard.py) is ported separately
+  from opendbc.car.rivian.fm_curb_guard import curb_distances as _curb_distances
+except Exception:  # not ported (yet): display-only, never take the UI down for it
+  _curb_distances = None
+
+
+def _int_param(params, key: str) -> int:
+  """An FM Pilot INT setting; 0 when unset or unreadable (an old toggle's "1" reads as 1)."""
+  try:
+    return int(params.get(key, return_default=True) or 0)
+  except (TypeError, ValueError):
+    return 0
+
+
+def curb_zone_distances(params) -> tuple[float, float]:
+  """FM Pilot Park Sensors zones (slow from, hold at) in m: Curb Guard's sliders (FM_CurbGuardSlowDist /
+  FM_CurbGuardHoldDist, through fm_curb_guard.curb_distances) when Curb Guard is there, else its defaults."""
+  if _curb_distances is None:
+    return CURB_SLOW_DEFAULT_M, CURB_HOLD_DEFAULT_M
+  try:
+    return _curb_distances(params.get("FM_CurbGuardSlowDist", return_default=True),
+                           params.get("FM_CurbGuardHoldDist", return_default=True))
+  except Exception:  # its sliders not registered (yet): the defaults
+    return CURB_SLOW_DEFAULT_M, CURB_HOLD_DEFAULT_M
+
+
 class OnroadTimerStatus(Enum):
   NONE = 0
   PAUSE = 1
@@ -56,13 +85,20 @@ class UIStateSP:
     self.sm_services_ext = [
       "modelManagerSP", "selfdriveStateSP", "longitudinalPlanSP", "backupManagerSP",
       "lateralTorqueParameters", "carStateSP", "liveMapDataSP", "carParamsSP", "lateralDelay",
-      "carControlSP", "modelDataV2SP"
+      "carControlSP", "modelDataV2SP",
+      "fmCarState",  # FM Pilot: the Rivian sensors (Park Sensors icon and Test Mode, Rivian lane lines)
     ]
 
     self.sunnylink_state = SunnylinkState()
 
     self.screensaver = ScreenSaverSP(params=self.params)
     self.screensaver_enabled: bool = False
+    # FM Pilot (Dec 2026): Park Sensors (FM_ParkSensorsUI: 0 off, 1 the icon, 2 Test Mode) and its zones (Curb Guard's
+    # Slow From = amber, Hold At = red). Display only.
+    self.fm_park_sensors_ui: bool = False
+    self.fm_park_test_mode: bool = False
+    self.fm_curb_slow_m: float = CURB_SLOW_DEFAULT_M
+    self.fm_curb_hold_m: float = CURB_HOLD_DEFAULT_M
 
     self.active_bundle = None
     self.model_runner_tinygrad: bool = False
@@ -203,6 +239,9 @@ class UIStateSP:
     # chestnut just the same, so ChestnutState has to see it as available too.
     self.chestnut_compiled = self.chestnut_compiled or self.model_runner_tinygrad
     self.blindspot = self.params.get_bool("BlindSpot")
+    park_mode = _int_param(self.params, "FM_ParkSensorsUI")
+    self.fm_park_sensors_ui, self.fm_park_test_mode = park_mode == 1, park_mode == 2
+    self.fm_curb_slow_m, self.fm_curb_hold_m = curb_zone_distances(self.params)
     self.chevron_metrics = self.params.get("ChevronInfo")
     self.custom_interactive_timeout = self.params.get("InteractivityTimeout", return_default=True)
     self.developer_ui = self.params.get("DevUIInfo")

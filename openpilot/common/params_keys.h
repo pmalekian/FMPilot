@@ -279,6 +279,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"ToyotaTSS2Smooth", {PERSISTENT | BACKUP, BOOL, "0"}},
 
     {"BlindSpot", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"FM_ParkSensorsUI", {PERSISTENT | BACKUP, INT, "0"}},  // FM Pilot Park Sensors: 0 Off, 1 On (icon), 2 Test Mode (raw numbers)
 
     // sunnypilot model params
     {"CameraOffset", {PERSISTENT | BACKUP, FLOAT, "0.0"}},

@@ -13,6 +13,8 @@ from openpilot.selfdrive.ui.sunnypilot.onroad.blind_spot_indicators import Blind
 from openpilot.selfdrive.ui.sunnypilot.onroad.lane_centering_indicator import LaneCenteringIndicator
 from openpilot.selfdrive.ui.sunnypilot.onroad.lateral_mode import lateral_mode
 from openpilot.selfdrive.ui.sunnypilot.onroad.model_speed_button import ModelSpeedButton, MODEL_OFF_COLOR
+from openpilot.selfdrive.ui.sunnypilot.onroad.park_sensors import ParkSensorsIcon
+from openpilot.selfdrive.ui.sunnypilot.onroad.park_test_mode import ParkTestPanel
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import MousePos
 
@@ -30,6 +32,8 @@ class HudRendererSP(HudRenderer):
     super().__init__()
     self.blind_spot_indicators = BlindSpotIndicators()
     self.lane_centering_indicator = LaneCenteringIndicator(compact=True)
+    self.park_sensors = ParkSensorsIcon()  # FM Pilot Park Sensors icon (FM_ParkSensorsUI)
+    self.park_test = ParkTestPanel()  # FM Pilot Park Sensors Test Mode (FM_ParkSensorsUI = 2)
     # comma 4 angle/torque tap toggle on the wheel icon (backend is device-agnostic; this is the trigger)
     self._params = Params()
     self._angle_tap_armed = False
@@ -45,6 +49,7 @@ class HudRendererSP(HudRenderer):
     super()._update_state()
     self.blind_spot_indicators.update()
     self.lane_centering_indicator.update()
+    self.park_sensors.update()
     lateral_mode.update()
     self.wheel_tint = lateral_mode.wheel_tint
     self.model_speed_button.refresh()
@@ -56,9 +61,13 @@ class HudRendererSP(HudRenderer):
     self._sp_engaged = sp_engaged
 
   def _render(self, rect: rl.Rectangle) -> None:
+    if ui_state.fm_park_test_mode:  # FM Pilot: the raw sensor readings replace the HUD (state above still updates)
+      self.park_test.render(rect)
+      return
     super()._render(rect)
     self.blind_spot_indicators.render(rect)
     self.lane_centering_indicator.render(rect)
+    self.park_sensors.render(rect)
 
   def _torque_toggle_ctx(self) -> bool:
     # C4 wheel is display-only for Experimental (no shared ExpButton), so unlike the big-UI path
@@ -77,6 +86,9 @@ class HudRendererSP(HudRenderer):
 
   def _max_tap_ctx(self) -> bool:
     # only where the MAX box can be drawn: openpilot speed control, cruise set, engaged and no alert covering it
+    # (FM Pilot Park Sensors Test Mode hides it, so no tap there switches the speed control unseen)
+    if ui_state.fm_park_test_mode:
+      return False
     return self.model_speed_button.visible() and self.is_cruise_set and self._engaged and self._can_draw_top_icons
 
   def _max_showing(self) -> bool:

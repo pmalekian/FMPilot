@@ -15,6 +15,7 @@ from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.label import UnifiedLabel
 
 from openpilot.selfdrive.ui.sunnypilot.onroad.speed_limit import SpeedLimitAlertRenderer
+from openpilot.selfdrive.ui.sunnypilot.onroad.park_test_mode import park_test_alert
 
 AlertStatus = log.SelfdriveState.AlertStatus
 
@@ -59,7 +60,8 @@ class AlertRenderer(Widget, SpeedLimitAlertRenderer):
   def __init__(self, alert_source: Callable[[], Alert | None] | None = None):
     Widget.__init__(self)
     SpeedLimitAlertRenderer.__init__(self)
-    self._alert_source = alert_source or (lambda: get_alert(ui_state.sm))
+    # FM Pilot Park Sensors Test Mode keeps only driver-monitoring and above-normal alerts (park_test_mode.py)
+    self._alert_source = alert_source or (lambda: park_test_alert(get_alert(ui_state.sm), getattr(ui_state, 'fm_park_test_mode', False)))
 
     self._alert_text1_label = UnifiedLabel(text="", font_size=ALERT_FONT_BIG, font_weight=FontWeight.DISPLAY, line_height=0.86,
                                            letter_spacing=ALERT_TITLE_LETTER_SPACING)
