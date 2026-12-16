@@ -24,9 +24,9 @@ def _init(brand, mode, value=None, panda_support=False):
   return CP_SP
 
 
-def test_this_build_has_no_max_torque_panda():
-  # the committed state: the panda allows 385 at most, so the car side must never ask for more
-  assert sp_values.MAX_TORQUE_PANDA_SUPPORT is False
+def test_this_build_has_the_max_torque_panda():
+  # with the panda change (safety/modes/rivian.h enforces the levels), FM Max Torque reaches the panda
+  assert sp_values.MAX_TORQUE_PANDA_SUPPORT is True
 
 
 @pytest.mark.parametrize("mode", [None, 0, "0", "junk", 7, -1])

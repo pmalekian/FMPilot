@@ -93,21 +93,22 @@ def test_evpilot_reported_torque_uses_its_curve():
   assert out.torque == pytest.approx(out.torqueOutputCan / 350)
 
 
-def test_fm_max_torque_through_setup_interfaces_never_passes_385():
-  # this build: FM Max Torque at any slider value drives as AdventurePilot (the panda allows 385)
+def test_fm_max_torque_through_setup_interfaces():
+  # with the Max Torque panda: each slider value reaches the car code as the cap the panda enforces
   fp = {i: {} for i in range(8)}
   fp[0][0x321] = 7
   fp[1][0x1310] = 8
   from opendbc.car.rivian.interface import CarInterface
   from opendbc.car.rivian.values import CAR
-  for value in (400, 475, 580):
+  for value in (385, 400, 475, 580):
     CP = CarInterface.get_params(CAR.RIVIAN_R1, fp, [], alpha_long=False, is_release=False, docs=False)
     CP_SP = CarInterface.get_params_sp(CP, CAR.RIVIAN_R1, fp, [], False, False, False)
     setup_interfaces(CarInterface, CP, CP_SP, [{"FM_TorqueLimitMode": 2}, {"FM_CustomMaxTorque": value}])
     controller = CarController({Bus.pt: "rivian_primary_actuator"}, CP, CP_SP)
-    assert not controller.erc.high_torque
-    assert _drive(controller.erc, 3.0, 2.0) == 385
-    assert _drive(controller.erc, 3.0, 2.0, angle=120.0) == round(385 * HIGH_ANGLE_CAP_FRAC)
+    assert controller.erc.high_torque == (value > 385)
+    assert _drive(controller.erc, 3.0, 2.0) == value
+    expected_past_90 = value if value > 385 else round(385 * HIGH_ANGLE_CAP_FRAC)
+    assert _drive(controller.erc, 3.0, 2.0, angle=120.0) == expected_past_90
 
 
 # --- the plumbing a Max Torque panda unlocks (CarParamsSP built by hand here) ---

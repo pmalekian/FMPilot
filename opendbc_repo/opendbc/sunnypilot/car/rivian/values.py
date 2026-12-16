@@ -49,7 +49,7 @@ MAX_TORQUE_LEVELS = (MAX_TORQUE_MAX - MAX_TORQUE_MIN) // MAX_TORQUE_STEP  # 13
 # Whether this build's panda safety (safety/modes/rivian.h) enforces the Max Torque levels. False: the panda allows
 # 385 at most, as AdventurePilot's, so Max Torque never sets HIGH_TORQUE_PANDA or the safety bits and drives exactly as
 # AdventurePilot. The panda change that enforces the levels flips this together with rivian.h, never alone.
-MAX_TORQUE_PANDA_SUPPORT = False
+MAX_TORQUE_PANDA_SUPPORT = True
 
 
 def max_torque_grid(value) -> int:

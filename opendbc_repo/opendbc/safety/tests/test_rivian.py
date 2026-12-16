@@ -10,7 +10,8 @@ from opendbc.car.rivian.interface import CarInterface
 from opendbc.car.rivian.values import CAR, CarControllerParams, RivianSafetyFlags
 from opendbc.car.structs import CarParams
 from opendbc.car.vehicle_model import VehicleModel
-from opendbc.sunnypilot.car.rivian.values import RivianSafetyFlagsSP
+from opendbc.sunnypilot.car.rivian.values import RivianSafetyFlagsSP, max_torque_level
+from opendbc.safety.tests.common import CANPackerSafety
 from opendbc.safety.tests.libsafety import libsafety_py
 import opendbc.safety.tests.common as common
 
@@ -96,13 +97,24 @@ class TestRivianSafetyBase(common.CarSafetyTest, common.VehicleSpeedSafetyTest, 
 
   # "Use enhanced Rivian MADS". Off, the panda has no MADS button, as in stock sunnypilot.
   ENHANCED_MADS = False
+  # FM Pilot "Max Torque" (Torque Limit = FM Max Torque; 385 = stock AP: nothing sent)
+  MAX_TORQUE_SETTING = 385
+  # speeds (m/s) the real controller is run against the panda at; around every breakpoint of both curves
+  FM_SPEEDS = (0.5, 4.0, 8.0, 9.0, 12.0, 13.0, 17.0, 21.0, 25.0, 27.0, 33.0)
+
+  def _max_torque_param_sp(self):
+    level = max_torque_level(self.MAX_TORQUE_SETTING)
+    return (RivianSafetyFlagsSP.HIGH_TORQUE | (level << RivianSafetyFlagsSP.TORQUE_LEVEL_SHIFT)) if level >= 1 else 0
+
+  def _param_sp(self):
+    return (RivianSafetyFlagsSP.ENHANCED_MADS if self.ENHANCED_MADS else 0) | self._max_torque_param_sp()
 
   @property
   def _safety_param_sp(self):  # read by the base setUp() / _reset_safety_hooks() (upstream sunnypilot)
-    return RivianSafetyFlagsSP.ENHANCED_MADS if self.ENHANCED_MADS else 0
+    return self._param_sp()
 
   def _set_safety_param_sp(self):
-    self.safety.set_current_safety_param_sp(RivianSafetyFlagsSP.ENHANCED_MADS if self.ENHANCED_MADS else 0)
+    self.safety.set_current_safety_param_sp(self._param_sp())
 
   def setUp(self):
     self.VM = VehicleModel(get_safety_CP())
@@ -160,8 +172,8 @@ class TestRivianSafetyBase(common.CarSafetyTest, common.VehicleSpeedSafetyTest, 
       if reinitialize:
         self.safety.init_tests()
       self._reset_safety_hooks()
-      expected_param = RivianSafetyFlagsSP.ENHANCED_MADS if self.ENHANCED_MADS else 0
-      self.assertEqual(self.safety.get_current_safety_param_sp(), expected_param)
+      # Enhanced MADS bit, plus FM Pilot Max Torque's bits when that is above 385
+      self.assertEqual(self.safety.get_current_safety_param_sp(), self._param_sp())
       for cruise in (False, True):
         for bus in (2, 0):
           self._reset_safety_hooks()
@@ -242,6 +254,9 @@ class TestRivianSafetyBase(common.CarSafetyTest, common.VehicleSpeedSafetyTest, 
     fp[0][0x321] = 7
     cp = CarInterface.get_params(CAR.RIVIAN_R1, fp, [], alpha_long=False, is_release=False, docs=False)
     self.erc = ExternalController(cp)
+    # FM Pilot "Max Torque": the car side of the same setting (carcontroller does this from CarParamsSP)
+    if max_torque_level(self.MAX_TORQUE_SETTING) >= 1:
+      self.erc.set_torque_limit(high_cap=self.MAX_TORQUE_SETTING)
     self.erc.torque_active = True
     self.cs = SimpleNamespace(out=SimpleNamespace(vEgoRaw=speed, steeringTorque=0.0, steeringAngleDeg=angle))
     self.safety.init_tests()
@@ -288,6 +303,77 @@ class TestRivianSafetyBase(common.CarSafetyTest, common.VehicleSpeedSafetyTest, 
               blocked.append((sign, offset, start, i))
               break
     self.assertEqual(blocked, [], f"panda refused the controller's torque at (sign, timer offset, demand start, frame): {blocked[:6]}")
+
+  def _fm_lookup(self):
+    """the most the car code may send at each speed: AP's curve, or with Max Torque above 385 the larger of it and the
+    high curve (CarControllerParams.steer_max_lookup_high)"""
+    base = CarControllerParams.STEER_MAX_LOOKUP
+    if max_torque_level(self.MAX_TORQUE_SETTING) < 1:
+      return lambda v: round(float(np.interp(v, *base)))
+    high = CarControllerParams.steer_max_lookup_high(self.MAX_TORQUE_SETTING)
+    return lambda v: max(round(float(np.interp(v, *base))), round(float(np.interp(v, *high))))
+
+  def _fm_peak(self, speed, demand, angle=30.0, frames=400):
+    self._torque_loop_setup(angle=angle, speed=speed)
+    peak = 0
+    for i in range(frames):
+      self.assertTrue(self._torque_loop_frame(demand), f"refused at {speed} m/s, demand {demand}, frame {i}")
+      peak = max(peak, abs(self.erc.torque_cmd))
+    return peak
+
+  def test_fm_demand_past_cap_is_never_refused(self):
+    """FM Pilot Max Torque: openpilot may ask past 1.0 (Headroom). Whatever it asks, the controller must stay inside the
+    panda's limit at every speed and reach the cap: AP's curve at 385, the higher curve above it."""
+    cap_at = self._fm_lookup()
+    for speed in self.FM_SPEEDS:
+      for sign in (1.0, -1.0):
+        peak = self._fm_peak(speed, sign * 1.6)
+        self.assertLessEqual(peak, cap_at(speed), f"{speed} m/s")
+        self.assertGreaterEqual(peak, cap_at(speed) - 3, f"{speed} m/s: never reached the cap")
+
+  def test_fm_unit_demand_unchanged(self):
+    """FM Pilot Max Torque: a request of 1.0 sends the same torque whatever the setting (AP's curve)."""
+    for speed in (4.0, 9.0, 17.0, 30.0):
+      self._torque_loop_setup(angle=30.0, speed=speed)
+      for _ in range(200):
+        self._torque_loop_frame(1.0)
+      self.assertEqual(abs(self.erc.torque_cmd), round(float(np.interp(speed, *CarControllerParams.STEER_MAX_LOOKUP))))
+
+  def test_fm_high_angle_cap(self):
+    """past 90 degrees: AP's 95% cap at 385; the full cap with Max Torque above 385"""
+    cap = self._fm_lookup()(4.0)
+    expected = cap if max_torque_level(self.MAX_TORQUE_SETTING) >= 1 else round(cap * 0.95)
+    self.assertEqual(self._fm_peak(4.0, 1.6, angle=150.0), expected)
+
+  def test_fm_car_code_ramp(self):
+    """5 per frame below 25 mph with Max Torque above 385, else AP's 3; 3 above 25 mph"""
+    def frames_to(speed, target):
+      self._torque_loop_setup(angle=30.0, speed=speed)
+      for i in range(400):
+        self._torque_loop_frame(1.6)
+        if abs(self.erc.torque_cmd) >= target:
+          return i
+      return 400
+    low = frames_to(6.0, 300)
+    if max_torque_level(self.MAX_TORQUE_SETTING) >= 1:
+      self.assertLess(low, 300 / 3 - 15)  # clearly faster than 3 per frame
+      self.assertGreaterEqual(low, 300 / 5 - 1)  # never faster than 5 per frame
+    else:
+      self.assertGreaterEqual(low, 300 / 3 - 1)
+    self.assertGreaterEqual(frames_to(12.0, 250), 250 / 3 - 1)  # 27 mph: the normal ramp
+
+  def test_fm_evpilot_curve_is_never_refused(self):
+    """FM Pilot Torque Limit = EVPilot: EVPilot's curve inside the panda's envelope at every speed, never refused"""
+    if self.MAX_TORQUE_SETTING != 385:
+      self.skipTest("EVPilot's curve runs with the stock panda limits")
+    for speed in self.FM_SPEEDS:
+      self._torque_loop_setup(angle=30.0, speed=speed)
+      self.erc.set_torque_limit(evp=True)
+      peak = 0
+      for i in range(400):
+        self.assertTrue(self._torque_loop_frame(1.0), f"refused at {speed} m/s, frame {i}")
+        peak = max(peak, abs(self.erc.torque_cmd))
+      self.assertEqual(peak, round(float(np.interp(speed, *CarControllerParams.STEER_MAX_LOOKUP_EVP))), f"{speed} m/s")
 
   def test_torque_recovers_after_panda_refusal(self):
     """If the panda ever does refuse a frame it zeroes its torque memory. The controller, told the frame was
@@ -621,6 +707,183 @@ class TestRivianStockSafetyEnhancedMads(TestRivianStockSafety):
 
 class TestRivianLongitudinalSafetyEnhancedMads(TestRivianLongitudinalSafety):
   ENHANCED_MADS = True
+
+
+# FM Pilot "Max Torque" above 385: every inherited steering test runs against the higher envelope. Those tests run at
+# standstill, where the panda allows the faster ramp (5 per frame).
+class TestRivianStockSafetyMaxTorque400(TestRivianStockSafety):
+  MAX_TORQUE_SETTING = 400
+  MAX_TORQUE_LOOKUP = [9, 25, 27], [400, 295, 275]
+  MAX_RATE_UP = 5
+
+
+class TestRivianStockSafetyMaxTorque475(TestRivianStockSafety):
+  MAX_TORQUE_SETTING = 475
+  MAX_TORQUE_LOOKUP = [9, 25, 27], [475, 295, 275]
+  MAX_RATE_UP = 5
+
+
+class TestRivianStockSafetyMaxTorque580(TestRivianStockSafety):
+  MAX_TORQUE_SETTING = 580
+  MAX_TORQUE_LOOKUP = [9, 25, 27], [580, 295, 275]
+  MAX_RATE_UP = 5
+  FM_SPEEDS = tuple(sorted({float(x) for x in range(35)} | {0.5, 8.5, 9.5, 12.5, 16.5, 17.5, 24.5, 25.5}))
+
+  def _rate_up_allowed(self, speed, step):
+    for _ in range(6):
+      self.assertTrue(self._rx(self._speed_msg(speed)))
+      self.assertTrue(self._rx(self._speed_msg_2(speed)))
+    self.safety.set_controls_allowed(True)
+    self.safety.set_desired_torque_last(100)
+    self.safety.set_rt_torque_last(100)
+    self.safety.set_torque_meas(0, 0)
+    return self._tx(self._torque_cmd_msg(100 + step))
+
+  def test_fast_ramp_only_at_low_speed(self):
+    self.assertTrue(self._rate_up_allowed(5.0, 5))
+    self.assertFalse(self._rate_up_allowed(5.0, 6))
+    self.assertTrue(self._rate_up_allowed(12.0, 5))
+    # at and above 12.5 m/s the ramp is back to 3
+    self.assertTrue(self._rate_up_allowed(13.0, 3))
+    self.assertFalse(self._rate_up_allowed(13.0, 4))
+    self.assertFalse(self._rate_up_allowed(20.0, 4))
+
+  def test_fast_ramp_boundary(self):
+    self.assertTrue(self._rate_up_allowed(12.45, 5))
+    self.assertFalse(self._rate_up_allowed(12.5, 4))
+    self.assertTrue(self._rate_up_allowed(12.5, 3))
+
+  def test_fast_ramp_waits_for_the_highest_recent_speed(self):
+    """braking from above the cutoff, the panda keeps the normal ramp until every recent speed sample is below it
+    (vehicle_speed.max), so a fast-ramp frame is never allowed early"""
+    self._rate_up_allowed(14.0, 3)  # fill the samples at 14 m/s
+    self.assertTrue(self._rx(self._speed_msg(11.0)))
+    self.assertTrue(self._rx(self._speed_msg_2(11.0)))
+    self.safety.set_desired_torque_last(100)
+    self.safety.set_rt_torque_last(100)
+    self.assertFalse(self._tx(self._torque_cmd_msg(105)))  # still 14 m/s among the recent samples
+    self.assertTrue(self._rate_up_allowed(11.0, 5))  # once they are all 11 m/s
+
+  def test_fast_ramp_car_code_is_never_refused(self):
+    """the real controller at 5 per frame from zero to the cap, through blips, stays inside the panda's checks"""
+    for speed in (2.0, 6.0, 11.0):
+      self._torque_loop_setup(angle=150.0, speed=speed)
+      for i in range(300):
+        self.assertTrue(self._torque_loop_frame(1.6), f"refused at {speed} m/s, frame {i}")
+
+  def test_fm_every_max_torque_level_is_never_refused(self):
+    """the real controller against the panda at every Max Torque step above 385: never refused, reaches the cap"""
+    try:
+      for value in range(400, 581, 15):
+        self.MAX_TORQUE_SETTING = value
+        self.MAX_TORQUE_LOOKUP = [9, 25, 27], [value, 295, 275]
+        self.FM_SPEEDS = TestRivianSafetyBase.FM_SPEEDS
+        with self.subTest(value=value):
+          self.test_fm_demand_past_cap_is_never_refused()
+    finally:
+      del self.MAX_TORQUE_SETTING, self.MAX_TORQUE_LOOKUP, self.FM_SPEEDS
+
+
+class TestRivianLongitudinalSafetyMaxTorque580(TestRivianLongitudinalSafety):
+  MAX_TORQUE_SETTING = 580
+  MAX_TORQUE_LOOKUP = [9, 25, 27], [580, 295, 275]
+  MAX_RATE_UP = 5
+
+
+class TestRivianStockSafetyEnhancedMadsMaxTorque580(TestRivianStockSafety):
+  ENHANCED_MADS = True
+  MAX_TORQUE_SETTING = 580
+  MAX_TORQUE_LOOKUP = [9, 25, 27], [580, 295, 275]
+  MAX_RATE_UP = 5
+
+
+class TestRivianAngleSafetyMaxTorque580(TestRivianAngleSafety):
+  MAX_TORQUE_SETTING = 580
+  MAX_TORQUE_LOOKUP = [9, 25, 27], [580, 295, 275]
+  MAX_RATE_UP = 5
+
+
+class TestRivianMaxTorqueGate(unittest.TestCase):
+  """FM Pilot: the panda's ceiling for each sunnypilot safety param. 385 unless the flag and a level 1-13 come
+  together; each level is its own ceiling; the ramp stays AP's 3 at 385. From FM Pilot fm-dev-sync-a."""
+
+  def _safety(self, param_sp, param=0):
+    packer = CANPackerSafety("rivian_primary_actuator")
+    safety = libsafety_py.libsafety
+    safety.set_current_safety_param_sp(param_sp)
+    safety.set_safety_hooks(CarParams.SafetyModel.rivian, param)
+    safety.init_tests()
+    safety.set_controls_allowed(True)
+    return packer, safety
+
+  def _allowed(self, safety, packer, torque, last=None):
+    # previous torque just below the value, so only the absolute limit is tested (standstill: low-speed envelope)
+    last = torque - 1 if last is None else last
+    safety.set_desired_torque_last(last)
+    safety.set_rt_torque_last(last)
+    safety.set_torque_meas(0, 0)
+    return safety.safety_tx_hook(packer.make_can_msg_safety("ACM_lkaHbaCmd", 0, {"ACM_lkaStrToqReq": torque, "ACM_lkaActToi": 1}))
+
+  def _param(self, level, flag=True):
+    return (RivianSafetyFlagsSP.HIGH_TORQUE if flag else 0) | (level << RivianSafetyFlagsSP.TORQUE_LEVEL_SHIFT)
+
+  def test_stock_keeps_385(self):
+    for param_sp in (0, self._param(0), self._param(5, flag=False), self._param(14), self._param(15),
+                     RivianSafetyFlagsSP.ENHANCED_MADS):
+      for param in (0, RivianSafetyFlags.ANGLE_CONTROL):
+        packer, safety = self._safety(param_sp, param)
+        self.assertTrue(self._allowed(safety, packer, 385), param_sp)
+        self.assertFalse(self._allowed(safety, packer, 386), param_sp)
+        self.assertFalse(self._allowed(safety, packer, -386), param_sp)
+        self.assertTrue(self._allowed(safety, packer, 103, last=100), param_sp)
+        self.assertFalse(self._allowed(safety, packer, 104, last=100), param_sp)  # AP's ramp
+
+  def test_each_level_is_its_own_ceiling(self):
+    for value in range(400, 581, 15):
+      level = max_torque_level(value)
+      for param in (0, RivianSafetyFlags.ANGLE_CONTROL):
+        packer, safety = self._safety(self._param(level), param)
+        self.assertTrue(self._allowed(safety, packer, value), value)
+        self.assertTrue(self._allowed(safety, packer, -value), value)
+        self.assertFalse(self._allowed(safety, packer, value + 1), value)
+        self.assertFalse(self._allowed(safety, packer, -value - 1), value)
+        self.assertTrue(self._allowed(safety, packer, 105, last=100), value)  # the faster ramp
+        self.assertFalse(self._allowed(safety, packer, 106, last=100), value)
+
+  def test_secondary_panda_never_sends_torque(self):
+    # the red panda's config (SECONDARY_TX) has no 0x120 at all, whatever the shared param_sp says
+    packer, safety = self._safety(self._param(13), RivianSafetyFlags.SECONDARY_TX)
+    self.assertFalse(self._allowed(safety, packer, 0))
+    self.assertFalse(self._allowed(safety, packer, 100))
+
+  def _set_speed(self, safety, packer, speed):
+    for _ in range(8):  # fill every recent speed sample
+      self._cnt += 1
+      self.assertTrue(safety.safety_rx_hook(packer.make_can_msg_safety("ESP_Status", 0, {
+        "ESP_Vehicle_Speed": speed * 3.6, "ESP_Vehicle_Speed_Q": 1, "ESP_Status_Counter": self._cnt % 15})))
+      self.assertTrue(safety.safety_rx_hook(packer.make_can_msg_safety("VDM_PropStatus", 0, {
+        "VDM_VehicleSpeed": speed * 3.6, "VDM_VehicleSpeedQ": 1, "VDM_PropStatus_Counter": self._cnt % 15})))
+
+  def test_every_level_envelope_across_speeds(self):
+    """for 385 and every Max Torque level, at whole m/s from 0 to 40 (where the panda's float math is exact): the
+    ceiling is the 3-point envelope [9, 25, 27] -> [cap, 295, 275] at the slowest recent speed minus 1, plus 1, and
+    torque may rise 5 per frame only with a level set and every recent speed below 12.5 m/s"""
+    self._cnt = 0
+    for value in range(385, 581, 15):
+      level = max_torque_level(value)
+      packer, safety = self._safety(self._param(level) if level >= 1 else 0)
+      for speed in range(41):
+        self._set_speed(safety, packer, float(speed))
+        ceiling = min(value, int(np.interp(speed - 1.0, [9, 25, 27], [value, 295, 275]) + 1.0))
+        for sign in (1, -1):
+          self.assertTrue(self._allowed(safety, packer, sign * ceiling), (value, speed, sign))
+          self.assertFalse(self._allowed(safety, packer, sign * (ceiling + 1)), (value, speed, sign))
+        rise = 5 if level >= 1 and speed < 12.5 else 3
+        self.assertTrue(self._allowed(safety, packer, 100 + rise, last=100), (value, speed))
+        self.assertFalse(self._allowed(safety, packer, 101 + rise, last=100), (value, speed))
+
+  def test_levels_cover_the_slider(self):
+    self.assertEqual([385 + 15 * max_torque_level(v) for v in range(385, 581, 15)], list(range(385, 581, 15)))
 
 
 class TestRivianSecondarySafety(unittest.TestCase):
