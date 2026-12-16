@@ -25,6 +25,13 @@ class CarInterface(CarInterfaceBase):
   CarController = CarController
   RadarInterface = RadarInterface
 
+  # EVPilot (c8cbe34d6): the EPAS and VDM fault on a stale or skipped control message, re-send frames the panda blocked.
+  # Not ACM_lkaHbaCmd (0x120): after a refused torque frame the panda only accepts a request within one step of zero and
+  # the controller restarts from zero (notify_torque_refused), so a byte-for-byte retry would be refused again and its
+  # echo would count as a second refusal.
+  RESEND_BLOCKED = True
+  RESEND_BLOCKED_SKIP = frozenset({0x120})
+
   @staticmethod
   def _apply_angle_caps(ret: structs.CarParams):
     # Everything angle-specific in CarParams lives here, so a base truck (no xnor extreme angle
