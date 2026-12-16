@@ -88,12 +88,31 @@ public final class Comma {
 
   /** send the destination; if the comma is offline, queue it with athena for QUEUE_S */
   public static Result setDestination(Context ctx, double lat, double lon) {
+    return setDestination(ctx, lat, lon, null);
+  }
+
+  /**
+   * with Rivian's planned route (encoded polyline) for the comma's navd to follow; a comma build without route support
+   * refuses the extra param, and then gets the destination alone
+   */
+  public static Result setDestination(Context ctx, double lat, double lon, String route) {
+    if (route != null && !route.isEmpty()) {
+      Result r = send(ctx, lat, lon, route);
+      if (r.ok || !r.message.matches("(?is).*(invalid param|unexpected keyword|route|TypeError).*")) return r;
+      Result plain = send(ctx, lat, lon, null);
+      return plain.ok ? new Result(true, plain.queued, plain.message + " (this comma build can't take Rivian's route)") : plain;
+    }
+    return send(ctx, lat, lon, null);
+  }
+
+  private static Result send(Context ctx, double lat, double lon, String route) {
     String dongle = dongle(ctx), token = token(ctx);
     if (dongle.isEmpty() || token.isEmpty()) return new Result(false, false, "Open FM Pilot and enter your comma's dongle ID and token first.");
     try {
       JSONObject p = new JSONObject();
       p.put("latitude", lat);
       p.put("longitude", lon);
+      if (route != null) p.put("route", route);
       JSONObject r = rpc(dongle, token, "setNavDestination", p, null);
       if (r.has("result") && !r.isNull("result")) return new Result(true, false, "Sent to the comma.");
       if (offline(r)) {

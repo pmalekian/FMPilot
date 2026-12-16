@@ -35,6 +35,7 @@ public class RivianService extends Service {
   static final long RESEND_MS = 10 * 60_000L;    // re-send an unchanged stop after this (the comma clears it offroad)
 
   private volatile boolean running, authExpired;
+  private String lastRoute = "";  // Rivian's route as last sent to the comma
   private volatile RivianSocket socket;
   private Thread loop;
   private ConnectivityManager.NetworkCallback netCb;
@@ -163,6 +164,7 @@ public class RivianService extends Service {
       if (!last.isEmpty() && p.getBoolean("rv_clear_on_end", true)) {
         Comma.Result r = Comma.clearDestination(this);
         if (r.ok) forgetSent(this);
+        lastRoute = "";
         setStatus("Rivian navigation ended. " + r.message);
         update("Rivian navigation ended");
       } else {
@@ -173,13 +175,25 @@ public class RivianService extends Service {
     RivianTrip.Stop next = stops.get(0);
     RivianTrip.Stop prev = decode(last);
     long age = System.currentTimeMillis() - p.getLong("rv_last_ms", 0);
-    if (next.same(prev) && age < RESEND_MS) return;
-    Comma.Result r = Comma.setDestination(this, next.lat, next.lon);
+    String route = "";
+    if (p.getBoolean("rv_send_route", true)) {
+      try {
+        route = RivianTrip.routeToFirstStop(payload, next);
+      } catch (RuntimeException e) {
+        route = "";  // destination alone
+      }
+    }
+    // a new stop, a different way there (Rivian rerouted: over 150 m off the last route sent), or a periodic re-send
+    boolean rerouted = !route.isEmpty() && RivianTrip.routeChanged(lastRoute, route, 150);
+    if (next.same(prev) && !rerouted && age < RESEND_MS) return;
+    Comma.Result r = Comma.setDestination(this, next.lat, next.lon, route.isEmpty() ? null : route);
+    if (r.ok) lastRoute = route;
     String what = next.name + (stops.size() > 1 ? " (stop 1 of " + stops.size() + ")" : "");
     if (r.ok) {
       p.edit().putString("rv_last", encode(next)).putLong("rv_last_ms", System.currentTimeMillis())
           .putString("last", "Rivian: " + next.name).apply();
-      setStatus((r.queued ? "Queued for the comma: " : "Sent to the comma: ") + what);
+      setStatus((r.queued ? "Queued for the comma: " : "Sent to the comma: ") + what
+          + (route.isEmpty() ? "" : (rerouted && next.same(prev) ? " (Rivian's new route)" : " (with Rivian's route)")));
       update((r.queued ? "Queued: " : "Sent: ") + next.name);
     } else {
       setStatus("Couldn't send " + what + ": " + r.message);

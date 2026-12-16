@@ -17,12 +17,23 @@ import java.util.Base64;
 public class RivianCheck {
   public static void main(String[] a) throws Exception {
     if (a[0].equals("decode")) {
+      String last = null;
       for (String l : Files.readAllLines(Path.of(a[1]))) {
         JSONObject r = new JSONObject(l);
         if (!r.getString("rvm").endsWith("trip_info")) continue;
         byte[] raw = Base64.getDecoder().decode(r.optString("b64", ""));
         StringBuilder sb = new StringBuilder(raw.length + " bytes:");
-        for (RivianTrip.Stop s : RivianTrip.stops(raw)) sb.append(String.format(" [%s %.5f,%.5f eta %d]", s.name, s.lat, s.lon, s.etaEpochS));
+        var stops = RivianTrip.stops(raw);
+        for (RivianTrip.Stop s : stops) sb.append(String.format(" [%s %.5f,%.5f eta %d]", s.name, s.lat, s.lon, s.etaEpochS));
+        if (!stops.isEmpty()) {
+          String route = RivianTrip.routeToFirstStop(raw, stops.get(0));
+          var pts = RivianTrip.decodePolyline(route);
+          double[] end = pts.get(pts.size() - 1);
+          sb.append(String.format(" route %d pts, ends %.0f m from stop 1, round trip %s", pts.size(),
+              RivianTrip.meters(end[0], end[1], stops.get(0).lat, stops.get(0).lon), RivianTrip.encodePolyline(pts).equals(route)));
+          if (last != null) sb.append(" changed vs previous: " + RivianTrip.routeChanged(last, route, 150));
+          last = route;
+        }
         System.out.println(sb);
       }
       return;

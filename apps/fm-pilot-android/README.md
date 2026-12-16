@@ -23,6 +23,12 @@ background**. A foreground service (notification "FM Pilot") keeps Rivian's subs
 
 - Stored (app-private): Rivian session tokens and vehicle id. The password is not stored. Log out clears them.
 - Next named stop only (entrance coordinates when the truck gives them); charging stops the truck adds are skipped.
+- 0.3: also Rivian's planned route to that stop (`route` param of `setNavDestination`, encoded polyline; option
+  "Send Rivian's route", on), sent again when Rivian reroutes (over 150 m off the last one). The comma follows it on
+  `fm-sync/evp-rivian-route` (navd `route_vias.py`); an older comma build refuses the param and gets the destination alone.
+- 0.3 screen: cards (status, Rivian, Google Maps, comma; the comma form folds away once it works), light/dark colors,
+  and the keyboard no longer covers fields (edge to edge; the keyboard height pads the scroll view and the focused
+  field is scrolled into view).
   An unchanged stop is sent again after 10 minutes (the comma clears `NavDestination` offroad).
 - When Rivian navigation ends, the comma's destination is cleared if it came from Rivian (option; a later Google Maps
   share is never cleared).

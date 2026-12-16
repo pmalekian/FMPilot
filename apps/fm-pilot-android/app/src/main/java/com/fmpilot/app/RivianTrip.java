@@ -13,7 +13,8 @@ import java.util.Map;
  * walthowd/rivian-gen2-key-poc (trip.py) and checked on a 2022 R1S (Dec 15, 2026):
  * 3 = route { 1: metres, 2: seconds, 3: stop { 1: { 1: {1 lat, 2 lng}, 2: entrance {1 lat, 2 lng}, 4: name,
  * 5: place id, 7: arrival battery %, 9: {1: ETA epoch s} } }, 4: sections, 10: whole-route polyline }.
- * Charging stops the truck adds are at 3.3.2 and are skipped: the comma gets the next named stop.
+ * Charging stops the truck adds are at 3.3.2 and are skipped: the comma gets the next named stop, and Rivian's route
+ * (3.10) up to it, which the comma's navd follows (route_vias.py on fm-sync/evp-rivian-route).
  */
 public final class RivianTrip {
   public static final class Stop {
@@ -38,6 +39,109 @@ public final class RivianTrip {
   }
 
   private RivianTrip() {}
+
+  /** Rivian's planned route (3.10, Google encoded polyline) cut at the first stop, re-encoded; "" when there's none. */
+  public static String routeToFirstStop(byte[] trip, Stop first) {
+    if (trip == null || trip.length == 0 || first == null) return "";
+    for (byte[] route : bytes(parse(trip), 3)) {
+      for (byte[] poly : bytes(parse(route), 10)) {
+        List<double[]> pts = decodePolyline(new String(poly, StandardCharsets.UTF_8));
+        if (pts.size() < 2) continue;
+        int end = nearestFirstApproach(pts, first.lat, first.lon);
+        return encodePolyline(pts.subList(0, end + 1));
+      }
+    }
+    return "";
+  }
+
+  /** the first time the route comes within 80 m of the point (closest spot of that pass), else its closest point */
+  static int nearestFirstApproach(List<double[]> pts, double lat, double lon) {
+    int best = 0;
+    double bestD = Double.MAX_VALUE;
+    boolean close = false;
+    for (int i = 0; i < pts.size(); i++) {
+      double d = meters(pts.get(i)[0], pts.get(i)[1], lat, lon);
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+      }
+      if (d < 80) close = true;
+      else if (close) break;  // left the stop's surroundings after the first pass
+    }
+    return best;
+  }
+
+  /** true when the new route leaves the old one by more than tolM anywhere (a different way, not just progress) */
+  public static boolean routeChanged(String oldPoly, String newPoly, double tolM) {
+    if (oldPoly == null || oldPoly.isEmpty()) return newPoly != null && !newPoly.isEmpty();
+    if (newPoly == null || newPoly.isEmpty()) return true;
+    List<double[]> a = decodePolyline(oldPoly), b = decodePolyline(newPoly);
+    if (a.size() < 2) return true;
+    for (int i = 0; i < b.size(); i += Math.max(1, b.size() / 200)) {
+      double[] p = b.get(i);
+      double best = Double.MAX_VALUE;
+      for (int j = 0; j + 1 < a.size() && best > tolM; j++) best = Math.min(best, segmentMeters(p, a.get(j), a.get(j + 1)));
+      if (best > tolM) return true;
+    }
+    return false;
+  }
+
+  public static double meters(double lat1, double lon1, double lat2, double lon2) {
+    double k = 111195.0, x = (lon2 - lon1) * k * Math.cos(Math.toRadians((lat1 + lat2) / 2)), y = (lat2 - lat1) * k;
+    return Math.hypot(x, y);
+  }
+
+  private static double segmentMeters(double[] p, double[] a, double[] b) {
+    double k = 111195.0, c = Math.cos(Math.toRadians(p[0]));
+    double ax = (a[1] - p[1]) * k * c, ay = (a[0] - p[0]) * k, bx = (b[1] - p[1]) * k * c, by = (b[0] - p[0]) * k;
+    double dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+    double t = l2 < 1e-9 ? 0 : Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2));
+    return Math.hypot(ax + t * dx, ay + t * dy);
+  }
+
+  /** Google encoded polyline (precision 5) -> [lat, lon] points */
+  public static List<double[]> decodePolyline(String s) {
+    List<double[]> out = new ArrayList<>();
+    int i = 0;
+    long lat = 0, lon = 0;
+    while (i < s.length()) {
+      long[] v = new long[2];
+      for (int k = 0; k < 2; k++) {
+        long result = 0;
+        int shift = 0, b;
+        do {
+          if (i >= s.length()) return out;
+          b = s.charAt(i++) - 63;
+          result |= (long) (b & 0x1f) << shift;
+          shift += 5;
+        } while (b >= 0x20);
+        v[k] = (result & 1) != 0 ? ~(result >> 1) : result >> 1;
+      }
+      lat += v[0];
+      lon += v[1];
+      out.add(new double[] {lat / 1e5, lon / 1e5});
+    }
+    return out;
+  }
+
+  public static String encodePolyline(List<double[]> pts) {
+    StringBuilder sb = new StringBuilder();
+    long pLat = 0, pLon = 0;
+    for (double[] p : pts) {
+      long lat = Math.round(p[0] * 1e5), lon = Math.round(p[1] * 1e5);
+      for (long v : new long[] {lat - pLat, lon - pLon}) {
+        v = v < 0 ? ~(v << 1) : v << 1;
+        while (v >= 0x20) {
+          sb.append((char) ((0x20 | (v & 0x1f)) + 63));
+          v >>= 5;
+        }
+        sb.append((char) (v + 63));
+      }
+      pLat = lat;
+      pLon = lon;
+    }
+    return sb.toString();
+  }
 
   /** the named stops in order; empty list = not navigating */
   public static List<Stop> stops(byte[] trip) {
