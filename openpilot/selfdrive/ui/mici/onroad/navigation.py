@@ -9,11 +9,12 @@ from openpilot.selfdrive.navigation.helpers import latest_gps_source
 from openpilot.selfdrive.navigation.renderer import EGO, ROUTE_INTENSITY, SIZE
 from openpilot.selfdrive.ui.onroad.cameraview import CONNECTION_RETRY_INTERVAL
 from openpilot.selfdrive.ui.ui_state import ui_state
-from openpilot.system.ui.lib.application import FontWeight, TextAlignmentVertical
+from openpilot.system.ui.lib.application import FontWeight, TextAlignment, TextAlignmentVertical
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.label import UnifiedLabel, gui_label
 
 PANEL_WIDTH = 261
+MINI_PANEL_WIDTH = 132  # FM Pilot "Minimal" navigation view (FM_NavView 1): just the next turn's arrow and distance
 STALE_SECONDS = 3
 MARKER_MARGIN = 18  # pixels kept below the ego so its marker stays visible
 
@@ -28,6 +29,49 @@ def format_distance(meters: float) -> str:
   if ui_state.is_metric:
     return f'{round(meters / 10) * 10} m' if meters < 1000 else f'{meters / 1000:.1f} km'
   return f'{round(meters * CV.METER_TO_FOOT / 50) * 50} ft' if meters < 300 else f'{meters * CV.METER_TO_MILE:.1f} mi'
+
+
+# FM Pilot original (FM fm-sync/evp-rivian-route-tt 1961139f8), ported onto AdventurePilot's comma 4 UI unchanged.
+# FM: the next maneuver's arrow as stroked polylines on a grid around (0, 0), y down, for a right turn (mirrored for left)
+ARROWS = {
+  'straight': [[(0, 18), (0, -15)], [(-9, -6), (0, -15), (9, -6)]],
+  'right': [[(-9, 18), (-9, -2), (-3, -9), (11, -9)], [(4, -16), (11, -9), (4, -2)]],
+  'slight right': [[(-5, 18), (-5, 3), (9, -11)], [(0, -12), (9, -11), (8, -2)]],
+  'sharp right': [[(-8, -16), (-8, 6), (8, 16)], [(0, 17), (8, 16), (9, 7)]],
+  'uturn': [[(7, 18), (7, -5), (3, -12), (-3, -12), (-7, -5), (-7, 9)], [(-14, 2), (-7, 9), (0, 2)]],
+}
+
+
+def maneuver_shape(maneuver_type: str, modifier: str) -> tuple[list, bool]:
+  """(polylines, mirrored) for navInstruction's maneuverType / maneuverModifier (Mapbox's words)."""
+  if maneuver_type == 'arrive':
+    return [], False
+  left = 'left' in modifier
+  if 'uturn' in modifier:
+    return ARROWS['uturn'], 'right' in modifier  # drawn as a left U-turn (Mapbox's plain "uturn"); mirrored for a right one
+  for key in ('sharp', 'slight'):
+    if key in modifier:
+      return ARROWS[f'{key} right'], left
+  if 'left' in modifier or 'right' in modifier:
+    return ARROWS['right'], left
+  return ARROWS['straight'], False
+
+
+def draw_maneuver(cx: float, cy: float, scale: float, maneuver_type: str, modifier: str, color, width: float):
+  shape, mirror = maneuver_shape(maneuver_type, modifier)
+  if not shape:  # arriving: a destination pin
+    tip = rl.Vector2(cx, cy + 17 * scale)
+    for i in range(9):  # the point under the head, filled with strokes (raylib_nb has no filled triangle)
+      rl.draw_line_ex(tip, rl.Vector2(cx + (i - 4) * 2.2 * scale, cy + 1 * scale), 2.5 * scale, color)
+    rl.draw_circle_v(rl.Vector2(cx, cy - 4 * scale), 10 * scale, color)
+    rl.draw_circle_v(rl.Vector2(cx, cy - 4 * scale), 4 * scale, rl.Color(7, 13, 18, 255))
+    return
+  for line in shape:
+    pts = [rl.Vector2(cx + (-px if mirror else px) * scale, cy + py * scale) for px, py in line]
+    for a, b in itertools.pairwise(pts):
+      rl.draw_line_ex(a, b, width, color)
+    for pt in pts:
+      rl.draw_circle_v(pt, width / 2, color)
 
 
 class NavigationPanel(Widget):
@@ -78,7 +122,37 @@ class NavigationPanel(Widget):
       gui_label(rl.Rectangle(rect.x + 10, rect.y + 12 + i * 28, rect.width - 20, 26), f'{name}: {"yes" if ok else "no"}', 22,
                 self._accent if ok else self._muted, FontWeight.MEDIUM, alignment_vertical=TextAlignmentVertical.TOP)
 
+  @property
+  def minimal(self) -> bool:
+    return getattr(ui_state, 'fm_nav_minimal', False)
+
+  def width(self) -> int:
+    return MINI_PANEL_WIDTH if self.minimal else PANEL_WIDTH
+
+  def _render_minimal(self, rect):
+    """FM: the next turn's arrow in the middle, its distance underneath, the trip's minutes small at the bottom."""
+    x, y, w = rect.x, rect.y, rect.width
+    rl.draw_rectangle_rec(rect, rl.Color(7, 13, 18, 255))
+    if not self.routing:
+      for i, line in enumerate(('Waiting', 'for route')):
+        gui_label(rl.Rectangle(x + 4, y + 72 + i * 30, w - 8, 30), line, 24, rl.WHITE, FontWeight.BOLD,
+                  alignment=TextAlignment.CENTER, alignment_vertical=TextAlignmentVertical.TOP)
+      gps = latest_gps_source(ui_state.sm) is not None
+      gui_label(rl.Rectangle(x + 8, y + 140, w - 16, 26), 'GPS ok' if gps else 'No GPS fix', 20, self._accent if gps else self._muted,
+                FontWeight.MEDIUM, alignment=TextAlignment.CENTER, alignment_vertical=TextAlignmentVertical.TOP)
+      return
+    instruction = ui_state.sm['navInstruction']
+    draw_maneuver(x + w / 2, y + 74, 2.6, instruction.maneuverType, instruction.maneuverModifier, self._accent, 11)
+    gui_label(rl.Rectangle(x + 4, y + 132, w - 8, 46), format_distance(max(0, instruction.maneuverDistance)), 40, rl.WHITE,
+              FontWeight.BOLD, alignment=TextAlignment.CENTER, alignment_vertical=TextAlignmentVertical.TOP)
+    minutes = max(1, round(max(0, instruction.timeRemaining) / 60))
+    gui_label(rl.Rectangle(x + 4, y + rect.height - 44, w - 8, 30), f'{minutes} min', 24, self._muted, FontWeight.MEDIUM,
+              alignment=TextAlignment.CENTER, alignment_vertical=TextAlignmentVertical.TOP)
+
   def _render(self, rect):
+    if self.minimal:
+      self._render_minimal(rect)
+      return
     x, y = rect.x, rect.y
     rl.draw_rectangle_rec(rect, rl.Color(7, 13, 18, 255))
     instruction = ui_state.sm['navInstruction']
