@@ -157,6 +157,7 @@ class SelfdriveD:
     self.rk = Ratekeeper(100, print_delay_threshold=None)
 
     self.ignored_processes = {'mapd', 'webrtcd', 'stream_encoderd', jetlink_adapter.OWNER}  # a viewer's, or Jetlink's (the small model drives on)
+    self.ignored_processes.add('fm_rivian_navd')  # FM Pilot Rivian navigation: only sets the nav destination
     self.ignored_processes.add('fm_turnd')  # FM Pilot Turn Plan: a crash or restart never disengages (the plan just goes stale)
 
     # Determine startup event

@@ -2460,6 +2460,36 @@
               ]
             },
             {
+              "key": "FM_RivianNav",
+              "widget": "toggle",
+              "title": "Follow Rivian Navigation",
+              "description": "The comma follows the truck's own navigation (destination and Rivian's route), no phone needed. Sign in once in the FM Pilot app (Send to the comma). Needs Navigation (Alpha) and internet in the truck.",
+              "visibility": [
+                {
+                  "type": "capability",
+                  "field": "device_type",
+                  "equals": "mici"
+                },
+                {
+                  "type": "capability",
+                  "field": "brand",
+                  "equals": "rivian"
+                }
+              ]
+            },
+            {
+              "key": "FM_RivianNavStatus",
+              "widget": "info",
+              "title": "Rivian Navigation Status",
+              "visibility": [
+                {
+                  "type": "param",
+                  "key": "FM_RivianNav",
+                  "equals": true
+                }
+              ]
+            },
+            {
               "key": "ShowDebugInfo",
               "widget": "toggle",
               "title": "UI Debug Mode"

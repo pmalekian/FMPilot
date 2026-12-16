@@ -318,6 +318,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_SoftFinalStop", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: hold the request through the last ~0.7 s of a stop (Rivian)
     {"FM_SoftFinalStopFeedback", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: send the Soft Final Stop feedback candidate (Rivian; hidden, off until long-active logs check it)
     {"FM_TurnQueueGuard", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Queue Guard
+    {"FM_RivianNav", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: fm_rivian_navd follows the truck's Rivian navigation
+    {"FM_RivianNavStatus", {CLEAR_ON_MANAGER_START, STRING}},  // fm_rivian_navd status for Sunnylink (no secrets)
     {"FM_TurnPlan", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Turn Plan: fm_turnd logs fmTurnPlan (mapd OSM + nav)
     {"FM_TurnPlanDesire", {PERSISTENT | BACKUP, BOOL, "0"}},  // Turn Plan: turn desire above 20 mph, timed to the turn
     {"FM_TurnPlanSlow", {PERSISTENT | BACKUP, BOOL, "0"}},  // Turn Plan: slow to turn speed before a planned turn
