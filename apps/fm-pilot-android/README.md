@@ -39,3 +39,12 @@ background**. A foreground service (notification "FM Pilot") keeps Rivian's subs
   and org.json on the classpath:
   `javac -d /tmp/rc -cp json.jar app/src/main/java/com/fmpilot/app/Rivian{Api,Socket,Trip}.java tools/RivianCheck.java`
   then `java -cp /tmp/rc:json.jar RivianCheck live ~/.config/fm-rivian-nav/session.json 60` (or `decode <capture.jsonl>`).
+
+## Follow on the comma (0.4)
+
+The comma can follow the truck's navigation itself (`fm_rivian_navd` on `fm-sync/evp-rivian-route-tt`, Sunnylink >
+Developer > Follow Rivian Navigation, off by default). The app is then only the sign-in: log in to Rivian, tap **Send
+sign-in to the comma** (athena `fmSetRivianSession`; the comma keeps it in `/data/fm/rivian_session.json`, 0600, never
+logged), and the phone's own Follow turns off. The status card shows the comma's state (`fmRivianNavStatus`, every
+30 s). "Remove the sign-in from the comma" calls `fmClearRivianSession`. Sunnylink can't take the login itself: its
+settings have no text fields.

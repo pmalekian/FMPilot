@@ -35,6 +35,24 @@ Rebuilt the input frame by frame from rlogs --22/--23 through a real SubMaster +
 always 0: the Rivian radar doesn't fill `deprecated.aRel`. Rivian route branch (`7c520983a`) is off `c6f282951` and
 lacks #2144 (MMMK would get zeros there).
 
+## Dec 15 (late): Follow Rivian Navigation on the comma: `fm-sync/evp-rivian-route-tt` `bac58a7a6` (pushed, NOT installed) + app 0.4
+
+Frankie asked to move the Rivian listener from the phone to the comma, with the phone only for setup (Sunnylink can't
+take a login: its widgets are toggle / option / multiple_button / button / info, no text input).
+- Comma: `fm_rivian_navd` (`sunnypilot/fm_rivian_nav/`), runs while `FM_RivianNav` is on (Sunnylink Developer, off by
+  default, Rivian + comma 4 only), status in `FM_RivianNavStatus`. Session from the app via athena
+  `fmSetRivianSession(userSession, vehicleId)`; athena's call log is redacted for it (athena logs every call's data,
+  so setNavDestination's coordinates/route were already in swaglog, as upstream). Stored in
+  `/data/fm/rivian_session.json` 0600 (Params would leak it: initData, Sunnylink `getParams`, backups).
+  Also `fmClearRivianSession`, `fmRivianNavStatus`. Branch = `822a337cf` (navd vias) + this on turn-tracker `1c110d9ae`.
+- Checked: 76 tests (new `fm_rivian_nav/tests`, nav, athena), ruff, Sunnylink compile + validate; the listener's socket
+  code ran 40 s live against his Rivian account from the PC (connected, subscribed, "no navigation"). Not checked:
+  on the comma (scons on device builds the two new params_keys entries), LTE behaviour, Mapbox proxy with vias.
+- App 0.4: "Send sign-in to the comma" (then turns the phone's Follow off), comma status in the status card, "Remove
+  the sign-in from the comma". 0.3.2 fixed the Android 17 crash (insets controller before setContentView).
+- To use: install the branch, Sunnylink Developer: Navigation (Alpha) on + Follow Rivian Navigation on, app: Send
+  sign-in to the comma.
+
 ## Dec 15 (night): comma follows Rivian's route: `fm-sync/evp-rivian-route` `7c520983a` (pushed, NOT installed) + app 0.3
 
 **Update:** install `fm-sync/evp-rivian-route-tt` `822a337cf` = the same commit on top of turn-tracker `1c110d9ae` (what

@@ -139,6 +139,45 @@ public final class Comma {
     }
   }
 
+  /** hand the Rivian sign-in session to the comma (fm_rivian_navd follows the truck's navigation itself) */
+  public static Result sendRivianSession(Context ctx, String userSession, String vehicleId) {
+    try {
+      JSONObject p = new JSONObject().put("userSession", userSession).put("vehicleId", vehicleId);
+      JSONObject r = rpc(dongle(ctx), token(ctx), "fmSetRivianSession", p, null);
+      if (r.has("result") && !r.isNull("result")) {
+        return new Result(true, false, "Sent to the comma. Turn on Sunnylink > Developer > Follow Rivian Navigation.");
+      }
+      if (offline(r)) return new Result(false, false, "The comma is offline. Try again with the truck on.");
+      String e = r.optString("error", r.toString());
+      if (e.toLowerCase(java.util.Locale.ROOT).contains("method not found")) {
+        return new Result(false, false, "The comma's build doesn't have Follow Rivian Navigation yet (fm-sync/evp-rivian-route-tt).");
+      }
+      return new Result(false, false, "comma connect said: " + e);
+    } catch (Exception e) {
+      return new Result(false, false, String.valueOf(e.getMessage()));
+    }
+  }
+
+  public static Result clearRivianSession(Context ctx) {
+    try {
+      JSONObject r = rpc(dongle(ctx), token(ctx), "fmClearRivianSession", null, null);
+      if (r.has("result") && !r.isNull("result")) return new Result(true, false, "Rivian sign-in removed from the comma.");
+      return new Result(false, false, offline(r) ? "The comma is offline." : r.optString("error"));
+    } catch (Exception e) {
+      return new Result(false, false, String.valueOf(e.getMessage()));
+    }
+  }
+
+  /** the comma's Follow Rivian Navigation state: {enabled, navigation, signedIn, status}, or null */
+  public static JSONObject rivianStatus(Context ctx) {
+    try {
+      JSONObject r = rpc(dongle(ctx), token(ctx), "fmRivianNavStatus", null, null);
+      return r.optJSONObject("result");
+    } catch (Exception e) {
+      return null;
+    }
+  }
+
   public static Result ping(Context ctx) {
     try {
       JSONObject r = rpc(dongle(ctx), token(ctx), "getVersion", null, null);

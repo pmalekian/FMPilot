@@ -51,6 +51,10 @@ public class MainActivity extends Activity {
   private View rvSignedOut, rvCodeRow, rvSignedIn, commaForm, bgButton;
   private TextView rvTruck, rvMsg, commaMsg, commaSummary;
   private Switch rvFollow;
+  private TextView rvComma;
+  private View rvOffComma;
+  private volatile org.json.JSONObject commaRivian;  // the comma's fmRivianNavStatus, polled every 30 s
+  private long commaPolled;
   private Button commaEdit;
 
   private final Runnable tick = new Runnable() {
@@ -58,6 +62,7 @@ public class MainActivity extends Activity {
     public void run() {
       if (statusTitle == null || scroll == null) return;  // the error screen is up
       try {
+        if (Comma.prefs(MainActivity.this).getBoolean("rv_on_comma", false) && System.currentTimeMillis() - commaPolled > 30_000) pollComma();
         refresh();
       } catch (Throwable t) {
         CrashLog.save(MainActivity.this, "Updating the screen", t);
@@ -248,8 +253,46 @@ public class MainActivity extends Activity {
     rvTruck = label("", 16, text, true);
     rvTruck.setPadding(0, px(4), 0, px(4));
     in.addView(rvTruck);
+    in.addView(body("Best: let the comma follow the truck itself, no phone needed. Send it your Rivian sign-in once, "
+        + "then turn on Sunnylink > Developer > Follow Rivian Navigation."));
+    Button toComma = primary("Send sign-in to the comma");
+    toComma.setOnClickListener(v -> {
+      SharedPreferences pr = Comma.prefs(this);
+      busy(toComma, true, "Sending...");
+      new Thread(() -> {
+        Comma.Result r = Comma.sendRivianSession(this, pr.getString("rv_user", ""), pr.getString("rv_vehicle", ""));
+        if (r.ok) {
+          pr.edit().putBoolean("rv_on_comma", true).apply();
+          RivianService.stop(this);  // the comma follows now; the phone would only send the same thing twice
+        }
+        ui.post(() -> {
+          busy(toComma, false, "Send sign-in to the comma");
+          rvMsg.setText(r.message);
+          rvMsg.setTextColor(r.ok ? good : bad);
+          refresh();
+          pollComma();
+        });
+      }).start();
+    });
+    in.addView(toComma);
+    rvComma = label("", 14, muted, false);
+    rvComma.setPadding(0, px(4), 0, px(8));
+    in.addView(rvComma);
+    Button offComma = text("Remove the sign-in from the comma");
+    offComma.setOnClickListener(v -> new Thread(() -> {
+      Comma.Result r = Comma.clearRivianSession(this);
+      if (r.ok) Comma.prefs(this).edit().putBoolean("rv_on_comma", false).apply();
+      ui.post(() -> {
+        rvMsg.setText(r.message);
+        commaRivian = null;
+        refresh();
+      });
+    }).start());
+    in.addView(offComma);
+    rvOffComma = offComma;
+    in.addView(small("Or follow on this phone instead:"));
     rvFollow = new Switch(this);
-    rvFollow.setText("Follow Rivian navigation");
+    rvFollow.setText("Follow on this phone");
     rvFollow.setTextSize(17);
     rvFollow.setTextColor(text);
     rvFollow.setPadding(0, px(10), 0, px(10));
@@ -411,6 +454,15 @@ public class MainActivity extends Activity {
     return c;
   }
 
+  private void pollComma() {
+    commaPolled = System.currentTimeMillis();
+    new Thread(() -> {
+      org.json.JSONObject st = Comma.rivianStatus(this);
+      if (st != null) commaRivian = st;
+      ui.post(this::refresh);
+    }).start();
+  }
+
   // ---------- state ----------
   private String finishSignIn() throws Exception {
     List<RivianApi.Vehicle> vs = RivianApi.vehicles(pending);
@@ -432,6 +484,19 @@ public class MainActivity extends Activity {
     rvFollow.setChecked(following);
     bgButton.setVisibility(getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName()) ? View.GONE : View.VISIBLE);
 
+    boolean onComma = p.getBoolean("rv_on_comma", false);
+    rvOffComma.setVisibility(onComma ? View.VISIBLE : View.GONE);
+    org.json.JSONObject cr = commaRivian;
+    String commaText = "";
+    if (onComma) {
+      if (cr == null) commaText = "On the comma: checking...";
+      else if (!cr.optBoolean("signedIn")) commaText = "On the comma: not signed in. Send the sign-in again.";
+      else if (!cr.optBoolean("enabled")) commaText = "On the comma: signed in. Turn on Sunnylink > Developer > Follow Rivian Navigation.";
+      else if (!cr.optBoolean("navigation")) commaText = "On the comma: turn on Navigation (Alpha) in Sunnylink too.";
+      else commaText = "On the comma: " + cr.optString("status", "running");
+    }
+    rvComma.setText(commaText);
+    rvComma.setVisibility(commaText.isEmpty() ? View.GONE : View.VISIBLE);
     String st = RivianService.status(this);
     String detail = st.length() > 7 ? st.substring(7) : st;  // drop the "HH:mm  " stamp for the headline logic
     int dot;
@@ -439,6 +504,12 @@ public class MainActivity extends Activity {
     if (!in) {
       dot = muted;
       title = "Rivian: not signed in";
+    } else if (onComma && !following) {
+      boolean ready = cr != null && cr.optBoolean("signedIn") && cr.optBoolean("enabled") && cr.optBoolean("navigation");
+      dot = cr == null ? muted : ready ? good : warn;
+      title = ready ? "The comma follows Rivian navigation" : "Comma setup not finished";
+      detail = "";
+      st = commaText.replace("On the comma: ", "");
     } else if (!following) {
       dot = muted;
       title = "Rivian: Follow is off";
