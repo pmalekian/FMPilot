@@ -560,7 +560,97 @@ struct CustomReserved14 @0xb057204d7deadf3f {
 struct CustomReserved15 @0xbd443b539493bc68 {
 }
 
-struct CustomReserved16 @0xfc6241ed8877b611 {
+# FM Pilot (fm-evp-dev, ported to fm-ap-dev-src from c6f282951 unchanged): fmCarState (card, 100 Hz), Rivian data the
+# red panda brings in. Same struct id and fields 0-27 as FM Pilot's fm-dev-sync-a line so the FM log tools read both;
+# fields 0-3 and 25-27 are not filled here.
+struct FmCarState @0xfc6241ed8877b611 {
+  epasToiActive @0 :Bool;
+  steerCap @1 :Int16;
+  maxTorque @2 :Int16;
+  angleActive @3 :Bool;
+  # Rivian's windshield camera (front-object 0x2a3/0x2a4 via the red panda, rivian_front_object.dbc, frames passing
+  # the E2E CRC). All zero/false when not fresh (no red panda). Types: 0 dashed, 1 solid, 4 double; colors: 1 white,
+  # 2 yellow, 0 none (on the outer boundary, 0 = a road edge).
+  rivianLanesFresh @4 :Bool;
+  rivianLeftSeen @5 :Bool;
+  rivianLeftType @6 :UInt8;
+  rivianLeftColor @7 :UInt8;
+  rivianRightSeen @8 :Bool;
+  rivianRightType @9 :UInt8;
+  rivianRightColor @10 :UInt8;
+  rivianOuterFresh @11 :Bool;
+  rivianOuterLeftSeen @12 :Bool;
+  rivianOuterLeftColor @13 :UInt8;
+  rivianOuterLeftOffset @14 :Float32;  # m, positive right
+  rivianOuterLeftRange @15 :Float32;   # m ahead it is seen (inferred)
+  rivianOuterRightSeen @16 :Bool;
+  rivianOuterRightColor @17 :UInt8;
+  rivianOuterRightOffset @18 :Float32;
+  rivianOuterRightRange @19 :Float32;
+  # the park-assist ultrasonics (bus 5 via the red panda), the closer of side and corner per bumper corner, m; 5.1 = nothing
+  parkFresh @20 :Bool;
+  parkFrontLeft @21 :Float32;
+  parkFrontRight @22 :Float32;
+  parkRearLeft @23 :Float32;
+  parkRearRight @24 :Float32;
+  rivianMergeCaution @25 :Bool;
+  rivianMergeDist @26 :Float32;
+  rivianMergeSide @27 :Int8;
+  # fm-evp-dev additions (Dec 2026)
+  rivianLeftOffset @28 :Float32;      # m, positive right (Rivian's frame sits ~0.25 m left of openpilot's)
+  rivianRightOffset @29 :Float32;
+  rivianLeftCurvature @30 :Float32;   # 1/m, positive right (~10% scale; to about an 80 m radius, ~0 below 50 m)
+  rivianRightCurvature @31 :Float32;
+  rivianLeftRange @32 :Float32;       # m ahead the line is seen (inferred)
+  rivianRightRange @33 :Float32;
+  # the side ultrasonics alone, the closest reading in the last 60 ms (so a 20 Hz reader misses no 50 Hz echo), m;
+  # 5.1 = nothing. For the Low-Speed Blind Spot (sunnypilot/selfdrive/controls/lib/fm_park_blindspot.py).
+  parkFrontLeftSide @34 :Float32;
+  parkRearLeftSide @35 :Float32;
+  parkFrontRightSide @36 :Float32;
+  parkRearRightSide @37 :Float32;
+  # all 12 ultrasonics, m, 5.1 = nothing, in Frankie's order: FDS FDC FDM FPM FPC FPS RDS RDC RDM RPM RPC RPS
+  # (Front/Rear, Driver/Passenger, Side/Corner/Middle). Empty without the red panda. For the Park Sensors icon.
+  parkSensors @38 :List(Float32);
+  # Rivian's windshield camera object list (front-object 0x225-0x22b via the red panda, the last whole 33 Hz cycle,
+  # opendbc/car/rivian/fm_front_objects.py), non-empty records only; empty and not fresh without the red panda. Objects
+  # move between slots from cycle to cycle: match them by position, not slot. For Queue Guard (FM_TurnQueueGuardRivian).
+  rivianObjectsFresh @39 :Bool;
+  rivianObjects @40 :List(RivianObject);
+  # more of Rivian's near lines (0x2a3, as rivianLeftOffset above), for Borrow a Missing Lane Line (fm_lane_borrow.py).
+  # Heading: the line's angle to the truck, rad, positive right (0.001 rad steps, +-0.064; both lines read ~0.02 rad left
+  # of the comma's on average, so compare left with right). Detected, raw FO_Lane*Detected: 0 none, 3 seen now, 2
+  # coasting (a predicted line: its range is frozen in 97 % of frames); rivianLeftSeen/rivianRightSeen are >= 1.
+  rivianLeftHeading @41 :Float32;
+  rivianRightHeading @42 :Float32;
+  rivianLeftDetected @43 :UInt8;
+  rivianRightDetected @44 :UInt8;
+  # FM Pilot Soft Final Stop feedback (Dec 2026): what the truck's own brakes do at the end of a stop, primary bus (comma
+  # bus 0), checksums checked (no counters in this DBC). All zero/false when not fresh. Seen in the Dec 7-9 logs: during a stop the VDM
+  # asks the ESP for friction torque (type 1, -200..-450 Nm while regen still slows the truck, applied torque 0); under
+  # ~0.25 m/s, or once stopped, friction takes over (applied torque follows the request with ~0.1-0.2 s lag); ~0.5-0.6 s
+  # after the wheels stop the VDM switches to the standstill hold (type 2), the request frozen at the hold torque.
+  brakeFeedbackFresh @45 :Bool;       # 0x152 and 0x208 both seen within 100 ms
+  vdmLfcRequestType @46 :UInt8;       # 0x152 VDM_LfcRequestType: 0 none, 1 brake torque, 2 standstill hold, 3 release (not seen)
+  vdmLfcActive @47 :Bool;             # 0x152 VDM_LfcActiveRequest
+  vdmBrakeTorqueRequest @48 :Float32; # 0x152 VDM_Lfc_BrakeTorqueRequest, Nm, negative = braking
+  vdmBrakeLightRequest @49 :Bool;     # 0x152 VDM_BrakeLightRequest
+  vdmEpbRequest @50 :UInt8;           # 0x152 VDM_EpbRequest: 0 none, 1 release, 2 apply (park brake; 2 in a few brake-pedal stops)
+  espBrakeTorque @51 :Float32;        # 0x208 ESP_BrkTrq, the friction torque applied, Nm, negative = braking
+  espLfcActive @52 :Bool;             # 0x208 ESP_Lfc_Active: the ESP is following the VDM's request
+  espHhcActive @53 :Bool;             # 0x208 ESP_Hhc_Active (hill hold; never set in the Dec 7-9 logs)
+  espBrakeLightActive @54 :Bool;      # 0x208 ESP_BrakeLightActive
+  # FM Pilot Park Sensors Test Mode (Dec 2026): all 12 ultrasonics as Rivian sends them, m, in parkSensors' order; a raw
+  # 0 (blocked or faulted) stays 0 here (parkSensors reads it as 5.1, nothing). Empty without the red panda.
+  parkSensorsRaw @55 :List(Float32);
+
+  struct RivianObject {
+    slot @0 :UInt8;            # 0-13, the record's place in this cycle's list
+    distance @1 :Float32;      # m ahead
+    lateral @2 :Float32;       # m, positive right (a 9-bit field: wraps past +-12.8 m)
+    speed @3 :Float32;         # m/s over ground, negative = oncoming
+    lateralSpeed @4 :Float32;  # m/s, positive right
+  }
 }
 
 struct CustomReserved17 @0xa30662f84033036c {

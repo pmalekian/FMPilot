@@ -7,6 +7,8 @@ from opendbc.car.rivian.values import DBC, GEAR_MAP, RivianFlags
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.sunnypilot.car.rivian.carstate_ext import CarStateExt
 from opendbc.sunnypilot.car.rivian.speed_limit import CameraSpeedLimit
+from opendbc.car.carlog import carlog
+from opendbc.car.rivian.fm_front_objects import FrontObjectList
 
 GearShifter = structs.CarState.GearShifter
 
@@ -22,6 +24,25 @@ FRONT_OBJECT_ACM_BUS = 6
 FRONT_OBJECT_STALE_NS = 50_000_000  # older than this (e.g. the red panda is gone): the field falls back to 0
 # its parser's slot: AP uses Bus.pt/adas/cam, Bus.main (refused torque, bus 192) and Bus.alt (park-assist, carstate_ext)
 FRONT_OBJECT_PARSER = Bus.chassis
+# FM Pilot (Rivian sensor logging, from FM Pilot c6f282951): the park-assist ultrasonics on the red panda's park-assist
+# tap (bus 5), dual-intercept harness only
+PARK_ASSIST_TAP_BUS = 5
+PARK_ASSIST_PARSER = Bus.body
+PARK_ASSIST_STALE_NS = 100_000_000  # 50 Hz: older than this (the red panda gone) reads as no data
+# FM Pilot: Rivian's windshield camera lane lines on the red panda's front-object tap (bus 4, camera side), checked
+# with the frames' AUTOSAR E2E CRC and counter (rivian_front_object.dbc). The object list (7 more 64-byte frames at
+# 33 Hz) is taken raw from the same parser's updates and decoded once per whole cycle (FrontCameraParser,
+# fm_front_objects.py). Dual-intercept harness only.
+FRONT_CAMERA_BUS = 4
+FRONT_CAMERA_PARSER = Bus.party
+FRONT_CAMERA_DBC = "rivian_front_object"
+FRONT_CAMERA_STALE_NS = 150_000_000  # 33 Hz: older than this (the red panda gone, or frames failing the CRC) = no data
+FRONT_CAMERA_MSGS = {"FO_LaneLines": "FO_LaneLeftDetected", "FO_LaneOuter": "FO_OuterLeftDetected"}
+# all 12 sensors, Frankie's Dec 3 map (laser + blanking each by hand)
+PARK_SIGNALS = {"PAM_FrontLeft": ("PAM_FrontLeftSide", "PAM_FrontLeftCorner", "PAM_FrontLeftMiddle"),
+                "PAM_FrontRight": ("PAM_FrontRightMiddle", "PAM_FrontRightCorner", "PAM_FrontRightSide"),
+                "PAM_RearLeft": ("PAM_RearLeftMiddle", "PAM_RearLeftCorner", "PAM_RearLeftSide"),
+                "PAM_RearRight": ("PAM_RearRightSide", "PAM_RearRightCorner", "PAM_RearRightMiddle")}
 
 
 class OptionalParser(CANParser):
@@ -33,6 +54,39 @@ class OptionalParser(CANParser):
   @property
   def bus_timeout(self) -> bool:
     return False
+
+
+class FrontCameraParser(OptionalParser):
+  """The front-camera parser (lane lines); also hands the object list's raw frames to front_objects, which decodes a
+  whole cycle once instead of the parser decoding every frame. The reader runs in card at 100 Hz with the red panda
+  whatever the settings, so it is fail-safe: an error is logged once, the list reads None and the reader starts afresh."""
+  def __init__(self, dbc_name, messages, bus):
+    super().__init__(dbc_name, messages, bus)
+    self.front_objects = FrontObjectList()
+    self.front_objects_failed = False  # an error was logged (once per card run)
+
+  def update(self, strings, sendcan: bool = False):
+    if strings and not isinstance(strings[0], list | tuple):
+      strings = [strings]
+    try:
+      self.front_objects.collect(strings, self.bus)
+    except Exception:
+      self._objects_failed()
+    return super().update(strings, sendcan)
+
+  def objects(self):
+    """The camera's last whole object cycle (fm_front_objects.FrontObjectList.update), None without one or on an error."""
+    try:
+      return self.front_objects.update()
+    except Exception:
+      self._objects_failed()
+      return None
+
+  def _objects_failed(self) -> None:
+    if not self.front_objects_failed:
+      self.front_objects_failed = True
+      carlog.exception("FM Pilot: Rivian camera object list failed, starting it afresh (logged once)")
+    self.front_objects = FrontObjectList()
 
 
 class CarState(CarStateBase, CarStateExt):
@@ -60,6 +114,13 @@ class CarState(CarStateBase, CarStateExt):
     self.toi_dropout_warn = False
     # FM Pilot: the stock ACM's ACM_Unkown1 on front-object (bus 6), 0 when not fresh
     self.acm_unknown1_fo = 0
+    # FM Pilot (fmCarState, selfdrive/car/fm_car_state.py): the red panda's Rivian sensors, dual-intercept harness only.
+    # Ultrasonic distances in m by signal name (5.1 = nothing), fresh messages only; None without data
+    self.park_sensors: dict | None = None
+    # Rivian's camera lane lines, {message: {signal: value}} for the fresh ones (FRONT_CAMERA_MSGS)
+    self.front_camera: dict = {}
+    # Rivian's camera object list, the last whole cycle (fm_front_objects.py); None when not fresh
+    self.front_objects = None
     # the speed limit the truck's camera shows on the dash, held through blanks (see speed_limit.py)
     self.camera_speed_limit = CameraSpeedLimit()
 
@@ -164,6 +225,24 @@ class CarState(CarStateBase, CarStateExt):
       seen = cp_fo.ts_nanos["ACM_Status"]["ACM_Unkown1"]
       if seen > 0 and cp_fo._last_update_nanos - seen < FRONT_OBJECT_STALE_NS:
         self.acm_unknown1_fo = int(cp_fo.vl["ACM_Status"]["ACM_Unkown1"])
+    cp_pa = can_parsers.get(PARK_ASSIST_PARSER)
+    self.park_sensors = None
+    if cp_pa is not None:
+      sensors = {}
+      for msg, sigs in PARK_SIGNALS.items():
+        seen = cp_pa.ts_nanos[msg][sigs[0]]
+        if seen > 0 and cp_pa._last_update_nanos - seen < PARK_ASSIST_STALE_NS:
+          sensors.update({k: float(cp_pa.vl[msg][k]) for k in sigs})
+      self.park_sensors = sensors or None
+    cp_fc = can_parsers.get(FRONT_CAMERA_PARSER)
+    self.front_camera = {}
+    self.front_objects = None
+    if cp_fc is not None:
+      for msg, sig in FRONT_CAMERA_MSGS.items():
+        seen = cp_fc.ts_nanos[msg][sig]
+        if seen > 0 and cp_fc._last_update_nanos - seen < FRONT_CAMERA_STALE_NS:
+          self.front_camera[msg] = copy.copy(cp_fc.vl[msg])
+      self.front_objects = cp_fc.objects() if isinstance(cp_fc, FrontCameraParser) else None
     self.acm_lka_hba_cmd = copy.copy(cp_cam.vl["ACM_lkaHbaCmd"])
     if not (self.CP.flags & RivianFlags.GEN2):
       self.sccm_wheel_touch = copy.copy(cp.vl["SCCM_WheelTouch"])
@@ -196,4 +275,9 @@ class CarState(CarStateBase, CarStateExt):
     }
     if CP.flags & RivianFlags.DUAL_INTERCEPT:
       parsers[FRONT_OBJECT_PARSER] = OptionalParser(DBC[CP.carFingerprint][Bus.pt], [("ACM_Status", float("nan"))], FRONT_OBJECT_ACM_BUS)
+      # FM Pilot: the red panda's Rivian sensors for fmCarState (never affect canValid)
+      parsers[PARK_ASSIST_PARSER] = OptionalParser(DBC[CP.carFingerprint][Bus.alt], [(m, float("nan")) for m in PARK_SIGNALS],
+                                                   PARK_ASSIST_TAP_BUS)
+      parsers[FRONT_CAMERA_PARSER] = FrontCameraParser(FRONT_CAMERA_DBC, [(m, float("nan")) for m in FRONT_CAMERA_MSGS],
+                                                       FRONT_CAMERA_BUS)
     return parsers
