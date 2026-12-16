@@ -102,6 +102,8 @@ Rivian R1S Launch Edition (Gen 1) with a comma 4 on the torque harness. Every FM
 | Model list with the Kronos models; an empty or fallback list no longer resets the active model; models compiled on the comma; model state buffers (openpilot #39534) | always on | - | FM; EVPilot; openpilot |
 | Speed limit + radar model input, `fidx`, foveated view code (sunnypilot PR #2144; warp files not included) | `ModelFidx` (Developer) | 3 | sunnypilot (discountchubbs) |
 | Opview extras (torque bar, GPS, navigation); nav lane guidance | with `OpviewEnabled` | Off | EVPilot |
+| navd follows the route sent with the destination; Follow Rivian Navigation on the comma | `FM_RivianNav` (Developer; comma 4 + Rivian), status `FM_RivianNavStatus` | Off | FM |
+| Navigation View: Map / Minimal (comma 4) | `FM_NavView` (Developer) | Map | FM |
 
 ## Features
 

@@ -31,9 +31,15 @@ still on `fm-sync/evp-turn-tracker` `1c110d9ae`. Frankie picked each feature fro
 FM Pilot (AP is the default wherever it has a version); his picks and the build log are in `~/fm-scratch/apport/picks.md`
 (PC only). Features and settings: `FM_PILOT.md`, section "Branch `fm-ap-dev-src`".
 
-- **Built from `c6f282951`.** Not carried: anything added to the EVPilot line after it (Follow Rivian Navigation /
-  `FM_RivianNav`, the Rivian route follow, Navigation View `FM_NavView`), Smooth the Turn Request, the separate left
-  off-tracking gain, FM's lead-planner (MPC) picker, EVPilot's longitudinal tuning (his picks: None / AP).
+- **Built from `c6f282951`**, plus (Dec 16, `834cba519`, 71 commits) the three navigation features added to the EVPilot
+  line after it: navd follows the route sent with the destination, Follow Rivian Navigation (`FM_RivianNav`,
+  `fm_rivian_navd`) and Navigation View (`FM_NavView`), ported unchanged from `fm-sync/evp-rivian-route-tt`. Not carried:
+  Smooth the Turn Request, the separate left off-tracking gain, FM's lead-planner (MPC) picker, EVPilot's longitudinal
+  tuning (his picks: None / AP).
+- **Rivian sign-in.** As on the EVPilot line: the app sends only the session token + vehicle id through comma connect
+  (`fmSetRivianSession`, not logged), kept in `/data/fm/rivian_session.json` (0600), never in Params. New here
+  (`5f44a6fb8`): sunnylinkd's debug line (`ws_recv.recv`, which reaches the rlog as logMessage) leaves out such a
+  message, in case one is ever sent over the Sunnylink socket. **The EVPilot line still has that gap.**
 - **Harness.** AP only knew the xnor box. Added: red panda on USB in pandad (buses 4-6), side USB-C host mode, the panda's
   mirror-only mode for the red panda (safety param flag 2: only the 0x110 / 0x100 copies, angle within +-500 deg),
   detection (`RivianFlags.DUAL_INTERCEPT`, front-object traffic on bus 4 without the park-assist signature), bus-4 copies
