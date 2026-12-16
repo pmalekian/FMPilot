@@ -614,7 +614,47 @@ class TestModelFetcher(OpenpilotTestCase):
   def test_active_json_has_both_urls(self):
     params = mock.MagicMock()
     ModelFetcher(params)
-    params.put.assert_any_call("ModelManager_ActiveJson", {"qcom": ModelFetcher.MODEL_URL, "chestnut": ModelFetcher.MODEL_URL_CHESTNUT}, block=True)
+    params.put.assert_any_call("ModelManager_ActiveJson", {"qcom": ModelFetcher.FM_MODEL_URL, "chestnut": ModelFetcher.MODEL_URL_CHESTNUT}, block=True)
+
+  def _fetch_urls(self, fetcher, responses):
+    seen = []
+    def fake(source, url):
+      seen.append(url)
+      r = responses[url]
+      if isinstance(r, Exception):
+        raise r
+      return fetcher.model_parser.parse_models({"bundles": r}) if r is not None else None
+    return seen, mock.patch.object(fetcher, "_fetch_url", side_effect=fake)
+
+  def test_fm_list_is_fetched_first(self):
+    fetcher = ModelFetcher(manifest_params(None))
+    seen, patch = self._fetch_urls(fetcher, {ModelFetcher.FM_MODEL_URL: [manifest_bundle("fm", "fff")]})
+    with patch:
+      assert [b.ref for b in fetcher._fetch_and_cache_models("qcom")] == ["fff"]
+    assert seen == [ModelFetcher.FM_MODEL_URL]
+
+  def test_sunnypilot_list_is_the_fallback_without_cache(self):
+    for failure in (None, requests.HTTPError("404")):
+      with self.subTest(failure=failure):
+        fetcher = ModelFetcher(manifest_params(None))
+        seen, patch = self._fetch_urls(fetcher, {ModelFetcher.FM_MODEL_URL: failure, ModelFetcher.MODEL_URL: [manifest_bundle("sp", "sss")]})
+        with patch:
+          assert [b.ref for b in fetcher._fetch_and_cache_models("qcom")] == ["sss"]
+        assert seen == [ModelFetcher.FM_MODEL_URL, ModelFetcher.MODEL_URL]
+
+  def test_cached_fm_list_beats_the_fallback(self):
+    fetcher = ModelFetcher(manifest_params({"bundles": [manifest_bundle("fm", "fff")]}))
+    seen, patch = self._fetch_urls(fetcher, {ModelFetcher.FM_MODEL_URL: None, ModelFetcher.MODEL_URL: [manifest_bundle("sp", "sss")]})
+    with patch:
+      assert fetcher._fetch_and_cache_models("qcom") is None  # caller falls back to the cached FM list
+    assert seen == [ModelFetcher.FM_MODEL_URL]
+
+  def test_chestnut_has_no_fallback(self):
+    fetcher = ModelFetcher(manifest_params(None))
+    seen, patch = self._fetch_urls(fetcher, {ModelFetcher.MODEL_URL_CHESTNUT: None})
+    with patch:
+      assert fetcher._fetch_and_cache_models("chestnut") is None
+    assert seen == [ModelFetcher.MODEL_URL_CHESTNUT]
 
   def test_matching_caches_are_used_without_fetch(self):
     fetcher = ModelFetcher(manifest_params({"bundles": [manifest_bundle("small", "aaa")]}))
