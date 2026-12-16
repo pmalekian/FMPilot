@@ -29,6 +29,16 @@ _DM = {
   "isActiveMode": True, "faceDetected": True, "awarenessStatus": True,
 }
 
+# EVPilot (evpilotgo/openpilot, opview_slim.py): GPS, navigation and torque-bar roll for the opview app's Navigate and
+# torque bar readouts, merged into AP's opview core
+_GPS = {
+  "latitude": 7, "longitude": 7, "speed": True, "bearingDeg": True, "horizontalAccuracy": True, "bearingAccuracyDeg": True,
+  "hasFix": True, "unixTimestampMillis": True,
+}
+
+# a navRoute is thinned to at most this many points: ~23 kB, well under the data channel's 64 kB message limit
+NAV_ROUTE_MAX_POINTS = 1000
+
 OPVIEW_FIELDS: dict[str, dict] = {
   "carState": {
     "vEgo": True, "vEgoCluster": True, "vCruiseCluster": True, "aEgo": True,
@@ -77,6 +87,18 @@ OPVIEW_FIELDS: dict[str, dict] = {
   "selfdriveStateSP": {"mads": {"state": True, "enabled": True, "available": True}},
   "onroadEvents": {"name": True, "overrideLongitudinal": True, "overrideLateral": True},
   "driverMonitoringState": _DM,
+  # EVPilot: torque bar: the road's roll, taken out of the estimated steering effort as the comma's own bar does
+  "vehicleParameters": {"roll": 5},
+  # EVPilot: Navigate: where the truck is, and navd's next turn and lane guidance (navRoute is thinned in slim_nav_route)
+  "gpsLocationExternal": _GPS,
+  "gpsLocation": _GPS,
+  "navInstruction": {
+    "maneuverPrimaryText": True, "maneuverSecondaryText": True, "maneuverDistance": True,
+    "maneuverType": True, "maneuverModifier": True, "showFull": True,
+    "distanceRemaining": True, "timeRemaining": True, "timeRemainingTypical": True, "speedLimit": True,
+    "lanes": {"directions": True, "active": True, "activeDirection": True},
+    "allManeuvers": {"distance": True, "type": True, "modifier": True},
+  },
 }
 
 # messages per second per service. modelV2 drives opview's redraw and is never thinned; anything not listed is
@@ -92,6 +114,9 @@ OPVIEW_RATES_HZ: dict[str, float] = {
   # slow-changing
   "liveMapDataSP": 2., "deviceState": 2., "extrinsicsCalibration": 2., "liveCalibration": 2.,
   "narrowRoadCameraState": 1., "roadCameraState": 1.,
+  # EVPilot
+  "vehicleParameters": 10., "gpsLocationExternal": 5., "gpsLocation": 5., "navInstruction": 2.,
+  "navRoute": 5.,  # navd sends it when it changes and every 10 s, all of them go through
 }
 
 
@@ -149,8 +174,19 @@ def pick(reader: Any, spec: dict) -> Any:
   return out
 
 
+def slim_nav_route(msg: Any) -> dict:
+  # EVPilot: [[lat, lon], ...] to the metre, thinned evenly to NAV_ROUTE_MAX_POINTS keeping both ends; [] without a route
+  coords = [(c.latitude, c.longitude) for c in msg.coordinates]
+  if len(coords) > NAV_ROUTE_MAX_POINTS:
+    step = (len(coords) - 1) / (NAV_ROUTE_MAX_POINTS - 1)
+    coords = [coords[round(i * step)] for i in range(NAV_ROUTE_MAX_POINTS)]
+  return {"coordinates": [[round(lat, 5), round(lon, 5)] for lat, lon in coords]}
+
+
 def slim(service: str, msg: Any) -> Any:
   """the JSON-ready payload opview gets for one [service] message"""
+  if service == "navRoute":
+    return slim_nav_route(msg)
   spec = OPVIEW_FIELDS.get(service)
   if spec is not None:
     return pick(msg, spec)

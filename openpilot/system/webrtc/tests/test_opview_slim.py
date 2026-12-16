@@ -73,12 +73,8 @@ class TestOpviewSlim:
     json.dumps(out)
 
   def test_unlisted_service_is_sent_whole_with_rounded_floats(self):
-    def build(gps):
-      gps.latitude = 45.123456789
-      gps.hasFix = True
-    out = opview_slim.slim("gpsLocationExternal", _reader("gpsLocationExternal", build))
-    assert out["latitude"] == 45.123
-    assert out["hasFix"] is True
+    out = opview_slim.slim("lateralDelay", _reader("lateralDelay", lambda d: setattr(d, "lateralDelay", 0.123456789)))
+    assert out["lateralDelay"] == 0.123
 
   def test_rates(self):
     assert opview_slim.min_gap_s("modelV2") is None
@@ -104,3 +100,92 @@ def test_longitudinal_plan_explicitly_empty():
     assert message.allowThrottle is False
     assert opview_slim.slim('longitudinalPlan', message) == {}
     assert json.dumps(opview_slim.slim('longitudinalPlan', message)) == '{}'
+
+
+# EVPilot's opview extras (evpilotgo/openpilot test_opview_slim.py), on AP's opview core
+EVP_SERVICES = ("vehicleParameters", "gpsLocationExternal", "gpsLocation", "navInstruction")
+
+
+def test_every_listed_field_exists():
+  # a typo or a schema change must fail here, not leave the app without a readout. pick() skips unknown fields and
+  # AP's list names services and fields of other branches, so this is strict only for the services EVPilot's extras add
+  for service in EVP_SERVICES:
+    spec = opview_slim.OPVIEW_FIELDS[service]
+    out = opview_slim.slim(service, getattr(log.Event.new_message(**{service: {}}).as_reader(), service))
+    json.dumps(out)
+    assert set(out) == set(spec), service
+
+
+def test_torque_bar_roll_keeps_its_precision():
+  out = opview_slim.slim("vehicleParameters", _reader("vehicleParameters", lambda vp: setattr(vp, "roll", 0.0261799)))
+  assert out == {"roll": 0.02618}
+
+
+def test_gps_keeps_position_to_the_centimetre():
+  def build(g):
+    g.latitude, g.longitude, g.bearingDeg, g.hasFix = 32.776664912, -96.796988334, 271.23456, True
+    g.altitude = 150.0  # not read by opview
+  for service in ("gpsLocationExternal", "gpsLocation"):
+    out = opview_slim.slim(service, _reader(service, build))
+    assert out["latitude"] == 32.7766649 and out["longitude"] == -96.7969883
+    assert out["bearingDeg"] == 271.235 and out["hasFix"] is True and "altitude" not in out
+
+
+def test_nav_route_is_thinned_and_keeps_its_ends():
+  n = 5000
+  def build(r):
+    coords = r.init("coordinates", n)
+    for i, c in enumerate(coords):
+      c.latitude, c.longitude = 32.0 + i * 1e-4, -97.0 - i * 1e-4
+  out = opview_slim.slim("navRoute", _reader("navRoute", build))
+  pts = out["coordinates"]
+  assert len(pts) == opview_slim.NAV_ROUTE_MAX_POINTS
+  assert pts[0] == [32.0, -97.0] and pts[-1] == [round(32.0 + (n - 1) * 1e-4, 5), round(-97.0 - (n - 1) * 1e-4, 5)]
+  assert len(json.dumps(out)) < 60_000
+  assert opview_slim.slim("navRoute", _reader("navRoute", lambda r: r.init("coordinates", 3)))["coordinates"] == [[0.0, 0.0]] * 3
+  assert opview_slim.slim("navRoute", _reader("navRoute", lambda r: None)) == {"coordinates": []}
+
+
+def test_nav_instruction_and_lanes():
+  def build(ni):
+    ni.maneuverPrimaryText = "Main St"
+    ni.maneuverDistance = 152.4567
+    ni.maneuverType = "turn"
+    ni.maneuverModifier = "left"
+    m = ni.init("allManeuvers", 1)[0]
+    m.distance, m.type, m.modifier = 152.4567, "turn", "left"
+    lane = ni.init("lanes", 1)[0]
+    lane.directions = ["straight", "slightRight"]
+    lane.active, lane.activeDirection = True, "slightRight"
+  out = opview_slim.slim("navInstruction", _reader("navInstruction", build))
+  assert out["maneuverPrimaryText"] == "Main St" and out["maneuverDistance"] == 152.457
+  assert out["allManeuvers"] == [{"distance": 152.457, "type": "turn", "modifier": "left"}]
+  assert out["lanes"] == [{"directions": ["straight", "slightRight"], "active": True, "activeDirection": "slightRight"}]
+
+
+def test_new_services_have_rates():
+  assert opview_slim.min_gap_s("navRoute") == 0.9 / 5.
+  assert opview_slim.min_gap_s("vehicleParameters") == 0.9 / 10.
+  assert opview_slim.min_gap_s("navInstruction") == 0.9 / 2.
+
+
+def test_opview_params_extras():
+  from unittest import mock
+  from opendbc.car.structs import car
+  from openpilot.system.webrtc.device import opview
+  values = {"NavigationEnabled": True, "NavDestination": {"latitude": 32.5, "longitude": -97.25}}
+  cp = car.CarParams.new_message(brand="rivian", maxLateralAccel=2.3456)
+  params = mock.MagicMock()
+  params.get.side_effect = lambda key, **kw: cp.to_bytes() if key == "CarParamsPersistent" else values.get(key)
+  params.get_bool.side_effect = lambda key: bool(values.get(key))
+  proxy = opview.OpviewOutgoingMessageProxy.__new__(opview.OpviewOutgoingMessageProxy)
+  proxy.params, proxy._car = params, None
+  out = proxy._opview_params()
+  assert out["CarBrand"] == "rivian" and out["CarMaxLateralAccel"] == 2.346
+  assert out["NavigationEnabled"] is True and out["NavDestination"] == {"latitude": 32.5, "longitude": -97.25}
+  assert "LaneGuardEnabled" not in out  # comes with the Lane Guard port
+  json.dumps(out)
+  params.get.side_effect = lambda key, **kw: None  # no CarParamsPersistent yet: no torque bar scale, as on EVPilot
+  proxy._car = None
+  out = proxy._opview_params()
+  assert out["CarBrand"] == "" and "CarMaxLateralAccel" not in out and out["NavDestination"] is None

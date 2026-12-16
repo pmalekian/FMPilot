@@ -14,6 +14,7 @@ from openpilot.common.params import Params, UnknownKeyName
 from openpilot.common.swaglog import cloudlog
 from openpilot.system.webrtc import opview_slim
 from openpilot.system.webrtc.device.messaging import CerealOutgoingMessageProxy
+from openpilot.system.webrtc.opview_nav import nav_destination
 
 OPVIEW_PARAMS_INTERVAL_S = 1.
 # data health is counted in Python only: calling channel.buffered_amount() from the send loop crashed
@@ -25,7 +26,8 @@ OPVIEW_FAILURE_LOG_INTERVAL_S = 1.
 
 # Browser pages may use this server (CORS) only from the sites listed here: today the OP WebView web client.
 # A listed page can watch the stream and, like the app, can replace the current viewer's session. It cannot send
-# anything into openpilot, because incoming_services drops every incoming service while opview is on. The opview
+# anything into openpilot, because incoming_services drops every incoming service while opview is on; the one thing
+# a viewer may change is the navigation destination (navDestination, checked in opview_nav.py). The opview
 # app sends no Origin and is unaffected. Add a site here only when a web client really needs it.
 CORS_ORIGINS = ("https://inertiaimpact.github.io",)
 
@@ -80,7 +82,7 @@ class OpviewOutgoingMessageProxy(CerealOutgoingMessageProxy):
     self.params = Params()
     self._last_sent: dict[str, float] = {}
     self._last_params_sent = 0.
-    self._car: tuple[str, int] | None = None
+    self._car: tuple[str, int, float] | None = None
     # data health, for the saved logs (swaglog): a frozen opview overlay can then be traced to the comma or not
     self._stats = {"sent": 0, "queued": 0, "closed": 0, "failures": 0, "bytes": 0}
     self._last_stats_log = time.monotonic()
@@ -119,14 +121,15 @@ class OpviewOutgoingMessageProxy(CerealOutgoingMessageProxy):
       cloudlog.event("webrtcd.opview.send_failure", failures=self._stats["failures"],
                      exception=traceback.format_exc(limit=4), error=True)
 
-  def _car_brand_flags(self) -> tuple[str, int]:
+  def _car_brand_flags(self) -> tuple[str, int, float]:
     # carParams is only published every ~50 s, so use the copy the car interface saves at start-up
     if self._car is None:
       cp_bytes = self.params.get("CarParamsPersistent")
       if not cp_bytes:
-        return "", 0
+        return "", 0, 0.
       cp = messaging.log_from_bytes(cp_bytes, car.CarParams)
-      self._car = (cp.brand, cp.flags)
+      # EVPilot: maxLateralAccel is the torque bar's full scale, as on the comma
+      self._car = (cp.brand, cp.flags, round(cp.maxLateralAccel, 3))
     return self._car
 
   def _param_bool(self, key: str) -> bool:
@@ -143,7 +146,7 @@ class OpviewOutgoingMessageProxy(CerealOutgoingMessageProxy):
       return 0
 
   def _opview_params(self) -> dict[str, Any]:
-    brand, flags = self._car_brand_flags()
+    brand, flags, max_lat_accel = self._car_brand_flags()
     return {
       "CarBrand": brand,
       "CarFlags": flags,
@@ -157,6 +160,10 @@ class OpviewOutgoingMessageProxy(CerealOutgoingMessageProxy):
       "ShowTurnSignals": self._param_bool("ShowTurnSignals"),
       "BlindSpot": self._param_bool("BlindSpot"),
       "LaneCenteringEnabled": self._param_bool("LaneCenteringEnabled"),
+      # EVPilot extras: torque bar scale (sent once CarParamsPersistent exists), navigation on/off and destination
+      **({"CarMaxLateralAccel": max_lat_accel} if brand else {}),
+      "NavigationEnabled": self._param_bool("NavigationEnabled"),
+      "NavDestination": nav_destination(self.params),  # {latitude, longitude} or None
     }
 
   def update(self):

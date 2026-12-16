@@ -19,6 +19,7 @@ from openpilot.system.webrtc.device.messaging import CerealIncomingMessageProxy,
 from openpilot.system.webrtc.device.opview import (OpviewOutgoingMessageProxy, avoid_keyframe_request_deadlock,  # noqa: F401
                                                    cors_origin_allowed, incoming_services, opview_enabled)
 from openpilot.system.webrtc.helpers import StreamRequestBody
+from openpilot.system.webrtc.opview_nav import set_nav_destination
 from openpilot.system.webrtc.schema import generate_field
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
@@ -147,6 +148,12 @@ class StreamSession:
               "action": "pong", "browserSendTime": payload["data"]["browserSendTime"], "deviceTime": time.time() * 1000, # noqa: TID251
             }})
             self.stream.get_messaging_channel().send(pong)
+          case "navDestination":
+            # EVPilot: opview only, and nothing else from the app is written to the comma's params
+            if self.opview:
+              error = set_nav_destination(self.params, payload.get("data"))
+              reply = json.dumps({"type": "navDestinationResult", "data": {"ok": error is None, "error": error}})
+              self.stream.get_messaging_channel().send(reply)
           case "enableTimingSei":
             for track in self.video_tracks:
               track.timing_sei_enabled = bool(payload["data"]["enabled"])
