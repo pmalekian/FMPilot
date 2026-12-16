@@ -301,6 +301,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_TurnQueueStraight", {PERSISTENT | BACKUP, BOOL, "0"}},  // Keep Steering Straight During a Hold
     {"FM_TurnNoSwingOut", {PERSISTENT | BACKUP, BOOL, "0"}},  // No Swing-Out at the Start of a Turn
     {"FM_TurnDesireClear", {PERSISTENT | BACKUP, BOOL, "0"}},  // Forget a Cancelled Turn: erase the turn from the model's desire history
+    {"FM_TurnPlan", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Turn Plan: fm_turnd logs fmTurnPlan (mapd OSM + nav)
+    {"FM_TurnPlanDesire", {PERSISTENT | BACKUP, BOOL, "0"}},  // Turn Plan: turn desire above 20 mph, timed to the turn
     {"Blendful", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"PlanplusControl", {PERSISTENT | BACKUP, FLOAT, "1.0"}},
 

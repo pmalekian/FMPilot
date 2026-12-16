@@ -9,6 +9,7 @@ See the LICENSE.md file in the root directory for more details.
 from collections.abc import Callable
 from functools import partial
 import gc
+import math
 import os
 os.environ['GMMU'] = '0'
 from tinygrad.device import Device
@@ -366,7 +367,8 @@ def main(demo=False):
   pm = PubMaster(pub_socks)
   sm = SubMaster(["deviceState", "carState", "narrowRoadCameraState", "extrinsicsCalibration", "driverMonitoringState",
                   "carControl", "controlsState", "lateralDelay", "longitudinalPlanSP", "radarTracks",
-                  "radarState", "fmCarState"])  # FM Pilot Queue Guard: the lead, Rivian's camera objects
+                  "radarState", "fmCarState",  # FM Pilot Queue Guard: the lead, Rivian's camera objects
+                  "fmTurnPlan"])  # FM Pilot Turn Plan (fm_turnd, only with FM_TurnPlan on)
   speed_limit_input = SpeedLimitInput(1)
 
   publish_state = PublishState()
@@ -571,7 +573,10 @@ def main(demo=False):
       fm_fresh = bool(sm.seen['fmCarState'] and sm.alive['fmCarState'])
       DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, left_edge, right_edge,
                 lead=sm['radarState'].leadOne if sm.seen['radarState'] else None, curvature=sm['controlsState'].curvature,
-                fm_car_state=sm['fmCarState'], fm_fresh=fm_fresh)
+                fm_car_state=sm['fmCarState'], fm_fresh=fm_fresh,
+                # FM Pilot Turn Plan (fm_turnd; only acts with FM_TurnPlanDesire on)
+                fm_turn_plan=sm['fmTurnPlan'] if sm.seen['fmTurnPlan'] and sm.alive['fmTurnPlan'] else None,
+                fm_turn_plan_age=time.monotonic() - sm.recv_time['fmTurnPlan'] if sm.seen['fmTurnPlan'] else math.inf)
       # FM Pilot Forget a Cancelled Turn (FM_TurnDesireClear, off by default): the turn request ended before the turn
       # started, so erase the turn from the model's desire history before its next run (logs fm_turn_desire_clear)
       forget_cancelled_turn(model, DH.turn_cancelled, fm_turn_clear_on)

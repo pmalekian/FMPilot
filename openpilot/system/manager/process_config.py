@@ -66,6 +66,9 @@ def only_onroad(started: bool, params: Params, CP: car.CarParams) -> bool:
 def navigation(started: bool, params: Params, CP: car.CarParams) -> bool:
   return started and params.get_bool("NavigationEnabled")
 
+def fm_turn_plan(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return started and params.get_bool("FM_TurnPlan")  # FM Pilot Turn Plan (off by default): fm_turnd never starts while off
+
 def only_offroad(started: bool, params: Params, CP: car.CarParams) -> bool:
   return not started
 
@@ -193,6 +196,7 @@ procs += [
   PythonProcess("mapd_manager", "openpilot.sunnypilot.mapd.mapd_manager", always_run),
 
   PythonProcess("gps_fuser", "openpilot.sunnypilot.selfdrive.locationd.gps_fuser", only_onroad),
+  PythonProcess("fm_turnd", "openpilot.sunnypilot.selfdrive.fm_turnd", fm_turn_plan),  # FM Pilot Turn Plan
 ]
 
 if os.path.exists("../../sunnypilot/sunnylink/uploader.py"):

@@ -1,0 +1,167 @@
+"""FM Pilot Turn Plan: blinker + navigation + OSM -> is this blinker a turn, and where is the turn.
+
+The driver still decides with the blinker. The plan only says what that blinker means and when the turn comes:
+
+- decide(): with the blinker on, a turn if the navigation's next maneuver is a turn that way within 200 m, or, without
+  a route (or a route that disagrees: the blinker wins), if OSM has a road leaving that way ahead and the road under the
+  truck has one lane our way (or isn't tagged). A road with 2+ lanes our way and no route keeps today's meaning (lane
+  change). Offline (Dec 11, Frankie's drives): 88 % of turns start on a 1-lane road vs 8 % of lane changes, and OSM has
+  the road turned onto at the turn spot for 98 % of turns.
+- DesireGate (FM_TurnPlanDesire, off by default): above the 20 mph turn-desire cut-off, a planned turn suppresses the lane
+  change and sends the turn desire once the intersection is within max(35 m, 5.5 s) (the model remembers a desire for
+  ~6.6 s), held until the blinker goes off. OSM alone acts only up to 35 mph; with the route agreeing, up to 45 mph. A
+  wheel nudge toward the blinker before the turn desire starts cancels the plan for that blinker (you meant a lane change).
+
+FM Pilot original (FM c6f282951: f9a8e9264d, 3e979d5201, bb4f3d01f3, dc10a1de3a), ported onto AdventurePilot as is.
+Credits: the nav maneuver -> turn mapping follows lukasloetkolben's rivian-nav-intent nav_intent.py (openpilot fork,
+MIT); the map is pfeiferj's mapd offline tiles (fm_osm_map.py).
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+from openpilot.common.constants import CV
+
+LOOK_MAX = 150.0                 # m: a road leaving this far ahead or nearer counts
+NAV_MAX_DIST = 200.0             # m: the navigation's next turn this close counts
+NAV_OSM_MATCH = 30.0             # m: an OSM road this close to the nav's turn point is that turn
+DESIRE_LEAD_S = 5.5              # s before the intersection the turn desire starts
+DESIRE_LEAD_MIN = 35.0           # m, never later than this
+OSM_ONLY_MAX_SPEED = 35 * CV.MPH_TO_MS
+NAV_MAX_SPEED = 45 * CV.MPH_TO_MS
+MAX_LATCH_S = 25.0               # a held turn desire ends after this even with the blinker still on
+SPEED_MARGIN = 5 * CV.MPH_TO_MS  # above the trusted speed by this, the plan lets go for that blinker
+PASSED_M = 15.0                  # m past the turn point without turning: not that turn
+
+
+NONE, TURN, LANE_CHANGE, UNKNOWN = "none", "turn", "laneChange", "unknown"
+_LEFT = {"left", "sharp left", "slight left"}
+_RIGHT = {"right", "sharp right", "slight right"}
+_TURN_TYPES = {"turn", "end of road", "fork", "continue", "new name"}
+_SLIGHT_FOLLOW = {"continue", "new name", "fork"}  # a slight bend along these is just the road
+
+
+@dataclass
+class Plan:
+  kind: str = NONE
+  side: str = ""             # "left" / "right" / "" (no single blinker)
+  distance: float = -1.0     # m to the turn (-1: none)
+  angle: float = 0.0         # deg, + right
+  source: str = ""           # "nav", "navOsm", "osm" or ""
+  lanes: int = 0             # lanes our way on the road under the truck (0: not tagged)
+  one_way: bool = False
+  name: str = ""
+  left: list = field(default_factory=list)    # OSM roads leaving left ahead: (distance m, angle deg, lanes)
+  right: list = field(default_factory=list)
+  map_ok: bool = False
+  nav_side: str = ""
+  nav_distance: float = -1.0
+  nav_angle: float = 0.0     # deg of the OSM road at the route's next turn (0: not matched)
+  nav_slight: bool = False   # the route calls the turn slight
+
+
+def nav_turn_side(mtype: str, modifier: str) -> str:
+  if mtype not in _TURN_TYPES:
+    return ""
+  if modifier in _LEFT and not (mtype in _SLIGHT_FOLLOW and modifier == "slight left"):
+    return "left"
+  if modifier in _RIGHT and not (mtype in _SLIGHT_FOLLOW and modifier == "slight right"):
+    return "right"
+  return ""
+
+
+def blinker_side(left: bool, right: bool) -> str:
+  return "left" if left and not right else ("right" if right and not left else "")
+
+
+def decide(osm: dict | None, nav: dict | None, side: str) -> Plan:
+  """osm: OsmGraph.look_ahead() result or None; nav: {"distance", "type", "modifier"} or None; side: blinker side"""
+  p = Plan(side=side, map_ok=osm is not None)
+  if osm is not None:
+    p.lanes, p.one_way, p.name = int(osm["lanes"]), bool(osm["one_way"]), str(osm["name"])
+    p.left = [r for r in osm["left"] if r[0] <= LOOK_MAX]
+    p.right = [r for r in osm["right"] if r[0] <= LOOK_MAX]
+  if nav is not None and nav.get("distance") is not None and nav["distance"] >= 0:
+    p.nav_side = nav_turn_side(str(nav.get("type", "")), str(nav.get("modifier", "")))
+    p.nav_distance = float(nav["distance"])
+    p.nav_slight = str(nav.get("modifier", "")).startswith("slight")
+    if p.nav_side:
+      near = [r for r in (p.left if p.nav_side == "left" else p.right) if abs(r[0] - p.nav_distance) <= NAV_OSM_MATCH]
+      if near:
+        p.nav_angle = float(min(near, key=lambda r: abs(r[0] - p.nav_distance))[1])
+  if not side:
+    return p
+  roads = p.left if side == "left" else p.right
+  if p.nav_side == side and p.nav_distance <= NAV_MAX_DIST:
+    p.kind, p.source, p.distance = TURN, "nav", p.nav_distance
+    near = [r for r in roads if abs(r[0] - p.nav_distance) <= NAV_OSM_MATCH]
+    if near:
+      r = min(near, key=lambda r: abs(r[0] - p.nav_distance))
+      p.source, p.distance, p.angle = "navOsm", float(r[0]), float(r[1])
+    return p
+  if osm is None:
+    p.kind = UNKNOWN
+    return p
+  if roads and p.lanes <= 1:
+    p.kind, p.source, p.distance, p.angle = TURN, "osm", float(roads[0][0]), float(roads[0][1])
+  else:
+    p.kind = LANE_CHANGE
+    if roads:
+      p.distance, p.angle = float(roads[0][0]), float(roads[0][1])
+  return p
+
+
+class DesireGate:
+  """per blinker: does the planned turn take over from the lane change, and is the turn desire on yet.
+
+  Once a blinker is a planned turn the lane change stays blocked for that blinker; the only ways out are final for the
+  blinker (no start/abort cycling): a nudge toward the blinker before the turn desire starts, a lane change that had
+  already started, going faster than the plan is trusted for, passing the turn point by PASSED_M without turning, or
+  MAX_LATCH_S. A started turn desire is held until then or the blinker goes off."""
+
+  def __init__(self):
+    self.reset()
+
+  def reset(self, side: str = ""):
+    self.side, self.blocked, self.latched, self.cancelled = side, False, False, False
+    self.t_latched, self.remaining, self.max_v = 0.0, math.inf, OSM_ONLY_MAX_SPEED
+
+  def _cancel(self) -> tuple[bool, bool]:
+    self.cancelled, self.blocked, self.latched = True, False, False
+    return False, False
+
+  def update(self, plan_kind: str, plan_side: str, plan_distance: float, plan_source: str, side: str, v_ego: float,
+             dt: float, nudge_toward: bool, turned: bool = False, lane_change_started: bool = False) -> tuple[bool, bool]:
+    """-> (turn desire on, lane change blocked)"""
+    if side != self.side:
+      self.reset(side)
+    if not side or self.cancelled:
+      return False, False
+    is_turn = plan_kind == TURN and plan_side == side
+    if is_turn:
+      self.max_v = NAV_MAX_SPEED if plan_source in ("nav", "navOsm") else OSM_ONLY_MAX_SPEED
+    if lane_change_started and not self.latched:
+      return self._cancel()           # a lane change under way is never aborted by the plan
+    if not self.latched and nudge_toward:
+      return self._cancel()           # a nudge toward the blinker before the turn starts: the driver wants the lane change
+    if v_ego > self.max_v + SPEED_MARGIN:
+      return self._cancel()           # faster than the plan is trusted for
+    if self.latched:
+      self.t_latched += dt
+      self.remaining -= v_ego * dt
+      if self.t_latched > MAX_LATCH_S or (self.remaining < -PASSED_M and not turned):
+        return self._cancel()         # drove past the turn (or held too long): no turn desire left on
+      return True, True
+    if is_turn and plan_distance >= 0.0:
+      self.blocked, self.remaining = True, plan_distance
+      if plan_distance <= max(DESIRE_LEAD_MIN, v_ego * DESIRE_LEAD_S) and v_ego <= self.max_v:
+        self.latched, self.t_latched = True, 0.0
+        return True, True
+      return False, True
+    if self.blocked:
+      self.remaining -= v_ego * dt
+      if self.remaining < -PASSED_M:
+        return self._cancel()         # went past the road without turning, blinker still on: a lane change after all
+      return False, True
+    return False, False
