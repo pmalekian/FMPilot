@@ -17,7 +17,7 @@ import requests
 import openpilot.cereal.messaging as messaging
 from openpilot.common.prefix import OpenpilotPrefix
 from openpilot.selfdrive.navigation.mapsd import MapsD
-from openpilot.selfdrive.navigation.navd import REROUTE_COUNTER_MIN, ROUTE_RESEND_PERIOD, RouteEngine, set_banner
+from openpilot.selfdrive.navigation.navd import REROUTE_COUNTER_MIN, ROUTE_RESEND_PERIOD, RouteEngine, banner_lanes, lane_direction, set_banner
 from openpilot.selfdrive.navigation.pmtiles import PMTiles, decode_directory, tile_id
 from openpilot.selfdrive.navigation.renderer import MAJOR, MEDIUM, MINOR, SIZE, STREET, TRACK, MapRenderer, draw_segments, mercator, project, stroke_widths
 from openpilot.selfdrive.navigation.route import RouteTracker
@@ -309,6 +309,29 @@ class TestRouteEngine(unittest.TestCase):
       instruction = messaging.new_message('navInstruction').navInstruction
       set_banner(instruction, banners, distance)
       self.assertEqual((instruction.maneuverPrimaryText, instruction.maneuverSecondaryText, instruction.showFull), expected)
+
+  def test_lanes(self):
+    # Mapbox's lane guidance, as a sub-banner: four lanes, the right two take the exit
+    sub = {'text': '', 'components': [
+      {'type': 'lane', 'text': '', 'active': False, 'directions': ['straight']},
+      {'type': 'lane', 'text': '', 'active': False, 'directions': ['straight']},
+      {'type': 'lane', 'text': '', 'active': True, 'directions': ['straight', 'slight right'], 'active_direction': 'slight right'},
+      {'type': 'lane', 'text': '', 'active': True, 'directions': ['slight right'], 'active_direction': 'slight right'},
+      {'type': 'delimiter', 'text': '/'},
+    ]}
+    banners = [{'distanceAlongGeometry': 800, 'primary': {'text': 'Exit 412', 'type': 'off ramp', 'modifier': 'slight right'}},
+               {'distanceAlongGeometry': 400, 'primary': {'text': 'Exit 412', 'type': 'off ramp', 'modifier': 'slight right'}, 'sub': sub}]
+    instruction = messaging.new_message('navInstruction').navInstruction
+    set_banner(instruction, banners, 600)  # the first banner has no lanes
+    self.assertEqual(len(instruction.lanes), 0)
+    instruction = messaging.new_message('navInstruction').navInstruction
+    set_banner(instruction, banners, 300)
+    lanes = [(lane.active, [str(d) for d in lane.directions], str(lane.activeDirection)) for lane in instruction.lanes]
+    self.assertEqual(lanes, [(False, ['straight'], 'none'), (False, ['straight'], 'none'),
+                             (True, ['straight', 'slightRight'], 'slightRight'), (True, ['slightRight'], 'slightRight')])
+    self.assertEqual([lane_direction(d) for d in ['sharp left', 'left', 'slight left', 'uturn', 'right', 'sharp right', 'none']],
+                     ['left', 'left', 'slightLeft', 'none', 'right', 'right', 'none'])
+    self.assertEqual(banner_lanes({'primary': {}}), [])
 
   def test_route_sent_on_change_and_periodically(self):
     sent = lambda: sum(call.args[0] == 'navRoute' for call in self.pm.send.call_args_list)  # noqa: E731

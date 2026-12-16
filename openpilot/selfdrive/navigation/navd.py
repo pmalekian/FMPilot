@@ -19,6 +19,34 @@ ROUTE_RESEND_PERIOD = 10  # updates (seconds); a restarted mapsd gets the route 
 RECOMPUTE_HOLD = 10  # updates (seconds) between route requests
 
 
+# Mapbox's lane arrows ("slight right", "sharp left", "uturn"...) as navInstruction's Direction
+def lane_direction(text: str) -> str:
+  if 'straight' in text:
+    return 'straight'
+  for side in ('left', 'right'):
+    if side in text:
+      return 'slight' + side.capitalize() if 'slight' in text else side
+  return 'none'
+
+
+def banner_lanes(banner) -> list[dict]:
+  """The lanes in a Mapbox banner's sub-banner, leftmost first; empty where Mapbox has no lane data.
+  A lane is 'active' when it can be used for the maneuver."""
+  sub = banner.get('sub') or {}
+  lanes = []
+  for component in sub.get('components') or []:
+    if component.get('type') != 'lane':
+      continue
+    lane = {
+      'directions': [lane_direction(d) for d in component.get('directions') or []],
+      'active': bool(component.get('active', False)),
+    }
+    if component.get('active_direction'):
+      lane['activeDirection'] = lane_direction(component['active_direction'])
+    lanes.append(lane)
+  return lanes
+
+
 def set_banner(instruction, banners, distance_to_maneuver):
   """Fill the banner fields from the banner to show now: the last one still ahead of the ego, else the first."""
   if not banners:
@@ -31,6 +59,7 @@ def set_banner(instruction, banners, distance_to_maneuver):
   instruction.maneuverModifier = primary.get('modifier') or ''
   if banner.get('secondary') is not None:
     instruction.maneuverSecondaryText = banner['secondary']['text']
+  instruction.lanes = banner_lanes(banner)
 
 
 class RouteEngine:
