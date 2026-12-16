@@ -22,7 +22,8 @@ LANE_TURN_VALUE = 8.9  # m/s (20 mph)
 
 
 class ApDesireHelper:
-  """AdventurePilot's DesireHelper (a7f1617a7), frozen."""
+  """AdventurePilot's DesireHelper (a7f1617a7), frozen, plus the engage-press rule this branch adds for every setting
+  (openpilot #39549): only a wheel press that starts after engaging counts as a lane-change nudge."""
   def __init__(self):
     self.lane_change_state = LaneChangeState.off
     self.lane_change_direction = LaneChangeDirection.none
@@ -34,6 +35,8 @@ class ApDesireHelper:
     self.lane_turn_direction = TurnDirection.none
     self.turn_frames = 0
     self.turn_repulse = 98
+    self.prev_steering_pressed = False
+    self.steering_pressed = False
 
   @staticmethod
   def get_lane_change_direction(CS):
@@ -48,6 +51,8 @@ class ApDesireHelper:
     self.lane_turn_controller.update_lane_turn(blindspot_left=carstate.leftBlindspot, blindspot_right=carstate.rightBlindspot,
                                                left_blinker=carstate.leftBlinker, right_blinker=carstate.rightBlinker, v_ego=v_ego)
     self.lane_turn_direction = self.lane_turn_controller.get_turn_direction()
+    self.steering_pressed = lateral_active and carstate.steeringPressed and (self.steering_pressed or not self.prev_steering_pressed)
+    self.prev_steering_pressed = carstate.steeringPressed
     if not lateral_active or self.lane_change_timer > LANE_CHANGE_TIME_MAX or self.alc.lane_change_set_timer == AutoLaneChangeMode.OFF:
       self.lane_change_state = LaneChangeState.off
       self.lane_change_direction = LaneChangeDirection.none
@@ -59,7 +64,7 @@ class ApDesireHelper:
         self.lane_change_direction = self.get_lane_change_direction(carstate)
       elif self.lane_change_state == LaneChangeState.preLaneChange:
         self.lane_change_direction = self.get_lane_change_direction(carstate)
-        torque_applied = carstate.steeringPressed and \
+        torque_applied = self.steering_pressed and \
                          ((carstate.steeringTorque > 0 and self.lane_change_direction == LaneChangeDirection.left) or
                           (carstate.steeringTorque < 0 and self.lane_change_direction == LaneChangeDirection.right))
         blindspot_detected = ((carstate.leftBlindspot and self.lane_change_direction == LaneChangeDirection.left) or
