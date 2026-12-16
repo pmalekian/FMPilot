@@ -52,6 +52,25 @@ sections:
     needs_onroad_cycle: true
     enablement:
     - $ref: '#/macros/offroad'
+  - key: FM_AngleLowSpeedSmoothing
+    widget: toggle
+    title: Slow-Speed Steering Smoothing
+    description: '(AdventurePilot) Under 18 mph, smooths the steering the model asks for over up to 0.4 s (fully at a
+      crawl, fading out by 18 mph), timed so it adds no delay. Calms the wheel''s back-and-forth at crawl speed. Angle
+      steering only. On by default. Applies from the next drive.'
+    needs_onroad_cycle: true
+    enablement:
+    - $ref: '#/macros/offroad'
+  - key: FM_AngleCrawlHold
+    widget: toggle
+    title: Crawl Hold While the Path Is Straight
+    description: '(AdventurePilot) Under about 7 mph, while the model''s planned path stays straight, keeps the steering
+      where it was instead of following the model''s noisy turn requests, so the wheel doesn''t end up turned at a stop
+      or swing on the pull-away. A path that bends (a turn from a stop) passes straight through. Angle steering only. On
+      by default. Applies from the next drive.'
+    needs_onroad_cycle: true
+    enablement:
+    - $ref: '#/macros/offroad'
   - key: RivianOfftrackCompensationEnabled
     widget: toggle
     title: Rear-Axle Off-Tracking Compensation

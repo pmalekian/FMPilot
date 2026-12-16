@@ -116,6 +116,7 @@ def setup_interfaces(CI, CP: structs.CarParams, CP_SP: structs.CarParamsSP,
   _initialize_coop_steering(CP, CP_SP, params_dict)
   _initialize_tesla_mads_screen_button(CP, CP_SP, params_dict)
   _initialize_rivian_enhanced_mads(CP, CP_SP, params_dict)
+  _initialize_rivian_low_speed_steering(CP, params_dict)
   _initialize_radar_tracks(CP, CP_SP, can_recv, can_send)
   _initialize_stop_and_go(CP, CP_SP, params_dict)
   _initialize_toyota(CP, CP_SP, params_dict)
@@ -166,6 +167,31 @@ def _initialize_rivian_enhanced_mads(CP: structs.CarParams, CP_SP: structs.CarPa
     if str(params_dict.get("RivianEnhancedMads", False)) in ("1", "True"):
       CP_SP.flags |= RivianFlagsSP.ENHANCED_MADS.value
       CP_SP.safetyParam |= RivianSafetyFlagsSP.ENHANCED_MADS
+
+
+def _fm_toggle(params_dict: dict, key: str, default: bool) -> bool:
+  """An FM Pilot BOOL setting from the onroad-start snapshot; unset or unreadable -> default."""
+  value = params_dict.get(key, None)
+  if value is None:
+    return default
+  if str(value) in ("1", "True", "true"):
+    return True
+  if str(value) in ("0", "False", "false"):
+    return False
+  return default
+
+
+def _initialize_rivian_low_speed_steering(CP: structs.CarParams, params_dict: dict[str, str]) -> None:
+  # FM Pilot: AdventurePilot's two angle-only low-speed steering aids as separate toggles, both on by default (= AP).
+  # FM_AngleLowSpeedSmoothing: the 0.4 s curvature smoothing at crawl, fading out by 8 m/s (18 mph)
+  # (CP.lateralSmoothSeconds). FM_AngleCrawlHold: under ~7 mph, hold the curvature while the model's plan is straight
+  # (CP.lateralCrawlHoldSpeed). Off sets the field to 0, which modeld and controlsd already treat as off. Read once at
+  # onroad start, like CarParams.
+  if CP.brand == 'rivian':
+    if not _fm_toggle(params_dict, "FM_AngleLowSpeedSmoothing", True):
+      CP.lateralSmoothSeconds = 0.0
+    if not _fm_toggle(params_dict, "FM_AngleCrawlHold", True):
+      CP.lateralCrawlHoldSpeed = 0.0
 
 
 def _initialize_radar_tracks(CP: structs.CarParams, CP_SP: structs.CarParamsSP,
