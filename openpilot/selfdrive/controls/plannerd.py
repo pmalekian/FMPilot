@@ -23,14 +23,15 @@ def main():
   cloudlog.info("plannerd got CarParamsSP")
 
   gps_location_service = get_gps_location_service(params)
-  # FM Pilot: fmCarState (Rivian's camera, for Camera Curve Speed) is only sent with the red panda; it never changes validity
-  ignore_services = ["liveMapDataSP", "carStateSP", "selfdriveStateSP", gps_location_service, "fmCarState"]
+  # FM Pilot: fmCarState (Rivian's camera, for Camera Curve Speed) is only sent with the red panda, and fmTurnPlan only with
+  # FM_TurnPlan on (fm_turnd); neither changes plan validity
+  ignore_services = ["liveMapDataSP", "carStateSP", "selfdriveStateSP", gps_location_service, "fmCarState", "fmTurnPlan"]
 
   ldw = LaneDepartureWarning()
   longitudinal_planner = LongitudinalPlanner(CP, CP_SP)
   pm = messaging.PubMaster(['longitudinalPlan', 'driverAssistance', 'longitudinalPlanSP'])
   sm = messaging.SubMaster(['carControl', 'carState', 'controlsState', 'radarState', 'modelV2', 'selfdriveState', 'vehicleParameters',
-                            'liveMapDataSP', 'carStateSP', 'selfdriveStateSP', gps_location_service, 'fmCarState'],
+                            'liveMapDataSP', 'carStateSP', 'selfdriveStateSP', gps_location_service, 'fmCarState', 'fmTurnPlan'],
                            poll='modelV2', ignore_alive=ignore_services, ignore_avg_freq=ignore_services, ignore_valid=ignore_services)
 
   while True:

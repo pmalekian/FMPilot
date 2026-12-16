@@ -21,6 +21,7 @@ from openpilot.selfdrive.controls.lib.longitudinal_planner import (LongitudinalP
                                                                    A_CRUISE_MIN, A_CRUISE_MIN_SPEED_CAP, MODEL_SWITCH_JERK,
                                                                    MODEL_SWITCH_MIN_SPEED, MODEL_SWITCH_REFRESH_FRAMES)
 from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerSP, LongitudinalPlanSource as TargetSource
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn_plan import TurnSlowPlanner
 
 Source = log.LongitudinalPlan.LongitudinalPlanSource
 
@@ -85,6 +86,7 @@ def _planner(monkeypatch, raw, cruise, lead):
   planner.accel_boost = AccelBoost()
   planner.curve_speed = CurveSpeed(DT_MDL)
   planner._fm_init(DT_MDL)  # FM Pilot longitudinal options, at their defaults
+  planner.fm_turn_slow = TurnSlowPlanner(DT_MDL)  # FM Pilot Turn Slow (FM_TurnPlanSlow off: adds nothing)
   planner.params = SettingParams()
   planner.model_controls_speed = True
   planner.model_switch_frame = 0

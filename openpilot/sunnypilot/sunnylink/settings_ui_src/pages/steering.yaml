@@ -420,7 +420,8 @@ sections:
     description: (FM Pilot) Reads the offline OpenStreetMap data the OSM setting downloads (Settings > OSM; download your
       state, or the maps Around Me, first) and the navigation route when one is set (navigation (alpha) on, with a
       destination), and works out what your blinker means - a turn (and how far ahead it is) or a lane change. On its
-      own it only records this in your drives; the option below acts on it. Uses some CPU on the comma while driving.
+      own it only records this in your drives; the two options below act on it. Uses some CPU on the comma while
+      driving.
     sub_items:
     - key: FM_TurnPlanDesire
       widget: toggle
@@ -433,6 +434,15 @@ sections:
         toward the blinker before the turn starts to change lanes instead; driving past the road with the blinker on
         also lets the lane change happen. Below the turn-desire speed nothing changes. Works with any Repeat the Turn
         Desire choice, Off included.
+      enablement:
+      - {type: param, key: FM_TurnPlan, equals: true}
+    - key: FM_TurnPlanSlow
+      widget: toggle
+      title: 'Turn Plan: Slow Down for the Turn'
+      description: With the blinker on and the navigation route turning the same way (within 300 m), eases off and
+        brakes gently so you reach about 12.5 mph for a right or 14 mph for a left (18 mph for a slight turn) at the
+        intersection. No route, or the blinker alone, does nothing. At most 1.5 m/s2, up to 45 mph. The gas pedal
+        cancels it for that turn; a lane change into the turn lane pauses it. Needs openpilot longitudinal.
       enablement:
       - {type: param, key: FM_TurnPlan, equals: true}
 - id: torque

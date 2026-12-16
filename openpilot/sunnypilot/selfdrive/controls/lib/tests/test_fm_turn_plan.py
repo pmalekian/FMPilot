@@ -1,6 +1,8 @@
-"""FM Pilot Turn Plan: the OSM road graph walk (fm_osm_map), the blinker decision and desire gate (fm_turn_plan), the
-DesireHelper hook (FM_TurnPlanDesire), and the process gate (FM_TurnPlan). FM Pilot original (FM c6f282951), ported onto
+"""FM Pilot Turn Plan: the OSM road graph walk (fm_osm_map), the blinker decision, desire gate and slowdown
+(fm_turn_plan), the DesireHelper hook (FM_TurnPlanDesire), the planner hook (FM_TurnPlanSlow) and the process gate
+(FM_TurnPlan). FM Pilot original (FM c6f282951), ported onto
 AdventurePilot with AP-specific checks: inert with the toggle off, and the hook with every Repeat the Turn Desire choice."""
+import itertools
 import math
 
 import numpy as np
@@ -174,12 +176,98 @@ def test_desire_gate_nudge_passing_and_timeout():
   assert out == (False, False)
 
 
+def _release(s, **kw):
+  caps = []
+  for _ in range(200):
+    c = s.update(**kw)
+    if c is None:
+      return caps
+    caps.append(c)
+  raise AssertionError("never released")
+
+
+def _slow(s, d, v, blinker="right", nav="right", nav_d=None, a=-0.5, gas=False, long=True, lc=False, kind=None):
+  """one TurnSlow step: a blinker turn (plan from the route + OSM) and the route's next turn"""
+  kind = (TP.TURN if blinker else TP.NONE) if kind is None else kind
+  ang = 90.0 if blinker == "right" else -90.0
+  return s.update(kind, blinker, d if blinker else -1.0, ang, blinker, v, a, gas, long, 0.05, "navOsm", lc,
+                  nav, d if nav_d is None else nav_d, 0.0, False)
+
+
+def test_turn_slow():
+  s = TP.TurnSlow()
+  v = 30 * CV.MPH_TO_MS
+  assert _slow(s, 140.0, v, a=0.0) is not None
+  caps = [_slow(s, d, v) for d in np.linspace(120, 40, 40)]
+  assert all(c is not None and c >= TP.SLOW_A_MIN for c in caps)
+  assert all(b >= a - TP.SLOW_JERK * 0.05 - 1e-9 for a, b in itertools.pairwise(caps))          # tightens at most 1 m/s^3
+  rel = _release(s, plan_kind=TP.TURN, plan_side="right", plan_distance=40.0, plan_angle=90.0, side="right", v_ego=v,
+                 a_prev=-0.5, gas_pressed=True, long_active=True, dt=0.05, plan_source="navOsm", nav_side="right",
+                 nav_distance=40.0)                                                           # gas: ramps off, no step
+  assert rel and rel[0] <= caps[-1] + TP.SLOW_RELEASE_JERK * 0.05 + 1e-9
+  assert all(b >= a for a, b in itertools.pairwise(rel))
+  assert _slow(s, 30.0, v) is None                                                             # cancelled for this turn
+  s = TP.TurnSlow()
+  assert _slow(s, 100.0, 5.0, a=0.0) is None                                                   # already slow
+  assert _slow(s, 100.0, 50 * CV.MPH_TO_MS, a=0.0) is None                                     # too fast
+  assert _slow(s, 100.0, v, a=0.0, long=False) is None                                         # no openpilot long
+  assert TP.turn_speed(90.0, "right") < TP.turn_speed(-90.0, "left") < TP.turn_speed(45.0, "right")
+
+
+def test_turn_slow_needs_blinker_and_route():
+  v = 35 * CV.MPH_TO_MS
+  assert _slow(TP.TurnSlow(), 100.0, v, blinker="") is None                                    # route alone: no
+  assert _slow(TP.TurnSlow(), 100.0, v, nav="") is None                                        # blinker + OSM alone: no
+  assert _slow(TP.TurnSlow(), 100.0, v, blinker="left", nav="right") is None                   # they disagree: no
+  assert _slow(TP.TurnSlow(), 100.0, v, nav_d=400.0, kind=TP.TURN) is None                     # route turn too far
+  assert _slow(TP.TurnSlow(), 100.0, v, a=0.0) is not None
+
+
+def test_turn_slow_jerk_limited_and_holds_at_the_junction():
+  s = TP.TurnSlow()
+  v = 30 * CV.MPH_TO_MS
+  first = _slow(s, 60.0, v, a=0.8)
+  assert first is not None and first >= 0.8 - TP.SLOW_JERK * 0.05 - 1e-6   # starts from the current accel, no step
+  for d in np.linspace(55, 7, 30):
+    _slow(s, d, v)
+  held = [_slow(s, 3.0, TP.V_TURN_RIGHT + 2, nav_d=250.0) for _ in range(5)]  # the route already shows the next turn
+  assert all(c is not None and c < 0 for c in held)                        # through the junction: hold turn speed
+  rel = _release(s, plan_kind=TP.NONE, plan_side="", plan_distance=-1.0, plan_angle=0.0, side="", v_ego=TP.V_TURN_RIGHT,
+                 a_prev=0.0, gas_pressed=False, long_active=True, dt=0.05)  # blinker off: ramps off
+  assert all(b >= a for a, b in itertools.pairwise(rel))
+
+
+def _drive(s, v0, d0, side="left", blinker_at=None, lane_change_at=None, dt=0.05):
+  """closed loop: the truck follows the cap exactly (else holds speed); returns speed at the junction"""
+  v, d, a = v0, d0, 0.0
+  while d > 0.0:
+    bl = side if blinker_at is not None and d <= blinker_at else ""
+    lc = lane_change_at is not None and lane_change_at[0] >= d >= lane_change_at[1]
+    c = s.update(TP.TURN if bl else TP.NONE, bl, d if bl else -1.0, -90.0 if side == "left" else 90.0, bl, v, a, False,
+                 True, dt, "navOsm", lc, side, d, 0.0, False)
+    a = min(c, 0.0) if c is not None else 0.0
+    v = max(v + a * dt, 0.0)
+    d -= v * dt
+  return v
+
+
+def test_turn_slow_closed_loop():
+  v0 = 40 * CV.MPH_TO_MS
+  assert _drive(TP.TurnSlow(), v0, 300.0) == v0                                       # no blinker: never slows
+  assert _drive(TP.TurnSlow(), v0, 300.0, blinker_at=120.0) < TP.V_TURN_LEFT + 1.0    # blinker at 120 m: turn speed
+  # Dec 14 left (28 mph, blinker 56 m): the old -1.0 cap reached the corner at ~17 mph
+  assert _drive(TP.TurnSlow(), 28 * CV.MPH_TO_MS, 300.0, blinker_at=56.0) < TP.V_TURN_LEFT + 1.0
+  v = _drive(TP.TurnSlow(), 30 * CV.MPH_TO_MS, 300.0, "right", blinker_at=200.0, lane_change_at=(190.0, 150.0))
+  assert abs(v - TP.V_TURN_RIGHT) < 1.5                                               # a lane change only pauses it
+
+
 def test_decide_nav_angle():
   osm = {"lanes": 1, "one_way": False, "name": "", "left": [(80.0, -70.0, 1)], "right": [], "match_m": 1.0}
   p = TP.decide(osm, {"distance": 90.0, "type": "turn", "modifier": "left"}, "")
   assert p.nav_side == "left" and p.nav_angle == -70.0 and not p.nav_slight
   p = TP.decide(osm, {"distance": 200.0, "type": "turn", "modifier": "slight right"}, "")
   assert p.nav_side == "right" and p.nav_angle == 0.0 and p.nav_slight
+  assert TP.turn_speed(TP.nav_turn_angle("right", 0.0, True), "right") == TP.V_TURN_SLIGHT
 
 
 # ---- DesireHelper hook
@@ -341,3 +429,140 @@ def test_fm_turnd_only_runs_with_turn_plan_on():
   assert not fm_turn_plan(True, FakeParams({}), None)
   assert not fm_turn_plan(False, FakeParams({"FM_TurnPlan": True}), None)
   assert fm_turn_plan(True, FakeParams({"FM_TurnPlan": True}), None)
+
+
+# ---- Turn Slow on AdventurePilot's planner (FM_TurnPlanSlow)
+
+class _FakeSM:
+  """just enough of SubMaster for LongitudinalPlanner.update (every service the planner reads, default messages)"""
+  SERVICES = ['carControl', 'carState', 'controlsState', 'radarState', 'modelV2', 'selfdriveState', 'vehicleParameters',
+              'liveMapDataSP', 'carStateSP', 'selfdriveStateSP', 'gpsLocation', 'gpsLocationExternal', 'fmTurnPlan']
+
+  def __init__(self, msgs):
+    self.data = msgs
+    self.seen = {s: s != 'fmTurnPlan' for s in self.SERVICES}
+    self.alive = dict(self.seen)
+    self.valid = dict(self.seen)
+    self.updated = dict(self.seen)
+    self.recv_time = dict.fromkeys(self.SERVICES, 0.0)
+    self.logMonoTime = dict.fromkeys(self.SERVICES, 0)
+    self.recv_frame = dict.fromkeys(self.SERVICES, 0)
+    self.frame = 0
+
+  def __getitem__(self, s):
+    return self.data[s]
+
+  def all_checks(self, service_list=None):
+    return True
+
+
+def _planner_inputs(rng, n=600):
+  from openpilot.selfdrive.modeld.constants import ModelConstants
+  """random drives: speed, set speed, the model's accel request, a lead now and then, engaged or not, blinkers"""
+  out, seg = [], None
+  for i in range(n):
+    if i % 60 == 0:
+      seg = {'v': float(rng.uniform(0., 25.)), 'cruise': float(rng.uniform(20., 120.)), 'a': float(rng.uniform(-2., 1.5)),
+             'lead': bool(rng.random() < 0.4), 'd': float(rng.uniform(5., 80.)), 'engaged': bool(rng.random() < 0.85),
+             'left': bool(rng.random() < 0.3), 'right': bool(rng.random() < 0.3)}
+    m = {s: getattr(log.Event.new_message(**{s: {}}), s) for s in _FakeSM.SERVICES if s not in ('carStateSP', 'liveMapDataSP',
+                                                                                                'selfdriveStateSP')}
+    m['carStateSP'] = custom.CarStateSP.new_message()
+    m['liveMapDataSP'] = custom.LiveMapDataSP.new_message()
+    m['selfdriveStateSP'] = custom.SelfdriveStateSP.new_message()
+    cs = m['carState']
+    cs.vEgo = max(seg['v'] + float(rng.normal(0, 0.1)), 0.)
+    cs.aEgo = seg['a']
+    cs.vCruise = seg['cruise']
+    cs.standstill = cs.vEgo < 0.1
+    cs.leftBlinker, cs.rightBlinker = seg['left'], seg['right']
+    m['controlsState'].longControlState = 'pid' if seg['engaged'] else 'off'
+    m['selfdriveState'].enabled = seg['engaged']
+    m['carControl'].longActive = seg['engaged']
+    m['modelV2'].action.desiredAcceleration = seg['a'] + float(rng.normal(0, 0.1))
+    n_lead = len(ModelConstants.LEAD_T_IDXS)
+    for ml in m['modelV2'].init('leadsV3', 2):
+      ml.x, ml.v, ml.a, ml.prob = [seg['d']] * n_lead, [max(seg['v'] - 2., 0.)] * n_lead, [0.] * n_lead, 0.5
+    lead = m['radarState'].leadOne
+    lead.present, lead.dRel, lead.vLead, lead.modelProb = seg['lead'], seg['d'], max(seg['v'] - 2., 0.), 0.9
+    tp = m['fmTurnPlan']  # a planned right turn the route agrees with, 120 m out (never read with the toggle off)
+    tp.kind, tp.side, tp.distance, tp.source = 'turn', 1, 120.0, 'navOsm'
+    tp.navValid, tp.navSide, tp.navDistance = True, 1, 120.0
+    out.append(m)
+  return out
+
+
+def _planner():
+  from opendbc.car.structs import car
+  from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
+  CP = car.CarParams.new_message()
+  CP.openpilotLongitudinalControl = True
+  CP.longitudinalActuatorDelay = 0.3
+  return LongitudinalPlanner(CP, custom.CarParamsSP.new_message())
+
+
+class _NoTurnSlow:
+  """the integration tip's planner: no Turn Slow hook at all"""
+  def update_from_sm(self, sm, a_prev):
+    return None
+
+
+def test_turn_slow_off_planner_output_is_the_tips():
+  """FM_TurnPlanSlow off (its default): the planner's output is bit-identical to the planner without the hook, every
+  frame, even with a planned turn on fmTurnPlan; TurnSlowPlanner reads nothing from sm while off"""
+  rng = np.random.default_rng(3)
+  fm, tip = _planner(), _planner()
+  fm.fm_turn_slow.params = FakeParams({})   # FM_TurnPlanSlow off
+  tip.fm_turn_slow = _NoTurnSlow()
+  for m in _planner_inputs(rng):
+    sm_fm, sm_tip = _FakeSM(m), _FakeSM(m)
+    sm_fm.seen['fmTurnPlan'] = sm_fm.alive['fmTurnPlan'] = True
+    sm_fm.recv_time['fmTurnPlan'] = __import__('time').monotonic()
+    fm.update(sm_fm)
+    tip.update(sm_tip)
+    assert fm.fm_turn_slow.cap is None
+    assert float(fm.output_a_target) == float(tip.output_a_target)
+    assert fm.output_should_stop == tip.output_should_stop
+    assert fm.mpc.source == tip.mpc.source
+    assert np.array_equal(fm.v_desired_trajectory, tip.v_desired_trajectory)
+    assert np.array_equal(fm.a_desired_trajectory, tip.a_desired_trajectory)
+
+
+class _RaisingSM:
+  def __getitem__(self, s):
+    raise AssertionError(f"read {s} while off")
+
+
+def test_turn_slow_planner_off_reads_nothing():
+  tsp = TP.TurnSlowPlanner(0.05)
+  tsp.params = FakeParams({})
+  for _ in range(50):
+    assert tsp.update_from_sm(_RaisingSM(), 0.0) is None
+
+
+def test_turn_slow_on_caps_the_planner():
+  """FM_TurnPlanSlow on, engaged, 35 mph, blinker right, the route turning right 120 m out: the planner's output is the
+  Turn Slow cap (a cruise limit), never below -1.5 m/s^2"""
+  import time
+  fm = _planner()
+  fm.fm_turn_slow.params = FakeParams({TP.SLOW_PARAM: True})
+  rng = np.random.default_rng(5)
+  capped = 0
+  for i, m in enumerate(_planner_inputs(rng, n=40)):
+    cs = m['carState']
+    cs.vEgo, cs.aEgo, cs.vCruise, cs.standstill = 35 * CV.MPH_TO_MS, 0.0, 100.0, False
+    cs.leftBlinker, cs.rightBlinker = False, True
+    m['controlsState'].longControlState = 'pid'
+    m['selfdriveState'].enabled = m['carControl'].longActive = True
+    m['modelV2'].action.desiredAcceleration = 0.5
+    m['radarState'].leadOne.present = False
+    m['fmTurnPlan'].distance = m['fmTurnPlan'].navDistance = 120.0 - i * 0.05 * cs.vEgo
+    sm = _FakeSM(m)
+    sm.seen['fmTurnPlan'] = sm.alive['fmTurnPlan'] = True
+    sm.recv_time['fmTurnPlan'] = time.monotonic()
+    fm.update(sm)
+    if fm.fm_turn_slow.cap is not None:
+      capped += 1
+      assert float(fm.output_a_target) <= fm.fm_turn_slow.cap + 1e-6
+      assert fm.fm_turn_slow.cap >= TP.SLOW_A_MIN
+  assert capped > 20

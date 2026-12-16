@@ -153,7 +153,8 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
   def _fm_accel_caps(self, sm, a_prev: float) -> list:
     """FM Pilot extra acceleration caps, each off by default. They join the min() of the candidates, so they only ever
     lower the output and the lowest cap wins, whatever the Curve Speed dropdown or a Smart Cruise Control source does.
-    Reported as cruise limits, as on FM Pilot. Turn Slow (FM_TurnPlanSlow, row 17) adds its cap here."""
+    Reported as cruise limits, as on FM Pilot. Turn Slow (FM_TurnPlanSlow) adds its cap the same way, right after this
+    hook in update()."""
     caps = []
     camera_cap = self.fm_camera_curve.update_from_sm(sm, a_prev)  # inf while off or not capping
     if self.fm_camera_curve.active:
@@ -258,6 +259,13 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
       candidates.append((output_a_target_e2e, LongitudinalPlanSource.e2e, output_should_stop_e2e))
 
     candidates.extend(self._fm_accel_caps(sm, a_prev))
+    # >>> FM Pilot Turn Slow (FM_TurnPlanSlow, off by default; fm_turn_plan.TurnSlowPlanner): one extra acceleration cap
+    # for a planned turn (blinker + route, fm_turnd), reported as a cruise limit. Off: None, nothing added, reads nothing.
+    fm_turn_cap = self.fm_turn_slow.update_from_sm(sm, a_prev)
+    if fm_turn_cap is not None:
+      candidates.append((fm_turn_cap, LongitudinalPlanSource.cruise, False))
+    # <<< FM Pilot Turn Slow
+
     output_a_target, self.mpc.source, _ = min(candidates, key=lambda c: c[0])
     if self.model_switch_blending and not self.model_controls_speed:
       # just switched off: the model's braking went away, so let the acceleration rise gradually. This only ever

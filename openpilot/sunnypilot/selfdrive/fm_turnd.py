@@ -3,12 +3,12 @@
 
 Matches the truck to mapd's offline OSM map (fm_osm_map.py), reads the navigation's next maneuver when a route is
 active (navInstruction), and with a blinker on decides what that blinker means (fm_turn_plan.decide). It also runs the
-turn desire gate in shadow, so a drive with only FM_TurnPlan on records what FM_TurnPlanDesire would have done. Map
-areas load on a background thread; nothing here changes how the truck drives (modeld and plannerd read fmTurnPlan, each
-behind its own toggle).
+turn desire gate and the slowdown in shadow, so a drive with only FM_TurnPlan on records what FM_TurnPlanDesire and
+FM_TurnPlanSlow would have done. Map areas load on a background thread; nothing here changes how the truck drives
+(modeld and plannerd read fmTurnPlan, each behind its own toggle).
 
 Started by the manager only while FM_TurnPlan is on (process_config.fm_turn_plan); with it off nothing here runs.
-FM Pilot original (FM c6f282951: f9a8e9264d, 3e979d5201, bb4f3d01f3), ported onto AdventurePilot: AP's mapd (v1.12.0,
+FM Pilot original (FM c6f282951: f9a8e9264d, 3e979d5201, bb4f3d01f3, dc10a1de3a), ported onto AdventurePilot: AP's mapd (v1.12.0,
 same offline tiles under Paths.mapd_root()/offline) and comma's navd (navInstruction) are the same as FM's.
 """
 import math
@@ -108,7 +108,7 @@ def main():
   loader = Loader(osm)
   loader.start()
   heading = Heading()
-  gate = TP.DesireGate()
+  gate, slow = TP.DesireGate(), TP.TurnSlow()
   rk = Ratekeeper(RATE, print_delay_threshold=None)
   dt = 1.0 / RATE
   while True:
@@ -159,6 +159,13 @@ def main():
       tp.navSlight = plan.nav_slight
       on, blk = gate.update(plan.kind, side, plan.distance, plan.source, side, cs.vEgo, dt, False)
       tp.desireShadow, tp.laneChangeBlockShadow = on, blk
+      cap = slow.update(plan.kind, side, plan.distance, plan.angle, side, cs.vEgo, cs.aEgo, cs.gasPressed,
+                        sm['carControl'].longActive, dt, plan.source, False, plan.nav_side, plan.nav_distance,
+                        plan.nav_angle, plan.nav_slight)
+      t_side, _, t_angle, _, _ = TP.slow_turn(plan.kind, side, plan.distance, plan.angle, plan.source, side,
+                                              plan.nav_side, plan.nav_distance, plan.nav_angle, plan.nav_slight)
+      tp.slowTarget = TP.turn_speed(t_angle, t_side) if t_side else 0.0
+      tp.slowCapShadow = cap if cap is not None else 0.0
     else:
       tp.kind = "none"
     pm.send('fmTurnPlan', msg)
