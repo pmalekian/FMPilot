@@ -144,14 +144,28 @@ def _drive(seed, frames=6000):
   return out
 
 
+def _lead_and_camera(rng):
+  """A radar lead, the truck's curvature and Rivian's camera objects, as modeld passes them (Queue Guard's inputs)."""
+  from types import SimpleNamespace as NS
+  d = float(rng.uniform(1., 40.))
+  lead = NS(present=bool(rng.random() < 0.7), dRel=d, vLead=float(rng.uniform(-0.5, 5.)), yRel=float(rng.uniform(-1.5, 1.5)),
+            radar=bool(rng.random() < 0.8), modelProb=float(rng.random()))
+  objs = [NS(distance=d + float(rng.normal(0, 0.5)), lateral=float(rng.uniform(-1, 1)), speed=lead.vLead, lateralSpeed=0.)]
+  fm = NS(rivianObjectsFresh=bool(rng.random() < 0.8), rivianObjects=objs)
+  return lead, float(rng.uniform(-0.05, 0.05)), fm, bool(rng.random() < 0.9)
+
+
 def _compare(repeat, seed, timer):
   ap = _setup(ApDesireHelper(), timer)
   fm = _setup(DesireHelper(3.08, 15.2), timer)
   fm.fm_params = FakeParams({FM_TURN_REPEAT_PARAM: repeat})
+  rng = np.random.default_rng(seed + 100)
   diffs = 0
   for cs, lat, prob, ledge, redge in _drive(seed):
     ap.update(cs, lat, prob, ledge, redge)
-    fm.update(cs, lat, prob, ledge, redge)
+    lead, curvature, fm_car_state, fm_fresh = _lead_and_camera(rng)
+    fm.update(cs, lat, prob, ledge, redge, lead=lead, curvature=curvature, fm_car_state=fm_car_state, fm_fresh=fm_fresh)
+    assert not fm.fm_queue_hold and fm.fm_queue_straight == 0  # Queue Guard off (its default)
     assert (fm.lane_change_state, fm.lane_change_direction, fm.lane_turn_direction) == \
            (ap.lane_change_state, ap.lane_change_direction, ap.lane_turn_direction)
     if repeat == 1:

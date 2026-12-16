@@ -28,6 +28,7 @@ from openpilot.sunnypilot.selfdrive.controls.controlsd_ext import ControlsExt
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_follow_plan import (FmFollowPlan, TURN_FOLLOW_EVP, TURN_FOLLOW_FM, TURN_FOLLOW_TRACKER,
                                                                         read_turn_follow_mode)
 from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_gain import LaneTurnGain, plan_curvature
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_queue_straight import FmQueueStraight
 
 State = log.SelfdriveState.OpenpilotState
 LaneChangeState = log.LaneChangeState
@@ -62,6 +63,7 @@ class Controls(ControlsExt):
     self.fm_follow_plan = FmFollowPlan(self.params)  # Turn Follow = FM Pilot or Tracker
     self.lane_turn_gain = LaneTurnGain()  # EVPilot's turn follower (Turn Follow = EVPilot)
     self.turn_follow_mode = read_turn_follow_mode(self.params)
+    self.fm_queue_straight = FmQueueStraight(self.params)  # Keep Steering Straight During a Hold (Queue Guard)
 
     self.pose_calibrator = PoseCalibrator()
     self.calibrated_pose: Pose | None = None
@@ -184,6 +186,9 @@ class Controls(ControlsExt):
     else:
       self.lane_turn_gain.reset()
     new_desired_curvature = self.rivian_offtrack.update(new_desired_curvature, CC.latActive)
+    # FM Pilot Keep Steering Straight During a Hold (FM_TurnQueueStraight, off by default): after off-tracking
+    side = int(self.sm['modelDataV2SP'].fmQueueStraight) if self.sm.seen['modelDataV2SP'] else 0
+    new_desired_curvature = self.fm_queue_straight.update(new_desired_curvature, side, CC.latActive, self.curvature)
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
     lat_delay = self.sm["lateralDelay"].lateralDelay + get_lat_smooth_seconds(CS.vEgo, self.CP.lateralSmoothSeconds)
 

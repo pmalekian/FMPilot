@@ -5,6 +5,7 @@ from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_MDL
 from openpilot.sunnypilot.selfdrive.controls.lib.auto_lane_change import AutoLaneChangeController, AutoLaneChangeMode
 from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_desire import LaneTurnController
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_queue_guard import FmQueueGuard, APPROACH_MODEL_PROB
 
 LaneChangeState = log.LaneChangeState
 LaneChangeDirection = log.LaneChangeDirection
@@ -73,6 +74,9 @@ class DesireHelper:
     self.turn_heading_wheelbase = wheelbase if wheelbase is not None and wheelbase > 1.0 else TURN_HEADING_WHEELBASE
     self.turn_heading_steer_ratio = steer_ratio if steer_ratio is not None and steer_ratio > 1.0 else TURN_HEADING_STEER_RATIO
     # FM Pilot state (kept apart from upstream's lines so syncs merge cleanly)
+    self.fm_queue_guard = FmQueueGuard()  # FM Pilot: a turn waits while stopped close behind a car
+    self.fm_queue_hold = False
+    self.fm_queue_straight = 0
     self.fm_turn_repeat = False   # Repeat the Turn Desire = sunnypilot
     self.evp_turn_repeat = False  # = EVPilot or FM Pilot
     self.fm_stop_repeat = False   # = FM Pilot: EVPilot's, minus repeats while stopped
@@ -101,7 +105,10 @@ class DesireHelper:
   def get_lane_change_direction(CS):
     return LaneChangeDirection.left if CS.leftBlinker else LaneChangeDirection.right
 
-  def update(self, carstate, lateral_active, lane_change_prob, left_edge_detected=False, right_edge_detected=False):
+  def update(self, carstate, lateral_active, lane_change_prob, left_edge_detected=False, right_edge_detected=False,
+             lead=None, curvature=0.0, fm_car_state=None, fm_fresh=False):
+    """lead: radarState.leadOne (or None); curvature: controlsState.curvature, both for FM Pilot's Queue Guard.
+    fm_car_state / fm_fresh: fmCarState and whether it is alive, for Queue Guard's Catch a Crawling Queue."""
     self.alc.update_params()
     self.lane_turn_controller.update_params()
     self.fm_read_params()
@@ -124,6 +131,28 @@ class DesireHelper:
       self.turn_suppressed = True
     self.prev_turn_signalled = turn_signalled
     if self.turn_suppressed:
+      self.lane_turn_direction = TurnDirection.none
+
+    # FM Pilot Queue Guard (FM_TurnQueueGuard, off by default): while the truck waits behind a car, the turn desire is
+    # withheld from everything (the model, the "Turning" alert) until that car pulls away; then it comes back as a fresh turn.
+    turn_sign = 1 if self.lane_turn_direction == TurnDirection.turnRight else (-1 if self.lane_turn_direction == TurnDirection.turnLeft else 0)
+    lead_present = bool(lead is not None and lead.present)
+    # Catch a Crawling Queue: Rivian's camera objects confirm the radar's lead (None when not fresh: the guard falls back)
+    try:
+      rivian_objects = (fm_car_state.rivianObjects if fm_car_state is not None and fm_fresh
+                        and getattr(fm_car_state, 'rivianObjectsFresh', False) else None)
+    except Exception:
+      rivian_objects = None
+    self.fm_queue_hold = self.fm_queue_guard.update(turn_sign, v_ego, float(curvature), DT_MDL, lead_present,
+                                                    float(lead.dRel) if lead_present else float('inf'),
+                                                    float(getattr(lead, 'vLead', float('nan'))) if lead_present else float('nan'),
+                                                    float(getattr(carstate, 'steeringAngleDeg', 0.0)),
+                                                    lead_present and bool(getattr(lead, 'radar', False))
+                                                    and float(getattr(lead, 'modelProb', 0.0)) >= APPROACH_MODEL_PROB,
+                                                    float(getattr(lead, 'yRel', 0.0)) if lead_present else 0.0,
+                                                    rivian_objects)
+    self.fm_queue_straight = self.fm_queue_guard.straight_sign
+    if self.fm_queue_hold:
       self.lane_turn_direction = TurnDirection.none
 
     # only count steering presses that start after engaging (openpilot #39549)

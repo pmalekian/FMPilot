@@ -364,7 +364,8 @@ def main(demo=False):
   pub_socks = ["modelV2", "drivingModelData", "cameraOdometry", "modelDataV2SP"] + (["chestnutGpuState"] if CHESTNUT else [])
   pm = PubMaster(pub_socks)
   sm = SubMaster(["deviceState", "carState", "narrowRoadCameraState", "extrinsicsCalibration", "driverMonitoringState",
-                  "carControl", "controlsState", "lateralDelay", "longitudinalPlanSP", "radarTracks"])
+                  "carControl", "controlsState", "lateralDelay", "longitudinalPlanSP", "radarTracks",
+                  "radarState", "fmCarState"])  # FM Pilot Queue Guard: the lead, Rivian's camera objects
   speed_limit_input = SpeedLimitInput(1)
 
   publish_state = PublishState()
@@ -564,11 +565,23 @@ def main(demo=False):
       r_lane_change_prob = desire_state[log.Desire.laneChangeRight]
       lane_change_prob = l_lane_change_prob + r_lane_change_prob
       left_edge, right_edge = RELC.update_and_fill(modelv2_send.modelV2, mdv2sp_send.modelDataV2SP, v_ego)
-      DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, left_edge, right_edge)
+      fm_fresh = bool(sm.seen['fmCarState'] and sm.alive['fmCarState'])
+      DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, left_edge, right_edge,
+                lead=sm['radarState'].leadOne if sm.seen['radarState'] else None, curvature=sm['controlsState'].curvature,
+                fm_car_state=sm['fmCarState'], fm_fresh=fm_fresh)
       modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
       mdv2sp_send.valid = modelv2_send.valid
       mdv2sp_send.modelDataV2SP.laneTurnDirection = DH.lane_turn_direction
+      # FM Pilot Queue Guard (off by default: all false / 0)
+      mdv2sp_send.modelDataV2SP.fmQueueHold = DH.fm_queue_hold
+      mdv2sp_send.modelDataV2SP.fmQueueStraight = DH.fm_queue_straight
+      fm_qg = DH.fm_queue_guard
+      mdv2sp_send.modelDataV2SP.fmQueueRule = fm_qg.rule
+      mdv2sp_send.modelDataV2SP.fmQueueRivianMatch = fm_qg.rivian_match
+      if fm_qg.rivian_obj is not None:
+        mdv2sp_send.modelDataV2SP.fmQueueRivianDist = float(fm_qg.rivian_obj.distance)
+        mdv2sp_send.modelDataV2SP.fmQueueRivianLat = float(fm_qg.rivian_obj.lateral)
       mdv2sp_send.modelDataV2SP.blendfulCurvature = blendful.curvature
       mdv2sp_send.modelDataV2SP.blendfulTrust = float(blendful.trust)
       mdv2sp_send.modelDataV2SP.modelCurvature = float(blendful.model_curvature)

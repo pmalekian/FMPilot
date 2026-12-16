@@ -293,6 +293,12 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     // FM Pilot turn features (FM c6f282951)
     {"FM_TurnDesireRepeat", {PERSISTENT | BACKUP, INT, "0"}},  // Turn request repeat: 0 Off, 1 sunnypilot #2097, 2 EVPilot, 3 FM Pilot
     {"FM_TurnFollowPlan", {PERSISTENT | BACKUP, INT, "0"}},  // Turn Follow: 0 Off, 1 FM Pilot, 2 EVPilot, 3 Tracker
+    {"FM_TurnQueueGuard", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Queue Guard
+    {"FM_TurnQueueGuardPullAway", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"FM_TurnQueueGuardCreep", {PERSISTENT | BACKUP, BOOL, "1"}},  // on by default, as FM (acts only with Queue Guard on)
+    {"FM_TurnQueueGuardApproach", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"FM_TurnQueueGuardRivian", {PERSISTENT | BACKUP, BOOL, "0"}},  // Catch a Crawling Queue (Rivian's camera)
+    {"FM_TurnQueueStraight", {PERSISTENT | BACKUP, BOOL, "0"}},  // Keep Steering Straight During a Hold
     {"Blendful", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"PlanplusControl", {PERSISTENT | BACKUP, FLOAT, "1.0"}},
 

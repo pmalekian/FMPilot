@@ -74,6 +74,17 @@ def test_counter_restarts_with_each_turn():
   assert _drops(_run(dh, 98)) == [98]
 
 
+def test_counter_restarts_after_a_queue_guard_hold():
+  dh = _dh(True)
+  _run(dh, 60)
+  real_update = dh.fm_queue_guard.update
+  dh.fm_queue_guard.update = lambda *a, **k: True  # hold: the turn desire is withheld
+  held = _run(dh, 5)
+  assert all(t == TurnDirection.none and d == log.Desire.none for t, d in held)
+  dh.fm_queue_guard.update = real_update
+  assert _drops(_run(dh, 98)) == [98]
+
+
 def test_toggle_off_mid_turn_stops_the_drops():
   dh = _dh(True)
   _run(dh, 90)
