@@ -423,6 +423,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_AggressiveSmooth", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: Aggressive personality jerk factor 0.75 (EVPilot) instead of 0.5
     {"FM_CurveBoost", {PERSISTENT | BACKUP, INT, "0"}},  // FM Pilot Curve Speed: 0 Off (openpilot), 1 Hold, 2 Light Boost, 3 AP Curve Speed Control (replaces CurveSpeedControl)
     {"FM_CameraCurveSpeed", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: Rivian camera lane curvature caps accel in highway curves
+    {"FM_SoftFinalStop", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: hold the request through the last ~0.7 s of a stop (Rivian)
 
     // Torque lateral control custom params
     {"CustomTorqueParams", {PERSISTENT | BACKUP , BOOL}},

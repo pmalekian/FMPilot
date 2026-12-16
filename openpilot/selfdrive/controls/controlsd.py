@@ -92,6 +92,11 @@ class Controls(ControlsExt):
       device_motion = Pose.from_device_motion(self.sm['deviceMotion'])
       self.calibrated_pose = self.pose_calibrator.build_calibrated_pose(device_motion)
 
+  def _fm_update_params(self) -> None:
+    # FM Pilot longitudinal options in longcontrol.py, Rivian only, off by default
+    if self.CP.brand == 'rivian':
+      self.LoC.soft_stop = self.params.get_bool("FM_SoftFinalStop")  # Soft Final Stop
+
   def state_control(self):
     CS = self.sm['carState']
 
@@ -146,6 +151,9 @@ class Controls(ControlsExt):
       self.LaC.reset()
     if not CC.longActive:
       self.LoC.reset()
+
+    if self.sm.frame % int(1. / DT_CTRL) == 0:
+      self._fm_update_params()
 
     # accel PID loop
     pid_accel_limits = self.CI.get_pid_accel_limits(self.CP, self.CP_SP, CS.vEgo, CS.vCruise * CV.KPH_TO_MS)
