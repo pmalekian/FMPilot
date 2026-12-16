@@ -281,6 +281,26 @@ sections:
   title: Turns
   description: ''
   items:
+  - key: FM_TurnFollowPlan
+    widget: multiple_button
+    title: Turn Follow
+    description: '(FM Pilot) In a slow blinker turn the model''s steering lags its own planned path, so turns start late
+      and then cut in. Pick one way to follow the plan, or Off (the default). FM Pilot: keeps the steering close to the
+      path the model plans 1 second ahead, either way, under 20 mph (fading out between 15 and 20); no extra steering
+      toward a stopped car in your path, and none while stopped mid-turn. EVPilot: steers toward the path 0.3 seconds
+      ahead, only tighter, under 18 mph (fading out from 12); right turns at most 1.3 times the model, fading out as
+      the turn unwinds. Tracker: while the model has the turn desire, keeps the steering from 10% softer than the
+      path the model plans half a second ahead (averaged over 0.3 seconds) up to that path, never tighter; no extra
+      steering toward a stopped car in your path, and none while stopped mid-turn. Only one runs at a time.'
+    options:
+    - value: 0
+      label: 'Off'
+    - value: 1
+      label: FM Pilot
+    - value: 2
+      label: EVPilot
+    - value: 3
+      label: Tracker
   - key: FM_TurnDesireRepeat
     widget: multiple_button
     title: Repeat the Turn Desire

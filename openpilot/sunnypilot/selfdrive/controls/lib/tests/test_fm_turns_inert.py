@@ -173,3 +173,39 @@ def test_sunnypilot_choice_is_adventurepilot():
 def test_off_differs_only_by_the_repeat():
   diffs = sum(_compare(0, seed, AutoLaneChangeMode.NUDGE) for seed in range(4))
   assert diffs > 0  # the drives do hold turns long enough for #2097's drop
+
+
+# controlsd's turn followers (Turn Follow = Off, the default): the request passes through bit for bit
+
+class _ParamsOff:
+  def get(self, key, return_default=False):
+    return 0
+
+  def get_bool(self, key):
+    return False
+
+
+def _plan(rng):
+  from types import SimpleNamespace as NS
+  ts = [0.0, 0.25, 0.5, 1.0, 2.0]
+  return NS(orientationRate=NS(t=ts, z=list(rng.uniform(-0.5, 0.5, 5))), velocity=NS(t=ts, x=list(rng.uniform(0., 9., 5))),
+            frameId=int(rng.integers(0, 1 << 20)))
+
+
+def test_turn_follow_off_is_a_pass_through():
+  from types import SimpleNamespace as NS
+  from openpilot.sunnypilot.selfdrive.controls.lib.fm_follow_plan import FmFollowPlan
+  from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_gain import LaneTurnGain, plan_curvature
+  rng = np.random.default_rng(7)
+  fp, ltg = FmFollowPlan(_ParamsOff()), LaneTurnGain()
+  for _ in range(20000):
+    k = float(rng.uniform(-0.2, 0.2))
+    sign = int(rng.choice([-1, 0, 1]))
+    model = _plan(rng)
+    lead = NS(present=bool(rng.random() < 0.5), dRel=float(rng.uniform(0, 40)), vLead=float(rng.uniform(0, 5)))
+    out = fp.update(k, sign, float(rng.uniform(0, 12)), bool(rng.random() < 0.9), bool(rng.random() < 0.1), model, lead,
+                    float(rng.uniform(-300, 300)), allowed=False)
+    assert out == k
+    direction = [TurnDirection.none, TurnDirection.turnLeft, TurnDirection.turnRight][int(rng.integers(0, 3))]
+    plan_k = plan_curvature(model.orientationRate.t, model.orientationRate.z, model.velocity.x)
+    assert ltg.update(k, float(rng.uniform(0, 12)), direction, False, plan_k) == k  # evp_follow False

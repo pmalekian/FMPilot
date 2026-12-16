@@ -3,7 +3,7 @@ import math
 import time
 from numbers import Number
 
-from openpilot.cereal import log
+from openpilot.cereal import custom, log
 from opendbc.car.structs import car
 import openpilot.cereal.messaging as messaging
 from openpilot.common.constants import CV
@@ -25,10 +25,14 @@ from openpilot.selfdrive.modeld.modeld import get_lat_smooth_seconds
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 
 from openpilot.sunnypilot.selfdrive.controls.controlsd_ext import ControlsExt
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_follow_plan import (FmFollowPlan, TURN_FOLLOW_EVP, TURN_FOLLOW_FM, TURN_FOLLOW_TRACKER,
+                                                                        read_turn_follow_mode)
+from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_gain import LaneTurnGain, plan_curvature
 
 State = log.SelfdriveState.OpenpilotState
 LaneChangeState = log.LaneChangeState
 LaneChangeDirection = log.LaneChangeDirection
+TurnDirection = custom.ModelDataV2SP.TurnDirection
 
 ACTUATOR_FIELDS = tuple(car.CarControl.Actuators.schema.fields.keys())
 
@@ -47,13 +51,17 @@ class Controls(ControlsExt):
 
     self.sm = messaging.SubMaster(['lateralDelay', 'vehicleParameters', 'lateralTorqueParameters', 'modelV2', 'selfdriveState',
                                    'extrinsicsCalibration', 'deviceMotion', 'longitudinalPlan', 'lateralManeuverPlan', 'carState', 'carOutput',
-                                   'driverMonitoringState', 'onroadEvents', 'driverAssistance'] + self.sm_services_ext,
+                                   'driverMonitoringState', 'onroadEvents', 'driverAssistance', 'modelDataV2SP'] + self.sm_services_ext,
                                   poll='selfdriveState')
     self.pm = messaging.PubMaster(['carControl', 'controlsState'] + self.pm_services_ext)
 
     self.steer_limited_by_safety = False
     self.curvature = 0.0
     self.desired_curvature = 0.0
+    # FM Pilot turn features (FM c6f282951), all off by default
+    self.fm_follow_plan = FmFollowPlan(self.params)  # Turn Follow = FM Pilot or Tracker
+    self.lane_turn_gain = LaneTurnGain()  # EVPilot's turn follower (Turn Follow = EVPilot)
+    self.turn_follow_mode = read_turn_follow_mode(self.params)
 
     self.pose_calibrator = PoseCalibrator()
     self.calibrated_pose: Pose | None = None
@@ -141,13 +149,40 @@ class Controls(ControlsExt):
 
     # Steering PID loop and lateral MPC
     # Reset desired curvature to current to avoid violating the limits on engage
+    if self.sm.frame % int(1. / DT_CTRL) == 0:
+      self.turn_follow_mode = read_turn_follow_mode(self.params)  # FM Pilot Turn Follow picker
+    turn_sign = 0
     if self.sm.valid['lateralManeuverPlan']:
       new_desired_curvature = self.sm['lateralManeuverPlan'].desiredCurvature if CC.latActive else self.curvature
     else:
-      new_desired_curvature = model_v2.action.desiredCurvature if CC.latActive else self.curvature
+      # FM Pilot Follow the Plan in Turns (Turn Follow = FM Pilot, FM_TurnFollowPlan 1, off by default): the model's request
+      # kept near its own plan's curve 1 s ahead during a blinker turn under 20 mph. Tracker (FM_TurnFollowPlan 3, off by
+      # default), same class: the request held within -10 %/+0 % of the plan's curve 0.5 s ahead (averaged over 6 model
+      # frames) during the turn desire. Off: the request passes through untouched.
+      ltd = self.sm['modelDataV2SP'].laneTurnDirection if self.sm.seen['modelDataV2SP'] else TurnDirection.none
+      turn_sign = 1 if ltd == TurnDirection.turnRight else (-1 if ltd == TurnDirection.turnLeft else 0)
+      lead = self.sm['radarState'].leadOne if self.sm.seen['radarState'] else None
+      # Turn Follow: one follower at a time, even across a picker switch mid-turn: FM Pilot's (or Tracker) waits until
+      # EVPilot's has blended out, and EVPilot's (below) until FM Pilot's / Tracker is at zero
+      fm_allowed = self.turn_follow_mode in (TURN_FOLLOW_FM, TURN_FOLLOW_TRACKER) and self.lane_turn_gain.blend <= 0.0
+      model_request = model_v2.action.desiredCurvature  # (FM's Smooth the Turn Request, not ported, filtered it here)
+      model_curvature = self.fm_follow_plan.update(model_request, turn_sign, CS.vEgo, CC.latActive,
+                                                   model_v2.meta.laneChangeState != LaneChangeState.off, model_v2, lead,
+                                                   CS.steeringAngleDeg, allowed=fm_allowed)
+      new_desired_curvature = model_curvature if CC.latActive else self.curvature
     new_desired_curvature = self.lane_centering.update(new_desired_curvature, model_v2, CS.vEgo,
                                                        bool(CS.leftBlinker or CS.rightBlinker), CC.latActive,
                                                        bool(self.sm.all_checks(['modelV2'])), CS.steeringPressed)
+    if CC.latActive:
+      # EVPilot's turn follower (lane_turn_gain.py), only with Turn Follow = EVPilot (FM_TurnFollowPlan 2, off by default):
+      # FM Pilot's follower / Tracker above is then off, so they never stack. Switched off mid-turn it blends out over 0.5 s.
+      evp_follow = (self.turn_follow_mode == TURN_FOLLOW_EVP and not self.sm.valid['lateralManeuverPlan']
+                    and self.fm_follow_plan.amount <= 0.0)
+      lane_turn_direction = self.sm['modelDataV2SP'].laneTurnDirection if self.sm.alive['modelDataV2SP'] else None
+      plan_k = plan_curvature(list(model_v2.orientationRate.t), list(model_v2.orientationRate.z), list(model_v2.velocity.x))
+      new_desired_curvature = self.lane_turn_gain.update(new_desired_curvature, CS.vEgo, lane_turn_direction, evp_follow, plan_k)
+    else:
+      self.lane_turn_gain.reset()
     new_desired_curvature = self.rivian_offtrack.update(new_desired_curvature, CC.latActive)
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
     lat_delay = self.sm["lateralDelay"].lateralDelay + get_lat_smooth_seconds(CS.vEgo, self.CP.lateralSmoothSeconds)

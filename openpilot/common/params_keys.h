@@ -292,6 +292,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"LaneTurnValue", {PERSISTENT | BACKUP, FLOAT, "19.0"}},
     // FM Pilot turn features (FM c6f282951)
     {"FM_TurnDesireRepeat", {PERSISTENT | BACKUP, INT, "0"}},  // Turn request repeat: 0 Off, 1 sunnypilot #2097, 2 EVPilot, 3 FM Pilot
+    {"FM_TurnFollowPlan", {PERSISTENT | BACKUP, INT, "0"}},  // Turn Follow: 0 Off, 1 FM Pilot, 2 EVPilot, 3 Tracker
     {"Blendful", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"PlanplusControl", {PERSISTENT | BACKUP, FLOAT, "1.0"}},
 
