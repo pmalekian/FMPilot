@@ -160,6 +160,7 @@ class OpviewOutgoingMessageProxy(CerealOutgoingMessageProxy):
       "ShowTurnSignals": self._param_bool("ShowTurnSignals"),
       "BlindSpot": self._param_bool("BlindSpot"),
       "LaneCenteringEnabled": self._param_bool("LaneCenteringEnabled"),
+      "LaneGuardEnabled": self._param_bool("LaneGuardEnabled"),  # EVPilot's Lane Guard (FM Pilot port)
       # EVPilot extras: torque bar scale (sent once CarParamsPersistent exists), navigation on/off and destination
       **({"CarMaxLateralAccel": max_lat_accel} if brand else {}),
       "NavigationEnabled": self._param_bool("NavigationEnabled"),

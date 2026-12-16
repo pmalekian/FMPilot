@@ -14,6 +14,7 @@ from openpilot.common.swaglog import cloudlog
 from opendbc.car.car_helpers import interfaces
 from opendbc.car.vehicle_model import VehicleModel
 from openpilot.selfdrive.controls.lib.drive_helpers import clip_curvature
+from openpilot.selfdrive.controls.lib.lane_guard import STOCK, TUNES, LaneGuard, fill_lane_guard_state
 from openpilot.selfdrive.controls.lib.latcontrol import LatControl
 from openpilot.selfdrive.controls.lib.latcontrol_pid import LatControlPID
 from openpilot.selfdrive.controls.lib.latcontrol_angle import LatControlAngle, STEER_ANGLE_SATURATION_THRESHOLD
@@ -32,6 +33,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.fm_queue_straight import FmQueu
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn_start import FmTurnStart
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_soft_stop_fb import PARAM as FM_SOFT_FB_PARAM, BrakeFeedback, Lead
 from openpilot.sunnypilot.modeld_v2.fm_lane_borrow import borrowed_model_v2
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_lane_guard_ultrasonic import PARAM as FM_LG_US_PARAM, UltrasonicObjects
 
 State = log.SelfdriveState.OpenpilotState
 LaneChangeState = log.LaneChangeState
@@ -68,6 +70,11 @@ class Controls(ControlsExt):
     self.turn_follow_mode = read_turn_follow_mode(self.params)
     self.fm_queue_straight = FmQueueStraight(self.params)  # Keep Steering Straight During a Hold (Queue Guard)
     self.fm_turn_start = FmTurnStart(self.params)  # No Swing-Out at the Start of a Turn
+    # EVPilot's Lane Guard (LaneGuardEnabled, off by default) + FM Pilot's Watch the Side Sensors (Rivian)
+    self.lane_guard = LaneGuard(TUNES.get(self.CP.brand, STOCK))
+    self.lane_guard_enabled = self.left_hand_traffic = self.fm_lane_guard_us = False
+    self.fm_lane_guard_objects = UltrasonicObjects()
+    self.read_lane_guard_params()
 
     self.pose_calibrator = PoseCalibrator()
     self.calibrated_pose: Pose | None = None
@@ -173,6 +180,7 @@ class Controls(ControlsExt):
     # Reset desired curvature to current to avoid violating the limits on engage
     if self.sm.frame % int(1. / DT_CTRL) == 0:
       self.turn_follow_mode = read_turn_follow_mode(self.params)  # FM Pilot Turn Follow picker
+      self.read_lane_guard_params()
     turn_sign = 0
     if self.sm.valid['lateralManeuverPlan']:
       new_desired_curvature = self.sm['lateralManeuverPlan'].desiredCurvature if CC.latActive else self.curvature
@@ -201,6 +209,25 @@ class Controls(ControlsExt):
     new_desired_curvature = self.lane_centering.update(new_desired_curvature, lc_model, CS.vEgo,
                                                        bool(CS.leftBlinker or CS.rightBlinker), CC.latActive,
                                                        bool(self.sm.all_checks(['modelV2'])), CS.steeringPressed)
+    # EVPilot's Lane Guard (LaneGuardEnabled, off by default), with FM Pilot's Watch the Side Sensors
+    # (FM_LaneGuardUltrasonics, Rivian, off by default): a gentle push away from a lane line, road edge or something beside
+    # the body that the model's plan comes too close to. After the centering, so it sees what the centering already adds
+    # (AP Lane Centering's correction, or Blendful's, logged by modeld): a line push the same way only adds what goes
+    # beyond it; edge and side-sensor pushes are kept in full (lane_guard.centering_cut). As in EVPilot, not with a
+    # lateralManeuverPlan. Off, it adds exactly nothing.
+    objects = (None, None)
+    if self.fm_lane_guard_us:
+      objects = self.fm_lane_guard_objects.update(self.sm['fmCarState'], self.sm.seen['fmCarState'] and self.sm.alive['fmCarState'])
+    else:
+      self.fm_lane_guard_objects.reset()
+    centering = self.lane_centering.correction
+    if self.sm.seen['modelDataV2SP'] and self.sm.alive['modelDataV2SP']:
+      centering += float(self.sm['modelDataV2SP'].blendfulCurvature)
+    lane_guard_curvature = self.lane_guard.update(CS.vEgo, model_v2, self.lane_guard_enabled and CC.latActive,
+                                                  CS.leftBlinker or CS.rightBlinker, self.left_hand_traffic,
+                                                  driver_steering=CS.steeringPressed, objects=objects, centering=centering)
+    if lane_guard_curvature != 0.0 and CC.latActive and not self.sm.valid['lateralManeuverPlan']:
+      new_desired_curvature += lane_guard_curvature
     if CC.latActive:
       # EVPilot's turn follower (lane_turn_gain.py), only with Turn Follow = EVPilot (FM_TurnFollowPlan 2, off by default):
       # FM Pilot's follower / Tracker above is then off, so they never stack. Switched off mid-turn it blends out over 0.5 s.
@@ -320,8 +347,14 @@ class Controls(ControlsExt):
     cc_send.carControl = CC
     self.pm.send('carControl', cc_send)
 
+  def read_lane_guard_params(self):
+    self.lane_guard_enabled = self.params.get_bool("LaneGuardEnabled")
+    self.left_hand_traffic = self.params.get_bool("IsRhdDetected")  # a right-hand drive car most likely drives on the left
+    self.fm_lane_guard_us = self.CP.brand == 'rivian' and self.params.get_bool(FM_LG_US_PARAM)
+
   def state_control_ext(self, sm):
     CC_SP = super().state_control_ext(sm)
+    fill_lane_guard_state(CC_SP.laneGuard, self.lane_guard_enabled, self.lane_guard.status)  # EVPilot's Lane Guard
     CC_SP.fmTurnStartCut = float(self.fm_turn_start.cut)  # FM Pilot No Swing-Out at the Start of a Turn (0 when off)
     self.LoC.fm_soft_fb.fill(CC_SP.fmSoftStopFb, self.LoC.fm_soft_fb_active)  # FM Pilot Soft Final Stop feedback candidate
     return CC_SP

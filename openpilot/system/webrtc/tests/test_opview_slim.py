@@ -72,6 +72,28 @@ class TestOpviewSlim:
     assert "params" not in out
     json.dumps(out)
 
+  def test_lane_guard_state(self):
+    # EVPilot's Lane Guard (FM Pilot port): sent beside laneCentering, its small curvature kept to six places
+    def build(cc):
+      lg = cc.laneGuard
+      lg.enabled = lg.active = True
+      lg.pausedReason = "laneChange"
+      lg.curvature = -0.000234567
+      lg.source = "roadEdge"
+      lg.rightEdgeGuarded = lg.leftLineGuarded = True
+      lg.leftGap, lg.rightGap = 0.4567, -0.0123
+      lg.leftObjectGap = 0.3  # not read by opview
+      lg.centeringCut = 0.0001  # not read by opview
+    out = opview_slim.slim("carControlSP", _reader("carControlSP", build))
+    lg = out["laneGuard"]
+    assert lg["curvature"] == -0.000235
+    assert lg["enabled"] is True and lg["active"] is True and lg["pausedReason"] == "laneChange" and lg["source"] == "roadEdge"
+    assert lg["leftLineGuarded"] is True and lg["rightEdgeGuarded"] is True and lg["rightLineGuarded"] is False
+    assert lg["leftGap"] == 0.457 and lg["rightGap"] == -0.012
+    assert "leftObjectGap" not in lg and "centeringCut" not in lg
+    assert "laneCentering" in out
+    json.dumps(out)
+
   def test_unlisted_service_is_sent_whole_with_rounded_floats(self):
     out = opview_slim.slim("lateralDelay", _reader("lateralDelay", lambda d: setattr(d, "lateralDelay", 0.123456789)))
     assert out["lateralDelay"] == 0.123
@@ -183,7 +205,7 @@ def test_opview_params_extras():
   out = proxy._opview_params()
   assert out["CarBrand"] == "rivian" and out["CarMaxLateralAccel"] == 2.346
   assert out["NavigationEnabled"] is True and out["NavDestination"] == {"latitude": 32.5, "longitude": -97.25}
-  assert "LaneGuardEnabled" not in out  # comes with the Lane Guard port
+  assert out["LaneGuardEnabled"] is False  # EVPilot's Lane Guard (FM Pilot port), off unless set
   json.dumps(out)
   params.get.side_effect = lambda key, **kw: None  # no CarParamsPersistent yet: no torque bar scale, as on EVPilot
   proxy._car = None

@@ -79,11 +79,19 @@ OPVIEW_FIELDS: dict[str, dict] = {
   "carControl": {"latActive": True, "longActive": True, "actuators": {"accel": True, "steeringAngleDeg": True}},
   "carOutput": {"actuatorsOutput": {"torque": True, "torqueOutputCan": True}},
   # the lane centering indicator; whole, carControlSP would also carry its list of params
-  "carControlSP": {"laneCentering": {
-    "active": True, "holding": True, "clipped": True, "singleLine": True, "lineSide": True, "offset": True,
-    # a curvature, typically 0.0001 to 0.001 1/m: three places would round it away
-    "correction": 6,
-  }},
+  "carControlSP": {
+    "laneCentering": {
+      "active": True, "holding": True, "clipped": True, "singleLine": True, "lineSide": True, "offset": True,
+      # a curvature, typically 0.0001 to 0.001 1/m: three places would round it away
+      "correction": 6,
+    },
+    # EVPilot: Lane Guard's state (FM Pilot port; carControlSP.laneGuard is @8 here)
+    "laneGuard": {
+      "enabled": True, "active": True, "pausedReason": True, "curvature": 6, "source": True,
+      "leftLineGuarded": True, "rightLineGuarded": True, "leftEdgeGuarded": True, "rightEdgeGuarded": True,
+      "leftGap": True, "rightGap": True,
+    },
+  },
   "selfdriveStateSP": {"mads": {"state": True, "enabled": True, "available": True}},
   "onroadEvents": {"name": True, "overrideLongitudinal": True, "overrideLateral": True},
   "driverMonitoringState": _DM,

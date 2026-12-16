@@ -502,6 +502,9 @@ struct CarControlSP @0xa5cd762cd951a455 {
     # FM Pilot Lane Guard: Watch the Side Sensors: m, body to what the side ultrasonics see, 0 when nothing is guarded
     leftObjectGap @11 :Float32;
     rightObjectGap @12 :Float32;
+    # FM Pilot (AdventurePilot port): 1/m of the lane-line push left out because the centering (AP Lane Centering or
+    # Blendful) already pushes that way (signed like curvature, before Lane Guard's own smoothing); 0 when none
+    centeringCut @13 :Float32;
 
     enum PausedReason {
       none @0;
