@@ -380,9 +380,25 @@ class Controls(ControlsExt):
       rk.monitor_time()
 
 
+# FM Pilot: on the Rivian, controlsd runs on core 6 (FM Pilot 9e7d62115, from DeliciousDairy's AdventurePilot-Dev-Tweaking
+# 4ccd0867 "controls: isolate Rivian command generation from the CAN deadline core"). card (FIFO 54), selfdrived and
+# controlsd (FIFO 53) share core 4; on the Rivian card alone takes ~54 % of it, the core sits at ~100 % and controlsd ran
+# 54-63 Hz instead of 100 (Dec 16, 2026 logs; 57-74 Hz on Dec 3-4), so the steering request moved in uneven steps. Core 6
+# carries only plannerd / radard (FIFO 51) and camerad (~20 %). Same priority; card and selfdrived stay on core 4; other
+# brands are unchanged.
+CONTROLS_CORE = 4
+RIVIAN_CONTROLS_CORE = 6
+
+
+def controls_core(brand: str) -> int:
+  return RIVIAN_CONTROLS_CORE if brand == 'rivian' else CONTROLS_CORE
+
+
 def main():
-  config_realtime_process(4, Priority.CTRL_HIGH)
+  config_realtime_process(CONTROLS_CORE, Priority.CTRL_HIGH)
   controls = Controls()
+  if (core := controls_core(controls.CP.brand)) != CONTROLS_CORE:
+    config_realtime_process(core, Priority.CTRL_HIGH)  # the brand is known once CarParams are read
   controls.run()
 
 
