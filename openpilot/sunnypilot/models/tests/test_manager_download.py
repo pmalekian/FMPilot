@@ -593,6 +593,20 @@ def manifest_params(qcom_manifest, chestnut_manifest=None):
   return params
 
 
+class DictParams:
+  def __init__(self, values=None):
+    self.values = dict(values or {})
+
+  def get(self, key, *args, **kwargs):
+    return self.values.get(key)
+
+  def put(self, key, value, block=False):
+    self.values[key] = value
+
+  def remove(self, key):
+    self.values.pop(key, None)
+
+
 class TestModelFetcher(OpenpilotTestCase):
   def refetch(self, fetcher, *bundles):
     fetched = fetcher.model_parser.parse_models({"bundles": list(bundles)})
@@ -618,7 +632,7 @@ class TestModelFetcher(OpenpilotTestCase):
 
   def _fetch_urls(self, fetcher, responses):
     seen = []
-    def fake(source, url):
+    def fake(source, url, fallback=False):
       seen.append(url)
       r = responses[url]
       if isinstance(r, Exception):
@@ -655,6 +669,58 @@ class TestModelFetcher(OpenpilotTestCase):
     with patch:
       assert fetcher._fetch_and_cache_models("chestnut") is None
     assert seen == [ModelFetcher.MODEL_URL_CHESTNUT]
+
+  def _served(self, fetcher, lists):
+    # requests.get stand-in: each URL serves a list of bundles, None for a transport error
+    def get(url, timeout=None):
+      bundles = lists[url]
+      if bundles is None:
+        raise requests.ConnectionError("offline")
+      response = mock.MagicMock(status_code=200)
+      response.json.return_value = {"bundles": bundles}
+      return response
+    return mock.patch("openpilot.sunnypilot.models.fetcher.requests.get", side_effect=get)
+
+  def test_fallback_list_is_partial(self):
+    params = DictParams()
+    fetcher = ModelFetcher(params)
+    with self._served(fetcher, {ModelFetcher.FM_MODEL_URL: None, ModelFetcher.MODEL_URL: [manifest_bundle("sp", "sss")],
+                                ModelFetcher.MODEL_URL_CHESTNUT: None}):
+      assert [b.ref for b in fetcher.get_bundles_for_source("qcom")] == ["sss"]
+    assert fetcher.catalog_is_partial("qcom")
+    assert params.get("ModelManager_ModelsCache")[ModelFetcher.FALLBACK_MARK] is True
+    # the cached fallback stays partial on later ticks, until the FM list is fetched again
+    assert [b.ref for b in fetcher.get_bundles_for_source("qcom")] == ["sss"]
+    assert fetcher.catalog_is_partial("qcom")
+    params.put("ModelManager_LastSyncTime", 0)  # expired
+    with self._served(fetcher, {ModelFetcher.FM_MODEL_URL: [manifest_bundle("fm", "fff")]}):
+      assert [b.ref for b in fetcher.get_bundles_for_source("qcom")] == ["fff"]
+    assert not fetcher.catalog_is_partial("qcom")
+    assert ModelFetcher.FALLBACK_MARK not in params.get("ModelManager_ModelsCache")
+
+  def test_fm_list_is_complete_and_empty_list_is_partial(self):
+    fetcher = ModelFetcher(DictParams())
+    assert fetcher.catalog_is_partial("qcom")  # nothing fetched yet
+    with self._served(fetcher, {ModelFetcher.FM_MODEL_URL: [manifest_bundle("fm", "fff")], ModelFetcher.MODEL_URL_CHESTNUT: None}):
+      fetcher.get_bundles_for_source("qcom")
+      fetcher.get_bundles_for_source("chestnut")
+    assert not fetcher.catalog_is_partial("qcom")
+    assert fetcher.catalog_is_partial("chestnut")
+
+  def test_partial_list_does_not_reset_the_active_model(self):
+    for partial in (True, False):
+      with self.subTest(partial=partial):
+        params = DictParams({"ModelManager_ActiveBundle": raw_bundle("kronos")})
+        manager = ModelManagerSP.__new__(ModelManagerSP)
+        manager.params = params
+        manager.model_fetcher = mock.MagicMock()
+        manager.model_fetcher.catalog_is_partial.return_value = partial
+        manager.source_models = {"qcom": [custom.ModelManagerSP.ModelBundle(**raw_bundle("sp"))], "chestnut": []}
+        helpers._LAST_VALIDATED_RAW.clear()
+        with mock.patch("openpilot.sunnypilot.models.helpers.chestnut_present", return_value=False), \
+             mock.patch("openpilot.sunnypilot.models.helpers._bundle_is_valid_locally", return_value=True):
+          manager._validate_active_bundles()
+        assert (params.get("ModelManager_ActiveBundle") is not None) == partial
 
   def test_matching_caches_are_used_without_fetch(self):
     fetcher = ModelFetcher(manifest_params({"bundles": [manifest_bundle("small", "aaa")]}))

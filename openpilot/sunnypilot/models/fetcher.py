@@ -151,6 +151,8 @@ class ModelFetcher:
   # branch by the refresh-models tool. sunnypilot's own list (MODEL_URL) is the fallback when no list is cached yet.
   FM_MODEL_URL = "https://raw.githubusercontent.com/pmalekian/FMPilot/fm-models/driving_models_fm.json"
   FALLBACK_URLS = {"qcom": MODEL_URL}
+  # FM Pilot: marks a cached fallback list, which lacks the FM list's extra models (see catalog_is_partial)
+  FALLBACK_MARK = "fm_fallback_list"
 
   MODEL_SOURCES = {
     "qcom": (FM_MODEL_URL, ""),
@@ -165,6 +167,7 @@ class ModelFetcher:
       for source, (_, suffix) in self.MODEL_SOURCES.items()
     }
     self._refetched: set[str] = set()
+    self._partial: dict[str, bool] = {}
     self.params.put("ModelManager_ActiveJson", {
       "qcom": self.FM_MODEL_URL,
       "chestnut": self.MODEL_URL_CHESTNUT,
@@ -196,9 +199,9 @@ class ModelFetcher:
     if parsed or self.model_caches[source].get()[0]:
       return parsed
     cloudlog.warning(f"No model list for {source}; using {fallback}")
-    return self._fetch_url(source, fallback)
+    return self._fetch_url(source, fallback, fallback=True)
 
-  def _fetch_url(self, source: str, model_url: str) -> list[custom.ModelManagerSP.ModelBundle] | None:
+  def _fetch_url(self, source: str, model_url: str, fallback: bool = False) -> list[custom.ModelManagerSP.ModelBundle] | None:
     try:
       response = requests.get(model_url, timeout=10)
 
@@ -213,7 +216,7 @@ class ModelFetcher:
       json_data = response.json()
       parsed = self.model_parser.parse_models(json_data)
       if parsed:
-        self.model_caches[source].set(json_data)
+        self.model_caches[source].set({**json_data, self.FALLBACK_MARK: True} if fallback else json_data)
         cloudlog.debug(f"Successfully updated models cache for {source}")
       return parsed
 
@@ -239,7 +242,16 @@ class ModelFetcher:
     if source not in self.MODEL_SOURCES:
       cloudlog.warning(f"Unknown model source: {source}")
       return []
-    return with_local_bundles(self._get_catalog_bundles(source), self.MODEL_SOURCES[source][1])
+    catalog = self._get_catalog_bundles(source)
+    # every path that returns a non-empty catalog either served the cache or just wrote it
+    self._partial[source] = not catalog or bool(self.model_caches[source].get()[0].get(self.FALLBACK_MARK))
+    return with_local_bundles(catalog, self.MODEL_SOURCES[source][1])
+
+  def catalog_is_partial(self, source: str) -> bool:
+    """FM Pilot: True when the last list for this source is empty (fetch failed, nothing cached) or is the fallback
+    list. Neither is proof that a model was dropped, so the active model is then checked only against its files on
+    disk instead of being reset to the default for missing from the list."""
+    return self._partial.get(source, True)
 
   def _get_catalog_bundles(self, source: str) -> list[custom.ModelManagerSP.ModelBundle]:
     if source not in self.MODEL_SOURCES:

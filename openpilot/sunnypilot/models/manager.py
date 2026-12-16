@@ -457,6 +457,11 @@ class ModelManagerSP:
       finally:
         self._release_download_ref()
 
+  def _validate_active_bundles(self) -> None:
+    # FM Pilot: an empty or fallback list doesn't reset the active model (see ModelFetcher.catalog_is_partial)
+    validate_active_bundles(self.params, {source: [] if self.model_fetcher.catalog_is_partial(source) else bundles
+                                          for source, bundles in self.source_models.items()})
+
   def main_thread(self) -> None:
     """Main thread for model management"""
     rk = Ratekeeper(1, print_delay_threshold=None)
@@ -467,7 +472,7 @@ class ModelManagerSP:
         self.chestnut_present = self.sm['deviceState'].chestnutPresent
         self.source_models = {source: self.model_fetcher.get_bundles_for_source(source) for source in ModelFetcher.MODEL_SOURCES}
         self.available_models = self.source_models[ModelFetcher.active_source(self.chestnut_present)]
-        validate_active_bundles(self.params, self.source_models)
+        self._validate_active_bundles()
         self.active_bundle = get_active_bundle(self.params, chestnut=self.chestnut_present)
 
         if get_selected_bundle(self.params, "chestnut") is not None and get_selected_bundle(self.params, "qcom") is None:
