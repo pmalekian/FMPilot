@@ -36,6 +36,22 @@ sections:
     enablement:
     - $ref: '#/macros/offroad'
     - $ref: '#/macros/longitudinal'
+  - key: FM_AngleHandBack
+    widget: multiple_button
+    title: Hand-Back Between Torque and Angle
+    description: '(FM Pilot) After you hold the wheel, openpilot steers with torque, then gives the wheel back to angle
+      steering once your hands are off. AdventurePilot (default): hands on at 4 Nm of measured wheel torque, a
+      light-touch latch on filtered torque, and a full second clear before handing back. EVPilot: estimates your hand
+      torque by taking out the wheel''s own pull from the angle motor (hands on at 3 Nm of that), 0.75 s clear, and never
+      hands back at a wheel angle past the lateral-acceleration limit. Angle steering only. Applies from the next drive.'
+    options:
+    - value: 0
+      label: AdventurePilot
+    - value: 1
+      label: EVPilot
+    needs_onroad_cycle: true
+    enablement:
+    - $ref: '#/macros/offroad'
   - key: RivianOfftrackCompensationEnabled
     widget: toggle
     title: Rear-Axle Off-Tracking Compensation

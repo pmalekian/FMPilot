@@ -45,6 +45,24 @@ HANDS_OFF_EXIT_FRAMES = 100      # 1.0 s clear of hands-on and presence before h
 HANDOFF_MAX_ANGLE_DEG = 25.0     # never hand back to angle beyond this wheel angle
 EAC_RECOVER_FRAMES = 15     # angle frames with the EPAS EAC not active before falling back to torque (~0.15s, normal activation is under 0.05s)
 
+# FM Pilot "Hand-Back Between Torque and Angle" (FM_AngleHandBack, read once per drive by carcontroller). AdventurePilot
+# (0, the default) is everything above, unchanged. EVPilot (1) is EVPilot's hand-back from its angle control (evpilotgo
+# adbd5d2b4, "Rivian: angle control", lukasloetkolben, MIT): the hand torque is estimated by subtracting the wheel's own
+# reaction to the angle servo (a torsion-bar model of the steering wheel) from the measured torsion, hands-on at 3.0 Nm
+# of that estimate (no sign-flip reset), light-touch presence = 0.3 s above 1.5 Nm of it (no filter, either sign),
+# 0.75 s clear before handing back, and no hand-back past the lateral-accel limit the panda would let us command.
+HANDBACK_AP = 0
+HANDBACK_EVP = 1
+EVP_TORSION_THRESHOLD = 3.0       # Nm of estimated hand torque
+EVP_HANDS_OFF_EXIT_FRAMES = 75    # 0.75 s
+# steering wheel model (EVPilot): rim inertia on the torsion bar, with damping and Coulomb friction
+EVP_WHEEL_INERTIA = 0.0205        # kg*m^2
+EVP_BAR_STIFFNESS = 51.0          # Nm/rad
+EVP_WHEEL_DAMPING = 0.156         # Nm/(rad/s)
+EVP_WHEEL_FRICTION = 0.141        # Nm, tanh-blended over EVP_FRICTION_RATE
+EVP_FRICTION_RATE = 0.0066        # rad/s
+EVP_OBSERVER_SUBSTEPS = 10
+
 # blip the TOI request bit at high angle so the EPAS does not latch ToiFlt
 TOI_MAX_ANGLE_DEG = 90
 TOI_MAX_ANGLE_FRAMES = 89        # frames held high before a blip (~0.9s)
@@ -193,6 +211,12 @@ class ExternalController:
     self.presence_sign = 0
     self.presence_hold = 0
     self.hands_off_frames = 0
+    # FM Pilot hand-back mode (HANDBACK_AP / HANDBACK_EVP), set by carcontroller before the first update
+    self.handback_mode = HANDBACK_AP
+    # EVPilot's steering wheel model (HANDBACK_EVP only)
+    self.wheel_angle = None  # rad
+    self.wheel_rate = 0.0    # rad/s
+    self.column_angle_last = 0.0
 
     # cooperative torque mode
     self.torque_active = False
@@ -288,6 +312,38 @@ class ExternalController:
       self.presence_hold -= 1
     return self.presence_hold > 0
 
+  # FM Pilot: EVPilot's hand detection (HANDBACK_EVP), as in evpilotgo adbd5d2b4
+  def _update_torsion_evp(self, torque, torque_threshold, torsion_min_count):
+    abs_torque = abs(torque)
+    self.torsion_cnt += max(1, math.ceil(abs_torque / torque_threshold)) if abs_torque > torque_threshold else -1
+    self.torsion_cnt = int(np.clip(self.torsion_cnt, 0, torsion_min_count * 2 + 1))
+    return self.torsion_cnt > torsion_min_count
+
+  def _update_torsion_presence_evp(self, torque):
+    # sustained light torque, latched
+    self.presence_cnt = self.presence_cnt + 1 if abs(torque) > PRESENCE_TORQUE_THRESHOLD else 0
+    if self.presence_cnt >= PRESENCE_MIN_FRAMES:
+      self.presence_hold = PRESENCE_HOLD_FRAMES
+    elif self.presence_hold > 0:
+      self.presence_hold -= 1
+    return self.presence_hold > 0
+
+  def _update_driver_torque_evp(self, CS):
+    # EPAS angle control itself loads the torsion bar: model the wheel's reaction and subtract it
+    column_angle = math.radians(CS.out.steeringAngleDeg)
+    if self.wheel_angle is None:
+      self.wheel_angle = self.column_angle_last = column_angle
+    h = DT_CTRL / EVP_OBSERVER_SUBSTEPS
+    for i in range(EVP_OBSERVER_SUBSTEPS):
+      c = self.column_angle_last + (column_angle - self.column_angle_last) * (i + 1) / EVP_OBSERVER_SUBSTEPS
+      bar_torque = EVP_BAR_STIFFNESS * (self.wheel_angle - c)
+      accel = (-bar_torque - EVP_WHEEL_DAMPING * self.wheel_rate -
+               EVP_WHEEL_FRICTION * math.tanh(self.wheel_rate / EVP_FRICTION_RATE)) / EVP_WHEEL_INERTIA
+      self.wheel_rate += accel * h
+      self.wheel_angle += self.wheel_rate * h
+    self.column_angle_last = column_angle
+    return CS.out.steeringTorque - EVP_BAR_STIFFNESS * (self.wheel_angle - column_angle)
+
   def _update_hands_on(self, CS):
     # hands-on if any of: capacitive sensor, EPAS-side level, or torsion bar
     # GEN2 (2025+) has no SCCM_WheelTouch on the bus (carstate leaves it None)
@@ -296,9 +352,15 @@ class ExternalController:
       wheel_touch = self._update_wheel_touched(CS.sccm_wheel_touch["SCCM_WheelTouch_CapacitiveValue"] > calibration * 0.9, 25)
     else:
       wheel_touch = False
-    torsion = self._update_torsion(CS.out.steeringTorque, 4.0, 9)
-    self.hands_on = wheel_touch or torsion or CS.hands_on_level > 1
-    presence = self._update_torsion_presence(CS.out.steeringTorque)
+    if self.handback_mode == HANDBACK_EVP:
+      driver_torque = self._update_driver_torque_evp(CS)
+      torsion = self._update_torsion_evp(driver_torque, EVP_TORSION_THRESHOLD, 9)
+      self.hands_on = wheel_touch or torsion or CS.hands_on_level > 1
+      presence = self._update_torsion_presence_evp(driver_torque)
+    else:
+      torsion = self._update_torsion(CS.out.steeringTorque, 4.0, 9)
+      self.hands_on = wheel_touch or torsion or CS.hands_on_level > 1
+      presence = self._update_torsion_presence(CS.out.steeringTorque)
     # Deliberately never reset on engage, disengage or a switch between angle and torque: this is one
     # continuous stretch clear of hands, disengaged time included. A driver who was hands-off through a
     # disengage really has been hands-off. Taking the wheel zeroes it in the same frame, so the full
@@ -397,6 +459,7 @@ class ExternalController:
     eac_active = CS.eac_status == 2
     # how far the wheel is from the angle openpilot wants
     gap = abs(desired_angle - CS.out.steeringAngleDeg)
+    evp = self.handback_mode == HANDBACK_EVP
 
     if not lat_active:
       self.torque_active = False
@@ -411,11 +474,15 @@ class ExternalController:
       self.torque_active = True
     # hand back to angle once hands off and the wheel is settled near the commanded angle
     elif (self.torque_active and self.torque_active_frames >= MIN_TORQUE_FRAMES and
-          self.hands_off_frames >= HANDS_OFF_EXIT_FRAMES and epas_ready):
+          self.hands_off_frames >= (EVP_HANDS_OFF_EXIT_FRAMES if evp else HANDS_OFF_EXIT_FRAMES) and epas_ready):
       fw_max = float(np.interp(CS.out.vEgoRaw, EPAS_FW_MAX_ANGLE_BP, EPAS_FW_MAX_ANGLE_V)) * EPAS_FW_ANGLE_MARGIN
       # fw_max alone is 500 deg below 2.78 m/s, i.e. no constraint at all; cap it so a handback can
       # never happen mid-corner
-      in_envelope = abs(CS.out.steeringAngleDeg) < min(fw_max, HANDOFF_MAX_ANGLE_DEG)
+      max_handback_angle = min(fw_max, HANDOFF_MAX_ANGLE_DEG)
+      if evp:
+        # EVPilot: no hand-back to an angle the lateral-accel envelope won't let us command, the panda would block it
+        max_handback_angle = min(max_handback_angle, get_max_angle_vm(max(CS.out.vEgoRaw, 1.0), self.VM_safety, CCP))
+      in_envelope = abs(CS.out.steeringAngleDeg) < max_handback_angle
       # only once the wheel motion fits the EPAS rate budget
       thr_dps = float(np.interp(CS.out.vEgoRaw, EPAS_FW_RATE_BP, EPAS_FW_RATE_V)) * 100.0
       lo, hi = self.rate_budget.bounds(thr_dps, EPAS_FW_RATE_MARGIN)

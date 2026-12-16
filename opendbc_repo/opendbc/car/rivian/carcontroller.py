@@ -4,7 +4,7 @@ from opendbc.car import Bus, structs
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.interfaces import CarControllerBase
 from opendbc.car.rivian.angle_toggle import AngleSteerToggle
-from opendbc.car.rivian.ext_controller import ExternalController, get_safety_CP  # noqa: F401
+from opendbc.car.rivian.ext_controller import ExternalController, get_safety_CP, HANDBACK_AP, HANDBACK_EVP  # noqa: F401
 from opendbc.car.rivian.riviancan import create_angle_steering, create_lka_steering, create_longitudinal, create_wheel_touch, create_adas_status, create_acm_status
 from opendbc.car.rivian.standstill_hold import StandstillHold
 from opendbc.car.rivian.values import CarControllerParams, RivianFlags
@@ -32,6 +32,14 @@ BRAKE_DROPS_LATERAL = ALTERNATIVE_EXPERIENCE.MADS_DISENGAGE_LATERAL_ON_BRAKE | A
 ACM_ENGAGE_TIMEOUT_FRAMES = 50  # 0.5 s
 # The stock ACM refuses ACC below this speed unless it has a lead
 ACM_MIN_ENGAGE_SPEED = 20 * CV.MPH_TO_MS
+
+
+def read_handback_mode(params) -> int:
+  """FM Pilot FM_AngleHandBack: HANDBACK_EVP only for a stored 1; anything else (unset, unreadable) is AdventurePilot's."""
+  try:
+    return HANDBACK_EVP if int(params.get("FM_AngleHandBack", return_default=True) or 0) == HANDBACK_EVP else HANDBACK_AP
+  except Exception:
+    return HANDBACK_AP
 
 
 class CarController(CarControllerBase, MadsCarController):
@@ -80,6 +88,10 @@ class CarController(CarControllerBase, MadsCarController):
     if self._params is not None:
       self._angle_master_on = self._params.get_bool("RivianEnableAngleSteering")
       self._angle_min_speed_ms = int(self._params.get("RivianAngleSteerMinSpeed", return_default=True)) * CV.MPH_TO_MS
+      # FM Pilot "Hand-Back Between Torque and Angle": AdventurePilot's (0, default) or EVPilot's (1), for the whole
+      # drive; angle hardware only (a base truck never hands back)
+      if self.angle_harness:
+        self.erc.handback_mode = read_handback_mode(self._params)
 
   def update_live_params(self, roll, angle_offset_deg, stiffness_factor, steer_ratio):
     self.erc.roll = roll
