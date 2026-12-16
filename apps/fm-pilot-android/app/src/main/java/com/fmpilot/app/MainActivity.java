@@ -130,8 +130,6 @@ public class MainActivity extends Activity {
     getWindow().setNavigationBarColor(Color.TRANSPARENT);
     if (Build.VERSION.SDK_INT >= 30) {
       getWindow().setDecorFitsSystemWindows(false);  // edge to edge on every version: the insets below pad the content
-      int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-      getWindow().getInsetsController().setSystemBarsAppearance(night ? 0 : light, light);
     }
     if (getActionBar() != null) getActionBar().hide();
 
@@ -171,6 +169,12 @@ public class MainActivity extends Activity {
       return insets;
     });
     setContentView(scroll);
+    // after setContentView: before it there's no window decor yet (Android 17 throws)
+    if (Build.VERSION.SDK_INT >= 30) {
+      WindowInsetsController bars = getWindow().getDecorView().getWindowInsetsController();
+      int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+      if (bars != null) bars.setSystemBarsAppearance(night ? 0 : light, light);
+    }
     scroll.requestApplyInsets();
   }
 
