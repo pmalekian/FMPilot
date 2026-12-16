@@ -1,7 +1,8 @@
 """FM Pilot Turn Plan: the OSM road graph walk (fm_osm_map), the blinker decision, desire gate and slowdown
 (fm_turn_plan), the DesireHelper hook (FM_TurnPlanDesire), the planner hook (FM_TurnPlanSlow) and the process gate
 (FM_TurnPlan). FM Pilot original (FM c6f282951), ported onto
-AdventurePilot with AP-specific checks: inert with the toggle off, and the hook with every Repeat the Turn Desire choice."""
+AdventurePilot with AP-specific checks: inert with the toggle off, and the hook with every Repeat the Turn Desire choice.
+Turn Slow's two modes (FM_TurnPlanSlowBlinker, Dec 16): the default matches the tip's caps frame for frame."""
 import itertools
 import math
 
@@ -186,12 +187,13 @@ def _release(s, **kw):
   raise AssertionError("never released")
 
 
-def _slow(s, d, v, blinker="right", nav="right", nav_d=None, a=-0.5, gas=False, long=True, lc=False, kind=None):
+def _slow(s, d, v, blinker="right", nav="right", nav_d=None, a=-0.5, gas=False, long=True, lc=False, kind=None,
+          need_blinker=True):
   """one TurnSlow step: a blinker turn (plan from the route + OSM) and the route's next turn"""
   kind = (TP.TURN if blinker else TP.NONE) if kind is None else kind
   ang = 90.0 if blinker == "right" else -90.0
   return s.update(kind, blinker, d if blinker else -1.0, ang, blinker, v, a, gas, long, 0.05, "navOsm", lc,
-                  nav, d if nav_d is None else nav_d, 0.0, False)
+                  nav, d if nav_d is None else nav_d, 0.0, False, need_blinker)
 
 
 def test_turn_slow():
@@ -206,7 +208,7 @@ def test_turn_slow():
                  nav_distance=40.0)                                                           # gas: ramps off, no step
   assert rel and rel[0] <= caps[-1] + TP.SLOW_RELEASE_JERK * 0.05 + 1e-9
   assert all(b >= a for a, b in itertools.pairwise(rel))
-  assert _slow(s, 30.0, v) is None                                                             # cancelled for this turn
+  assert _slow(s, 30.0, v, a=0.0) is not None                    # Require the Blinker: the gas only paused it (Dec 16)
   s = TP.TurnSlow()
   assert _slow(s, 100.0, 5.0, a=0.0) is None                                                   # already slow
   assert _slow(s, 100.0, 50 * CV.MPH_TO_MS, a=0.0) is None                                     # too fast
@@ -566,3 +568,334 @@ def test_turn_slow_on_caps_the_planner():
       assert float(fm.output_a_target) <= fm.fm_turn_slow.cap + 1e-6
       assert fm.fm_turn_slow.cap >= TP.SLOW_A_MIN
   assert capped > 20
+
+
+# ---- Turn Slow's two modes (FM_TurnPlanSlowBlinker, Dec 16): Require the Blinker (default) / navigation only
+
+DT = 0.05
+
+
+class _TipTurnSlow(TP.TurnSlow):
+  """frozen copy of TurnSlow.update on the integration tip 8018b6cfb (blinker AND route; the gas cancels)"""
+
+  def update(self, plan_kind, plan_side, plan_distance, plan_angle, side, v_ego, a_prev, gas_pressed, long_active, dt,
+             plan_source="osm", lane_change=False, nav_side="", nav_distance=-1.0, nav_angle=0.0, nav_slight=False):
+    t_side, dist, angle, source, route = TP.slow_turn(plan_kind, plan_side, plan_distance, plan_angle, plan_source, side,
+                                                      nav_side, nav_distance, nav_angle, nav_slight)
+    held_near = self.near and (side or route)
+    new_turn = t_side != self.side or (t_side and self.last_d >= 0.0 and dist > self.last_d + TP.NAV_NEW_TURN_JUMP)
+    if new_turn and not held_near:
+      active, cap = self.active, self.a_cap
+      self.reset(t_side)
+      self.active, self.a_cap = active, cap
+    if t_side and not held_near:
+      self.last_d = dist
+    if gas_pressed and (t_side or self.active):
+      self.cancelled = True
+    if lane_change and not route:
+      self.cancelled = True
+    if self.cancelled or not long_active or (lane_change and route):
+      return self._release(dt)
+    if held_near:
+      t_side, dist = self.side, 0.0
+    if not t_side:
+      return self._release(dt)
+    self.v_turn = TP.turn_speed(angle, t_side) if not held_near else self.v_turn
+    max_dist = TP.NAV_SLOW_MAX_DIST if route else TP.SLOW_MAX_DIST
+    max_v = TP.NAV_MAX_SPEED if source in ("nav", "navOsm") else TP.OSM_ONLY_MAX_SPEED
+    if TP.SLOW_AIM_BEFORE <= dist <= max_dist and not self.near and (self.active or v_ego <= max_v):
+      d_eff = max(dist - TP.SLOW_AIM_BEFORE, 1.0)
+      a_req = (self.v_turn ** 2 - v_ego ** 2) / (2.0 * d_eff)
+      if not self.active and a_req > (TP.NAV_SLOW_START_DECEL if route else TP.SLOW_START_DECEL):
+        return None
+      target = max(a_req, TP.SLOW_A_MIN)
+    elif self.active and (self.near or dist < TP.SLOW_AIM_BEFORE):
+      self.near = True
+      self.t_near += dt
+      if self.t_near > TP.SLOW_HOLD_S:
+        return self._release(dt)
+      target = min(max(0.8 * (self.v_turn - v_ego), TP.SLOW_A_MIN), 0.5)
+    else:
+      return self._release(dt)
+    prev = self.a_cap if self.active else a_prev
+    cap = min(max(target, prev - TP.SLOW_JERK * dt), prev + TP.SLOW_RELEASE_JERK * dt)
+    self.active, self.a_cap = True, cap
+    return cap
+
+
+def _frame(d, side, blinker, nav=True, lc=False, gas=False, long=True, next_turn=None):
+  """inputs for one frame d m before a turn to `side`: blinker ("" / "left" / "right"), the route showing it or not;
+  past the junction the route shows next_turn (side, distance) or nothing"""
+  ang = -90.0 if side == "left" else 90.0
+  if d >= 0.0:
+    nav_side, nav_d = (side, d) if nav else ("", -1.0)
+  else:
+    nav_side, nav_d = next_turn if next_turn else ("", -1.0)
+  plan_on = blinker and blinker == nav_side and 0.0 <= nav_d <= TP.NAV_MAX_DIST
+  return {"plan_kind": TP.TURN if plan_on else (TP.LANE_CHANGE if blinker else TP.NONE), "plan_side": blinker,
+          "plan_distance": nav_d if plan_on else -1.0, "plan_angle": ang if plan_on else 0.0, "side": blinker,
+          "gas_pressed": gas, "long_active": long, "plan_source": "navOsm" if plan_on else "", "lane_change": lc,
+          "nav_side": nav_side, "nav_distance": nav_d, "nav_angle": 0.0, "nav_slight": False}
+
+
+def _run(s, v0, d0, side="right", script=lambda d, t: {}, mode=None, frames=None, a_other=0.0):
+  """closed loop: the truck follows the planner output min(cap, a_other) (the driver's gas = +0.3 m/s^2); returns the
+  per-frame (cap, a_prev, v, d) and the final speed. script(d, t) -> _frame kwargs (blinker, nav, lc, gas, long...)"""
+  v, d, a, t, out = v0, d0, a_other, 0.0, []
+  n = frames if frames is not None else 10 ** 6
+  for _ in range(n):
+    kw = {"blinker": side, **script(d, t)}
+    f = _frame(d, side, **kw)
+    extra = {} if mode is None else {"require_blinker": mode}
+    c = s.update(v_ego=v, a_prev=a, dt=DT, **f, **extra)
+    out.append((c, a, v, d))
+    a = 0.3 if f["gas_pressed"] else (min(c, a_other) if c is not None else a_other)
+    v = max(v + a * DT, 0.0)
+    d -= v * DT
+    t += DT
+    if frames is None and d < -40.0:
+      break
+  return out, v
+
+
+def _assert_no_step(out):
+  """every frame: the cap tightens at most SLOW_JERK, loosens at most SLOW_RELEASE_JERK, starts from the planner's
+  last output (a_prev) and ends only once it is up at SLOW_RELEASE_DONE"""
+  prev = None
+  for c, a_prev, _, _ in out:
+    if c is not None:
+      ref = prev if prev is not None else a_prev
+      assert ref - TP.SLOW_JERK * DT - 1e-9 <= c <= ref + TP.SLOW_RELEASE_JERK * DT + 1e-9, (ref, c)
+    elif prev is not None:
+      assert prev + TP.SLOW_RELEASE_JERK * DT >= TP.SLOW_RELEASE_DONE - 1e-9, prev   # let go only from near the top
+    prev = c
+
+
+def _speed_at(out, d_at):
+  return next(v for c, a, v, d in out if d <= d_at)
+
+
+def test_turn_slow_nav_only_triggers():
+  v = 35 * CV.MPH_TO_MS
+  nav = {"need_blinker": False}
+  assert _slow(TP.TurnSlow(), 100.0, v, blinker="", a=0.0, **nav) is not None                  # the route alone: slows
+  assert _slow(TP.TurnSlow(), 100.0, v, a=0.0, **nav) is not None                              # blinker that way too
+  assert _slow(TP.TurnSlow(), 100.0, v, blinker="", nav="", **nav) is None                     # no route: no
+  assert _slow(TP.TurnSlow(), 100.0, v, blinker="", nav="", kind=TP.TURN, **nav) is None
+  assert _slow(TP.TurnSlow(), 100.0, v, blinker="left", nav="right", a=0.0, **nav) is None     # blinker the other way
+  assert _slow(TP.TurnSlow(), 100.0, v, blinker="", nav_d=400.0, a=0.0, **nav) is None         # route turn too far
+  assert _slow(TP.TurnSlow(), 100.0, 50 * CV.MPH_TO_MS, blinker="", a=0.0, **nav) is None      # too fast
+  assert _slow(TP.TurnSlow(), 100.0, v, blinker="", a=0.0, long=False, **nav) is None          # no openpilot long
+  assert _slow(TP.TurnSlow(), 280.0, v, blinker="", a=0.0, **nav) is None                      # not needed yet
+  # the default (Require the Blinker) keeps the route alone from doing anything
+  assert _slow(TP.TurnSlow(), 100.0, v, blinker="", a=0.0) is None
+  # closed loop: 40 mph, route turn from 300 m, no blinker: reaches turn speed at the junction, never below the limit
+  out, _ = _run(TP.TurnSlow(), 40 * CV.MPH_TO_MS, 300.0, "left", script=lambda d, t: {"blinker": ""}, mode=False)
+  assert abs(_speed_at(out, TP.SLOW_AIM_BEFORE) - TP.V_TURN_LEFT) < 1.0
+  assert min(c for c, *_ in out if c is not None) >= TP.SLOW_A_MIN
+  _assert_no_step(out)
+  out, _ = _run(TP.TurnSlow(), 40 * CV.MPH_TO_MS, 300.0, "left", script=lambda d, t: {"blinker": ""}, mode=True)
+  assert all(c is None for c, *_ in out)                                                       # default: no blinker, no
+
+
+def test_turn_slow_blinker_mode_gas_pauses_then_resumes():
+  """Require the Blinker: gas at 130-105 m pauses (ramps off), then the slowdown comes back for the same turn speed;
+  no step anywhere"""
+  s = TP.TurnSlow()
+  gas = (130.0, 105.0)
+  out, _ = _run(s, 30 * CV.MPH_TO_MS, 280.0, "right",
+                script=lambda d, t: {"blinker": "right" if d <= 250.0 else "", "gas": gas[0] >= d >= gas[1]})
+  _assert_no_step(out)
+  before = [c for c, a, v, d in out if d > gas[0] and c is not None]
+  during = [c for c, a, v, d in out if gas[0] >= d >= gas[1]]
+  after = [c for c, a, v, d in out if gas[1] > d >= TP.SLOW_AIM_BEFORE and c is not None]
+  assert before and after, "slowed before the gas and again after it"
+  assert all(b >= a for a, b in itertools.pairwise([c for c in during if c is not None]))      # only loosens
+  assert during[-1] is None                                                                     # fully released
+  assert s.v_turn == TP.V_TURN_RIGHT and not s.cancelled                                        # the same target
+  assert abs(_speed_at(out, TP.SLOW_AIM_BEFORE) - TP.V_TURN_RIGHT) < 1.0                       # reached it anyway
+  assert min(c for c, *_ in out if c is not None) >= TP.SLOW_A_MIN
+  # a short tap mid-slowdown: picks up from the cap where it was, still bounded
+  s = TP.TurnSlow()
+  out, _ = _run(s, 30 * CV.MPH_TO_MS, 200.0, "right", script=lambda d, t: {"gas": 100.0 >= d >= 95.0})
+  _assert_no_step(out)
+  assert abs(_speed_at(out, TP.SLOW_AIM_BEFORE) - TP.V_TURN_RIGHT) < 1.0
+
+
+def test_turn_slow_blinker_mode_gas_in_the_junction_hold_ends_it():
+  s = TP.TurnSlow()
+  v = 30 * CV.MPH_TO_MS
+  for d in np.linspace(120, 7, 40):
+    _slow(s, d, v)
+  assert _slow(s, 3.0, TP.V_TURN_RIGHT + 2) is not None and s.near
+  rel = _release(s, **_frame(2.0, "right", "right", gas=True), v_ego=TP.V_TURN_RIGHT, a_prev=0.0, dt=DT)
+  assert all(b >= a for a, b in itertools.pairwise(rel))
+  assert _slow(s, 1.0, TP.V_TURN_RIGHT + 2) is None                                            # done for this turn
+
+
+def test_turn_slow_blinker_off_releases_and_resignal_rearms():
+  """Require the Blinker: blinker off before the turn releases the slowdown (ramped); signalling again for the same
+  turn arms it again (the driver's intent is explicit again)"""
+  s = TP.TurnSlow()
+  v = 30 * CV.MPH_TO_MS
+  caps = [_slow(s, d, v) for d in np.linspace(150, 100, 20)]
+  assert caps[-1] is not None
+  rel = _release(s, **_frame(95.0, "right", ""), v_ego=v, a_prev=caps[-1], dt=DT)
+  assert rel and rel[0] <= caps[-1] + TP.SLOW_RELEASE_JERK * DT + 1e-9
+  assert all(b >= a for a, b in itertools.pairwise(rel))
+  assert _slow(s, 80.0, v, blinker="", a=0.0) is None                                          # stays off
+  c = _slow(s, 70.0, v, a=0.3)                                                                  # signals again
+  assert c is not None and 0.3 - TP.SLOW_JERK * DT - 1e-9 <= c                                 # re-armed, from a_prev
+  # closed loop: blinker on 200 m, off 140-100 m, on again: no step, still reaches turn speed
+  out, _ = _run(TP.TurnSlow(), 30 * CV.MPH_TO_MS, 250.0, "right",
+                script=lambda d, t: {"blinker": "right" if d <= 200.0 and not 140.0 >= d >= 100.0 else ""})
+  _assert_no_step(out)
+  assert all(c is None for c, a, v, d in out if 120.0 >= d >= 100.0)                           # off while it is off
+  assert abs(_speed_at(out, TP.SLOW_AIM_BEFORE) - TP.V_TURN_RIGHT) < 1.0
+
+
+def test_turn_slow_nav_only_gas_cancels_for_that_turn():
+  s = TP.TurnSlow()
+  v = 35 * CV.MPH_TO_MS
+  nav = {"blinker": "", "need_blinker": False}
+  caps = [_slow(s, d, v, **nav) for d in np.linspace(150, 100, 20)]
+  assert caps[-1] is not None
+  rel = _release(s, **_frame(95.0, "right", "", gas=True), v_ego=v, a_prev=0.0, dt=DT, require_blinker=False)
+  assert rel and all(b >= a for a, b in itertools.pairwise(rel))
+  assert _slow(s, 80.0, v, a=0.0, **nav) is None                                                # cancelled
+  assert _slow(s, 70.0, v, a=0.0, nav="", **nav) is None                                        # a route dropout
+  assert _slow(s, 60.0, v, a=0.0, **nav) is None                                                # doesn't re-arm it
+  assert _slow(s, 55.0, v, a=0.0, blinker="left", nav="right", need_blinker=False) is None      # nor a blinker
+  assert _slow(s, 50.0, v, a=0.0, **nav) is None
+  assert _slow(s, 120.0, v, a=0.0, **nav) is not None                    # the route's next turn (further out) re-arms
+  # gas before the slowdown has started does not cancel it: it starts once the pedal is up
+  s = TP.TurnSlow()
+  assert _slow(s, 120.0, v, gas=True, a=1.0, **nav) is None
+  assert _slow(s, 118.0, v, a=0.5, **nav) is not None
+
+
+def test_turn_slow_nav_only_blinker_the_other_way_pauses():
+  out, _ = _run(TP.TurnSlow(), 35 * CV.MPH_TO_MS, 300.0, "right", mode=False,
+                script=lambda d, t: {"blinker": "left" if 150.0 >= d >= 110.0 else ""})
+  _assert_no_step(out)
+  assert all(c is None for c, a, v, d in out if 120.0 >= d >= 110.0)
+  assert abs(_speed_at(out, TP.SLOW_AIM_BEFORE) - TP.V_TURN_RIGHT) < 1.0
+
+
+def test_turn_slow_lane_change_pauses_in_both_modes():
+  for mode, bl in ((True, "right"), (False, ""), (False, "right")):
+    out, _ = _run(TP.TurnSlow(), 30 * CV.MPH_TO_MS, 250.0, "right", mode=mode,
+                  script=lambda d, t, bl=bl: {"blinker": bl if d <= 200.0 else "", "lc": 160.0 >= d >= 130.0})
+    _assert_no_step(out)
+    assert all(c is None for c, a, v, d in out if 140.0 >= d >= 130.0), mode
+    assert abs(_speed_at(out, TP.SLOW_AIM_BEFORE) - TP.V_TURN_RIGHT) < 1.0, mode
+
+
+def test_turn_slow_mode_flip_mid_approach_has_no_step():
+  for first in (True, False):
+    s = TP.TurnSlow()
+    v, d, a, out = 35 * CV.MPH_TO_MS, 250.0, 0.0, []
+    while d > -30.0:
+      mode = first if d > 90.0 else not first
+      f = _frame(d, "right", "right" if d <= 200.0 and d > 60.0 else "")
+      c = s.update(v_ego=v, a_prev=a, dt=DT, require_blinker=mode, **f)
+      out.append((c, a, v, d))
+      a = min(c, 0.0) if c is not None else 0.0
+      v = max(v + a * DT, 0.0)
+      d -= v * DT
+    _assert_no_step(out)
+
+
+def test_turn_slow_default_is_the_tips_cap_sequence():
+  """Require the Blinker at its default, no gas and no blinker cancel: frame for frame the same caps as the tip's
+  TurnSlow (blinker AND route), over scripted approaches: speeds, blinker distances, lane changes, a disengagement, the
+  junction hold with the route moving on, the blinker off after the turn and a second turn"""
+  rng = np.random.default_rng(7)
+  cases = []
+  for v_mph in (20, 28, 35, 40, 44):
+    for blink in (40.0, 56.0, 96.0, 160.0, 290.0):
+      cases.append((v_mph, blink, None, None))
+  cases += [(30, 200.0, (190.0, 150.0), None), (35, 150.0, None, (120.0, 100.0)), (40, 250.0, (80.0, 70.0), (60.0, 55.0))]
+  for v_mph, blink, lc, off in cases:
+    for side in ("left", "right"):
+      for next_turn in (None, (side, 220.0), ("left" if side == "right" else "right", 150.0)):
+        fm, tip = TP.TurnSlow(), _TipTurnSlow()
+        v, d, a = v_mph * CV.MPH_TO_MS, 320.0, 0.0
+        n = 0
+        while d > -60.0 and n < 4000:
+          bl = side if (d <= blink and d > -15.0) else ""
+          f = _frame(d, side, bl, lc=lc is not None and lc[0] >= d >= lc[1],
+                     long=not (off is not None and off[0] >= d >= off[1]), next_turn=next_turn)
+          a_prev = a + float(rng.normal(0.0, 0.05))
+          c_fm = fm.update(v_ego=v, a_prev=a_prev, dt=DT, **f)
+          c_tip = tip.update(v_ego=v, a_prev=a_prev, dt=DT, **f)
+          assert c_fm == c_tip, (v_mph, blink, lc, off, side, next_turn, d)
+          a = min(c_fm, 0.3) if c_fm is not None else 0.3
+          v = max(v + a * DT, 0.0)
+          d -= max(v, 1.0) * DT
+          n += 1
+
+
+def test_turn_slow_planner_modes():
+  """the planner hook: Require the Blinker on (or unset = its default) and no blinker: nothing; off: the route alone caps"""
+  import time
+  for values, want_cap in (({TP.SLOW_PARAM: True, TP.SLOW_BLINKER_PARAM: True}, False),
+                           ({TP.SLOW_PARAM: True, TP.SLOW_BLINKER_PARAM: False}, True)):
+    fm = _planner()
+    fm.fm_turn_slow.params = FakeParams(values)
+    capped = 0
+    for i, m in enumerate(_planner_inputs(np.random.default_rng(5), n=40)):
+      cs = m['carState']
+      cs.vEgo, cs.aEgo, cs.vCruise, cs.standstill = 35 * CV.MPH_TO_MS, 0.0, 100.0, False
+      cs.leftBlinker = cs.rightBlinker = False
+      m['controlsState'].longControlState = 'pid'
+      m['selfdriveState'].enabled = m['carControl'].longActive = True
+      m['modelV2'].action.desiredAcceleration = 0.5
+      m['radarState'].leadOne.present = False
+      tp = m['fmTurnPlan']
+      tp.kind, tp.side, tp.distance, tp.source = 'none', 0, -1.0, ''   # no blinker: fm_turnd decides nothing
+      tp.navDistance = 120.0 - i * 0.05 * cs.vEgo
+      sm = _FakeSM(m)
+      sm.seen['fmTurnPlan'] = sm.alive['fmTurnPlan'] = True
+      sm.recv_time['fmTurnPlan'] = time.monotonic()
+      fm.update(sm)
+      if fm.fm_turn_slow.cap is not None:
+        capped += 1
+        assert float(fm.output_a_target) <= fm.fm_turn_slow.cap + 1e-6
+    assert (capped > 20) if want_cap else capped == 0, values
+
+
+class _DefaultParams(FakeParams):
+  """like Params: an unset key reads as its params_keys.h default with return_default"""
+  def get(self, key, return_default=False):
+    if key in self.values:
+      return self.values[key]
+    from openpilot.common.params import Params
+    return Params().get_default_value(key) if return_default else None
+
+
+def test_turn_slow_blinker_toggle_defaults_on():
+  from openpilot.common.params import Params
+  assert Params().get_default_value(TP.SLOW_BLINKER_PARAM) is True
+  assert Params().get_default_value(TP.SLOW_PARAM) is False
+  assert TP.read_require_blinker(_DefaultParams({})) is True                   # unset: today's requirement
+  assert TP.read_require_blinker(_DefaultParams({TP.SLOW_BLINKER_PARAM: False})) is False
+  for values, want in (({}, True), ({TP.SLOW_BLINKER_PARAM: False}, False)):
+    tsp = TP.TurnSlowPlanner(0.05)
+    tsp.params = _DefaultParams(values)
+    assert tsp.update_from_sm(_RaisingSM(), 0.0) is None        # FM_TurnPlanSlow off: reads nothing from sm
+    assert tsp.require_blinker is want
+
+
+def test_every_turn_slow_param_is_registered():
+  """A key missing from params_keys.h raises UnknownKeyName on the device; fake params can't see that (Update 5)"""
+  import re
+  from pathlib import Path
+  from openpilot.common.params import Params
+  registered = {k.decode() for k in Params().all_keys()}
+  lib = Path(TP.__file__).resolve()
+  used = {TP.SLOW_PARAM, TP.SLOW_BLINKER_PARAM}
+  for src in (lib, lib.parents[3] / "selfdrive" / "fm_turnd.py"):
+    used |= set(re.findall(r'"(FM_[A-Za-z0-9_]+)"', src.read_text()))
+  assert {"FM_TurnPlanSlow", "FM_TurnPlanSlowBlinker"} <= used
+  assert used <= registered, f"not registered: {sorted(used - registered)}"

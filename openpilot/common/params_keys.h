@@ -304,7 +304,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_TurnDesireClear", {PERSISTENT | BACKUP, BOOL, "0"}},  // Forget a Cancelled Turn: erase the turn from the model's desire history
     {"FM_TurnPlan", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Turn Plan: fm_turnd logs fmTurnPlan (mapd OSM + nav)
     {"FM_TurnPlanDesire", {PERSISTENT | BACKUP, BOOL, "0"}},  // Turn Plan: turn desire above 20 mph, timed to the turn
-    {"FM_TurnPlanSlow", {PERSISTENT | BACKUP, BOOL, "0"}},  // Turn Slow: slow to turn speed before a planned turn (blinker + route)
+    {"FM_TurnPlanSlow", {PERSISTENT | BACKUP, BOOL, "0"}},  // Turn Slow: slow to turn speed before the route's next turn
+    {"FM_TurnPlanSlowBlinker", {PERSISTENT | BACKUP, BOOL, "1"}},  // Turn Slow: on = needs the blinker too (gas pauses); off = route only (gas cancels)
     {"Blendful", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"FM_BlendfulMinSpeed", {PERSISTENT | BACKUP, FLOAT, "5.0"}},  // m/s, Blendful lets go below this: 5.0 AdventurePilot, 0.3 FM Pilot
     {"FM_BlendfulBorrowLine", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Borrow a Missing Lane Line (Rivian camera), Blendful or Lane Centering

@@ -4,8 +4,8 @@
 Matches the truck to mapd's offline OSM map (fm_osm_map.py), reads the navigation's next maneuver when a route is
 active (navInstruction), and with a blinker on decides what that blinker means (fm_turn_plan.decide). It also runs the
 turn desire gate and the slowdown in shadow, so a drive with only FM_TurnPlan on records what FM_TurnPlanDesire and
-FM_TurnPlanSlow would have done. Map areas load on a background thread; nothing here changes how the truck drives
-(modeld and plannerd read fmTurnPlan, each behind its own toggle).
+FM_TurnPlanSlow (in the FM_TurnPlanSlowBlinker mode set) would have done. Map areas load on a background thread;
+nothing here changes how the truck drives (modeld and plannerd read fmTurnPlan, each behind its own toggle).
 
 Started by the manager only while FM_TurnPlan is on (process_config.fm_turn_plan); with it off nothing here runs.
 FM Pilot original (FM c6f282951: f9a8e9264d, 3e979d5201, bb4f3d01f3, dc10a1de3a), ported onto AdventurePilot: AP's mapd (v1.12.0,
@@ -18,6 +18,7 @@ import time
 from collections import deque
 
 import openpilot.cereal.messaging as messaging
+from openpilot.common.params import Params
 from openpilot.common.realtime import Ratekeeper
 from openpilot.common.swaglog import cloudlog
 from openpilot.sunnypilot.selfdrive.controls.lib import fm_turn_plan as TP
@@ -109,10 +110,15 @@ def main():
   loader.start()
   heading = Heading()
   gate, slow = TP.DesireGate(), TP.TurnSlow()
+  params = Params()
+  require_blinker, frame = True, 0
   rk = Ratekeeper(RATE, print_delay_threshold=None)
   dt = 1.0 / RATE
   while True:
     sm.update(0)
+    if frame % int(RATE) == 0:  # the shadow follows Turn Slow's mode (FM_TurnPlanSlowBlinker), read once a second
+      require_blinker = TP.read_require_blinker(params)
+    frame += 1
     msg = messaging.new_message('fmTurnPlan', valid=True)
     tp = msg.fmTurnPlan
     tp.distance, tp.navDistance = -1.0, -1.0
@@ -161,9 +167,10 @@ def main():
       tp.desireShadow, tp.laneChangeBlockShadow = on, blk
       cap = slow.update(plan.kind, side, plan.distance, plan.angle, side, cs.vEgo, cs.aEgo, cs.gasPressed,
                         sm['carControl'].longActive, dt, plan.source, False, plan.nav_side, plan.nav_distance,
-                        plan.nav_angle, plan.nav_slight)
-      t_side, _, t_angle, _, _ = TP.slow_turn(plan.kind, side, plan.distance, plan.angle, plan.source, side,
-                                              plan.nav_side, plan.nav_distance, plan.nav_angle, plan.nav_slight)
+                        plan.nav_angle, plan.nav_slight, require_blinker)
+      t_side, _, t_angle, _, _ = TP.pick_slow_turn(require_blinker)(plan.kind, side, plan.distance, plan.angle,
+                                                                    plan.source, side, plan.nav_side, plan.nav_distance,
+                                                                    plan.nav_angle, plan.nav_slight)
       tp.slowTarget = TP.turn_speed(t_angle, t_side) if t_side else 0.0
       tp.slowCapShadow = cap if cap is not None else 0.0
     else:

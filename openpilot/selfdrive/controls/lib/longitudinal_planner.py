@@ -260,7 +260,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
 
     candidates.extend(self._fm_accel_caps(sm, a_prev))
     # >>> FM Pilot Turn Slow (FM_TurnPlanSlow, off by default; fm_turn_plan.TurnSlowPlanner): one extra acceleration cap
-    # for a planned turn (blinker + route, fm_turnd), reported as a cruise limit. Off: None, nothing added, reads nothing.
+    # for the route's next turn (fm_turnd; blinker + route, or route only), reported as a cruise limit. Off: None, nothing added.
     fm_turn_cap = self.fm_turn_slow.update_from_sm(sm, a_prev)
     if fm_turn_cap is not None:
       candidates.append((fm_turn_cap, LongitudinalPlanSource.cruise, False))

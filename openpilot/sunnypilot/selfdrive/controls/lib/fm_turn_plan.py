@@ -13,12 +13,21 @@ The driver still decides with the blinker. The plan only says what that blinker 
   wheel nudge toward the blinker before the turn desire starts cancels the plan for that blinker (you meant a lane change).
 - TurnSlow (FM_TurnPlanSlow, off by default): caps acceleration so the truck reaches turn speed at the intersection
   (12.5 mph for a right, 13.7 mph for a left: Frankie's own medians at the turn on 454 turns, Dec 11; 18 mph for a slight
-  turn), held through the junction. Only with the blinker on AND the navigation route's next turn that way within 300 m
-  (Dec 14: blinker-only came too late, route-only before the blinker too early). At most -1.5 m/s^2 (a blinker at
-  50-100 m with the old -1.0 reached the corner 3-5 mph fast and the model braked hard in the turn), rate-limited in and
-  out. The gas pedal cancels it for that turn; a lane change (into the turn lane) pauses it. Up to 45 mph.
+  turn), held through the junction. Always for the navigation route's next turn within 300 m. At most -1.5 m/s^2 (a
+  blinker at 50-100 m with the old -1.0 reached the corner 3-5 mph fast and the model braked hard in the turn),
+  rate-limited in and out. Up to 45 mph. A lane change (into the turn lane) pauses it. Two modes (FM_TurnPlanSlowBlinker,
+  Frankie Dec 16: "split it up"):
+  - Require the Blinker (on, the default; dc10a1de3a's trigger): only with the blinker on AND the route's next turn that
+    way (Dec 14: route-only before the blinker came too early for him). The gas pedal PAUSES it: the cap ramps off while
+    the pedal is down and comes back through the normal onset toward the same turn speed once it is up (in the junction
+    hold the gas ends it for that turn). Turning the blinker off releases it; signalling again for the same turn re-arms
+    it (the blinker is the driver's explicit intent).
+  - Navigation only (off; bb4f3d01f3's trigger): the route's next turn on its own, no blinker needed. A blinker the
+    other way pauses it. The gas pedal while it is slowing CANCELS it for that turn; the route's next different turn
+    re-arms.
 
-FM Pilot original (FM c6f282951: f9a8e9264d, 3e979d5201, bb4f3d01f3, dc10a1de3a), ported onto AdventurePilot as is.
+FM Pilot original (FM c6f282951: f9a8e9264d, 3e979d5201, bb4f3d01f3, dc10a1de3a), ported onto AdventurePilot; the two
+modes and the gas pause are FM Pilot originals on AdventurePilot (Dec 16).
 Credits: the nav maneuver -> turn mapping follows lukasloetkolben's rivian-nav-intent nav_intent.py (openpilot fork,
 MIT); the map is pfeiferj's mapd offline tiles (fm_osm_map.py).
 """
@@ -214,14 +223,36 @@ def slow_turn(plan_kind: str, plan_side: str, plan_distance: float, plan_angle: 
   return blinker, nav_distance, nav_turn_angle(nav_side, nav_angle, nav_slight), "nav", True
 
 
+def slow_turn_nav(plan_kind: str, plan_side: str, plan_distance: float, plan_angle: float, plan_source: str, blinker: str,
+                  nav_side: str = "", nav_distance: float = -1.0, nav_angle: float = 0.0,
+                  nav_slight: bool = False) -> tuple[str, float, float, str, bool]:
+  """navigation-only mode (FM_TurnPlanSlowBlinker off): the route's next turn within NAV_SLOW_MAX_DIST, no blinker
+  needed (bb4f3d01f3). A blinker the other way is not this turn (the slowdown pauses). With the blinker on that way,
+  the same turn as slow_turn (the plan's OSM-matched distance and angle when it has them)."""
+  if not nav_side or not (0.0 <= nav_distance <= NAV_SLOW_MAX_DIST) or blinker not in ("", nav_side):
+    return "", -1.0, 0.0, "", False
+  if blinker:
+    return slow_turn(plan_kind, plan_side, plan_distance, plan_angle, plan_source, blinker, nav_side, nav_distance,
+                     nav_angle, nav_slight)
+  return nav_side, nav_distance, nav_turn_angle(nav_side, nav_angle, nav_slight), "nav", True
+
+
+def pick_slow_turn(require_blinker: bool):
+  return slow_turn if require_blinker else slow_turn_nav
+
+
 class TurnSlow:
   """acceleration cap that brings the truck to turn speed at a planned turn and holds it through the junction.
 
-  The turn is a blinker turn the route agrees with (slow_turn). Both onset and release are rate-limited (no step in the
-  planner's output). Cancelled for that turn by the gas pedal; a lane change (into the turn lane) pauses it."""
+  require_blinker (FM_TurnPlanSlowBlinker, default on): the turn is a blinker turn the route agrees with (slow_turn);
+  the gas pedal pauses it (in the junction hold it ends it for that turn); blinker off releases it and a new blinker
+  for the turn re-arms it. Off: the route's next turn without the blinker (slow_turn_nav); the gas pedal while slowing
+  cancels it for that turn. Both: a lane change (into the turn lane) pauses it. Both onset and release are
+  rate-limited (no step in the planner's output), also when the mode flips."""
 
   def __init__(self):
     self.side = ""
+    self.require_blinker = True
     self.reset()
 
   def reset(self, side: str = ""):
@@ -240,21 +271,36 @@ class TurnSlow:
   def update(self, plan_kind: str, plan_side: str, plan_distance: float, plan_angle: float, side: str, v_ego: float,
              a_prev: float, gas_pressed: bool, long_active: bool, dt: float, plan_source: str = "osm",
              lane_change: bool = False, nav_side: str = "", nav_distance: float = -1.0, nav_angle: float = 0.0,
-             nav_slight: bool = False) -> float | None:
-    """side: blinker side; nav_*: the route's next turn (fmTurnPlan navSide / navDistance), or none"""
-    t_side, dist, angle, source, route = slow_turn(plan_kind, plan_side, plan_distance, plan_angle, plan_source, side,
-                                                   nav_side, nav_distance, nav_angle, nav_slight)
+             nav_slight: bool = False, require_blinker: bool = True) -> float | None:
+    """side: blinker side; nav_*: the route's next turn (fmTurnPlan navSide / navDistance), or none;
+    require_blinker: FM_TurnPlanSlowBlinker"""
+    if require_blinker != self.require_blinker:
+      active, cap = self.active, self.a_cap
+      self.reset()                           # the setting flipped: start over (a cap still on continues from where it
+      self.active, self.a_cap = active, cap  # is, or ramps off: never a step)
+      self.require_blinker = require_blinker
+    t_side, dist, angle, source, route = pick_slow_turn(require_blinker)(
+      plan_kind, plan_side, plan_distance, plan_angle, plan_source, side, nav_side, nav_distance, nav_angle, nav_slight)
     held_near = self.near and (side or route)  # at the junction the plan's distance can move on before we're through
-    new_turn = t_side != self.side or (t_side and self.last_d >= 0.0 and dist > self.last_d + NAV_NEW_TURN_JUMP)
-    if new_turn and not held_near:
+    jumped = bool(t_side) and self.last_d >= 0.0 and dist > self.last_d + NAV_NEW_TURN_JUMP
+    if require_blinker:
+      new_turn = t_side != self.side or jumped     # blinker off and on again: a fresh start (re-signalling re-arms)
+    else:
+      new_turn = bool(t_side) and (t_side != self.side or jumped)  # a blinker the other way or a route dropout is not
+    if new_turn and not held_near:                                 # a new turn: a cancel stays for this turn
       active, cap = self.active, self.a_cap
       self.reset(t_side)
       self.active, self.a_cap = active, cap  # a cap still on is ramped off, never dropped in one step
     if t_side and not held_near:
       self.last_d = dist
     if gas_pressed and (t_side or self.active):
-      self.cancelled = True
-    if lane_change and not route:
+      if require_blinker and not self.near:
+        return self._release(dt)    # Require the Blinker: paused while the pedal is down; the normal onset picks it up
+      if require_blinker or self.active:
+        self.cancelled = True       # the gas in the junction hold (blinker) or while slowing (navigation only): this
+      else:                         # turn is done
+        return self._release(dt)    # navigation only, not slowing yet: nothing starts while the pedal is down
+    if require_blinker and lane_change and not route:
       self.cancelled = True
     if self.cancelled or not long_active or (lane_change and route):
       return self._release(dt)
@@ -286,16 +332,25 @@ class TurnSlow:
 
 
 SLOW_PARAM = "FM_TurnPlanSlow"
+SLOW_BLINKER_PARAM = "FM_TurnPlanSlowBlinker"  # default on (params_keys.h): today's blinker + route requirement
 PLAN_MAX_AGE = 1.0  # s
 
 
+def read_require_blinker(params) -> bool:
+  """FM_TurnPlanSlowBlinker, its default (on) when unset: never the navigation-only mode by accident"""
+  v = params.get(SLOW_BLINKER_PARAM, return_default=True)
+  return True if v is None else bool(v)
+
+
 class TurnSlowPlanner:
-  """plannerd side of the slowdown: reads FM_TurnPlanSlow and fmTurnPlan, returns an acceleration cap or None"""
+  """plannerd side of the slowdown: reads FM_TurnPlanSlow, FM_TurnPlanSlowBlinker (both once a second) and fmTurnPlan,
+  returns an acceleration cap or None"""
 
   def __init__(self, dt: float):
     self.dt = dt
     self.slow = TurnSlow()
     self.enabled = False
+    self.require_blinker = True
     self.frame = 0
     self.params = None
     self.cap: float | None = None
@@ -307,6 +362,7 @@ class TurnSlowPlanner:
         from openpilot.common.params import Params
         self.params = Params()
       self.enabled = self.params.get_bool(SLOW_PARAM)
+      self.require_blinker = read_require_blinker(self.params)
     self.frame += 1
     self.cap = None
     if not self.enabled:   # reads nothing from sm while off
@@ -333,5 +389,6 @@ class TurnSlowPlanner:
     nudge = CS.steeringPressed and ((CS.steeringTorque > 0 and side == "left") or (CS.steeringTorque < 0 and side == "right"))
     lane_change = nudge or sm['modelV2'].meta.laneChangeState != 0
     self.cap = self.slow.update(kind, plan_side, dist, angle, side, CS.vEgo, a_prev, gas, sm['carControl'].longActive,
-                                self.dt, source, lane_change, nav_side, nav_dist, nav_angle, nav_slight)
+                                self.dt, source, lane_change, nav_side, nav_dist, nav_angle, nav_slight,
+                                self.require_blinker)
     return self.cap
