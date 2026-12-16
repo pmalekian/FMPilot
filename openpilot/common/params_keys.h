@@ -399,6 +399,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_CurbGuardHoldDist", {PERSISTENT | BACKUP, FLOAT, "0.9"}},  // FM Pilot Curb Guard: Hold At, m (0.3-1.5)
     {"FM_TorqueLimitMode", {PERSISTENT | BACKUP, INT, "0"}},  // FM Pilot Torque Limit: 0 AdventurePilot, 1 EVPilot, 2 FM Max Torque; per drive
     {"FM_CustomMaxTorque", {PERSISTENT | BACKUP, INT, "385"}},  // FM Pilot Max Torque, 385-580 step 15; 385 = stock AP; per drive
+    {"FM_RivianNav", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: fm_rivian_navd follows the truck's Rivian navigation
+    {"FM_RivianNavStatus", {CLEAR_ON_MANAGER_START, STRING}},  // fm_rivian_navd status for Sunnylink (no secrets)
 
     // Stop Distance
     {"SPStopDistance",            {PERSISTENT | BACKUP, INT, "60"}},

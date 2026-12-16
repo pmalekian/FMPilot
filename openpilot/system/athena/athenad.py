@@ -269,7 +269,10 @@ def jsonrpc_handler(end_event: threading.Event, localProxyHandler = None, proxy_
       data = recv_queue.get(timeout=1)
       msg = loads(data)
       if is_call(msg):
-        cloudlog.event("athena.jsonrpc_handler.call_method", data=data)
+        if msg.get("method") in REDACTED_METHODS:  # FM: never log a Rivian sign-in session
+          cloudlog.event("athena.jsonrpc_handler.call_method", method=msg.get("method"), redacted=True)
+        else:
+          cloudlog.event("athena.jsonrpc_handler.call_method", data=data)
         send_queue_push(handle(msg, dispatcher), SEND_PRIORITY_HIGH)
       elif is_response(msg):
         log_recv_queue.put_nowait(data)
@@ -781,6 +784,32 @@ def setNavDestination(latitude: float, longitude: float, route: str | None = Non
     destination["route"] = route
   Params().put("NavDestination", destination, block=True)
   return {"success": 1}
+
+
+# FM: the FM Pilot app hands the comma its Rivian sign-in session so fm_rivian_navd can follow the truck's navigation
+REDACTED_METHODS = {"fmSetRivianSession"}
+
+
+@dispatcher.add_method(userSession=regex(r"[A-Za-z0-9._~+/=-]{16,4096}"), vehicleId=regex(r"[A-Za-z0-9_-]{1,64}"))
+def fmSetRivianSession(userSession: str, vehicleId: str) -> dict[str, int]:
+  from openpilot.sunnypilot.fm_rivian_nav.rivian_navd import save_session
+  save_session(userSession, vehicleId)
+  return {"success": 1}
+
+
+@dispatcher.add_method
+def fmClearRivianSession() -> dict[str, int]:
+  from openpilot.sunnypilot.fm_rivian_nav.rivian_navd import clear_session
+  clear_session()
+  return {"success": 1}
+
+
+@dispatcher.add_method
+def fmRivianNavStatus() -> dict[str, str | bool]:
+  from openpilot.sunnypilot.fm_rivian_nav.rivian_navd import load_session
+  params = Params()
+  return {"enabled": params.get_bool("FM_RivianNav"), "navigation": params.get_bool("NavigationEnabled"),
+          "signedIn": load_session() is not None, "status": params.get("FM_RivianNavStatus") or ""}
 
 
 @dispatcher.add_method

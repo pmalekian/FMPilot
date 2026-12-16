@@ -69,6 +69,9 @@ def navigation(started: bool, params: Params, CP: car.CarParams) -> bool:
 def fm_turn_plan(started: bool, params: Params, CP: car.CarParams) -> bool:
   return started and params.get_bool("FM_TurnPlan")  # FM Pilot Turn Plan (off by default): fm_turnd never starts while off
 
+def fm_rivian_nav(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return params.get_bool("FM_RivianNav")  # FM Pilot: follow the truck's Rivian navigation (off by default)
+
 def only_offroad(started: bool, params: Params, CP: car.CarParams) -> bool:
   return not started
 
@@ -197,6 +200,7 @@ procs += [
 
   PythonProcess("gps_fuser", "openpilot.sunnypilot.selfdrive.locationd.gps_fuser", only_onroad),
   PythonProcess("fm_turnd", "openpilot.sunnypilot.selfdrive.fm_turnd", fm_turn_plan),  # FM Pilot Turn Plan
+  PythonProcess("fm_rivian_navd", "openpilot.sunnypilot.fm_rivian_nav.rivian_navd", fm_rivian_nav),  # FM Pilot Rivian navigation
 ]
 
 if os.path.exists("../../sunnypilot/sunnylink/uploader.py"):

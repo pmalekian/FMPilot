@@ -164,6 +164,7 @@ class SelfdriveD:
     # webrtcd and stream_encoderd only feed a viewer (opview, livestream): one of them dying must not
     # take control away from the driver (route 000000e6: a webrtcd crash raised processNotRunning)
     self.ignored_processes = {'mapd', 'webrtcd', 'stream_encoderd', jetlink_adapter.OWNER}
+    self.ignored_processes.add('fm_rivian_navd')  # FM Pilot Rivian navigation: only sets the nav destination
     self.ignored_processes.add('fm_turnd')  # FM Pilot Turn Plan: a crash or restart never disengages (the plan just goes stale)
 
     # Determine startup event
