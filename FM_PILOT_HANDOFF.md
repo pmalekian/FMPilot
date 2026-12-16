@@ -24,7 +24,19 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
-## Dec 15 (night): `fm-ap-dev-src` = FM Pilot rebuilt on AdventurePilot `dev-a-src` (pushed, NOT installed)
+## Dec 16: comma INSTALLED on `fm-ap-dev-src` `834cba519` (FM Pilot on AdventurePilot `dev-a-src`); not driven yet
+
+Switched over SSH ~08:40 CST, parked at home (staged in ~3 min, on-device build ~8 min). After boot: MMMK still the
+active model, `pandaStates` has both pandas (cuatro noOutput; red panda `silent`, harness flipped, 14.3 V), every
+manager process running, no tombstones. **His settings carried over** (same param names): Tracker, Repeat = FM Pilot,
+Forget a Cancelled Turn, Queue Guard + options, No Swing-Out, Turn Plan + Desire + Slow, Lane Guard + side sensors,
+Borrow a Line, Low-Speed Blind Spot, Curb Guard front + rear, Let Me Tighten, Soft Final Stop, Accel = EP: Set Speed,
+Blendful, off-tracking 0.75, Lane Turn Desire on. New options sit at their defaults: Blendful Minimum Speed 11 mph (he
+ran 0.7), crawl hold on, hand-back AdventurePilot, torque limit AdventurePilot, Speed Limit mode Information. Fallback
+build: `fm-sync/evp-turn-tracker` `1c110d9ae`. Not checked yet: ignition on (harness detection -> angle offered on the
+wheel icon, the red panda's mirror config), a drive.
+
+## Dec 15 (night): `fm-ap-dev-src` = FM Pilot rebuilt on AdventurePilot `dev-a-src` (build notes)
 
 New branch `fm-ap-dev-src` (worktree `~/fm-ap-dev-src`), 64 commits (66 since Dec 16) on AP `dev-a-src` `a7f1617a7` (Dec 14). The comma is
 still on `fm-sync/evp-turn-tracker` `1c110d9ae`. Frankie picked each feature from a 54-row list comparing AP / EVPilot /
