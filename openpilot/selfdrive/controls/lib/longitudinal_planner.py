@@ -22,6 +22,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import Lon
 from openpilot.sunnypilot.selfdrive.controls.lib.set_speed_assist import SetSpeedAssist
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_evp_long_modes import ACCEL_OFF, ACCEL_OP_BOOST, FmEvpLongModes
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_curve_boost import CurveAccelBoost, FmCurveBoost
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_camera_curve import FmCameraCurveSpeed
 
 J_CRUISE_VALS = [1.6, 1.2, 0.8, 0.6]
 J_CRUISE_BP = [0., 10.0, 25., 40.]
@@ -110,6 +111,8 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     # Curve Speed dropdown (FM_CurveBoost, fm_curve_boost.py): Off (default) keeps openpilot's curve slowdown as is; Hold /
     # Light Boost swap in a later backstop, Light eases the boost gate; AP Curve Speed Control runs AP's controllers
     self.fm_curve_boost = FmCurveBoost(dt)
+    # Camera Curve Speed (FM_CameraCurveSpeed, Rivian, fm_camera_curve.py): one of the extra acceleration caps below
+    self.fm_camera_curve = FmCameraCurveSpeed(dt)
 
   def _read_model_controls_speed(self) -> bool:
     # the setting is "Use Legacy (Chill) Speed Control": off (the default) leaves the model in charge of the speed
@@ -146,6 +149,16 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     if self.accel_mode != ACCEL_OP_BOOST:
       output_a_target_e2e = self.set_speed_assist.update(sm, output_a_target_e2e, self.a_cruise, fm_curve.assist_curve_offset)
     return output_a_target_e2e
+
+  def _fm_accel_caps(self, sm, a_prev: float) -> list:
+    """FM Pilot extra acceleration caps, each off by default. They join the min() of the candidates, so they only ever
+    lower the output and the lowest cap wins, whatever the Curve Speed dropdown or a Smart Cruise Control source does.
+    Reported as cruise limits, as on FM Pilot. Turn Slow (FM_TurnPlanSlow, row 17) adds its cap here."""
+    caps = []
+    camera_cap = self.fm_camera_curve.update_from_sm(sm, a_prev)  # inf while off or not capping
+    if self.fm_camera_curve.active:
+      caps.append((camera_cap, LongitudinalPlanSource.cruise, False))
+    return caps
 
   def update(self, sm):
     LongitudinalPlannerSP.update(self, sm)
@@ -244,6 +257,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
         output_a_target_e2e = eased_e2e
       candidates.append((output_a_target_e2e, LongitudinalPlanSource.e2e, output_should_stop_e2e))
 
+    candidates.extend(self._fm_accel_caps(sm, a_prev))
     output_a_target, self.mpc.source, _ = min(candidates, key=lambda c: c[0])
     if self.model_switch_blending and not self.model_controls_speed:
       # just switched off: the model's braking went away, so let the acceleration rise gradually. This only ever

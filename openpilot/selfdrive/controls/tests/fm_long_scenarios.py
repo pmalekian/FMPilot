@@ -130,8 +130,8 @@ def messages(sc, t, v, a, x, x_lead, extra=None):
   return msgs
 
 
-def run_planner(name, planner_factory=None, sc_override=None):
-  """Closed loop: the plant follows the planner's aTarget. Returns per-frame outputs."""
+def run_planner(name, planner_factory=None, sc_override=None, record=None):
+  """Closed loop: the plant follows the planner's aTarget. Returns per-frame outputs; record(planner) -> dict adds more."""
   from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
   sc = dict(SCENARIOS[name], **(sc_override or {}))
   CP, CP_SP = rivian_cp()
@@ -152,6 +152,8 @@ def run_planner(name, planner_factory=None, sc_override=None):
     out["source"].append(int(planner.mpc.source))
     out["spSource"].append(int(planner.source))
     out["spVTarget"].append(float(min(planner.output_v_target, 1e3)))
+    for k, val in (record(planner) if record else {}).items():
+      out.setdefault(k, []).append(val)
     a_plant = min(-0.5, a_out) if planner.output_should_stop else a_out
     v = max(0., v + a_plant * DT_MDL)
     a = a_plant if v > 0. else 0.
@@ -195,9 +197,9 @@ def all_outputs():
 
 
 def compare(a, b, tol=1e-6):
-  """Largest absolute difference between two output dicts (nan-free floats, bools and ints)."""
+  """Largest absolute difference between two output dicts (nan-free floats, bools and ints), over b's keys."""
   worst = 0.
-  for k in a:
+  for k in b:
     x, y = np.asarray(a[k], dtype=float), np.asarray(b[k], dtype=float)
     assert x.shape == y.shape, k
     worst = max(worst, float(np.max(np.abs(x - y))) if len(x) else 0.)

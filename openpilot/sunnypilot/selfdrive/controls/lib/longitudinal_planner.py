@@ -32,6 +32,7 @@ class NoCurveSpeed:
 
 class LongitudinalPlannerSP:
   dt: float
+  fm_camera_curve = None  # FM Pilot Camera Curve Speed, set and run by LongitudinalPlanner (fm_camera_curve.py)
 
   def __init__(self, CP: structs.CarParams, CP_SP: structs.CarParamsSP, mpc):
     self.events_sp = EventsSP()
@@ -225,6 +226,18 @@ class LongitudinalPlannerSP:
     curve.governorActive = self.scc.governor.is_active
     curve.enabled = self.scc.curve.is_enabled
     curve.active = self.scc.curve.is_active
+
+    # FM Pilot Camera Curve Speed
+    if (fm_curve := self.fm_camera_curve) is not None:
+      fmCurve = longitudinalPlanSP.fmCameraCurve
+      fmCurve.state = fm_curve.state
+      fmCurve.enabled = fm_curve.enabled
+      fmCurve.active = fm_curve.active
+      fmCurve.aCap = float(fm_curve.cap) if fm_curve.active else 0.
+      fmCurve.curvature = float(fm_curve.lane.k) if fm_curve.lane.k == fm_curve.lane.k else 0.
+      fmCurve.lateralAccel = float(fm_curve.lat_accel)
+      fmCurve.vTarget = float(min(fm_curve.v_target, 100.))
+      fmCurve.holding = fm_curve.lane.holding
 
     # Speed Limit
     speedLimit = longitudinalPlanSP.speedLimit
