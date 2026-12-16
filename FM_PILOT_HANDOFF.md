@@ -26,7 +26,7 @@ The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36
 
 ## Dec 15 (night): `fm-ap-dev-src` = FM Pilot rebuilt on AdventurePilot `dev-a-src` (pushed, NOT installed)
 
-New branch `fm-ap-dev-src` (worktree `~/fm-ap-dev-src`), 64 commits on AP `dev-a-src` `a7f1617a7` (Dec 14). The comma is
+New branch `fm-ap-dev-src` (worktree `~/fm-ap-dev-src`), 64 commits (66 since Dec 16) on AP `dev-a-src` `a7f1617a7` (Dec 14). The comma is
 still on `fm-sync/evp-turn-tracker` `1c110d9ae`. Frankie picked each feature from a 54-row list comparing AP / EVPilot /
 FM Pilot (AP is the default wherever it has a version); his picks and the build log are in `~/fm-scratch/apport/picks.md`
 (PC only). Features and settings: `FM_PILOT.md`, section "Branch `fm-ap-dev-src`".
@@ -43,10 +43,11 @@ FM Pilot (AP is the default wherever it has a version); his picks and the build 
 - **Max Torque.** Torque Limit picker (AP / EVPilot / FM Max Torque). With FM Max Torque the panda limit follows the slider
   385-580 (same formula and bits as `fm-dev-sync-a`; Frankie approved Dec 15). 385 or another option = AP's limits.
 - **Also in:** sunnypilot PR #2144 (speed limit + radar input, fidx, foveated view code) and AP PR #40's Rivian Speed Limit
-  Assist (its two comma 3X screen items left out). **The two foveated warp files are NOT in the branch:** their LFS objects
-  are on none of the LFS hosts (sunnypilot HF, GitHub: 404), so a `view = "foveated"` model (Large Kronos) cannot load
-  until they are built. The installed `1c110d9ae` carries the same two pointers; whether the files are real on the comma
-  is unchecked. MMMK does not need them.
+  Assist (its two comma 3X screen items left out). The two foveated warp files (for a `view = "foveated"` model: Large
+  Kronos) are in since `bd9a4d885` (Dec 16). **LFS note:** they 404 on the git-lfs endpoint, but the tree's LFS client
+  (`lfs.py`) reads sunnypilot's Hugging Face *bucket* first (`huggingface.co/buckets/sunnypilot/sunnypilot-lfs/resolve/
+  sha256/<oid>`), where both exist; the comma already holds them from `1c110d9ae`. Check new LFS oids against the bucket,
+  not only the batch API. Also in (`16b9f9ee4`): sunnypilot's BEAM table for on-device model compiles (`5373f27d1c`).
 - **Log schema.** FM's numbers are kept (ModelDataV2SP @10-24, CarControlSP @6-7, Event @137 / @142) except two that AP
   already uses: `CarControlSP.laneGuard` is @8 here (@5 on the EVPilot line, where @5 here is AP's laneCentering) and
   `LongitudinalPlanSP.fmCameraCurve` is @10 (@9 there). New: `LaneGuardState.centeringCut @13`,
