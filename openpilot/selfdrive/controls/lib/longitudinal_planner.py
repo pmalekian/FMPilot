@@ -19,6 +19,8 @@ from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.common.swaglog import cloudlog
 
 from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerSP, LongitudinalPlanSource as TargetSource
+from openpilot.sunnypilot.selfdrive.controls.lib.set_speed_assist import SetSpeedAssist
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_evp_long_modes import ACCEL_OFF, ACCEL_OP_BOOST, FmEvpLongModes
 
 J_CRUISE_VALS = [1.6, 1.2, 0.8, 0.6]
 J_CRUISE_BP = [0., 10.0, 25., 40.]
@@ -75,6 +77,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     self.dt = dt
     self.accel_boost = AccelBoost()
     self.curve_speed = CurveSpeed(dt)
+    self._fm_init(dt)
     # Model off ("Use Legacy (Chill) Speed Control" on): the model's acceleration request is left out of the planner,
     # as in the old Chill mode. A key that was never written (fresh params, simulations, replay) reads as off, so the
     # model stays on, the upstream behaviour.
@@ -95,6 +98,14 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     self.a_desired_trajectory = np.zeros(CONTROL_N)
     self.j_desired_trajectory = np.zeros(CONTROL_N)
 
+  def _fm_init(self, dt: float) -> None:
+    """FM Pilot longitudinal options, all at AdventurePilot's behaviour by default."""
+    # Accel picker (FM_AccelBoostMode, fm_evp_long_modes.py): Off / EP: Set Speed (+ EVPilot's Set Speed Assist) /
+    # OP: Boost (the default: AccelBoost alone)
+    self.fm_modes = FmEvpLongModes()
+    self.accel_mode = self.fm_modes.accel_mode
+    self.set_speed_assist = SetSpeedAssist()
+
   def _read_model_controls_speed(self) -> bool:
     # the setting is "Use Legacy (Chill) Speed Control": off (the default) leaves the model in charge of the speed
     return not self.params.get_bool("LegacySpeedControl")
@@ -108,7 +119,27 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
         self.model_switch_blending = not reset_state
         # the boost only acts on the model's request and is not updated while it is left out: start it from zero
         self.accel_boost.reset()
+        self._fm_reset_set_speed_assist(not reset_state)
     self.model_switch_frame += 1
+
+  def _fm_reset_set_speed_assist(self, engaged: bool) -> None:
+    # FM Pilot: Set Speed Assist starts clean, without its engage grace when openpilot is already engaged
+    self.set_speed_assist = SetSpeedAssist()
+    self.set_speed_assist.engaged = engaged
+
+  def _fm_accel(self, sm, output_a_target_e2e: float, curve_offset: float) -> float:
+    """FM Pilot Accel picker on the model's request. OP: Boost (the default) is exactly AdventurePilot's AccelBoost; EP: Set
+    Speed runs it and then EVPilot's Set Speed Assist; Off adds nothing. A switch starts the picked mode clean."""
+    if self.fm_modes.accel_mode != self.accel_mode:
+      self.accel_mode = self.fm_modes.accel_mode
+      self.accel_boost.reset()
+      self._fm_reset_set_speed_assist(sm['selfdriveState'].enabled)
+    if self.accel_mode == ACCEL_OFF:
+      return output_a_target_e2e
+    output_a_target_e2e = self.accel_boost.update(sm, output_a_target_e2e, curve_offset)
+    if self.accel_mode != ACCEL_OP_BOOST:
+      output_a_target_e2e = self.set_speed_assist.update(sm, output_a_target_e2e, self.a_cruise, curve_offset)
+    return output_a_target_e2e
 
   def update(self, sm):
     LongitudinalPlannerSP.update(self, sm)
@@ -130,6 +161,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     v_cruise_initialized = sm['carState'].vCruise != V_CRUISE_UNSET
     reset_state = reset_state or not v_cruise_initialized
 
+    self.fm_modes.update()
     self._update_model_controls_speed(v_ego, reset_state)
 
     if reset_state:
@@ -194,7 +226,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
                   (self.a_cruise, LongitudinalPlanSource.cruise, cruise_should_stop)]
 
     if self.model_controls_speed:
-      output_a_target_e2e = self.accel_boost.update(sm, output_a_target_e2e, curve_offset)
+      output_a_target_e2e = self._fm_accel(sm, output_a_target_e2e, curve_offset)
       if self.model_switch_blending:
         # just switched on: bring the model's braking in gradually. Only the model's request is held back;
         # braking for a lead car is never delayed.

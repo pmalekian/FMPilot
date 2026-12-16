@@ -84,6 +84,7 @@ def _planner(monkeypatch, raw, cruise, lead):
   planner.mpc = DeterministicMPC(lead)
   planner.accel_boost = AccelBoost()
   planner.curve_speed = CurveSpeed(DT_MDL)
+  planner._fm_init(DT_MDL)  # FM Pilot longitudinal options, at their defaults
   planner.params = SettingParams()
   planner.model_controls_speed = True
   planner.model_switch_frame = 0

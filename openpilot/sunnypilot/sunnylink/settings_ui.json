@@ -1057,6 +1057,33 @@
               ]
             },
             {
+              "key": "FM_AccelBoostMode",
+              "widget": "multiple_button",
+              "title": "Accel",
+              "description": "How openpilot adds acceleration on top of the driving model (FM Pilot). OP Boost (default, what AdventurePilot runs): openpilot's personality boost (none on Relaxed, more on Standard and most on Aggressive, only while the road ahead is clear and not in curves). EP Set Speed (what EVPilot runs): the same boost plus Set Speed Assist, which lets the car speed up toward the set speed when only the model holds it back (above 5 mph). Off: none, the model's acceleration as it comes. Can be changed while driving.",
+              "options": [
+                {
+                  "value": 0,
+                  "label": "Off"
+                },
+                {
+                  "value": 3,
+                  "label": "EP: Set Speed"
+                },
+                {
+                  "value": 5,
+                  "label": "OP: Boost"
+                }
+              ],
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "has_longitudinal_control",
+                  "equals": true
+                }
+              ]
+            },
+            {
               "key": "LegacySpeedControl",
               "widget": "toggle",
               "title": "Use Legacy (Chill) Speed Control",
