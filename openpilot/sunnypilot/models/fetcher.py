@@ -115,9 +115,14 @@ class ModelFetcher:
   """Handles fetching and caching of model data from remote source"""
   MODEL_URL = "https://raw.githubusercontent.com/sunnypilot/sunnypilot-models/refs/heads/gh-pages/docs/driving_models_v27.json"
   MODEL_URL_CHESTNUT = "https://raw.githubusercontent.com/sunnypilot/sunnypilot-models/refs/heads/gh-pages/docs/driving_models_chestnut_v28.json"
+  # FM Pilot: the small-model list Sunnylink and the comma share: sunnypilot's v27 list, v26's extra models (the Kronos
+  # line) and the small models in sunnypilot's Hugging Face batch that no list carries. Published on the fm-models
+  # branch by the refresh-models tool. sunnypilot's own list (MODEL_URL) is the fallback when no list is cached yet.
+  FM_MODEL_URL = "https://raw.githubusercontent.com/pmalekian/FMPilot/fm-models/driving_models_fm.json"
+  FALLBACK_URLS = {"qcom": MODEL_URL}
 
   MODEL_SOURCES = {
-    "qcom": (MODEL_URL, ""),
+    "qcom": (FM_MODEL_URL, ""),
     "chestnut": (MODEL_URL_CHESTNUT, "_Chestnut"),
   }
 
@@ -130,7 +135,7 @@ class ModelFetcher:
     }
     self._refetched: set[str] = set()
     self.params.put("ModelManager_ActiveJson", {
-      "qcom": self.MODEL_URL,
+      "qcom": self.FM_MODEL_URL,
       "chestnut": self.MODEL_URL_CHESTNUT,
     }, block=True)
 
@@ -145,8 +150,24 @@ class ModelFetcher:
     Deliberately not replaced by jetlink's model index, which is live, unpinned
     and third-party, so the model manager keeps the catalog it fetched itself
     (see the jetlink adapter).
+
+    FM Pilot: a source with a fallback URL tries it only when the main list fails and nothing is cached yet (a cached
+    copy of the main list beats the fallback, which lacks its extra models).
     """
-    model_url, _ = self.MODEL_SOURCES[source]
+    fallback = self.FALLBACK_URLS.get(source)
+    if fallback is None:
+      return self._fetch_url(source, self.MODEL_SOURCES[source][0])
+    try:
+      parsed = self._fetch_url(source, self.MODEL_SOURCES[source][0])
+    except Exception as e:
+      cloudlog.warning(f"Model list fetch failed for {source}: {e}")
+      parsed = None
+    if parsed or self.model_caches[source].get()[0]:
+      return parsed
+    cloudlog.warning(f"No model list for {source}; using {fallback}")
+    return self._fetch_url(source, fallback)
+
+  def _fetch_url(self, source: str, model_url: str) -> list[custom.ModelManagerSP.ModelBundle] | None:
     try:
       response = requests.get(model_url, timeout=10)
 
