@@ -346,6 +346,36 @@
               "title": "Lane Centering",
               "description": "Keep the car in the middle of the painted lane instead of wherever the driving model chooses to sit. Only acts when both lane lines are clearly visible (unless One-Line Mode is on), and steps aside for lane changes and turn signals. Turning this on turns off Blendful.",
               "details": "Corrections are deliberately small and are smoothed in over about half a second, so this should read as the car\nsitting straighter rather than as active steering. Whenever the lane lines become unreliable, a lane change starts\nor a turn signal comes on, the correction fades away rather than being dropped in one go."
+            },
+            {
+              "key": "FM_BlendfulBorrowLine",
+              "widget": "toggle",
+              "title": "Borrow a Missing Lane Line from Rivian",
+              "description": "(FM Pilot) Works with Blendful or Lane Centering, whichever is on. When the comma loses one lane line but still sees the other clearly, the centering normally lets go of the lines (Blendful for about 3 seconds, Lane Centering until the line is back, or One-Line Mode). With this on, the missing line is put back from Rivian's camera, at Rivian's lane width matched to the comma's, for up to 3 seconds, fading in and out over a second, so the centering keeps two lines (One-Line Mode then has nothing to do). Only while Rivian's camera sees both lines now (not predicted) running parallel, the width matches what the comma saw recently, and the line Rivian sees on the other side sits where it usually does; never during a turn or a Queue Guard hold, a lane change or 2 seconds after, below 10 mph, or with both comma lines gone. With it off the same thing is worked out and logged without steering, for comparison. Needs the red panda. Off by default.",
+              "visibility": [
+                {
+                  "type": "capability",
+                  "field": "brand",
+                  "equals": "rivian"
+                }
+              ],
+              "enablement": [
+                {
+                  "type": "any",
+                  "conditions": [
+                    {
+                      "type": "param",
+                      "key": "Blendful",
+                      "equals": true
+                    },
+                    {
+                      "type": "param",
+                      "key": "LaneCenteringEnabled",
+                      "equals": true
+                    }
+                  ]
+                }
+              ]
             }
           ],
           "sub_panels": [

@@ -43,6 +43,8 @@ from openpilot.selfdrive.modeld.modeld import ChestnutGpuState
 from openpilot.sunnypilot.modeld_v2.fill_model_msg import fill_model_msg, fill_pose_msg, PublishState, get_curvature_from_output
 from openpilot.sunnypilot.modeld_v2.parse_model_outputs import Parser
 from openpilot.sunnypilot.modeld_v2.blendful import Blendful, min_speed_from_param as blendful_min_speed_from_param
+from openpilot.sunnypilot.modeld_v2.fm_lane_borrow import FmLaneBorrow, blend_pair, borrow_inputs, borrow_suppressed, \
+  PARAM as FM_BORROW_PARAM
 from openpilot.sunnypilot.modeld_v2.fm_turn_clear import forget_cancelled_turn, PARAM as FM_TURN_CLEAR_PARAM
 from openpilot.sunnypilot.modeld_v2.constants import ModelConstants, Plan
 from openpilot.sunnypilot.modeld_v2.meta_helper import load_meta_constants
@@ -409,6 +411,13 @@ def main(demo=False):
   RELC = RoadEdgeLaneChangeController()
   blendful = Blendful()
   blendful_enabled = False
+  # FM Pilot Borrow a Missing Lane Line (fm_lane_borrow.py): runs while Blendful or AdventurePilot's Lane Centering is on;
+  # a second Blendful runs on the other input (without the borrow while the toggle is on, with it while off) so every
+  # drive logs both. Lane Centering takes the borrowed line in controlsd (fm_lane_borrow.borrowed_model_v2).
+  FM_BORROW = FmLaneBorrow()
+  blendful_alt = Blendful()
+  fm_borrow_on = False
+  lane_centering_enabled = False
   crawl_hold = CrawlHold()
   fm_turn_clear_on = False  # FM Pilot Forget a Cancelled Turn (fm_turn_clear.py)
 
@@ -457,6 +466,9 @@ def main(demo=False):
       blendful_enabled = params.get_bool("Blendful")
       # FM Pilot Blendful Minimum Speed (FM_BlendfulMinSpeed, m/s; default 5.0 = AdventurePilot's)
       blendful.min_speed = blendful_min_speed_from_param(params.get("FM_BlendfulMinSpeed", return_default=True))
+      blendful_alt.min_speed = blendful.min_speed
+      fm_borrow_on = params.get_bool(FM_BORROW_PARAM)
+      lane_centering_enabled = params.get_bool("LaneCenteringEnabled")
       fm_turn_clear_on = params.get_bool(FM_TURN_CLEAR_PARAM)
     # the car's speed-scheduled crawl smoothing (CP.lateralSmoothSeconds), as stock modeld and controlsd use;
     # the model's own `lat` override still applies when it is larger. Only post-FOF models smooth (generation >= 10).
@@ -553,8 +565,18 @@ def main(demo=False):
       if not sm['carControl'].latActive:
         prev_action.desiredCurvature = sm['controlsState'].curvature
       blendful_active = desire == log.Desire.none and DH.lane_change_state == log.LaneChangeState.off
+      # FM Pilot Borrow a Missing Lane Line: Blendful's input with a line built from Rivian's lane width (a copy;
+      # model_output itself is never changed). Never during a signaled turn, Queue Guard hold or lane change; DH.update
+      # runs further down, so borrow_suppressed reads the DesireHelper's state from the previous frame (the blinkers
+      # are this frame's carState). Any error in the borrow or the alternate Blendful (and the driving one on a borrowed
+      # line) falls back to Blendful on model_output, as with the toggle off (borrow_inputs, blend_pair).
+      fm_fresh = bool(sm.seen['fmCarState'] and sm.alive['fmCarState'])
+      blend_input, alt_input = borrow_inputs(FM_BORROW, model_output, sm['fmCarState'], fm_fresh, v_ego,
+                                             partial(borrow_suppressed, sm['carState'], DH),
+                                             blendful_enabled or lane_centering_enabled, fm_borrow_on)
       action = model.get_action_from_model(model_output, prev_action, lat_action_t, long_action_t, v_ego,
-                                           partial(blendful.update, model_output, v_ego, blendful_active, enabled=blendful_enabled),
+                                           partial(blend_pair, blendful, blendful_alt, blend_input, alt_input, model_output,
+                                                   v_ego, blendful_active, blendful_enabled),
                                            lat_smooth_seconds=lat_smooth_seconds)
       if 'plan' in model_output:
         plan_xy = model_output['plan'][0][:, Plan.POSITION]
@@ -572,7 +594,6 @@ def main(demo=False):
       r_lane_change_prob = desire_state[log.Desire.laneChangeRight]
       lane_change_prob = l_lane_change_prob + r_lane_change_prob
       left_edge, right_edge = RELC.update_and_fill(modelv2_send.modelV2, mdv2sp_send.modelDataV2SP, v_ego)
-      fm_fresh = bool(sm.seen['fmCarState'] and sm.alive['fmCarState'])
       DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, left_edge, right_edge,
                 lead=sm['radarState'].leadOne if sm.seen['radarState'] else None, curvature=sm['controlsState'].curvature,
                 fm_car_state=sm['fmCarState'], fm_fresh=fm_fresh,
@@ -602,6 +623,13 @@ def main(demo=False):
       mdv2sp_send.modelDataV2SP.blendfulLeftProb = blendful.l_prob
       mdv2sp_send.modelDataV2SP.blendfulRightProb = blendful.r_prob
       mdv2sp_send.modelDataV2SP.blendfulLaneWidth = float(blendful.lane_width.x)
+      mdv2sp_send.modelDataV2SP.fmBorrowSide = FM_BORROW.side
+      mdv2sp_send.modelDataV2SP.fmBorrowWeight = float(FM_BORROW.weight)
+      mdv2sp_send.modelDataV2SP.fmBorrowWidth = float(FM_BORROW.borrow_width)
+      mdv2sp_send.modelDataV2SP.fmBorrowShift = float(FM_BORROW.shift_now)
+      mdv2sp_send.modelDataV2SP.fmBorrowReason = int(FM_BORROW.reason)
+      mdv2sp_send.modelDataV2SP.fmBorrowAltCurvature = float(blendful_alt.curvature)
+      mdv2sp_send.modelDataV2SP.fmBorrowOn = fm_borrow_on
       drivingdata_send.drivingModelData.meta.laneChangeState = DH.lane_change_state
       drivingdata_send.drivingModelData.meta.laneChangeDirection = DH.lane_change_direction
 

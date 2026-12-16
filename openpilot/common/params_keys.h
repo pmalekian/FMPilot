@@ -306,6 +306,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_TurnPlanSlow", {PERSISTENT | BACKUP, BOOL, "0"}},  // Turn Slow: slow to turn speed before a planned turn (blinker + route)
     {"Blendful", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"FM_BlendfulMinSpeed", {PERSISTENT | BACKUP, FLOAT, "5.0"}},  // m/s, Blendful lets go below this: 5.0 AdventurePilot, 0.3 FM Pilot
+    {"FM_BlendfulBorrowLine", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Borrow a Missing Lane Line (Rivian camera), Blendful or Lane Centering
     {"PlanplusControl", {PERSISTENT | BACKUP, FLOAT, "1.0"}},
 
     // mapd

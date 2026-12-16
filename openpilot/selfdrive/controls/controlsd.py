@@ -31,6 +31,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_gain import LaneTurnG
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_queue_straight import FmQueueStraight
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn_start import FmTurnStart
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_soft_stop_fb import PARAM as FM_SOFT_FB_PARAM, BrakeFeedback, Lead
+from openpilot.sunnypilot.modeld_v2.fm_lane_borrow import borrowed_model_v2
 
 State = log.SelfdriveState.OpenpilotState
 LaneChangeState = log.LaneChangeState
@@ -191,7 +192,13 @@ class Controls(ControlsExt):
                                                    model_v2.meta.laneChangeState != LaneChangeState.off, model_v2, lead,
                                                    CS.steeringAngleDeg, allowed=fm_allowed)
       new_desired_curvature = model_curvature if CC.latActive else self.curvature
-    new_desired_curvature = self.lane_centering.update(new_desired_curvature, model_v2, CS.vEgo,
+    # FM Pilot Borrow a Missing Lane Line (FM_BlendfulBorrowLine, off by default): while modeld borrows a line from
+    # Rivian's camera, Lane Centering sees modelV2 with that line in place (two lines: One-Line Mode has nothing to do)
+    lc_model = model_v2
+    if self.lane_centering.enabled:
+      lc_model = borrowed_model_v2(model_v2, self.sm['modelDataV2SP'],
+                                   bool(self.sm.seen['modelDataV2SP'] and self.sm.alive['modelDataV2SP']))
+    new_desired_curvature = self.lane_centering.update(new_desired_curvature, lc_model, CS.vEgo,
                                                        bool(CS.leftBlinker or CS.rightBlinker), CC.latActive,
                                                        bool(self.sm.all_checks(['modelV2'])), CS.steeringPressed)
     if CC.latActive:
