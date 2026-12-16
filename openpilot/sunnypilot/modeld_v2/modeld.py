@@ -37,7 +37,8 @@ from openpilot.common.realtime import config_realtime_process, DT_MDL
 from openpilot.common.transformations.camera import DEVICE_CAMERAS
 from openpilot.common.transformations.model import get_warp_matrix
 from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
-from openpilot.selfdrive.controls.lib.drive_helpers import get_accel_from_plan, smooth_value, get_lat_smooth_seconds, CrawlHold
+from openpilot.selfdrive.controls.lib.drive_helpers import get_accel_from_plan, smooth_value
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_low_speed_steering import FmLowSpeedSteering
 from openpilot.selfdrive.modeld.modeld import ChestnutGpuState
 
 from openpilot.sunnypilot.modeld_v2.fill_model_msg import fill_model_msg, fill_pose_msg, PublishState, get_curvature_from_output
@@ -421,7 +422,9 @@ def main(demo=False):
   blendful_alt = Blendful()
   fm_borrow_on = False
   lane_centering_enabled = False
-  crawl_hold = CrawlHold()
+  # the car's crawl smoothing (CP.lateralSmoothSeconds) and crawl hold (CP.lateralCrawlHoldSpeed), with FM Pilot's live
+  # settings FM_AngleLowSpeedSmoothing / FM_AngleCrawlHold (read once a second; changes ease in, fm_low_speed_steering.py)
+  low_speed = FmLowSpeedSteering(CP, params)
   fm_turn_clear_on = False  # FM Pilot Forget a Cancelled Turn (fm_turn_clear.py)
 
   while True:
@@ -475,10 +478,11 @@ def main(demo=False):
       fm_turn_clear_on = params.get_bool(FM_TURN_CLEAR_PARAM)
     # the car's speed-scheduled crawl smoothing (CP.lateralSmoothSeconds), as stock modeld and controlsd use;
     # the model's own `lat` override still applies when it is larger. Only post-FOF models smooth (generation >= 10).
+    low_speed.update()
     lat_smooth_seconds = model.LAT_SMOOTH_SECONDS
     generation = getattr(model, 'generation', None)
     if generation is not None and generation >= 10:
-      lat_smooth_seconds = max(lat_smooth_seconds, get_lat_smooth_seconds(v_ego, CP.lateralSmoothSeconds))
+      lat_smooth_seconds = max(lat_smooth_seconds, low_speed.lat_smooth_seconds(v_ego))
     lat_delay = model.lat_delay + lat_smooth_seconds
     if sm.updated["extrinsicsCalibration"] and sm.seen['narrowRoadCameraState'] and sm.seen['deviceState']:
       device_from_calib_euler = np.array(sm["extrinsicsCalibration"].rpyCalib, dtype=np.float32)
@@ -583,9 +587,8 @@ def main(demo=False):
                                            lat_smooth_seconds=lat_smooth_seconds)
       if 'plan' in model_output:
         plan_xy = model_output['plan'][0][:, Plan.POSITION]
-        action.desiredCurvature = crawl_hold.update(action.desiredCurvature, prev_action.desiredCurvature, v_ego,
-                                                    plan_xy[:, 0], plan_xy[:, 1], CP.lateralCrawlHoldSpeed,
-                                                    sm['carControl'].latActive)
+        action.desiredCurvature = low_speed.crawl(action.desiredCurvature, prev_action.desiredCurvature, v_ego,
+                                                  plan_xy[:, 0], plan_xy[:, 1], sm['carControl'].latActive)
       prev_action = action
       fill_model_msg(drivingdata_send, modelv2_send, model_output, action,
                      publish_state, meta_main.frame_id, meta_extra.frame_id, frame_id,
@@ -641,6 +644,7 @@ def main(demo=False):
       mdv2sp_send.modelDataV2SP.fmBorrowReason = int(FM_BORROW.reason)
       mdv2sp_send.modelDataV2SP.fmBorrowAltCurvature = float(blendful_alt.curvature)
       mdv2sp_send.modelDataV2SP.fmBorrowOn = fm_borrow_on
+      low_speed.fill(mdv2sp_send.modelDataV2SP)  # FM Pilot: crawl smoothing share + crawl hold state, for controlsd and logs
       drivingdata_send.drivingModelData.meta.laneChangeState = DH.lane_change_state
       drivingdata_send.drivingModelData.meta.laneChangeDirection = DH.lane_change_direction
 

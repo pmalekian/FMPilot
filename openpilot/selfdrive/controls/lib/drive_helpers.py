@@ -85,6 +85,9 @@ def get_lat_smooth_seconds(v_ego: float, max_seconds: float) -> float:
 CRAWL_STRAIGHT_Y = 0.3  # m, |planned lateral offset| at min(10 m, end of plan) that still counts as straight
 CRAWL_PLAN_X = 10.0  # m
 CRAWL_MIN_PLAN_X = 3.0  # m, a plan shorter than this (stopping) has no direction to follow: hold
+# FM Pilot: the hold turned off (FM_AngleCrawlHold) while holding fades out over this many model frames (1 s at 20 Hz):
+# the output moves from the held value to the request by 1/CRAWL_RELEASE_FRAMES of the gap a frame, never in one step
+CRAWL_RELEASE_FRAMES = 20
 
 
 def plan_is_straight(plan_x: np.ndarray, plan_y: np.ndarray) -> bool:
@@ -96,10 +99,24 @@ def plan_is_straight(plan_x: np.ndarray, plan_y: np.ndarray) -> bool:
 class CrawlHold:
   def __init__(self):
     self.hold: float | None = None
+    self.release_frames = 0  # FM Pilot: frames left of the fade after the hold was turned off while holding
+    self.release_from = 0.0
 
   def update(self, curvature: float, prev_curvature: float, v_ego: float, plan_x: np.ndarray, plan_y: np.ndarray,
-             hold_speed: float, lat_active: bool) -> float:
-    """curvature: this frame's request (already smoothed); prev_curvature: last frame's output."""
+             hold_speed: float, lat_active: bool, enabled: bool = True) -> float:
+    """curvature: this frame's request (already smoothed); prev_curvature: last frame's output.
+    enabled (FM Pilot, FM_AngleCrawlHold, live): False while holding fades the held value out over CRAWL_RELEASE_FRAMES."""
+    if not enabled:
+      if self.hold is not None:
+        self.release_from, self.release_frames = self.hold, CRAWL_RELEASE_FRAMES
+        self.hold = None
+      if self.release_frames > 0 and lat_active:
+        self.release_frames -= 1
+        w = self.release_frames / CRAWL_RELEASE_FRAMES
+        return w * self.release_from + (1.0 - w) * curvature
+      self.release_frames = 0
+      return curvature
+    self.release_frames = 0
     if hold_speed <= 0.0 or not lat_active or v_ego >= hold_speed:
       self.hold = None
       return curvature

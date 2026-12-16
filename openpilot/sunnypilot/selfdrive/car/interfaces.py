@@ -118,8 +118,6 @@ def initialize_params(params) -> list[dict[str, Any]]:
   # rivian
   keys.extend([
     "RivianEnhancedMads",
-    "FM_AngleLowSpeedSmoothing",
-    "FM_AngleCrawlHold",
     "FM_TorqueLimitMode",
     "FM_CustomMaxTorque",
   ])

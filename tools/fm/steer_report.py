@@ -9,7 +9,8 @@
 It prints a short explanation first, then a 0.1 s trace of each stage:
   model      what the model asked (modelV2.action.desiredCurvature, Blendful's share, the turn desire, Queue Guard).
              On the AP line modeld's crawl smoothing and crawl hold (FM_AngleLowSpeedSmoothing / FM_AngleCrawlHold) are
-             already in this request
+             already in this request; both can change mid-drive and modeld logs what it applied
+             (modelDataV2SP.fmLatSmoothScale / fmCrawlHold), which the report prints
   controls   what controlsd made of it (carControl.actuators.curvature). The FM steps between the model and carControl
              are replayed with the drive's own settings (initData) and checked against the logged result
   card       the angle the car code sent after its limits (carOutput.actuatorsOutput.steeringAngleDeg), with the
@@ -1729,7 +1730,27 @@ def explain(L: Loaded, res: dict, name: str) -> str:
   if checks:
     lines.append("(" + "; ".join(checks) + ")")
   lines.append("Settings: as at the drive's start (initData) only; a change made mid-drive isn't seen.")
+  logged = low_speed_logged(L.ctl)
+  if logged:
+    lines.append("Logged by modeld in this window: " + logged)
   return "\n".join(lines)
+
+
+CRAWL_HOLD_TEXT = {1: "off", 2: "on", 3: "on, holding", 4: "off, fading out"}
+
+
+def low_speed_logged(ctl: list) -> str | None:
+  """Slow-Speed Steering Smoothing and Crawl Hold as modeld applied them (modelDataV2SP fmLatSmoothScale / fmCrawlHold,
+  AP line from the live-settings change on): both can be changed mid-drive, so the log, not initData, says what ran.
+  None on logs without the fields (fmCrawlHold 0)."""
+  md = [c["mdsp"] for c in ctl if c.get("mdsp") is not None and getattr(c["mdsp"], "fmCrawlHold", 0)]
+  if not md:
+    return None
+  scales = [float(m.fmLatSmoothScale) for m in md]
+  lo, hi = min(scales), max(scales)
+  smooth = "on" if lo >= 1.0 else "off" if hi <= 0.0 else f"easing ({lo:.2f}..{hi:.2f} of full)"
+  holds = sorted({int(m.fmCrawlHold) for m in md})
+  return (f"crawl smoothing {smooth}; crawl hold {' / '.join(CRAWL_HOLD_TEXT.get(h, str(h)) for h in holds)}")
 
 
 def build_line(info: dict) -> str:

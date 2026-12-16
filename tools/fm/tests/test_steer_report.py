@@ -992,3 +992,13 @@ def test_load_ap_layout_and_yaw(tmp_path, monkeypatch):
   assert r["cc_angle"] < -5.0                       # 0.01 1/m right at 10 m/s: the wheel well to the right
   assert L.park[0]["PAM_FrontLeftSide"] == pytest.approx(0.6)
   assert r["yaw"] == pytest.approx(0.1) and r["truck_curv"] == pytest.approx(0.01)
+
+
+def test_low_speed_aids_read_from_the_log():
+  from types import SimpleNamespace as NS
+  assert sr.low_speed_logged([{"mdsp": NS(fmLatSmoothScale=0.0, fmCrawlHold=0)}]) is None  # older logs: not reported
+  assert sr.low_speed_logged([{"mdsp": None}]) is None
+  rows = [{"mdsp": NS(fmLatSmoothScale=1.0, fmCrawlHold=2)}, {"mdsp": NS(fmLatSmoothScale=1.0, fmCrawlHold=3)}]
+  assert sr.low_speed_logged(rows) == "crawl smoothing on; crawl hold on / on, holding"
+  rows = [{"mdsp": NS(fmLatSmoothScale=0.6, fmCrawlHold=4)}, {"mdsp": NS(fmLatSmoothScale=0.4, fmCrawlHold=1)}]
+  assert sr.low_speed_logged(rows) == "crawl smoothing easing (0.40..0.60 of full); crawl hold off / off, fading out"

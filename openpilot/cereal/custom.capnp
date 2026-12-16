@@ -642,6 +642,12 @@ struct ModelDataV2SP @0xa1680744031fdb2d {
   fmBorrowAltCurvature @23 :Float32;   # 1/m, Blendful's correction from the variant not driving (with the borrow while
                                        # the toggle is off, without it while on); blendfulCurvature is the one driving
   fmBorrowOn @24 :Bool;                # FM_BlendfulBorrowLine
+  # FM Pilot: the slow-speed steering aids as modeld applied them this frame (fm_low_speed_steering.py; both settings
+  # can change mid-drive, so initData alone can't tell)
+  fmLatSmoothScale @25 :Float32;       # 0-1, share of CarParams.lateralSmoothSeconds in use (FM_AngleLowSpeedSmoothing:
+                                       # 1 on, 0 off, between = easing over 1 s after a change); valid when fmCrawlHold > 0
+  fmCrawlHold @26 :UInt8;              # FM_AngleCrawlHold: 0 not reported (older logs), 1 off, 2 on, 3 on and holding
+                                       # (request replaced this frame), 4 turned off while holding: fading out (1 s)
 
   enum TurnDirection {
     none @0;
