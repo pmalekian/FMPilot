@@ -5,7 +5,7 @@ import unittest
 
 from opendbc.can import CANPacker
 from opendbc.car import Bus, structs
-from opendbc.car.rivian.carstate import (CarState, FRONT_CAMERA_PARSER, FRONT_OBJECT_PARSER, PARK_ASSIST_PARSER,
+from opendbc.car.rivian.carstate import (BRAKE_FEEDBACK_PARSER, CarState, FRONT_CAMERA_PARSER, FRONT_OBJECT_PARSER, PARK_ASSIST_PARSER,
                                          PARK_ASSIST_STALE_NS, PARK_ASSIST_TAP_BUS, PARK_SIGNALS, FrontCameraParser)
 from opendbc.car.rivian.tests.test_fm_dual_intercept_detection import _cp
 
@@ -31,8 +31,9 @@ class TestSensorParsers(unittest.TestCase):
   def test_no_slot_clash(self):
     # AP's slots: pt, adas, cam, main (refused torque), alt (long kit park-assist), chassis (front-object ACM_Status)
     taken = {Bus.pt, Bus.adas, Bus.cam, Bus.main, Bus.alt, FRONT_OBJECT_PARSER}
-    self.assertEqual(len(set(SENSOR_PARSERS)), len(SENSOR_PARSERS))
-    self.assertFalse(set(SENSOR_PARSERS) & taken)
+    ours = (*SENSOR_PARSERS, BRAKE_FEEDBACK_PARSER)
+    self.assertEqual(len(set(ours)), len(ours))
+    self.assertFalse(set(ours) & taken)
 
   def test_never_makes_can_invalid(self):
     parsers = _parsers(_cp())

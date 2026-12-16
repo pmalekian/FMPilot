@@ -38,6 +38,13 @@ FRONT_CAMERA_PARSER = Bus.party
 FRONT_CAMERA_DBC = "rivian_front_object"
 FRONT_CAMERA_STALE_NS = 150_000_000  # 33 Hz: older than this (the red panda gone, or frames failing the CRC) = no data
 FRONT_CAMERA_MSGS = {"FO_LaneLines": "FO_LaneLeftDetected", "FO_LaneOuter": "FO_OuterLeftDetected"}
+# FM Pilot Soft Final Stop feedback (logged in fmCarState): the VDM's friction-brake request and hold phase (0x152
+# VDM_OutputSignals, 100 Hz) and the ESP's applied friction torque (0x208 ESP_Status, 50 Hz) on the primary bus, read in
+# their own parser so a missing frame never makes CAN invalid (the checksum is still checked, a bad frame is dropped;
+# this DBC sets up no counters). Any Rivian. Its slot: FM Pilot used Bus.main, which AP uses for the refused-torque echo.
+BRAKE_FEEDBACK_PARSER = Bus.loopback
+BRAKE_FEEDBACK_MSGS = {"VDM_OutputSignals": "VDM_LfcRequestType", "ESP_Status": "ESP_BrkTrq"}
+BRAKE_FEEDBACK_STALE_NS = 100_000_000  # older than this = not fresh
 # all 12 sensors, Frankie's Dec 3 map (laser + blanking each by hand)
 PARK_SIGNALS = {"PAM_FrontLeft": ("PAM_FrontLeftSide", "PAM_FrontLeftCorner", "PAM_FrontLeftMiddle"),
                 "PAM_FrontRight": ("PAM_FrontRightMiddle", "PAM_FrontRightCorner", "PAM_FrontRightSide"),
@@ -121,6 +128,8 @@ class CarState(CarStateBase, CarStateExt):
     self.front_camera: dict = {}
     # Rivian's camera object list, the last whole cycle (fm_front_objects.py); None when not fresh
     self.front_objects = None
+    # FM Pilot Soft Final Stop feedback: 0x152 + 0x208 signals by name while both are fresh, else None
+    self.brake_feedback: dict | None = None
     # the speed limit the truck's camera shows on the dash, held through blanks (see speed_limit.py)
     self.camera_speed_limit = CameraSpeedLimit()
 
@@ -243,6 +252,12 @@ class CarState(CarStateBase, CarStateExt):
         if seen > 0 and cp_fc._last_update_nanos - seen < FRONT_CAMERA_STALE_NS:
           self.front_camera[msg] = copy.copy(cp_fc.vl[msg])
       self.front_objects = cp_fc.objects() if isinstance(cp_fc, FrontCameraParser) else None
+    cp_bf = can_parsers.get(BRAKE_FEEDBACK_PARSER)
+    self.brake_feedback = None
+    if cp_bf is not None:
+      seen = [cp_bf.ts_nanos[msg][sig] for msg, sig in BRAKE_FEEDBACK_MSGS.items()]
+      if all(ts > 0 and cp_bf._last_update_nanos - ts < BRAKE_FEEDBACK_STALE_NS for ts in seen):
+        self.brake_feedback = {**cp_bf.vl["VDM_OutputSignals"], **cp_bf.vl["ESP_Status"]}
     self.acm_lka_hba_cmd = copy.copy(cp_cam.vl["ACM_lkaHbaCmd"])
     if not (self.CP.flags & RivianFlags.GEN2):
       self.sccm_wheel_touch = copy.copy(cp.vl["SCCM_WheelTouch"])
@@ -272,6 +287,8 @@ class CarState(CarStateBase, CarStateExt):
       Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 2),
       Bus.main: refused_torque_parser(DBC[CP.carFingerprint][Bus.pt]),
       **CarStateExt.get_parser(CP, CP_SP),
+      # FM Pilot: the brakes' stop feedback for fmCarState (never affects canValid)
+      BRAKE_FEEDBACK_PARSER: OptionalParser(DBC[CP.carFingerprint][Bus.pt], [(m, float("nan")) for m in BRAKE_FEEDBACK_MSGS], 0),
     }
     if CP.flags & RivianFlags.DUAL_INTERCEPT:
       parsers[FRONT_OBJECT_PARSER] = OptionalParser(DBC[CP.carFingerprint][Bus.pt], [("ACM_Status", float("nan"))], FRONT_OBJECT_ACM_BUS)
