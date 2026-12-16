@@ -5,7 +5,6 @@ This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.vehicle.brands.base import BrandSettings
-from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.sunnypilot.widgets.list_view import option_item_sp, toggle_item_sp
 
@@ -14,9 +13,10 @@ DESCRIPTIONS = {
   'offtrack': tr_noop(
     'Widens tight turns so the rear wheels, which cut inside the front wheels\' path on a long wheelbase, are less ' +
     'likely to clip a curb. A geometric estimate from the wheelbase (3.45 m on an R1T, 3.08 m on an R1S, read from ' +
-    'the VIN), not curb sensing. Off by default.'
+    'the VIN), not curb sensing. Off by default. Can be changed while driving: it eases in or out over about a second.'
   ),
-  'offtrack_gain': tr_noop('How much of the rear wheels\' cut-in to make up. 100% is the full geometric amount.'),
+  'offtrack_gain': tr_noop('How much of the rear wheels\' cut-in to make up. 100% is the full geometric amount. ' +
+                           'Can be changed while driving: the new gain eases in over about a second.'),
 }
 
 
@@ -50,8 +50,5 @@ class RivianSettings(BrandSettings):
     self.items = [self.offtrack, self.offtrack_gain]
 
   def update_settings(self):
-    # Offroad only, as in Sunnylink
-    offroad = ui_state.is_offroad()
-    self.offtrack.action_item.set_enabled(offroad)
-    self.offtrack_gain.action_item.set_enabled(offroad)
+    # FM Pilot: changeable while driving, as in Sunnylink (controlsd re-reads both once a second and ramps the gain)
     self.offtrack_gain.set_visible(self.offtrack.action_item.get_state())

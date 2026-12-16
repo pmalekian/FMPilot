@@ -5,6 +5,7 @@ This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
 import math
+from itertools import pairwise
 from types import SimpleNamespace
 
 import pytest
@@ -109,3 +110,86 @@ def test_subnormal_curvature_left_alone(curvature):
 def test_non_finite_curvature_passed_through(curvature):
   out = offtrack_curvature(curvature, 3.45, 0.5)
   assert (math.isnan(out) and math.isnan(curvature)) or out == curvature
+
+
+# FM Pilot: both settings can be changed while driving (read once a second, the gain in use ramps at 1.0 per second)
+
+def _live(enabled=True, gain=0.5):
+  params = FakeParams(enabled, gain)
+  offtrack = RivianOfftrack(SimpleNamespace(brand="rivian", wheelbase=3.08), params)
+  offtrack.get_params()
+  return offtrack, params
+
+
+def test_drive_starts_with_the_stored_gain_and_an_unchanged_setting_never_moves_it():
+  for enabled, gain in ((False, 0.5), (True, 0.5), (True, 1.0), (True, 0.05)):
+    offtrack, _ = _live(enabled, gain)
+    expected = gain if enabled else 0.0
+    for i in range(500):
+      k = 0.08 * math.sin(i / 40)
+      if i % 100 == 0:
+        offtrack.get_params()
+      # exactly the old result every frame: offtrack_curvature at the stored gain
+      assert offtrack.update(k, True) == offtrack_curvature(k, 3.08, expected)
+      assert offtrack.gain == expected
+
+
+@pytest.mark.parametrize("change", [("off", None), ("on", None), ("gain", 1.0), ("gain", 0.0), ("gain", 0.25)])
+def test_a_change_mid_turn_ramps_over_at_most_a_second(change):
+  start_enabled = change[0] != "on"
+  offtrack, params = _live(start_enabled, 0.5)
+  k = 1 / 8  # a tight 8 m turn, where the compensation is largest
+  out = [offtrack.update(k, True) for _ in range(10)]
+  if change[0] == "off":
+    params.values["RivianOfftrackCompensationEnabled"] = False
+  elif change[0] == "on":
+    params.values["RivianOfftrackCompensationEnabled"] = True
+  else:
+    params.values["RivianOfftrackCompensationGain"] = change[1]
+  offtrack.get_params()
+  target = 0.0 if change[0] == "off" else (0.5 if change[0] == "on" else change[1])
+  for _ in range(150):
+    out.append(offtrack.update(k, True))
+  final = offtrack_curvature(k, 3.08, target)
+  assert out[-1] == final and offtrack.gain == target
+  steps = [abs(b - a) for a, b in pairwise(out)]
+  total = abs(final - out[0])
+  assert total > 0.0
+  # no step: spread over at least |change| * 100 frames, each frame a small share of the whole change
+  n_ramp = round(abs(target - (0.5 if start_enabled else 0.0)) * 100)  # 1.0 gain per second at 100 Hz
+  assert sum(1 for s in steps if s > 0) >= n_ramp - 1
+  assert max(steps) <= 1.5 * total / n_ramp
+  # monotonic: it never overshoots on the way
+  sign = math.copysign(1, final - out[0])
+  assert all(sign * (b - a) >= 0 for a, b in pairwise(out))
+
+
+def test_ramp_keeps_moving_with_lateral_off():
+  offtrack, params = _live(True, 0.5)
+  params.values["RivianOfftrackCompensationEnabled"] = False
+  offtrack.get_params()
+  for _ in range(60):
+    assert offtrack.update(1 / 10, False) == 1 / 10  # lateral off: request untouched
+  assert offtrack.gain == 0.0
+
+
+def test_controlsd_reads_it_once_a_second(monkeypatch):
+  from openpilot.sunnypilot.selfdrive.controls import controlsd_ext
+  from openpilot.sunnypilot.selfdrive.controls.controlsd_ext import ControlsExt
+  offtrack, params = _live(False, 0.5)
+  ext = ControlsExt.__new__(ControlsExt)  # just the params polling (the full init waits for CarParamsSP)
+  ext.CP = SimpleNamespace(lateralTuning=SimpleNamespace(which=lambda: "pid"))
+  ext.params = params
+  ext._param_update_time = ext._offtrack_update_time = 0.0
+  ext.blinker_pause_lateral = ext.lane_centering = SimpleNamespace(get_params=lambda: None)
+  ext.rivian_offtrack = offtrack
+  now = [1000.0]
+  monkeypatch.setattr(controlsd_ext.time, "monotonic", lambda: now[0])
+  ext.get_params_sp(None)
+  params.values["RivianOfftrackCompensationEnabled"] = True
+  now[0] += 0.5
+  ext.get_params_sp(None)
+  assert offtrack.gain_target == 0.0
+  now[0] += 0.6
+  ext.get_params_sp(None)
+  assert offtrack.gain_target == 0.5

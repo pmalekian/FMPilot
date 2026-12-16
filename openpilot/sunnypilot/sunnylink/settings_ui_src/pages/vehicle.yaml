@@ -163,19 +163,18 @@ sections:
     title: Rear-Axle Off-Tracking Compensation
     description: Widens tight turns so the rear wheels, which cut inside the front wheels' path on a long
       wheelbase, are less likely to clip a curb. A geometric estimate from the wheelbase (3.45 m on an R1T,
-      3.08 m on an R1S, read from the VIN), not curb sensing. Off by default.
-    enablement:
-    - $ref: '#/macros/offroad'
+      3.08 m on an R1S, read from the VIN), not curb sensing. Off by default. Can be changed while driving; it
+      applies within about a second and eases in or out over about a second, so a turn widens or narrows gradually.
     sub_items:
     - key: RivianOfftrackCompensationGain
       widget: option
       title: Compensation Gain
-      description: 0 = off, 1 = full geometric compensation.
+      description: 0 = off, 1 = full geometric compensation. Can be changed while driving; the new gain eases in over
+        about a second.
       min: 0.0
       max: 1.0
       step: 0.05
       enablement:
-      - $ref: '#/macros/offroad'
       - type: param
         key: RivianOfftrackCompensationEnabled
         equals: true

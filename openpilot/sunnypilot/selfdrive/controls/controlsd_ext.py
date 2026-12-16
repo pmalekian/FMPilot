@@ -20,6 +20,8 @@ from openpilot.sunnypilot.selfdrive.controls.lib.lane_centering import LaneCente
 from openpilot.sunnypilot.selfdrive.controls.lib.latcontrol_torque_v0 import LatControlTorque as LatControlTorqueV0
 from openpilot.sunnypilot.selfdrive.controls.lib.rivian_offtrack import RivianOfftrack
 
+OFFTRACK_UPDATE_PERIOD = 1.0  # seconds
+
 
 class ControlsExt(ModelStateBase):
   def __init__(self, CP: structs.CarParams, params: Params):
@@ -27,6 +29,7 @@ class ControlsExt(ModelStateBase):
     self.CP = CP
     self.params = params
     self._param_update_time: float = 0.0
+    self._offtrack_update_time: float = 0.0
     self.blinker_pause_lateral = BlinkerPauseLateral()
     self.lane_centering = LaneCenteringController(params)
     self.rivian_offtrack = RivianOfftrack(CP, params)
@@ -50,12 +53,17 @@ class ControlsExt(ModelStateBase):
     if time.monotonic() - self._param_update_time > PARAMS_UPDATE_PERIOD:
       self.blinker_pause_lateral.get_params()
       self.lane_centering.get_params()
-      self.rivian_offtrack.get_params()
 
       if self.CP.lateralTuning.which() == 'torque':
         self.lat_delay = get_lat_delay(self.params, sm["lateralDelay"].lateralDelay)
 
       self._param_update_time = time.monotonic()
+
+    # FM Pilot: off-tracking (RivianOfftrackCompensationEnabled / Gain) can be changed while driving: read once a second;
+    # RivianOfftrack ramps the gain in use toward a new value
+    if time.monotonic() - self._offtrack_update_time > OFFTRACK_UPDATE_PERIOD:
+      self.rivian_offtrack.get_params()
+      self._offtrack_update_time = time.monotonic()
 
   def get_lat_active(self, sm: messaging.SubMaster) -> bool:
     self.lat_active = self._get_lat_active(sm)
