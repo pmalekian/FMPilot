@@ -211,6 +211,19 @@ struct LongitudinalPlanSP @0xf35cc4560bbf6ec2 {
   # the setting by up to half a second). Only set where openpilot controls the speed. Named for off so logs and
   # branches without the field read as the model on.
   modelSpeedOff @9 :Bool;
+  fmCameraCurve @10 :FmCameraCurve;  # FM Pilot (its @9 on the fm-sync/evp line; 9 is modelSpeedOff here)
+
+  # FM Pilot Camera Curve Speed (sunnypilot/selfdrive/controls/lib/fm_camera_curve.py)
+  struct FmCameraCurve {
+    state @0 :UInt8;          # 0 off, 1 watching, 2 capping, 3 leaving
+    enabled @1 :Bool;         # FM_CameraCurveSpeed
+    active @2 :Bool;          # a cap is applied
+    aCap @3 :Float32;         # m/s^2 (0 when not active)
+    curvature @4 :Float32;    # 1/m, the filtered lane-centre curvature, positive right (0 = none)
+    lateralAccel @5 :Float32; # m/s^2, v^2 |curvature|
+    vTarget @6 :Float32;      # m/s, the speed that gives 2.0 m/s^2 (100 = none)
+    holding @7 :Bool;         # holding the pre-lane-change value
+  }
 
   deprecated :group {
     dec @0 :DynamicExperimentalControlDEPRECATED;
@@ -429,6 +442,62 @@ struct CarControlSP @0xa5cd762cd951a455 {
   leadTwo @3 :LeadData;
   intelligentCruiseButtonManagement @4 :IntelligentCruiseButtonManagement;
   laneCentering @5 :LaneCentering;
+  fmTurnStartCut @6 :Float32;  # FM Pilot No Swing-Out at the Start of a Turn: 1/m taken off the request, positive right
+  fmSoftStopFb @7 :FmSoftStopFb;  # FM Pilot Soft Final Stop feedback candidate (fm_soft_stop_fb.py), logged every frame
+  laneGuard @8 :LaneGuardState;  # FM Pilot: EVPilot's Lane Guard (its @5 is AdventurePilot's laneCentering here)
+
+  # FM Pilot Soft Final Stop feedback candidate: shadow by default (it only logs what it would send); it is what is sent
+  # only with the hidden FM_SoftFinalStopFeedback param (no Sunnylink entry until longitudinal-active logs check it)
+  struct FmSoftStopFb {
+    state @0 :UInt8;         # 0 off (not stopping), 1 easing, 2 normal path, 3 stopped (ramping, hold not confirmed), 4 hold confirmed
+    reason @1 :UInt8;        # why the normal path: 0 none, 1 stale 0x152/0x208 feedback, 2 stronger braking (the plan, or a
+                             # request at stopAccel when the stop begins), 3 closing gap, 4 stalled / too slow, 5 retired
+                             # (was the VDM's strong request: now vdmStrong, log only), 6 time limit, 7 above the soft speed
+                             # (not latched), 8 the ramp reached stopAccel above the soft speed, 9 radarState stale
+    accel @2 :Float32;       # m/s^2, what the candidate sends / would send
+    stockAccel @3 :Float32;  # m/s^2, the stock stopping ramp from the same start
+    softAccel @4 :Float32;   # m/s^2, today's Soft Final Stop (FM_SoftFinalStop) from the same start
+    active @5 :Bool;         # the candidate's value was sent (FM_SoftFinalStopFeedback on)
+    timeToStop @6 :Float32;  # s, speed / -aEgo; -1 = not slowing, 0 = stopped
+    stopGap @7 :Float32;     # m, the lead's distance less how far it rolls back meanwhile, less the truck's stop at -aEgo
+                             # (100 = no lead)
+    holdTime @8 :Float32;    # s from standstill to the VDM's confirmed hold (0 until confirmed)
+    vdmStrong @9 :Bool;      # the VDM asked for more than 700 Nm of friction while rolling in this stop (logged only)
+    frictionTime @10 :Float32;  # s from standstill until the applied friction (0x208) reaches 80 % of the VDM's request
+                                # (>= 100 Nm, any type; 0 until then), next to holdTime (type 2 confirmed)
+    rollSpeed @11 :Float32;  # m/s, vEgo of largest size after standstill, once vEgo has settled (negative = rolling back)
+  }
+
+  struct LaneGuardState {
+    enabled @0 :Bool;           # the LaneGuardEnabled setting
+    active @1 :Bool;            # guarding: openpilot steering, the driver not, above 8 m/s
+    pausedReason @2 :PausedReason;  # openpilot steers but lane guard does not (laneChange: only the road edges are guarded)
+    curvature @3 :Float32;      # 1/m added to the model's desired curvature, positive pushes right (away from the left)
+    source @4 :Source;          # what the push is away from
+    leftLineGuarded @5 :Bool;
+    rightLineGuarded @6 :Bool;
+    leftEdgeGuarded @7 :Bool;
+    rightEdgeGuarded @8 :Bool;
+    leftGap @9 :Float32;        # m, body to the nearest guarded line or edge, negative is over it, 0 when nothing is guarded
+    rightGap @10 :Float32;
+    # FM Pilot Lane Guard: Watch the Side Sensors: m, body to what the side ultrasonics see, 0 when nothing is guarded
+    leftObjectGap @11 :Float32;
+    rightObjectGap @12 :Float32;
+
+    enum PausedReason {
+      none @0;
+      driverSteering @1;
+      laneChange @2;   # the blinker, a lane change, or the second after one
+      slow @3;
+    }
+
+    enum Source {
+      none @0;
+      laneLine @1;
+      roadEdge @2;
+      ultrasonic @3;   # FM Pilot: something the side ultrasonics see beside the body
+    }
+  }
 
   struct LaneCentering {
     active @0 :Bool;         # the lane lines passed every gate this frame
@@ -525,6 +594,32 @@ struct ModelDataV2SP @0xa1680744031fdb2d {
   blendfulLeftProb @7 :Float32;
   blendfulRightProb @8 :Float32;
   blendfulLaneWidth @9 :Float32;
+  # FM Pilot: fields 10-24 keep FM Pilot's numbers (fm-sync/evp line), so its logs and tools read both
+  fmQueueHold @10 :Bool;        # FM Pilot Queue Guard: the turn desire is withheld
+  fmQueueStraight @11 :Int8;    # FM Pilot Keep Steering Straight During a Hold: side to cap (+1 right, -1 left, 0 none)
+  fmParkBlindspotLeft @12 :Bool;   # FM Pilot Low-Speed Blind Spot (side ultrasonics), with the toggle on
+  fmParkBlindspotRight @13 :Bool;
+  # FM Pilot Queue Guard, Catch a Crawling Queue (FM_TurnQueueGuardRivian): what holds and what Rivian's camera says
+  fmQueueRule @14 :UInt8;          # 0 none, 1 stopped behind a car, 2 creep, 3 rolling up (approach), 4 crawl (camera-confirmed)
+  fmQueueRivianMatch @15 :UInt8;   # the camera vs the radar lead: 0 not checked, 1 no fresh list, 2 no match, 3 two candidates,
+                                   # 4 matched but out of the path, 5 confirmed in the path, 6 matching failed (today's
+                                   # rules only); checked on left turns only (fm_queue_rivian.py)
+  fmQueueRivianDist @16 :Float32;  # m, the matched camera object (0 none)
+  fmQueueRivianLat @17 :Float32;   # m positive right, the matched camera object
+  # FM Pilot Borrow a Missing Lane Line (sunnypilot/modeld_v2/fm_lane_borrow.py; FM_BlendfulBorrowLine). Computed
+  # whenever Blendful is on; it only drives Blendful with the toggle on.
+  fmBorrowSide @18 :Int8;              # the comma line being borrowed: -1 left, +1 right, 0 none (kept while that
+                                       # side stays missing, so one dropout gets one 3 s cap)
+  fmBorrowWeight @19 :Float32;         # 0-1, the fade
+  fmBorrowWidth @20 :Float32;          # m, the lane width from Rivian (scaled to the comma's) the borrowed line sits at
+  fmBorrowShift @21 :Float32;          # m, comma minus Rivian on the shared stripe this frame (NaN: not measured)
+  fmBorrowReason @22 :UInt8;           # 0 borrowing, 1 off, 2 both seen, 3 no confident line, 4 suppressed (turn,
+                                       # hold, lane change), 5 slow, 6 Rivian stale, 7 Rivian lines, 8 no recent width,
+                                       # 9 width, 10 shared stripe, 11 width moving, 12 capped, 13 Rivian's lines
+                                       # diverge (split, taper), 14 settling (the entry debounce)
+  fmBorrowAltCurvature @23 :Float32;   # 1/m, Blendful's correction from the variant not driving (with the borrow while
+                                       # the toggle is off, without it while on); blendfulCurvature is the one driving
+  fmBorrowOn @24 :Bool;                # FM_BlendfulBorrowLine
 
   enum TurnDirection {
     none @0;
@@ -545,7 +640,44 @@ struct GpsLocationSP @0xcb9fd56c7057593a {
   fused @8 :Bool;  # false while passing the raw fix through
 }
 
-struct CustomReserved11 @0xc2243c65e0340384 {
+# FM Pilot (fm-sync/evp-turn-plan): fmTurnPlan (fm_turnd, 5 Hz), FM Turn Plan: what the blinker means and where the turn
+# is, from mapd's offline OSM tiles and the navigation route. Logged whenever FM_TurnPlan is on; the *Shadow fields say
+# what the turn desire / slowdown would do even when their toggles are off. Takes the CustomReserved11 slot (same id; Event @137).
+# Every slot 136-145 is used on some FM branch: @137 only by the parked Nov fm-dev-nav* (fmJetlinkStatus); @138 is
+# map-lanes' fmMap, @143 the FM line's fmPlan.
+struct FmTurnPlan @0xc2243c65e0340384 {
+  mapValid @0 :Bool;            # the truck is matched to a road in the offline map
+  loading @1 :Bool;             # map areas are being loaded
+  kind @2 :Kind;
+  side @3 :Int8;                # blinker side the plan is for: -1 left, 1 right, 0 none
+  distance @4 :Float32;         # m to the planned turn (-1: none)
+  angle @5 :Float32;            # deg of the road turned onto, + right
+  source @6 :Text;              # "nav", "navOsm", "osm" or ""
+  lanes @7 :UInt8;              # lanes our way on the road under the truck (0: not tagged)
+  oneWay @8 :Bool;
+  roadName @9 :Text;
+  leftRoads @10 :List(Float32); # m to each road leaving left within 150 m
+  rightRoads @11 :List(Float32);
+  navValid @12 :Bool;           # a route is active
+  navSide @13 :Int8;            # side of the route's next turn (-1, 1, 0 none)
+  navDistance @14 :Float32;     # m to it
+  matchError @15 :Float32;      # m from the matched road
+  heading @16 :Float32;         # deg, the heading the plan used
+  desireShadow @17 :Bool;       # the turn desire would be on now (FM_TurnPlanDesire on or not)
+  laneChangeBlockShadow @18 :Bool;
+  slowTarget @19 :Float32;      # m/s turn speed for the planned turn (0: none)
+  slowCapShadow @20 :Float32;   # m/s^2 the slowdown cap would be now (0: none)
+  latitude @21 :Float64;
+  longitude @22 :Float64;
+  navAngle @23 :Float32;        # deg of the OSM road at the route's next turn, + right (0: not matched)
+  navSlight @24 :Bool;          # the route calls its next turn slight
+
+  enum Kind {
+    none @0;
+    turn @1;
+    laneChange @2;
+    unknown @3;
+  }
 }
 
 struct CustomReserved12 @0x9ccdc8676701b412 {
