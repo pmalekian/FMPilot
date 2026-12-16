@@ -24,6 +24,17 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 15 (evening): comma on `fm-sync/evp-turn-tracker` `1c110d9ae` (sunnypilot PR #2144 merged by Frankie) + MMMK: inputs verified
+
+Drive 00000173--3ed4a19105 (18:18) ran `1c110d9ae` = `c6f282951` + PR #2144's 11 commits (full_img, foveated warps,
+fidx, speed limit input), model MMMK (ActiveBundle checked). MMMK declares `speed_limit [1,162]`, no `fidx`, no
+foveated view, so for it only `speed_limit_input.py` matters (normal warp; `ModelFidx`=3 unused).
+Rebuilt the input frame by frame from rlogs --22/--23 through a real SubMaster + `SpeedLimitInput(162)`
+(`~/fm-scratch/dec15/mmmk/replay_input.py`): limit 55 mph valid 100 % (resolver), radarTracks alive+valid 100 %,
+4-19 tracks packed per frame (none empty), no frame drops, run time 35.6 ms median. Field 3 of each track (aRel) is
+always 0: the Rivian radar doesn't fill `deprecated.aRel`. Rivian route branch (`7c520983a`) is off `c6f282951` and
+lacks #2144 (MMMK would get zeros there).
+
 ## Dec 15 (night): comma follows Rivian's route: `fm-sync/evp-rivian-route` `7c520983a` (pushed, NOT installed) + app 0.3
 
 Frankie: the app's Rivian destination worked on the road (the comma's nav waited for a GPS fix downtown, then routed).
