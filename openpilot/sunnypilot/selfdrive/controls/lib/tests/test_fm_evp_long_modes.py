@@ -61,3 +61,28 @@ def test_set_speed_assist_never_brakes_less_for_a_lead():
     assert o["v"][-1] < 0.1
   braking = [min(o["aTarget"]) for o in outs]
   assert max(braking) - min(braking) < 0.3
+
+
+def test_aggressive_smooth_jerk_factor():
+  from openpilot.cereal import log
+  from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import get_jerk_factor
+  P = log.LongitudinalPersonality
+  assert get_jerk_factor(P.aggressive) == 0.5  # AdventurePilot / upstream
+  assert get_jerk_factor(P.aggressive, True) == 0.75  # EVPilot
+  for p in (P.standard, P.relaxed):
+    assert get_jerk_factor(p, True) == get_jerk_factor(p) == 1.0
+  assert FmEvpLongModes().aggressive_smooth is False
+  Params().put_bool("FM_AggressiveSmooth", True, block=True)
+  assert FmEvpLongModes().aggressive_smooth is True
+
+
+@pytest.mark.parametrize("personality, changes", [(S.AGGRESSIVE, True), (S.STANDARD, False), (S.RELAXED, False)])
+def test_aggressive_smooth_only_changes_aggressive(personality, changes):
+  """Lead braking to a stop through the real MPC: the toggle changes the plan on Aggressive only, and smooths it there."""
+  base = S.run_planner("lead_brakes_to_stop", sc_override={"personality": personality})
+  Params().put_bool("FM_AggressiveSmooth", True, block=True)
+  smooth = S.run_planner("lead_brakes_to_stop", sc_override={"personality": personality})
+  assert (S.compare(base, smooth) > 1e-3) == changes
+  if changes:
+    jerk = [np.max(np.abs(np.diff(o["aTarget"]))) for o in (base, smooth)]
+    assert jerk[1] <= jerk[0] + 1e-6

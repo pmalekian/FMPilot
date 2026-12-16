@@ -9,11 +9,15 @@ Accel (FM_AccelBoostMode):
   OP: Boost      5, the default and what AdventurePilot runs: comma's AccelBoost alone, as openpilot runs it.
 Any other stored value reads as the default. Each accel mode starts clean when picked: nothing carries over from the other.
 The boosts only act on the model's request, so with "Use Legacy (Chill) Speed Control" on (the model left out) none applies.
+
+Smoother Aggressive Personality (FM_AggressiveSmooth, off by default): the lead MPC's jerk cost on Aggressive is EVPilot's
+0.75 instead of AdventurePilot's (upstream's) 0.5 (long_mpc.get_jerk_factor). Other personalities are unchanged.
 """
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 
 PARAM_ACCEL = "FM_AccelBoostMode"
+PARAM_AGGRESSIVE_SMOOTH = "FM_AggressiveSmooth"
 ACCEL_OFF, ACCEL_EP_SET_SPEED, ACCEL_OP_BOOST = 0, 3, 5
 ACCEL_DEFAULT = ACCEL_OP_BOOST
 READ_PERIOD = 0.5  # s
@@ -36,10 +40,12 @@ class FmEvpLongModes:
     self.params = params if params is not None else Params()
     self.frame = 0
     self.accel_mode = ACCEL_DEFAULT
+    self.aggressive_smooth = False
     self.read()
 
   def read(self) -> None:
     self.accel_mode = parse_accel_mode(read_int(self.params, PARAM_ACCEL))
+    self.aggressive_smooth = self.params.get_bool(PARAM_AGGRESSIVE_SMOOTH)
 
   def update(self) -> None:
     self.frame += 1

@@ -69,13 +69,18 @@ RADAR_RESIDUAL_W = np.exp(-T_IDXS / RADAR_RESIDUAL_DECAY_T)
 CLIP_MODEL_LEAD_ACCEL = 2.0
 LEAD_FALLBACK_RANGE = [2.5, 3.5]
 
-def get_jerk_factor(personality=log.LongitudinalPersonality.standard):
+# FM Pilot "Smoother Aggressive Personality" (FM_AggressiveSmooth, off by default): EVPilot's aggressive jerk factor
+# (evpilotgo/openpilot, via FM Pilot c6f282951), smoother than upstream's 0.5 but still quicker than standard's 1.0
+AGGRESSIVE_JERK_FACTOR_SMOOTH = 0.75
+
+
+def get_jerk_factor(personality=log.LongitudinalPersonality.standard, aggressive_smooth=False):
   if personality==log.LongitudinalPersonality.relaxed:
     return 1.0
   elif personality==log.LongitudinalPersonality.standard:
     return 1.0
   elif personality==log.LongitudinalPersonality.aggressive:
-    return 0.5
+    return AGGRESSIVE_JERK_FACTOR_SMOOTH if aggressive_smooth else 0.5
   else:
     raise NotImplementedError("Longitudinal personality not supported")
 
@@ -225,6 +230,7 @@ class LongitudinalMpc:
   def __init__(self, dt=DT_MDL):
     self.dt = dt
     self.solver = AcadosOcpSolverCython(MODEL_NAME, ACADOS_SOLVER_TYPE, N)
+    self.aggressive_smooth = False  # FM Pilot FM_AggressiveSmooth, set from the planner (reset() reads it)
     self.reset()
     self.source = LongitudinalPlanSource.cruise
     # percentage adjustment to the follow time, set from the sunnypilot planner each boot
@@ -280,7 +286,7 @@ class LongitudinalMpc:
       self.solver.cost_set(i, 'Zl', Zl)
 
   def set_weights(self, prev_accel_constraint=True, personality=log.LongitudinalPersonality.standard):
-    jerk_factor = get_jerk_factor(personality)
+    jerk_factor = get_jerk_factor(personality, self.aggressive_smooth)
     a_change_cost = A_CHANGE_COST if prev_accel_constraint else 0
     cost_weights = [X_EGO_OBSTACLE_COST, X_EGO_COST, V_EGO_COST, A_EGO_COST, jerk_factor * a_change_cost, jerk_factor * J_EGO_COST]
     constraint_cost_weights = [LIMIT_COST, LIMIT_COST, LIMIT_COST, DANGER_ZONE_COST]

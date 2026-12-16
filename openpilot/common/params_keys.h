@@ -420,6 +420,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
 
     // FM Pilot longitudinal options (speed tranche)
     {"FM_AccelBoostMode", {PERSISTENT | BACKUP, INT, "5"}},  // FM Pilot Accel: 0 Off, 3 EP: Set Speed (AccelBoost + EVPilot Set Speed Assist), 5 OP: Boost (default, AP as is)
+    {"FM_AggressiveSmooth", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: Aggressive personality jerk factor 0.75 (EVPilot) instead of 0.5
 
     // Torque lateral control custom params
     {"CustomTorqueParams", {PERSISTENT | BACKUP , BOOL}},

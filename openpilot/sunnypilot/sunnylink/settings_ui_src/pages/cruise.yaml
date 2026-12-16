@@ -47,6 +47,14 @@ sections:
       label: 'OP: Boost'
     enablement:
     - $ref: '#/macros/longitudinal'
+  - key: FM_AggressiveSmooth
+    widget: toggle
+    title: Smoother Aggressive Personality
+    description: (FM Pilot, from EVPilot) On Aggressive, lets the lead planner change acceleration a little more gently
+      (EVPilot's jerk cost 0.75 instead of 0.5), still quicker than Standard (1.0). Standard and Relaxed are unchanged.
+      Off by default.
+    enablement:
+    - $ref: '#/macros/longitudinal'
   - key: LegacySpeedControl
     widget: toggle
     title: Use Legacy (Chill) Speed Control
