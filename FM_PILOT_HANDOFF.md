@@ -37,6 +37,11 @@ lacks #2144 (MMMK would get zeros there).
 
 ## Dec 15 (night): comma follows Rivian's route: `fm-sync/evp-rivian-route` `7c520983a` (pushed, NOT installed) + app 0.3
 
+**Update:** install `fm-sync/evp-rivian-route-tt` `822a337cf` = the same commit on top of turn-tracker `1c110d9ae` (what
+the comma runs now; nav + athena tests 67 passed). `fm-sync/evp-rivian-route` (on `c6f282951`) is stale: don't install
+it (it lacks the foveation commits). App 0.3 closed on opening on his phone (cause unknown); 0.3.1 shows any error on
+screen with a Share button, masks the password again, and pings via a broadcast alarm.
+
 Frankie: the app's Rivian destination worked on the road (the comma's nav waited for a GPS fix downtown, then routed).
 He asked for the whole route to match Rivian's, and a nicer app with the keyboard not covering the login fields.
 - Comma: branch `fm-sync/evp-rivian-route` off `c6f282951` (turn-tracker FM tip; origin turn-tracker has 11 newer
