@@ -20,7 +20,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.common.hardware.hw import Paths
 
 from openpilot.cereal import messaging, custom
-from openpilot.sunnypilot.models.fetcher import ModelFetcher
+from openpilot.sunnypilot.models.fetcher import ModelFetcher, load_local_bundles
 from openpilot.sunnypilot.models.helpers import (ACTIVE_BUNDLE_KEYS, get_active_bundle, get_selected_bundle,
                                                   resolve_bundle_by_ref, validate_active_bundles, verify_file)
 
@@ -491,6 +491,10 @@ class ModelManagerSP:
   def clear_model_cache(self) -> None:
     """ Clears the model cache directory of all files except those in the active model bundle."""
     active_files = []
+    # EVPilot: models compiled on this device can't be downloaded again, keep them
+    for _, suffix in ModelFetcher.MODEL_SOURCES.values():
+      for bundle in load_local_bundles(suffix):
+        active_files += [model.artifact.fileName for model in bundle.models if model.artifact.fileName]
     for source in ACTIVE_BUNDLE_KEYS:
       if selected_bundle := get_selected_bundle(self.params, source):
         for model in selected_bundle.models:
