@@ -49,6 +49,7 @@ from openpilot.selfdrive.modeld.helpers import MODELS_DIR, chestnut_present, che
 from openpilot.sunnypilot.livedelay.helpers import get_lat_delay
 from openpilot.sunnypilot.modeld_v2.modeld_base import ModelStateBase
 from openpilot.sunnypilot.selfdrive.controls.lib.relc import RoadEdgeLaneChangeController
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_yellow_line import FmYellowLineBlock
 from openpilot.sunnypilot import jetlink_adapter
 
 SEND_RAW_PRED = os.getenv('SEND_RAW_PRED')
@@ -371,6 +372,7 @@ def main(demo=False):
 
   DH = DesireHelper(CP.wheelbase, CP.steerRatio)  # FM Pilot: the car's own wheelbase for the turn heading estimate
   RELC = RoadEdgeLaneChangeController()
+  FM_YELLOW = FmYellowLineBlock(params)  # FM Pilot: Yellow Line Lane Change Block (Rivian camera)
 
   while True:
     # Keep receiving frames until we are at least 1 frame ahead of previous extra frame
@@ -503,6 +505,11 @@ def main(demo=False):
       lane_change_prob = l_lane_change_prob + r_lane_change_prob
       left_edge, right_edge = RELC.update_and_fill(modelv2_send.modelV2, mdv2sp_send.modelDataV2SP, v_ego)
       fm_fresh = bool(sm.seen['fmCarState'] and sm.alive['fmCarState'])
+      # FM Pilot: Yellow Line Lane Change Block (FM_YellowLineLaneChangeBlock, off by default; Rivian's camera via
+      # fmCarState, red panda): the same quiet block as a road edge
+      if FM_YELLOW.update(sm['fmCarState'], fm_fresh, v_ego, a_ego=sm['carState'].aEgo):
+        left_edge = True
+        mdv2sp_send.modelDataV2SP.leftLaneChangeEdgeBlock = True
       DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, left_edge, right_edge,
                 lead=sm['radarState'].leadOne if sm.seen['radarState'] else None, curvature=sm['controlsState'].curvature,
                 fm_car_state=sm['fmCarState'], fm_fresh=fm_fresh)

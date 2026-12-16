@@ -57,6 +57,7 @@ from openpilot.sunnypilot.modeld_v2.frame_fusion import fused_with_warp
 from openpilot.sunnypilot.modeld_v2.model_adapters import get_model_adapter
 from openpilot.sunnypilot.models.helpers import get_active_bundle
 from openpilot.sunnypilot.selfdrive.controls.lib.relc import RoadEdgeLaneChangeController
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_yellow_line import FmYellowLineBlock
 from openpilot.sunnypilot import jetlink_adapter
 
 PROCESS_NAME = "openpilot.selfdrive.modeld.modeld_tinygrad"
@@ -409,6 +410,7 @@ def main(demo=False):
     DH.turn_repulse = min(desire_frames) - 2
   meta_constants = load_meta_constants()
   RELC = RoadEdgeLaneChangeController()
+  FM_YELLOW = FmYellowLineBlock(params)  # FM Pilot: Yellow Line Lane Change Block (Rivian camera)
   blendful = Blendful()
   blendful_enabled = False
   # FM Pilot Borrow a Missing Lane Line (fm_lane_borrow.py): runs while Blendful or AdventurePilot's Lane Centering is on;
@@ -594,6 +596,11 @@ def main(demo=False):
       r_lane_change_prob = desire_state[log.Desire.laneChangeRight]
       lane_change_prob = l_lane_change_prob + r_lane_change_prob
       left_edge, right_edge = RELC.update_and_fill(modelv2_send.modelV2, mdv2sp_send.modelDataV2SP, v_ego)
+      # FM Pilot: Yellow Line Lane Change Block (FM_YellowLineLaneChangeBlock, off by default; Rivian's camera via
+      # fmCarState, red panda): the same quiet block as a road edge
+      if FM_YELLOW.update(sm['fmCarState'], fm_fresh, v_ego, a_ego=sm['carState'].aEgo):
+        left_edge = True
+        mdv2sp_send.modelDataV2SP.leftLaneChangeEdgeBlock = True
       DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, left_edge, right_edge,
                 lead=sm['radarState'].leadOne if sm.seen['radarState'] else None, curvature=sm['controlsState'].curvature,
                 fm_car_state=sm['fmCarState'], fm_fresh=fm_fresh,

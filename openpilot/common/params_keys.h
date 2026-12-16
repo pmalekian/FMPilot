@@ -309,6 +309,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_BlendfulMinSpeed", {PERSISTENT | BACKUP, FLOAT, "5.0"}},  // m/s, Blendful lets go below this: 5.0 AdventurePilot, 0.3 FM Pilot
     {"FM_BlendfulBorrowLine", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Borrow a Missing Lane Line (Rivian camera), Blendful or Lane Centering
     {"FM_LaneGuardUltrasonics", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Lane Guard: the side ultrasonics guarded like an edge
+    {"FM_YellowLineLaneChangeBlock", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: Rivian camera's yellow line blocks a left lane change
     {"PlanplusControl", {PERSISTENT | BACKUP, FLOAT, "1.0"}},
 
     // mapd
