@@ -186,10 +186,10 @@ class NativeTinygradAdapter(BaseModelAdapter):
                          for name, shape in ({'tfm': (2, 3, 3)} | shapes).items()}
     self.frames = self.packed_input[offsets['frames']:].reshape(2, -1)
 
+    # FM Pilot: next-state outputs get their own buffers and swap with the state inputs after each run, from
+    # commaai/openpilot#39534 (as views of the inputs the model overwrote state it was still reading: lost
+    # state_desire_q / state_feat_q rows on a comma four, so a desire pulse could go missing).
     self.outputs = {name: Tensor(np.zeros(shape, dtype=dtype), device=device).realize() for name, (shape, dtype, device) in self.jits['output_specs'].items()}
-    for name, next_name in self.state_pairs.items():
-      state = self.input_queues[name]
-      self.outputs[next_name] = input_view(state._buffer(), self.input_shapes[name][0], state.dtype, 0)
 
   def copy_frames(self, bufs):
     for i, key in enumerate(self._vision_input_names):
@@ -216,6 +216,8 @@ class NativeTinygradAdapter(BaseModelAdapter):
 
   def run(self):
     self.run_model(host=self.host, **self.input_queues, **self.frame_inputs, output_buffers=self.outputs)
+    for name, next_name in self.state_pairs.items():
+      self.input_queues[name], self.outputs[next_name] = self.outputs[next_name], self.input_queues[name]
     return self.outputs['outputs']
 
 
