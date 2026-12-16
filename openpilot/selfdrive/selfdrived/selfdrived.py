@@ -694,10 +694,15 @@ class SelfdriveD:
     self.update_events(CS)
     # Rivian (pcmCruise) never sets buttonEnable itself; card only sets it for an ACC press that was kept from the ACM
     # because openpilot couldn't engage. It may only surface the noEntry alert, never engage.
-    if self.CP.brand == 'rivian' and not self.events.contains(ET.NO_ENTRY):
+    rivian_alert_only = self.CP.brand == 'rivian' and self.events.has(EventName.buttonEnable)
+    if rivian_alert_only and not self.events.contains(ET.NO_ENTRY):
       self.events.remove(EventName.buttonEnable)
     if not self.CP.passive and self.initialized:
       self.enabled, self.active = self.state_machine.update(self.events)
+    # EVPilot (8061a601c): remove it again before MADS, which would take it as an engagement the panda refuses (MADS
+    # drops NO_ENTRY reasons such as pedalPressed, so with Unified Engagement Mode it would see a bare enable)
+    if rivian_alert_only:
+      self.events.remove(EventName.buttonEnable)
     if not self.CP.notCar:
       self.mads.update(CS)
     self.update_alerts(CS)
