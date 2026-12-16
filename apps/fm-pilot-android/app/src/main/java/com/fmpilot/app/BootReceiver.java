@@ -10,6 +10,11 @@ public class BootReceiver extends BroadcastReceiver {
   public void onReceive(Context c, Intent i) {
     String a = i.getAction();
     if (!Intent.ACTION_BOOT_COMPLETED.equals(a) && !Intent.ACTION_MY_PACKAGE_REPLACED.equals(a)) return;
-    if (RivianService.following(c)) c.startForegroundService(new Intent(c, RivianService.class));
+    if (!RivianService.following(c)) return;
+    try {
+      c.startForegroundService(new Intent(c, RivianService.class));
+    } catch (RuntimeException e) {  // Android refused a background start; it starts when FM Pilot is opened
+      CrashLog.save(c, "Restarting Follow after a restart or update", e);
+    }
   }
 }

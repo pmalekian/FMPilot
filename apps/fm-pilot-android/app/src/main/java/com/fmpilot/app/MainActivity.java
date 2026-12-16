@@ -56,7 +56,14 @@ public class MainActivity extends Activity {
   private final Runnable tick = new Runnable() {
     @Override
     public void run() {
-      refresh();
+      if (statusTitle == null || scroll == null) return;  // the error screen is up
+      try {
+        refresh();
+      } catch (Throwable t) {
+        CrashLog.save(MainActivity.this, "Updating the screen", t);
+        showError("FM Pilot hit an error updating its screen. Please send this:", CrashLog.take(MainActivity.this));
+        return;
+      }
       ui.postDelayed(this, 2000);
     }
   };
@@ -64,6 +71,49 @@ public class MainActivity extends Activity {
   @Override
   protected void onCreate(Bundle b) {
     super.onCreate(b);
+    CrashLog.install(this);
+    String crash = CrashLog.take(this);
+    try {
+      build();
+      if (!crash.isEmpty()) showError("FM Pilot crashed last time. Please send this to Frankie's PC session:", crash);
+    } catch (Throwable t) {
+      CrashLog.save(this, "Opening the screen", t);
+      showError("FM Pilot hit an error opening its screen. Please send this:", CrashLog.take(this));
+    }
+  }
+
+  /** a plain screen with the error and a Share button, for when the normal screen can't be built */
+  private void showError(String what, String trace) {
+    ui.removeCallbacks(tick);
+    int pad = (int) (16 * getResources().getDisplayMetrics().density);
+    LinearLayout col = new LinearLayout(this);
+    col.setOrientation(LinearLayout.VERTICAL);
+    col.setPadding(pad, pad * 3, pad, pad * 3);
+    TextView t = new TextView(this);
+    t.setText(what);
+    t.setTextSize(17);
+    col.addView(t);
+    Button share = new Button(this);
+    share.setText("Share the error");
+    share.setOnClickListener(v -> startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain")
+        .putExtra(Intent.EXTRA_TEXT, trace), "Share the error")));
+    col.addView(share);
+    Button again = new Button(this);
+    again.setText("Open FM Pilot normally");
+    again.setOnClickListener(v -> recreate());
+    col.addView(again);
+    TextView tr = new TextView(this);
+    tr.setText(trace);
+    tr.setTextSize(12);
+    tr.setTextIsSelectable(true);
+    col.addView(tr);
+    ScrollView sv = new ScrollView(this);
+    sv.addView(col);
+    setContentView(sv);
+    scroll = null;
+  }
+
+  private void build() {
     dp = getResources().getDisplayMetrics().density;
     night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
     bg = night ? 0xFF0E1114 : 0xFFF3F5F7;
@@ -127,6 +177,13 @@ public class MainActivity extends Activity {
   @Override
   protected void onResume() {
     super.onResume();
+    if (RivianService.following(this)) {  // e.g. Android refused to restart it after an update
+      try {
+        startForegroundService(new Intent(this, RivianService.class));
+      } catch (RuntimeException e) {
+        CrashLog.save(this, "Starting Follow", e);
+      }
+    }
     ui.post(tick);
   }
 
@@ -505,8 +562,8 @@ public class MainActivity extends Activity {
     EditText e = new EditText(this);
     e.setHint(hint);
     e.setText(value);
+    e.setSingleLine(true);  // before the input type: setSingleLine would replace the password masking
     e.setInputType(type);
-    e.setSingleLine(true);
     e.setEllipsize(TextUtils.TruncateAt.END);
     e.setTextSize(16);
     e.setTextColor(text);

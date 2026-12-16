@@ -12,6 +12,7 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <application
+        android:name=".FmApp"
         android:label="FM Pilot"
         android:allowBackup="false"
         android:theme="@android:style/Theme.DeviceDefault.DayNight">
@@ -54,6 +55,10 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Follows the vehicle's navigation and forwards each destination to the driving computer" />
         </service>
+
+        <receiver
+            android:name=".KeepaliveReceiver"
+            android:exported="false" />
 
         <receiver
             android:name=".BootReceiver"

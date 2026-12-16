@@ -79,13 +79,13 @@ public class RivianService extends Service {
       stopSelf();
       return START_NOT_STICKY;
     }
-    if (loop == null) {  // first start, or Android restarted the service (also when a keep-alive alarm does it)
+    running_ = this;
+    CrashLog.install(this);
+    if (loop == null) {  // first start, or Android restarted the service
       running = true;
       loop = new Thread(this::run, "rivian");
       loop.start();
       watchNetwork();
-    } else if (intent != null && ACTION_KEEPALIVE.equals(intent.getAction())) {
-      keepalive();
     }
     scheduleKeepalive();
     return START_STICKY;
@@ -94,6 +94,7 @@ public class RivianService extends Service {
   @Override
   public void onDestroy() {
     running = false;
+    if (running_ == this) running_ = null;
     RivianSocket s = socket;
     if (s != null) s.close();
     if (loop != null) loop.interrupt();
@@ -217,8 +218,19 @@ public class RivianService extends Service {
 
   // ---- keeping the connection alive on a dozing phone ----
   private PendingIntent keepaliveIntent() {
-    Intent i = new Intent(this, RivianService.class).setAction(ACTION_KEEPALIVE);
-    return PendingIntent.getForegroundService(this, 1, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    // a broadcast, not a service start: Android may refuse a foreground-service start from an inexact alarm
+    Intent i = new Intent(this, KeepaliveReceiver.class).setAction(ACTION_KEEPALIVE);
+    return PendingIntent.getBroadcast(this, 1, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+  }
+
+  private static volatile RivianService running_;
+
+  /** from the keep-alive alarm (KeepaliveReceiver) */
+  static void onKeepalive() {
+    RivianService s = running_;
+    if (s == null) return;
+    s.keepalive();
+    s.scheduleKeepalive();
   }
 
   private void scheduleKeepalive() {
