@@ -24,6 +24,30 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 16 (afternoon): comma on `fm-ap-dev-src` `8dcc602ff`; core-6 fix verified; Large Kronos lag = GPU oversubscribed
+
+**CPU fix works.** `8dcc602ff` (controlsd on core 6) on `0000017f--ac37a50097` --1..4 (model OP Model 16 Deep, not
+MMMK): carControl / controlsState 100-102 Hz while steering (was 53.7 Hz on `00000178--291a000f60--3`, 62.6 on the old
+EVP build). Core 4 91-93 % (was 100), core 6 32-54 %. Cost: plannerd / radard publish 3-6 ms later (rates still 20 Hz),
+no commIssue / lagging. Left: 11-20 % of card cycles get no new carControl (and as many get two) because selfdrived
+is still on the busy core 4; moving it too is an option (not done). sunnypilot #2146 (core-4 CPU) is already on the branch.
+
+**Large Kronos still lags** (`0000017e--4a1fb34f3c--0`: 46.7 ms, 19.1 Hz, 3.8-4.6 % dropped). Cause: the GPU is
+oversubscribed. It is shared with the driver-monitoring model (DM, ~15 ms alone; its frames arrive ~25 ms after the road
+frames). Faster models finish before DM starts. Large Kronos always overlaps it: LK starts while DM is still on the GPU
+(5-10 ms) and DM waits behind LK (DM 51 ms, ~19 Hz: driver monitoring is also slowed while LK runs). LK alone is ~44 ms,
+plus ~5 ms of modeld CPU work per frame: 52 ms per 50 ms frame. Needs ~3-4 ms off (5-6 for margin). Not CPU, thermals or
+memory. Scripts: `~/fm-scratch/apport/lag/` (cpufix, latency, stale, gpu_share, dm_phase, dm_wait).
+- The LK file on the comma was compiled by sunnypilot CI run 937 (master, tinygrad 8ece4637) WITHOUT the BEAM table.
+  Run 938 (full-frame-modeld, with the table) built "Alpha large Kronos" (ALK, new onnx 23606ba6), not in the FM list.
+- BEAM table vs LK (offline mock compile, `~/fm-scratch/apport/beam/RESULT.md`): 12 of 16 entries hit LK (~31 % of
+  est. FLOPs), identically on our tinygrad 611a8f6b (direct parent of 8ece4637). The two heaviest kernel groups (~29 %)
+  are not in the table. Speed on the comma not measured; plausible gain 2.5-5 ms.
+- Next (needs truck parked + his go): compile LK on the comma with and without the table (`compile_modeld_v2.py`
+  prints benchmark ms), list it with `add_local_model.py --source qcom --like LK` if it helps. Options beyond: a real
+  BEAM search on the comma for the untuned kernels; GPU pwrlevel 0 (+~5 % clock, which commaai #35630 dropped for
+  onroad overheats).
+
 ## Dec 16 (11:05): comma on `fm-ap-dev-src` `ed040bed3` (78 commits)
 
 Since the first install (`834cba519`, below): `1fed7382c` Follow Rivian Navigation read `IsOnroad`, which is not a param
