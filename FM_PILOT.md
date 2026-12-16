@@ -61,6 +61,48 @@ Rivian R1S Launch Edition (Gen 1) with a comma 4 on the torque harness. Every FM
   - **On screen (comma 4):** the wheel icon is green on angle, blue on torque; tap it to switch (hold the wheel to
     confirm, AP's hold-to-confirm). **Always-Torque Below Speed** (Sunnylink, 0 = off).
 
+## Branch `fm-ap-dev-src` (FM Pilot on AdventurePilot `dev-a-src`, Dec 15, 2026)
+
+- **What it is.** A clean copy of AdventurePilot `dev-a-src` (`a7f1617a7`) plus the dual-intercept (red panda) harness
+  and the features Frankie picked from AdventurePilot (AP), EVPilot and FM Pilot. AP's version is the default wherever AP
+  has one; every added feature is off by default. Install string `pmalekian/fm-ap-dev-src`. Not installed yet.
+- **Harness.** As on `fm-dev-sync-a`: the comma 4's panda on the primary network, an external red panda on USB on the
+  front-object network (listen + mirror only: it can send nothing but the matching copies of the angle command and ACM
+  status). AP's own angle steering drives it (`RivianFlags.DUAL_INTERCEPT`).
+
+| Feature | Setting (Sunnylink page) | Default | From |
+|---|---|---|---|
+| Hand-back from torque to angle | `FM_AngleHandBack` (Vehicle > Rivian): AdventurePilot / EVPilot | AdventurePilot | AP; EVPilot (lukasloetkolben) |
+| Slow-speed smoothing; crawl hold while the plan is straight | `FM_AngleLowSpeedSmoothing`, `FM_AngleCrawlHold` | On, On | AP (now toggles) |
+| Let Me Tighten Slow Turns (torque path) | `FM_TorqueAssistYield` | Off | EVPilot, FM toggle |
+| Curb Guard (side ultrasonics) | `FM_AngleCurbGuard`, `FM_AngleCurbGuardRear`, `FM_CurbGuardSlowDist`, `FM_CurbGuardHoldDist` | Off | FM |
+| Torque limit (torque path) | `FM_TorqueLimitMode`: AdventurePilot / EVPilot / FM Max Torque; `FM_CustomMaxTorque` 385-580 (the panda follows it) | AdventurePilot, 385 | AP; EVPilot; FM |
+| Off-tracking maths cannot raise on near-zero curvature | always on | - | EVPilot |
+| Repeat the Turn Desire | `FM_TurnDesireRepeat` (Steering > Turns): Off / sunnypilot / EVPilot / FM Pilot | Off | sunnypilot #2097; EVPilot; FM |
+| Turn Follow | `FM_TurnFollowPlan`: Off / FM Pilot / EVPilot / Tracker | Off | FM; EVPilot |
+| Queue Guard (+ Pull Away, Creep, Approach, Catch a Crawling Queue, Keep Steering Straight) | `FM_TurnQueueGuard` + sub-page (`FM_TurnQueueGuard*`, `FM_TurnQueueStraight`) | Off | FM |
+| No Swing-Out at the Start of a Turn | `FM_TurnNoSwingOut` | Off | FM |
+| Forget a Cancelled Turn | `FM_TurnDesireClear` | Off | FM |
+| Turn Plan; Turn Slow | `FM_TurnPlan`, `FM_TurnPlanDesire`, `FM_TurnPlanSlow` (Steering > Turn Plan) | Off | FM |
+| Blendful minimum speed | `FM_BlendfulMinSpeed` (Models): 0.7-11 mph | 11 mph (AP) | FM |
+| Borrow a Missing Lane Line from Rivian (Blendful or AP Lane Centering) | `FM_BlendfulBorrowLine` (Steering > Lane Centering) | Off | FM |
+| Lane Guard; Watch the Side Sensors (aware of the centering: larger push, never the sum) | `LaneGuardEnabled`, `FM_LaneGuardUltrasonics` (Steering > Lane Guard) | Off | EVPilot (Gerrylum); FM |
+| Yellow Line Lane Change Block; Low-Speed Blind Spot | `FM_YellowLineLaneChangeBlock`, `FM_ParkBlindspot` | Off | FM |
+| Road-edge lane change block as a quiet message; a held wheel press at engage is not a nudge (openpilot #39549) | always on | - | FM; openpilot |
+| Accel | `FM_AccelBoostMode` (Cruise): OP: Boost / EP: Set Speed / Off | OP: Boost (= AP) | openpilot; EVPilot; FM picker |
+| Smoother Aggressive Personality (jerk factor 0.75) | `FM_AggressiveSmooth` | Off | EVPilot |
+| Curve Speed (one at a time) | `FM_CurveBoost`: Off / Hold / Light Boost / AP Curve Speed Control | Off | FM; AP |
+| Camera Curve Speed (lowest cap wins) | `FM_CameraCurveSpeed` | Off | FM |
+| Soft Final Stop; feedback candidate (logs only) | `FM_SoftFinalStop` (Vehicle > Rivian); hidden `FM_SoftFinalStopFeedback` | Off | FM |
+| Speed limit: Off / Information / Warning / Assist (AP PR #40) / Follow (EVPilot) | `SpeedLimitMode` | Information | sunnypilot; AP; EVPilot |
+| Following Distance Offset stops at -15 % | `SPFollowingTimeOffset` | 0 | AP setting, FM limit |
+| Rivian sensor logging (`fmCarState`); Park Sensors icon / Test Mode; Rivian lane lines on screen | `FM_ParkSensorsUI`, `FM_LaneLinesUI` (Visuals) | logging on; Off | FM |
+| Always Show Set Speed (comma 4) | `AlwaysShowSetSpeed` | Off | EVPilot |
+| ACC-off-by-the-truck alert; refused ACC press never turns MADS on; resend of blocked frames; screen process priority | always on | - | EVPilot |
+| Model list with the Kronos models; an empty or fallback list no longer resets the active model; models compiled on the comma; model state buffers (openpilot #39534) | always on | - | FM; EVPilot; openpilot |
+| Speed limit + radar model input, `fidx`, foveated view code (sunnypilot PR #2144; warp files not included) | `ModelFidx` (Developer) | 3 | sunnypilot (discountchubbs) |
+| Opview extras (torque bar, GPS, navigation); nav lane guidance | with `OpviewEnabled` | Off | EVPilot |
+
 ## Features
 
 Built PR by PR (plan PRs 1-18, all merged); each row names its settings (Sunnylink page), code and default.
@@ -183,6 +225,11 @@ Sunnylink Developer page: Tailscale Remote SSH (`FM_Tailscale`) and, while it's 
 
 ## Credits
 
+- **`fm-ap-dev-src`** (Dec 15, 2026): the base is AdventurePilot `dev-a-src` (AdventurePilotDev, incl. its PR #40 Speed
+  Limit Assist; the camera speed limit decode it uses is Frankie's). EVPilot (evpilotgo; lukasloetkolben's Rivian angle
+  code, Gerrylum's Lane Guard) supplied the EVPilot options listed in that branch's table, each credited in its commit and
+  source file. sunnypilot PR #2144 (discountchubbs) supplied the speed limit + radar model input. openpilot #39549 and
+  #39534 are ported as on the EVPilot line. The maneuver tests are openpilot's (comma.ai).
 - **Turn Plan** (`fm-sync/evp-turn-plan`, Dec 12, 2026): `fm_osm_offline.capnp` is pfeiferj's mapd offline tile
   schema (openpilot-mapd v1.12.0, MIT, Copyright 2023 Jacob Pfeifer), read from the tiles sunnypilot's mapd downloads.
   The nav maneuver -> turn mapping in `fm_turn_plan.py` follows lukasloetkolben's `rivian-nav-intent` `nav_intent.py`

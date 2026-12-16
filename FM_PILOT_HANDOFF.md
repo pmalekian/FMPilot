@@ -24,6 +24,62 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 15 (night): `fm-ap-dev-src` = FM Pilot rebuilt on AdventurePilot `dev-a-src` (pushed, NOT installed)
+
+New branch `fm-ap-dev-src` (worktree `~/fm-ap-dev-src`), 64 commits on AP `dev-a-src` `a7f1617a7` (Dec 14). The comma is
+still on `fm-sync/evp-turn-tracker` `1c110d9ae`. Frankie picked each feature from a 54-row list comparing AP / EVPilot /
+FM Pilot (AP is the default wherever it has a version); his picks and the build log are in `~/fm-scratch/apport/picks.md`
+(PC only). Features and settings: `FM_PILOT.md`, section "Branch `fm-ap-dev-src`".
+
+- **Built from `c6f282951`.** Not carried: anything added to the EVPilot line after it (Follow Rivian Navigation /
+  `FM_RivianNav`, the Rivian route follow, Navigation View `FM_NavView`), Smooth the Turn Request, the separate left
+  off-tracking gain, FM's lead-planner (MPC) picker, EVPilot's longitudinal tuning (his picks: None / AP).
+- **Harness.** AP only knew the xnor box. Added: red panda on USB in pandad (buses 4-6), side USB-C host mode, the panda's
+  mirror-only mode for the red panda (safety param flag 2: only the 0x110 / 0x100 copies, angle within +-500 deg),
+  detection (`RivianFlags.DUAL_INTERCEPT`, front-object traffic on bus 4 without the park-assist signature), bus-4 copies
+  with the stock `ACM_Unkown1` from bus 6, MADS / selfdrived skip the mirror panda. The dual-intercept harness gets exactly
+  the angle setup AP gives the xnor box (`_apply_angle_caps`). Panda and control wheelbase are 3.08 m (the old build's
+  safety model used 3.45).
+- **Max Torque.** Torque Limit picker (AP / EVPilot / FM Max Torque). With FM Max Torque the panda limit follows the slider
+  385-580 (same formula and bits as `fm-dev-sync-a`; Frankie approved Dec 15). 385 or another option = AP's limits.
+- **Also in:** sunnypilot PR #2144 (speed limit + radar input, fidx, foveated view code) and AP PR #40's Rivian Speed Limit
+  Assist (its two comma 3X screen items left out). **The two foveated warp files are NOT in the branch:** their LFS objects
+  are on none of the LFS hosts (sunnypilot HF, GitHub: 404), so a `view = "foveated"` model (Large Kronos) cannot load
+  until they are built. The installed `1c110d9ae` carries the same two pointers; whether the files are real on the comma
+  is unchecked. MMMK does not need them.
+- **Log schema.** FM's numbers are kept (ModelDataV2SP @10-24, CarControlSP @6-7, Event @137 / @142) except two that AP
+  already uses: `CarControlSP.laneGuard` is @8 here (@5 on the EVPilot line, where @5 here is AP's laneCentering) and
+  `LongitudinalPlanSP.fmCameraCurve` is @10 (@9 there). New: `LaneGuardState.centeringCut @13`,
+  `SpeedLimit.follow @2`, events `accTurnedOffByCar @38` / `speedLimitFollowPending @39`. `tools/fm/steer_report.py`
+  on the branch reads logs from both lines.
+- **First boot.** Everything FM is off. To drive as today: Lane Turn Desire on (all turn features need it; off by default
+  on AP), Turn Follow = Tracker, Forget a Cancelled Turn on, Blendful Minimum Speed 0.7 mph (default is AP's 11 mph), then
+  whichever other features he uses. Check the active model survived, both pandas connect and the wheel icon offers angle.
+- **Checks (PC).** Full scons build incl. panda firmware (only the two stock model compiles fail: LFS pointers in the
+  worktree). Broad suite: 3157 passed; every failure is AP's own on untouched `a7f1617a7` (7 `test_model_controls_speed`,
+  9 `test_harness_configs`, `test_action_curvature_floor` for stock modeld, `test_manager` ScreenSaverCustomText, 2
+  `test_max_box_tap`) or this PC's setup (pytest-mock, Jetlink submodule, LFS). Rivian safety tests 1214 passed.
+- **Controls replay vs the EVPilot builds** (open loop, 39 segments of routes 160-173, `~/fm-scratch/apport/replay/`):
+  controlsd gives the same curvature (only Lane Guard's new rule differs); car port the same angle on straights (max
+  0.9 deg), slightly less in sharp turns (max 4.9 deg, 261 vs 266: the 3.08 m safety model's limits are ~11 % tighter);
+  AP's default hand-back returns to angle 0.25-0.8 s later (the EVPilot option matches the logs to the frame); harness
+  detected and bus-4 copies identical on every log; no crash on real data. **AP's crawl hold** (new, on by default,
+  `FM_AngleCrawlHold`) froze a mid-curve request into a stop in 3 episodes (~120 deg of wheel at
+  `00000160--4269f9b0d9--9 +33.8s`, where the old request unwound): suggest off for the first drive. Not covered:
+  longitudinal, model-side features, highway, closed loop, the truck.
+- **Lane Guard changed.** Blendful adds to `action.desiredCurvature`, not to the plan Lane Guard reads, so on the EVPilot
+  line the two pushes add up. Here Lane Guard checks its line gaps on the path the centering (Blendful or AP Lane
+  Centering) is steering to: same direction = the larger push, opposite = held at the margin; edge / side-sensor pushes
+  in full. Simulated only.
+- **Follow / stop distance settings (AP's).** openpilot's 245 lead maneuvers only run at defaults. With AP's Following
+  Distance Offset at -20 % two fail (67 mph, lead brakes -5 m/s^2, model mispredicts: 0.35 m). Capped at -15 % (passes all,
+  0.63 m; Frankie's call). Minimum Stop Distance 4.5 m passes. Scripts `~/fm-scratch/apport/followstop/`.
+- **AP issues found, for upstream:** PR #40's resolver reads `sm.logMonoTime`, which AP's maneuver harness did not supply
+  (fixed here in `maneuver.py`; AP's `test_longitudinal` / `test_following_distance` fail on `upcoming/dev`); with Unified
+  Engagement Mode on and MADS off, a refused ACC press (brake held) turned MADS on (fixed here with EVPilot's handling).
+- **Next:** install parked, set the settings above, first drive with crawl hold off; then a replay / drive check of Lane
+  Guard with centering, Turn Plan CPU on the comma, MMMK download + load on this build, the foveated warp files.
+
 ## Dec 15 (evening): comma on `fm-sync/evp-turn-tracker` `1c110d9ae` (sunnypilot PR #2144 merged by Frankie) + MMMK: inputs verified
 
 Drive 00000173--3ed4a19105 (18:18) ran `1c110d9ae` = `c6f282951` + PR #2144's 11 commits (full_img, foveated warps,
