@@ -1,0 +1,680 @@
+# Page: steering
+# Edit this file. Run compile_settings_ui.py to emit settings_ui.json.
+id: steering
+label: Steering
+icon: steering_wheel
+order: 1
+remote_configurable: true
+description: Lateral control, lane changes, and steering behavior
+sections:
+- id: mads
+  title: Modular Assistive Driving System (MADS)
+  description: ''
+  items:
+  - key: Mads
+    widget: toggle
+    title: Enable Modular Assistive Driving System (MADS)
+    description: Enable MADS. Disable toggle to revert back to stock sunnypilot engagement/disengagement.
+    enablement:
+    - $ref: '#/macros/offroad'
+  - key: RivianEnableAngleSteering
+    widget: toggle
+    title: 'Rivian: Enable angle steering'
+    description: When off, steering is exclusively using torque.
+    needs_onroad_cycle: true
+    enablement:
+    - $ref: '#/macros/offroad'
+    - {type: capability, field: brand, equals: rivian}
+  - key: RivianAngleSteerMinSpeed
+    widget: option
+    title: 'Rivian: Always-Torque Below Speed'
+    description: Below this speed, steering always uses torque even when angle steering is enabled. 0 = no minimum. This is true vehicle speed; the dash may read about 1 mph/1.6 km/h higher. Steering returns to angle mode only once about 3 mph/5 km/h above this speed.
+    min: 0
+    max: 40
+    step: 1
+    unit:
+      metric: km/h
+      imperial: mph
+    needs_onroad_cycle: true
+    enablement:
+    - $ref: '#/macros/offroad'
+    - {type: capability, field: brand, equals: rivian}
+    - {type: param, key: RivianEnableAngleSteering, equals: true}
+  sub_panels:
+  - id: mads_settings
+    label: MADS Settings
+    trigger_key: Mads
+    trigger_condition:
+      type: param
+      key: Mads
+      equals: true
+    items:
+    - key: RivianEnhancedMads
+      widget: toggle
+      title: Use enhanced Rivian MADS
+      description: 'Adds to MADS on Rivian: one click up on the stalk turns steering assist on or off, every brake mode
+        can be chosen, shifting into Park or Reverse or a full stalk pull switches MADS off, and a minimum speed to engage
+        can be set. When off, MADS works as in stock sunnypilot: the brake turns steering assist off and it comes back
+        with cruise.'
+      needs_onroad_cycle: true
+      enablement:
+      - $ref: '#/macros/offroad'
+      - {type: capability, field: brand, equals: rivian}
+    - key: MadsMainCruiseAllowed
+      widget: toggle
+      title: Toggle with Main Cruise
+      description: 'Note: For vehicles without LFA/LKAS button, disabling this will prevent lateral control engagement.'
+      enablement:
+      - $ref: '#/macros/offroad'
+      - $ref: '#/macros/mads_full_platforms'
+    - key: MadsUnifiedEngagementMode
+      widget: toggle
+      title: Unified Engagement Mode (UEM)
+      description: 'Engage lateral and longitudinal control with cruise control engagement. Note: Once lateral control is
+        engaged via UEM, it will remain engaged until it is manually disabled via the MADS button or car shut off.'
+      enablement:
+      - $ref: '#/macros/offroad'
+      - $ref: '#/macros/mads_full_platforms'
+    - key: MadsSteeringMode
+      widget: multiple_button
+      title: Steering Mode on Brake Pedal
+      description: Choose how Automatic Lane Centering (ALC) behaves after the brake pedal is manually pressed in sunnypilot.
+      options:
+      - value: 0
+        label: Remain Active
+        enablement:
+        - $ref: '#/macros/mads_steering_full_platforms'
+      - value: 1
+        label: Pause
+        enablement:
+        - $ref: '#/macros/mads_steering_full_platforms'
+      - value: 2
+        label: Disengage
+      enablement:
+      - $ref: '#/macros/offroad'
+    - key: MadsMinEngageSpeed
+      widget: option
+      title: Minimum Speed to Engage MADS
+      description: Minimum vehicle speed required to (re-)engage MADS lateral control. In Pause mode this also applies
+        to resuming after the brake is released, so steering assist comes back once the car reaches this speed. 0 = no
+        minimum.
+      min: 0
+      max: 20
+      step: 1
+      unit:
+        metric: km/h
+        imperial: mph
+      needs_onroad_cycle: true
+      enablement:
+      - $ref: '#/macros/offroad'
+      - $ref: '#/macros/rivian_enhanced_mads'
+- id: lane_centering
+  title: Lane Centering
+  description: Keep the car in the middle of the painted lane
+  items:
+  - key: LaneCenteringEnabled
+    widget: toggle
+    title: Lane Centering
+    description: Keep the car in the middle of the painted lane instead of wherever the driving model chooses to sit. Only
+      acts when both lane lines are clearly visible (unless One-Line Mode is on), and steps aside for lane changes and turn
+      signals. Turning this on turns off Blendful.
+    details: |-
+      Corrections are deliberately small and are smoothed in over about half a second, so this should read as the car
+      sitting straighter rather than as active steering. Whenever the lane lines become unreliable, a lane change starts
+      or a turn signal comes on, the correction fades away rather than being dropped in one go.
+  - key: FM_BlendfulBorrowLine
+    widget: toggle
+    title: Borrow a Missing Lane Line from Rivian
+    description: (FM Pilot) Works with Blendful or Lane Centering, whichever is on. When the comma loses one lane line but
+      still sees the other clearly, the centering normally lets go of the lines (Blendful for about 3 seconds, Lane
+      Centering until the line is back, or One-Line Mode). With this on, the missing line is put back from Rivian's
+      camera, at Rivian's lane width matched to the comma's, for up to 3 seconds, fading in and out over a second, so
+      the centering keeps two lines (One-Line Mode then has nothing to do). Only while Rivian's camera sees both lines
+      now (not predicted) running parallel, the width matches what the comma saw recently, and the line Rivian sees on
+      the other side sits where it usually does; never during a turn or a Queue Guard hold, a lane change or 2 seconds
+      after, below 10 mph, or with both comma lines gone. With it off the same thing is worked out and logged without
+      steering, for comparison. Needs the red panda. Off by default.
+    visibility:
+    - {type: capability, field: brand, equals: rivian}
+    enablement:
+    - type: any
+      conditions:
+      - {type: param, key: Blendful, equals: true}
+      - {type: param, key: LaneCenteringEnabled, equals: true}
+  sub_panels:
+  - id: lane_centering_settings
+    label: Lane Centering Settings
+    trigger_key: LaneCenteringEnabled
+    trigger_condition:
+      type: param
+      key: LaneCenteringEnabled
+      equals: true
+    items:
+    - key: LaneCenteringOffset
+      widget: option
+      title: Position in Lane
+      description: Sit deliberately off the middle of the lane. Positive values sit to the right, negative to the left.
+        The car is never aimed closer than 1.1 m/3.6 ft to either line, so a large offset in a narrow lane is trimmed back.
+      min: -0.3
+      max: 0.3
+      step: 0.01
+      unit: meters
+      enablement:
+      - type: param
+        key: LaneCenteringEnabled
+        equals: true
+    # Permanent. What suits one car, model and road does not suit the next, and comparing values needs
+    # them changeable between legs of a single drive rather than a rebuild per value.
+    - key: LaneCenteringGain
+      widget: option
+      title: Centering Strength
+      description: Sets how hard the car is pulled back toward the middle of the lane. Higher means it sits closer to the
+        middle but works harder to get there. 0.6 suits the cars and roads tested so far. Lower feels smoother than it really
+        is, and 0.3 is too weak to hold against a road crown, leaving the car sitting off center all day.
+      min: 0.0
+      max: 1.0
+      step: 0.1
+      enablement:
+      - type: param
+        key: LaneCenteringEnabled
+        equals: true
+    # Permanent, same reason as the strength above.
+    - key: LaneCenteringDeadband
+      widget: option
+      title: Close Enough To Center
+      description: How far off the middle of the lane the car is allowed to sit before lane centering does anything about
+        it. Smaller sits closer to the middle. It does not make the car calmer. A wide tolerance lets the car drift to the
+        edge and get kicked back, which reverses more often, not less. Road testing settled on 0.02. The car's own screen
+        shows this in cm/in.
+      min: 0.0
+      max: 0.15
+      step: 0.01
+      unit: meters
+      enablement:
+      - type: param
+        key: LaneCenteringEnabled
+        equals: true
+    - key: LaneCenteringE2EAuthority
+      widget: option
+      title: Let the Model Sit Off Center
+      description: How much freedom the driving model keeps to sit well off the middle of the lane when it is sure of itself,
+        which usually means it is avoiding something. 1.0 always lets it have its way, 0 centers the car regardless. This
+        only applies to large departures; small ones are always corrected.
+      min: 0.0
+      max: 1.0
+      step: 0.1
+      enablement:
+      - type: param
+        key: LaneCenteringEnabled
+        equals: true
+    - key: LaneCenteringSingleLine
+      widget: toggle
+      title: One-Line Mode
+      description: When only one lane line is clearly visible, such as on an on-ramp with a faded edge line or a town street
+        with a center line and a bare curb, keep the car from sitting too close to that line. It only ever moves the car away
+        from the visible line, never past the middle of the lane, and not at all when it cannot see anything on the other side.
+      details: |-
+        Experimental. It never aims at a lane middle it cannot see. Anything the driving model is unsure of on the far side,
+        such as a faint line or the edge of the tarmac, can only make the move smaller. It does not follow a line that
+        bends away from the car's path, such as the line at a highway exit. Position in Lane and Let the Model Sit Off Center
+        do not apply in this mode.
+      enablement:
+      - type: param
+        key: LaneCenteringEnabled
+        equals: true
+    - key: LaneCenteringSingleLineEdgeDist
+      widget: option
+      title: One-Line Mode, Distance From an Edge Line
+      description: How far One-Line Mode keeps the car from a visible line at the edge of the road. 1.5 is the car's normal
+        position in a lane. Smaller sits closer to the line, larger moves further away from it. These are the driving model's
+        own distances, not a measured gap between tire and paint.
+      min: 1.2
+      max: 1.8
+      step: 0.05
+      unit: meters
+      enablement:
+      - type: param
+        key: LaneCenteringSingleLine
+        equals: true
+    - key: LaneCenteringSingleLineLaneDist
+      widget: option
+      title: One-Line Mode, Distance From a Center or Lane Line
+      description: How far One-Line Mode keeps the car from a visible center line or line between lanes. 1.5 is the car's normal
+        position in a lane. Smaller sits closer to the line, larger moves further away from it. When it cannot tell which kind
+        of line it is, the smaller of the two distances is used.
+      min: 1.2
+      max: 1.8
+      step: 0.05
+      unit: meters
+      enablement:
+      - type: param
+        key: LaneCenteringSingleLine
+        equals: true
+    - key: LaneCenteringDisplay
+      widget: toggle
+      title: Show Correction On Screen
+      description: Draws a small bar while driving showing which way lane centering is nudging the car and how hard. The
+        bar fills to the side the car is being pulled, stays dim while the car is already close enough to the middle, and
+        turns gray when the lane lines cannot be trusted. While One-Line Mode is keeping the car clear of a single
+        line the bar turns light blue, a mark at its end shows which side that line is on, and the screen says "one
+        line".
+      enablement:
+      - type: param
+        key: LaneCenteringEnabled
+        equals: true
+- id: lane_guard
+  title: Lane Guard
+  description: ''
+  items:
+  - key: LaneGuardEnabled
+    widget: toggle
+    title: Lane Guard
+    description: (EVPilot) Gently steers the body clear of lane lines and road edges when the driving model's path comes
+      too close. Pauses while you steer or signal. A fallback that works alongside Lane Centering or Blendful - where
+      the centering already pushes away from a line, Lane Guard only adds what is still missing, so the two never add
+      up. Off by default.
+    sub_items:
+    - key: FM_LaneGuardUltrasonics
+      widget: toggle
+      title: 'Lane Guard: Watch the Side Sensors (Rivian)'
+      description: (FM Pilot) Also uses the truck's side parking sensors. When something stays within 0.7 m (2.3 ft) of
+        the side of the body for 0.3 s, such as a barrier, a parked car or a car drifting in, Lane Guard gently steers
+        away from it, never further than the room the camera sees on the other side. Above 18 mph, like Lane Guard;
+        pauses with the blinker and lane changes. Short echoes like posts and mailboxes are ignored. Needs the red
+        panda. Off by default.
+      visibility:
+      - type: capability
+        field: brand
+        equals: rivian
+      enablement:
+      - {type: param, key: LaneGuardEnabled, equals: true}
+- id: blinker
+  title: Blinker Control
+  description: Lateral pause behavior during turn signals
+  items:
+  - key: BlinkerPauseLateralControl
+    widget: toggle
+    title: Pause Lateral Control with Blinker
+    description: Pause lateral control with blinker when traveling below the desired speed selected.
+    sub_items:
+    - key: BlinkerMinLateralControlSpeed
+      widget: option
+      title: Minimum Speed to Pause Lateral Control
+      min: 0
+      max: 255
+      step: 5
+      unit:
+        metric: km/h
+        imperial: mph
+      enablement:
+      - type: param
+        key: BlinkerPauseLateralControl
+        equals: true
+    - key: BlinkerLateralReengageDelay
+      widget: option
+      title: Post-Blinker Delay
+      description: Delay before lateral control resumes after the turn signal ends.
+      min: 0
+      max: 10
+      step: 1
+      unit: second
+      enablement:
+      - type: param
+        key: BlinkerPauseLateralControl
+        equals: true
+- id: turns
+  title: Turns
+  description: ''
+  items:
+  - key: FM_TurnFollowPlan
+    widget: multiple_button
+    title: Turn Follow
+    description: '(FM Pilot) In a slow blinker turn the model''s steering lags its own planned path, so turns start late
+      and then cut in. Pick one way to follow the plan, or Off (the default). FM Pilot: keeps the steering close to the
+      path the model plans 1 second ahead, either way, under 20 mph (fading out between 15 and 20); no extra steering
+      toward a stopped car in your path, and none while stopped mid-turn. EVPilot: steers toward the path 0.3 seconds
+      ahead, only tighter, under 18 mph (fading out from 12); right turns at most 1.3 times the model, fading out as
+      the turn unwinds. Tracker: while the model has the turn desire, keeps the steering from 10% softer than the
+      path the model plans half a second ahead (averaged over 0.3 seconds) up to that path, never tighter; no extra
+      steering toward a stopped car in your path, and none while stopped mid-turn. Only one runs at a time.'
+    options:
+    - value: 0
+      label: 'Off'
+    - value: 1
+      label: FM Pilot
+    - value: 2
+      label: EVPilot
+    - value: 3
+      label: Tracker
+  - key: FM_TurnNoSwingOut
+    widget: toggle
+    title: No Swing-Out at the Start of a Turn
+    description: (FM Pilot) At the start of a slow blinker turn the model sometimes steers the other way first (right
+      before a left), up to about 65 degrees of wheel. With this on, from the start of a blinker turn under 20 mph (fading
+      out between 15 and 20) until the truck has gone 10 m or the wheel is 30 degrees into the turn, steering away from
+      the turn is held to what it was doing just before the turn began, plus about 8 degrees of wheel. Steering into the
+      turn is never limited, and once the turn is under way nothing changes. Off by default.
+  - key: FM_TurnDesireRepeat
+    widget: multiple_button
+    title: Repeat the Turn Desire
+    description: '(FM Pilot) The model is only told about a blinker turn at the moment the turn desire starts, and
+      forgets it about 6 seconds later. sunnypilot: sends it again about every 5 seconds while the turn lasts (what
+      AdventurePilot always did). EVPilot: sends it again every 3 seconds only until the truck has actually turned
+      (wheel near centre, heading not yet turned 30 degrees), so a light-long wait isn''t forgotten, and a blinker back
+      on within 5 seconds after a turn gets no turn desire. FM Pilot: EVPilot''s, but nothing is repeated while the
+      truck is stopped (waiting at a light), and one is sent right away when it starts moving. Off (the default): once
+      at the start. Alerts and FM Pilot''s other turn features are unaffected.'
+    options:
+    - value: 0
+      label: 'Off'
+    - value: 1
+      label: sunnypilot
+    - value: 2
+      label: EVPilot
+    - value: 3
+      label: FM Pilot
+  - key: FM_TurnDesireClear
+    widget: toggle
+    title: Forget a Cancelled Turn
+    description: (FM Pilot) The model remembers a blinker turn for about 6.5 seconds after the turn desire starts. With
+      this on, when you cancel the blinker before turning (or speed back up past the turn-desire speed), the model stops
+      trying to turn right away instead of up to 6.5 seconds later. A blinker that ends once the turn is under way (the
+      truck already turning, or the wheel 30 degrees into the turn) is unaffected, so the turn still finishes. Works
+      with any Repeat the Turn Desire choice, Off included. Off by default.
+- id: queue_guard
+  title: Queue Guard
+  description: ''
+  items:
+  - key: FM_TurnQueueGuard
+    widget: toggle
+    title: Queue Guard
+    description: (FM Pilot) Waiting in a line of cars with the blinker on, the turn normally starts right away, so every
+      creep forward steers toward the turn. With this on, once you are stopped with a car within 8 m ahead, the turn
+      waits (no steering toward it, and the Turning alert goes away) until that car is more than 10 m ahead or gone, or
+      you reach 10 mph; then the turn starts fresh. A turn the truck has already started (10 degrees or more) is never
+      held. More options under Queue Guard Settings.
+  sub_panels:
+  - id: queue_guard_settings
+    label: Queue Guard Settings
+    trigger_key: FM_TurnQueueGuard
+    trigger_condition:
+      type: param
+      key: FM_TurnQueueGuard
+      equals: true
+    items:
+    - key: FM_TurnQueueGuardPullAway
+      widget: toggle
+      title: 'Queue Guard: Let Go When the Car Ahead Pulls Away'
+      description: Pulling away from the line, Queue Guard normally keeps the turn waiting until the car ahead is 10 m
+        away or you reach 10 mph, so a corner right after the stop line can start late. With this on, it also lets go
+        once you are rolling and the car ahead is doing at least 4.5 mph and pulling away from you (for half a second).
+        A creep at the same speed as the car ahead still waits.
+      enablement:
+      - {type: param, key: FM_TurnQueueGuard, equals: true}
+    - key: FM_TurnQueueGuardCreep
+      widget: toggle
+      title: 'Queue Guard: Catch Creeping Into a Queue'
+      description: Queue Guard normally starts waiting only once you have stopped, so rolling slowly up to a stopped car
+        with the blinker on, the turn can start steering before you stop. With this on (the default), it also waits while
+        you are rolling under 6 mph, once a stopped car is within 10 m ahead and the wheel isn't already turned more than
+        30 degrees into the turn; that wait lasts until the car is 12 m ahead (or pulls away, with the option above).
+      enablement:
+      - {type: param, key: FM_TurnQueueGuard, equals: true}
+    - key: FM_TurnQueueGuardApproach
+      widget: toggle
+      title: 'Queue Guard: Catch Rolling Up to a Queue'
+      description: Rolling up to a stopped car with the blinker on, faster than a creep, the turn can start steering
+        toward that car before you stop. With this on (off by default), Queue Guard also waits while you are rolling at
+        2-15 mph, once a stopped car both the radar and the model see has been within 30 m ahead for half a second and the
+        wheel isn't already turned more than 30 degrees into the turn; that wait rides out a radar dropout of up to 1.5 s
+        and lasts until the car is 32 m ahead (or pulls away, with that option). Once you are creeping close behind it,
+        the creep wait above takes over.
+      enablement:
+      - {type: param, key: FM_TurnQueueGuard, equals: true}
+    - key: FM_TurnQueueGuardRivian
+      widget: toggle
+      title: "Queue Guard: Catch a Crawling Queue (Rivian's Camera)"
+      description: Rolling up to a left turn behind a car that is still crawling (or slowing for the light) under 7 mph,
+        the wait above doesn't start until it stops. With this on (off by default, needs Catch Rolling Up to a Queue),
+        Queue Guard also waits, on left turns only, for a car the radar and the model see within 30 m ahead, moving under
+        7 mph, once Rivian's own windshield camera shows that same car in your path for half a second. It lets go when
+        the queue pulls away for half a second (that car past 9 mph, or past 4.5 mph and pulling away from you, as the
+        pull-away option above), or that car is 32 m ahead; if it moves out of your path, a car behind it is waited for.
+        When the camera can't confirm the car (stopped cars often drop out of its list) the waits above take over without
+        letting the turn through. Needs the red panda.
+      enablement:
+      - {type: capability, field: brand, equals: rivian}
+      - {type: param, key: FM_TurnQueueGuard, equals: true}
+      - {type: param, key: FM_TurnQueueGuardApproach, equals: true}
+    - key: FM_TurnQueueStraight
+      widget: toggle
+      title: 'Queue Guard: Keep Steering Straight During a Hold'
+      description: The model can still steer toward a turn while Queue Guard keeps it waiting. With this on, while it
+        waits (and if you cancel the blinker during a wait, while you are still behind the stopped car) steering toward
+        that side is limited to small corrections, about 25 degrees of wheel. If the wheel is already turned in it
+        eases back, and when the wait ends the limit lifts over half a second. Steering the other way isn't limited.
+      enablement:
+      - {type: param, key: FM_TurnQueueGuard, equals: true}
+- id: turn_plan
+  title: Turn Plan (OSM + Navigation)
+  description: ''
+  items:
+  - key: FM_TurnPlan
+    widget: toggle
+    title: Turn Plan
+    description: (FM Pilot) Reads the offline OpenStreetMap data the OSM setting downloads (Settings > OSM; download your
+      state, or the maps Around Me, first) and the navigation route when one is set (navigation (alpha) on, with a
+      destination), and works out what your blinker means - a turn (and how far ahead it is) or a lane change. On its
+      own it only records this in your drives; the two options below act on it. Uses some CPU on the comma while
+      driving.
+    sub_items:
+    - key: FM_TurnPlanDesire
+      widget: toggle
+      title: 'Turn Plan: Turn Desire Above 20 mph'
+      description: Above the turn-desire speed (20 mph, or your Lane Turn Desire setting) the blinker normally always
+        means a lane change, so on a one-lane road the truck leans toward a lane that isn't there. With this on, when
+        the route's next turn is that way, or the map shows a road leaving that way ahead and you are on a one-lane
+        road, the blinker is a turn - no lane change, and the turn starts about 5 seconds before the intersection. Map
+        only up to 35 mph, with the route up to 45 mph (above that it is a lane change as before). Nudge the wheel
+        toward the blinker before the turn starts to change lanes instead; driving past the road with the blinker on
+        also lets the lane change happen. Below the turn-desire speed nothing changes. Works with any Repeat the Turn
+        Desire choice, Off included.
+      enablement:
+      - {type: param, key: FM_TurnPlan, equals: true}
+    - key: FM_TurnPlanSlow
+      widget: toggle
+      title: 'Turn Plan: Slow Down for the Turn'
+      description: With the blinker on and the navigation route turning the same way (within 300 m), eases off and
+        brakes gently so you reach about 12.5 mph for a right or 14 mph for a left (18 mph for a slight turn) at the
+        intersection. No route, or the blinker alone, does nothing. At most 1.5 m/s2, up to 45 mph. The gas pedal
+        cancels it for that turn; a lane change into the turn lane pauses it. Needs openpilot longitudinal.
+      enablement:
+      - {type: param, key: FM_TurnPlan, equals: true}
+- id: torque
+  title: Torque Control
+  description: Steering torque tuning and lateral control method
+  enablement:
+  - type: capability
+    field: torque_allowed
+    equals: true
+  items:
+  - key: EnforceTorqueControl
+    widget: toggle
+    title: Enforce Torque Lateral Control
+    description: Enable this to enforce sunnypilot to steer with Torque lateral control.
+    visibility:
+    - type: capability
+      field: torque_allowed
+      equals: true
+    enablement:
+    - $ref: '#/macros/offroad'
+    - type: capability
+      field: torque_allowed
+      equals: true
+    - type: param
+      key: NeuralNetworkLateralControl
+      equals: false
+  sub_panels:
+  - id: torque_settings
+    label: Torque Settings
+    trigger_key: EnforceTorqueControl
+    trigger_condition:
+      type: param
+      key: EnforceTorqueControl
+      equals: true
+    items:
+    - key: LateralJerkTorqueController
+      widget: toggle
+      title: Lateral Jerk Torque Controller
+      description: Looks ahead at planned steering to reduce sudden corrections, so the wheel moves more smoothly through turns. Works with Self-Tune and custom tuning. Thanks to @twilsonco for the implementation.
+      visibility:
+      - type: capability
+        field: torque_allowed
+        equals: true
+      enablement:
+      - $ref: '#/macros/offroad'
+      - type: param
+        key: NeuralNetworkLateralControl
+        equals: false
+    - key: LiveTorqueParamsToggle
+      widget: toggle
+      title: Self-Tune
+      description: Enables self-tune for Torque lateral control for platforms that do not use Torque lateral control by default.
+      enablement:
+      - $ref: '#/macros/offroad'
+    - key: LiveTorqueParamsRelaxedToggle
+      widget: toggle
+      title: Less Restrict Settings for Self-Tune (Beta)
+      description: Less strict settings when using Self-Tune. This allows torqued to be more forgiving when learning values.
+      enablement:
+      - $ref: '#/macros/offroad'
+      - type: param
+        key: LiveTorqueParamsToggle
+        equals: true
+    - key: CustomTorqueParams
+      widget: toggle
+      title: Enable Custom Tuning
+      description: Enables custom tuning for Torque lateral control. Modifying Lateral Acceleration Factor and Friction below
+        will override the offline values indicated in the YAML files within "opendbc/car/torque_data". The values will also
+        be used live when "Manual Real-Time Tuning" toggle is enabled.
+      enablement:
+      - $ref: '#/macros/offroad'
+    - key: TorqueParamsOverrideEnabled
+      widget: toggle
+      title: Manual Real-Time Tuning
+      description: Enforces the torque lateral controller to use the fixed values instead of the learned values from Self-Tune.
+        Enabling this toggle overrides Self-Tune values.
+      enablement:
+      - $ref: '#/macros/offroad'
+      - type: param
+        key: CustomTorqueParams
+        equals: true
+    - key: TorqueParamsOverrideLatAccelFactor
+      widget: option
+      title: Lateral Acceleration Factor
+      title_param_suffix:
+        param: TorqueParamsOverrideEnabled
+        values:
+          'true': (Real-Time & Offline)
+          'false': (Offline Only)
+      min: 0.1
+      max: 5.0
+      step: 0.1
+      unit: m/s²
+      enablement:
+      - type: param
+        key: CustomTorqueParams
+        equals: true
+      - type: any
+        conditions:
+        - type: param
+          key: TorqueParamsOverrideEnabled
+          equals: true
+        - type: offroad_only
+    - key: TorqueParamsOverrideFriction
+      widget: option
+      title: Friction
+      title_param_suffix:
+        param: TorqueParamsOverrideEnabled
+        values:
+          'true': (Real-Time & Offline)
+          'false': (Offline Only)
+      min: 0.0
+      max: 1.0
+      step: 0.01
+      enablement:
+      - type: param
+        key: CustomTorqueParams
+        equals: true
+      - type: any
+        conditions:
+        - type: param
+          key: TorqueParamsOverrideEnabled
+          equals: true
+        - type: offroad_only
+    - key: TorqueControlTune
+      widget: multiple_button
+      title: Torque Control Tune Version
+      description: Select the version of Torque Control Tune to use.
+      options:
+      - value: ''
+        label: Default (v1.0)
+      - value: 1.0
+        label: v1.0
+      - value: 0.0
+        label: v0.0
+      enablement:
+      - $ref: '#/macros/offroad'
+- id: lane_change
+  title: Lane Change
+  description: Automatic lane change timing and behavior
+  items:
+  - key: AutoLaneChangeTimer
+    widget: option
+    title: Auto Lane Change by Blinker
+    description: |-
+      Set a timer to delay the auto lane change operation when the blinker is used. No nudge on the steering wheel is required to auto lane change if a timer is set. Default is Nudge.
+    details: |-
+      Please use caution when using this feature. Only use the blinker when traffic and road conditions permit.
+    options:
+    - value: -1
+      label: 'Off'
+    - value: 0
+      label: Nudge
+    - value: 1
+      label: Nudgeless
+    - value: 2
+      label: 0.5 second
+    - value: 3
+      label: 1 second
+    - value: 4
+      label: 2 seconds
+    - value: 5
+      label: 3 seconds
+  - key: RoadEdgeLaneChangeEnabled
+    widget: toggle
+    title: 'Block Lane Change: Road Edge Detection'
+    description: Blocks lane change when the model sees a road edge on the side you signal.
+  - key: FM_YellowLineLaneChangeBlock
+    widget: toggle
+    title: 'Block Lane Change: Yellow Line (Rivian Camera)'
+    description: (FM Pilot) From 20 mph, while Rivian's windshield camera reads the left lane line as a solid or double
+      yellow (an oncoming lane, or the highway's left edge), a left lane change is treated like one toward a road edge
+      - the alert says road edge, an automatic lane change (Auto Lane Change timer) waits, and a nudge on the wheel
+      still changes lanes. Dashed yellow and white lines don't count. Not while you are slowing (moving into a
+      left-turn lane off a double yellow). Needs the red panda. Off by default.
+    visibility:
+    - {type: capability, field: brand, equals: rivian}
+  - key: AutoLaneChangeBsmDelay
+    widget: toggle
+    title: 'Auto Lane Change: Delay with Blind Spot'
+    description: Toggle to enable a delay timer for lane changes when blind spot monitoring (BSM) detects a vehicle in your blind
+      spot.
+    enablement:
+    - type: capability
+      field: has_bsm
+      equals: true
+    - type: param_compare
+      key: AutoLaneChangeTimer
+      op: '>'
+      value: 0

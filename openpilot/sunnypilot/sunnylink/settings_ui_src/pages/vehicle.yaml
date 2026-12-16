@@ -1,0 +1,303 @@
+# Page: vehicle (per-brand settings)
+# Compiles to settings_ui.json#vehicle_settings (brand = section id).
+id: vehicle
+label: Vehicle
+icon: vehicle
+order: 99
+kind: vehicle
+sections:
+- id: rivian
+  title: Rivian Settings
+  description: ''
+  items:
+  - key: RivianResumeEnabled
+    widget: toggle
+    title: 'Rivian: Enable Resume'
+    description: >-
+      When enabled a full stalk down action held for at least 0.5s, provided
+      activation of ACC is available on stock Rivian, will set the cruise speed
+      to be equal to that from the last time cruise was deactivated. If cruise has
+      never been activated it will set the cruise speed to the current vehicle speed.
+      It is recommended to disable the stock Rivian feature: "Set to speed limit
+      on divided highways", which uses the same activation mechanism.
+    enablement:
+    - $ref: '#/macros/offroad'
+    - $ref: '#/macros/longitudinal'
+  - key: RivianCruiseButtonOffset
+    widget: option
+    title: 'Rivian: Cruise Button Offset'
+    description: >-
+      Shifts the grid a long press of the cruise speed button snaps to. The set speed will
+      land on multiples of 5 mph / 10 km/h plus this offset (0 leaves it on plain multiples;
+      useful range 1 to 4 in mph, 1 to 6 in km/h). Takes effect after changing from OffRoad to OnRoad.
+    min: 0
+    max: 6
+    step: 1
+    enablement:
+    - $ref: '#/macros/offroad'
+    - $ref: '#/macros/longitudinal'
+  - key: FM_AngleHandBack
+    widget: multiple_button
+    title: Hand-Back Between Torque and Angle
+    description: '(FM Pilot) After you hold the wheel, openpilot steers with torque, then gives the wheel back to angle
+      steering once your hands are off. AdventurePilot (default): hands on at 4 Nm of measured wheel torque, a
+      light-touch latch on filtered torque, and a full second clear before handing back. EVPilot: estimates your hand
+      torque by taking out the wheel''s own pull from the angle motor (hands on at 3 Nm of that), 0.75 s clear, and never
+      hands back at a wheel angle past the lateral-acceleration limit. Angle steering only. Applies from the next drive.'
+    options:
+    - value: 0
+      label: AdventurePilot
+    - value: 1
+      label: EVPilot
+    needs_onroad_cycle: true
+    enablement:
+    - $ref: '#/macros/offroad'
+  - key: FM_AngleLowSpeedSmoothing
+    widget: toggle
+    title: Slow-Speed Steering Smoothing
+    description: '(AdventurePilot) Under 18 mph, smooths the steering the model asks for over up to 0.4 s (fully at a
+      crawl, fading out by 18 mph), timed so it adds no delay. Calms the wheel''s back-and-forth at crawl speed. Angle
+      steering only. On by default. Applies from the next drive.'
+    needs_onroad_cycle: true
+    enablement:
+    - $ref: '#/macros/offroad'
+  - key: FM_AngleCrawlHold
+    widget: toggle
+    title: Crawl Hold While the Path Is Straight
+    description: '(AdventurePilot) Under about 7 mph, while the model''s planned path stays straight, keeps the steering
+      where it was instead of following the model''s noisy turn requests, so the wheel doesn''t end up turned at a stop
+      or swing on the pull-away. A path that bends (a turn from a stop) passes straight through. Angle steering only. On
+      by default. Applies from the next drive.'
+    needs_onroad_cycle: true
+    enablement:
+    - $ref: '#/macros/offroad'
+  - key: FM_TorqueAssistYield
+    widget: toggle
+    title: Let Me Tighten Slow Turns
+    description: (EVPilot) When you've touched the wheel in a turn, openpilot steers with torque and pulls toward its
+      own, often wider, path. With this on, under 20 mph with the wheel past 30 degrees, when you push the wheel
+      further into the turn than openpilot wants, it stops pulling the wheel back (easing to zero). It still resists
+      you unwinding, still helps when the wheel is short of its target, and pulls back to its path once you let go.
+      Off by default.
+  - key: FM_AngleCurbGuard
+    widget: toggle
+    title: Curb Guard
+    description: (FM Pilot) In a slow turn (under 10 mph) while openpilot steers on angle, when the front parking sensors
+      on the inside of the turn see something within Slow From (1.6 m by default), openpilot turns the wheel further in
+      more and more slowly, and within Hold At (0.9 m) not at all; it is free again once they read 0.2 m past Hold At,
+      easing back onto the path. If the outside sensors also see something within 1 m (a narrow gate or
+      garage entrance), it lets openpilot steer, since a wider turn only moves you toward the other side. It never turns
+      the wheel back out, and it does nothing while you hold the wheel. Front sensors only (the inside rear wheel isn't
+      watched unless the option below is on), and low curbs often don't show up on them. Needs the red panda's
+      park-assist tap. Off by default.
+    sub_items:
+    - key: FM_AngleCurbGuardRear
+      widget: toggle
+      title: 'Curb Guard: Watch the Rear Wheels'
+      description: The inside rear wheel cuts inside the front wheels' path in a tight turn. With this on, once the
+        wheel is turned 60 degrees or more into the turn, the rear parking sensors on the inside count too, the same
+        way as the front ones (the same Slow From and Hold At), and the outside rear sensors count for the narrow-gate
+        check. Off by default.
+      enablement:
+      - {type: param, key: FM_AngleCurbGuard, equals: true}
+    - key: FM_CurbGuardSlowDist
+      widget: option
+      title: 'Curb Guard: Slow From'
+      description: How close (meters) something on the inside of the turn must be before openpilot turns the wheel in
+        more slowly. Applies to the front and rear sensors and to both turn directions. The Park Sensors icon turns
+        amber here. Default 1.6 m. Low curbs often show up only 1-2 m out.
+      min: 0.8
+      max: 3.0
+      step: 0.1
+      unit: meters
+      enablement:
+      - {type: param, key: FM_AngleCurbGuard, equals: true}
+    - key: FM_CurbGuardHoldDist
+      widget: option
+      title: 'Curb Guard: Hold At'
+      description: How close (meters) something on the inside of the turn must be before openpilot stops turning the
+        wheel further in. Always kept at least 0.2 m inside Slow From. The Park Sensors icon turns red here. Default
+        0.9 m.
+      min: 0.3
+      max: 1.5
+      step: 0.1
+      unit: meters
+      enablement:
+      - {type: param, key: FM_AngleCurbGuard, equals: true}
+  - key: FM_TorqueLimitMode
+    widget: multiple_button
+    title: Torque Limit
+    description: '(FM Pilot) How much steering torque openpilot may use when it steers with torque (after you hold the
+      wheel, or with angle steering off). AdventurePilot (default): up to 385 under 20 mph, 350 at 29 mph, 295 at 56 mph,
+      275 from 60 mph. EVPilot: up to 350 under 20 mph, falling to 250 from 38 mph; openpilot''s request is scaled to
+      this curve too, so torque steering is gentler overall. FM Max Torque: the Max Torque slider below. Applies from the
+      next drive.'
+    options:
+    - value: 0
+      label: AdventurePilot
+    - value: 1
+      label: EVPilot
+    - value: 2
+      label: FM Max Torque
+    needs_onroad_cycle: true
+    enablement:
+    - $ref: '#/macros/offroad'
+    sub_items:
+    - key: FM_CustomMaxTorque
+      widget: option
+      title: Max Torque
+      description: '385 = stock AP. The most steering torque openpilot may use under about 20 mph, tapering back to the
+        usual limits by about 38 mph; highway limits are unchanged. The panda''s limit follows this number. Above 385
+        openpilot also lets torque build faster under 25 mph and uses the full limit past 90° of steering wheel, and it
+        only reaches for the extra torque when the usual limit runs out. Overriding takes a firmer hand as the number
+        rises: under about 22 mph your steering fully cancels openpilot''s torque at about 2.9 Nm at 385, 3.4 Nm at 475
+        and 3.9 Nm at 580 (the driver-torque rule is unchanged; it scales with the limit). Applies from the next drive.'
+      min: 385
+      max: 580
+      step: 15
+      needs_onroad_cycle: true
+      enablement:
+      - $ref: '#/macros/offroad'
+      - {type: param, key: FM_TorqueLimitMode, equals: 2}
+  - key: RivianOfftrackCompensationEnabled
+    widget: toggle
+    title: Rear-Axle Off-Tracking Compensation
+    description: Widens tight turns so the rear wheels, which cut inside the front wheels' path on a long
+      wheelbase, are less likely to clip a curb. A geometric estimate from the wheelbase (3.45 m on an R1T,
+      3.08 m on an R1S, read from the VIN), not curb sensing. Off by default.
+    enablement:
+    - $ref: '#/macros/offroad'
+    sub_items:
+    - key: RivianOfftrackCompensationGain
+      widget: option
+      title: Compensation Gain
+      description: 0 = off, 1 = full geometric compensation.
+      min: 0.0
+      max: 1.0
+      step: 0.05
+      enablement:
+      - $ref: '#/macros/offroad'
+      - type: param
+        key: RivianOfftrackCompensationEnabled
+        equals: true
+  - key: FM_SoftFinalStop
+    widget: toggle
+    title: Soft Final Stop
+    description: (FM Pilot) In the last moment of a stop (under about 0.6 mph, the last ~0.7 s), openpilot ramps its
+      braking request toward -0.2 m/s^2 while the wheels still turn, and the truck, which brakes about 0.3 m/s^2
+      harder than asked, ends the stop with a firmer squeeze than your one-pedal stops. With this on, the request stays
+      where it was (never above zero) until the wheels stop, at most 1 s, then the truck is held as usual (AdventurePilot's
+      standstill hold is unchanged). Not when the plan is braking harder than 0.5 m/s^2. Needs openpilot longitudinal.
+      Off by default.
+    enablement:
+    - $ref: '#/macros/longitudinal'
+- id: hyundai
+  title: Hyundai / Kia / Genesis Settings
+  description: ''
+  items:
+  - key: HyundaiLongitudinalTuning
+    widget: multiple_button
+    title: Custom Longitudinal Tuning
+    options:
+    - value: 0
+      label: 'Off'
+    - value: 1
+      label: Dynamic
+    - value: 2
+      label: Predictive
+    visibility:
+    - type: capability
+      field: hyundai_alpha_long_available
+      equals: true
+    enablement:
+    - $ref: '#/macros/offroad'
+    - $ref: '#/macros/longitudinal'
+- id: subaru
+  title: Subaru Settings
+  description: ''
+  items:
+  - key: SubaruStopAndGo
+    widget: toggle
+    title: Stop and Go (Beta)
+    enablement:
+    - $ref: '#/macros/offroad'
+    - type: capability
+      field: has_stop_and_go
+      equals: true
+  - key: SubaruStopAndGoManualParkingBrake
+    widget: toggle
+    title: Stop and Go for Manual Parking Brake (Beta)
+    enablement:
+    - $ref: '#/macros/offroad'
+    - type: capability
+      field: has_stop_and_go
+      equals: true
+- id: tesla
+  title: Tesla Settings
+  description: ''
+  items:
+  - key: TeslaCoopSteering
+    widget: toggle
+    title: Cooperative Steering (Beta)
+    enablement:
+    - $ref: '#/macros/offroad'
+  - key: TeslaMadsScreenButton
+    widget: multiple_button
+    title: MADS Screen Activation
+    description: 'Use a multi-finger press on the infotainment screen to toggle MADS.
+      This allows the use of full MADS functionality when enabled. Selecting a higher
+      finger count may reduce accidental activations. Note: Setting this to Off will
+      reset your MADS settings to default.'
+    options:
+    - value: 0
+      label: 'Off'
+    - value: 1
+      label: 3-Finger
+    - value: 2
+      label: 4-Finger
+    - value: 3
+      label: 5-Finger
+    visibility:
+    - type: capability
+      field: tesla_has_vehicle_bus
+      equals: true
+    enablement:
+    - $ref: '#/macros/offroad'
+- id: toyota
+  title: Toyota / Lexus Settings
+  description: ''
+  items:
+  - key: ToyotaEnforceStockLongitudinal
+    widget: toggle
+    needs_onroad_cycle: true
+    title: Enforce Factory Longitudinal Control
+    description: sunnypilot will not take over control of gas and brakes. Factory Toyota longitudinal control will be used.
+    enablement:
+    - $ref: '#/macros/not_engaged'
+  - key: ToyotaStopAndGoHack
+    widget: toggle
+    needs_onroad_cycle: true
+    title: Stop and Go Hack (Alpha)
+    description: sunnypilot will allow some Toyota/Lexus cars to auto resume during stop and go traffic. This feature is only
+      applicable to certain models that are able to use longitudinal control. This is an alpha feature. Use at your own risk.
+    enablement:
+    - $ref: '#/macros/not_engaged'
+    - $ref: '#/macros/longitudinal'
+    - type: param
+      key: ToyotaEnforceStockLongitudinal
+      equals: false
+  - key: ToyotaTSS2Smooth
+    widget: toggle
+    needs_onroad_cycle: true
+    title: TSS2 Smooth Longitudinal (Alpha)
+    description: Enable smoother longitudinal control for TSS2 vehicles. Uses a custom speed-dependent integral gain curve
+      for smoother traffic driving.
+    enablement:
+    - $ref: '#/macros/not_engaged'
+    - $ref: '#/macros/longitudinal'
+    - type: param
+      key: ToyotaEnforceStockLongitudinal
+      equals: false
+    - type: capability
+      field: toyota_tss2
+      equals: true
