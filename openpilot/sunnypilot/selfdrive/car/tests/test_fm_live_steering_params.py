@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[5]
 # the settings that are live mid-drive, and the files that read them
 LIVE_KEYS = {
   "FM_AngleHandBack": "opendbc_repo/opendbc/car/rivian/carcontroller.py",
+  "RivianAngleSteerMinSpeed": "opendbc_repo/opendbc/car/rivian/carcontroller.py",
 }
 
 PARAM_CALL = re.compile(r'params\.(?:get|get_bool|put|put_bool|remove)\(\s*"([A-Za-z0-9_]+)"')

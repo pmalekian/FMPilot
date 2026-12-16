@@ -46,9 +46,8 @@
             {
               "key": "RivianAngleSteerMinSpeed",
               "widget": "option",
-              "needs_onroad_cycle": true,
               "title": "Rivian: Always-Torque Below Speed",
-              "description": "Below this speed, steering always uses torque even when angle steering is enabled. 0 = no minimum. This is true vehicle speed; the dash may read about 1 mph/1.6 km/h higher. Steering returns to angle mode only once about 3 mph/5 km/h above this speed.",
+              "description": "Below this speed, steering always uses torque even when angle steering is enabled. 0 = no minimum. This is true vehicle speed; the dash may read about 1 mph/1.6 km/h higher. Steering returns to angle mode only once about 3 mph/5 km/h above this speed. Can be changed while driving (applies within about half a second); the switch to torque or back to angle is the same gradual hand-over as when the speed crosses the setting.",
               "min": 0,
               "max": 40,
               "step": 1,
@@ -57,9 +56,6 @@
                 "imperial": "mph"
               },
               "enablement": [
-                {
-                  "type": "offroad_only"
-                },
                 {
                   "type": "capability",
                   "field": "brand",

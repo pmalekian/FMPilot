@@ -86,7 +86,8 @@ class SteeringLayout(Widget):
                            + tr("This is true vehicle speed; the dash may read about 1 mph higher. ")
                            + tr("Steering returns to angle mode only once about 3 mph above this speed. ")
                            + tr("Value is in mph; shown in km/h when metric is active. ")
-                           + tr("Takes effect after changing from OffRoad to OnRoad.")),
+                           + tr("Can be changed while driving: the switch to torque or back to angle is the same "
+                                + "gradual hand-over as when the speed crosses the setting.")),
       label_callback=lambda speed: f'{round(speed * 1.60934)} km/h' if ui_state.is_metric else f'{speed} mph',
     )
     self._lane_centering_toggle = toggle_item_sp(
