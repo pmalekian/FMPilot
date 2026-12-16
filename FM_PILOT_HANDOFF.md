@@ -36,8 +36,13 @@ with rivian-python-client and subscribes to the `parallaxMessages` topics
   3.4.10 holds index ranges into the polyline (meaning unknown). Sections are coarse (2 per leg), not maneuvers:
   turns would come from the polyline (+ OSM), as in the Turn Plan work.
 - trip_progress every ~5 s: 4 = leg metres left, 5 = leg seconds left (doubles), 6 = GPS fix.
-Layout credit: walthowd/rivian-gen2-key-poc, zentered-studios/rivian-mcp. Next (when he says go): feed this into
-the FM Pilot Android app so the route reaches the comma over the existing share path.
+Layout credit: walthowd/rivian-gen2-key-poc, zentered-studios/rivian-mcp.
+**Built (same day): FM Pilot Android app 0.2 "Follow Rivian navigation"** (`apps/fm-pilot-android`, APK
+`release/FM-Pilot-0.2.apk`, also in his Windows Downloads). Sends the next named stop via athena `setNavDestination`;
+comma side unchanged (needs `NavigationEnabled`). Checked: Gradle build + lint (0 errors), the app's Rivian classes on
+a desktop JDK (live subscribe ~100 s through pings; decode of his capture matches the Python). NOT yet checked on the
+phone: in-app login/2FA, the foreground service, doze keep-alive, boot restart. Route polyline is not sent to the
+comma yet (it only takes a destination); that needs a comma-side change.
 
 ## Dec 15: Boost in Curves picker `FM_CurveBoost` (`c6f282951` on fm-sync/evp-turn-tracker, pushed, not installed)
 
