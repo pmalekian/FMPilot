@@ -124,6 +124,41 @@ sections:
       unit: meters
       enablement:
       - {type: param, key: FM_AngleCurbGuard, equals: true}
+  - key: FM_TorqueLimitMode
+    widget: multiple_button
+    title: Torque Limit
+    description: '(FM Pilot) How much steering torque openpilot may use when it steers with torque (after you hold the
+      wheel, or with angle steering off). AdventurePilot (default): up to 385 under 20 mph, 350 at 29 mph, 295 at 56 mph,
+      275 from 60 mph. EVPilot: up to 350 under 20 mph, falling to 250 from 38 mph; openpilot''s request is scaled to
+      this curve too, so torque steering is gentler overall. FM Max Torque: the Max Torque slider below. Applies from the
+      next drive.'
+    options:
+    - value: 0
+      label: AdventurePilot
+    - value: 1
+      label: EVPilot
+    - value: 2
+      label: FM Max Torque
+    needs_onroad_cycle: true
+    enablement:
+    - $ref: '#/macros/offroad'
+    sub_items:
+    - key: FM_CustomMaxTorque
+      widget: option
+      title: Max Torque
+      description: '385 = stock AP. The most steering torque openpilot may use under about 20 mph, tapering back to the
+        usual limits by about 38 mph; highway limits are unchanged. The panda''s limit follows this number. Above 385
+        openpilot also lets torque build faster under 25 mph and uses the full limit past 90° of steering wheel, and it
+        only reaches for the extra torque when the usual limit runs out. Overriding takes a firmer hand as the number
+        rises. Above 385 needs the matching panda safety change, which this build does not have: until then every value
+        drives exactly as AdventurePilot (385). Applies from the next drive.'
+      min: 385
+      max: 580
+      step: 15
+      needs_onroad_cycle: true
+      enablement:
+      - $ref: '#/macros/offroad'
+      - {type: param, key: FM_TorqueLimitMode, equals: 2}
   - key: RivianOfftrackCompensationEnabled
     widget: toggle
     title: Rear-Axle Off-Tracking Compensation

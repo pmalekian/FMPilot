@@ -260,6 +260,11 @@ class ExternalController:
     self.curb_guard = CurbGuard()
     # FM Pilot "Let Me Tighten Slow Turns" (FM_TorqueAssistYield), set by carcontroller
     self.assist_yield = False
+    # FM Pilot "Torque Limit" (set_torque_limit, from carcontroller once per drive): AP's curve unless set
+    self.steer_max_lookup = CCP.STEER_MAX_LOOKUP
+    self.high_torque = False
+    self.high_torque_lookup = None
+    self.fast_ramp_params = type("FastRampParams", (CCP,), {"STEER_DELTA_UP": CCP.STEER_DELTA_UP_FAST})
     # vehicleParameters, pushed in from card each frame
     self.roll = 0.0
     self.angle_offset_deg = 0.0
@@ -283,6 +288,25 @@ class ExternalController:
     self.toi_inactive_frames = 0
     self.toi_dropout_warn = False  # releases have not brought it back: carstate reports a steering fault
     self.toi_dropout_warn_hold = 0
+
+  def set_torque_limit(self, evp: bool = False, high_cap: int = 0) -> None:
+    """FM Pilot "Torque Limit", for the whole drive. evp: EVPilot's curve (scales the request and caps it). high_cap > 385:
+    FM Max Torque, the cap the panda enforces this drive (the request still scales on AP's curve; the controller's
+    Headroom asks past 1.0 where it would have saturated), the faster ramp under 25 mph and no 95% cap past 90 deg.
+    Neither: AdventurePilot's, unchanged."""
+    self.steer_max_lookup = CCP.STEER_MAX_LOOKUP_EVP if evp else CCP.STEER_MAX_LOOKUP
+    self.high_torque = not evp and high_cap > CCP.STEER_MAX
+    self.high_torque_lookup = CCP.steer_max_lookup_high(high_cap) if self.high_torque else None
+
+  def steer_max_at(self, v_ego_raw: float) -> int:
+    """The torque a request of 1.0 means at this speed (AP's STEER_MAX_LOOKUP unless EVPilot's is set)."""
+    return round(float(np.interp(v_ego_raw, self.steer_max_lookup[0], self.steer_max_lookup[1])))
+
+  def steer_cap_at(self, v_ego_raw: float, steer_max: int) -> int:
+    """The most torque that may be sent at this speed: steer_max, or FM Max Torque's higher low-speed curve."""
+    if self.high_torque:
+      return max(steer_max, round(float(np.interp(v_ego_raw, *self.high_torque_lookup))))
+    return steer_max
 
   def update(self, CS, lat_active: bool, actuators):
     self._update_hands_on(CS)
@@ -430,7 +454,7 @@ class ExternalController:
       # decide whether to overlap (prearm) or switch immediately
       epas_holding = CS.eac_status == 2
       driver_took_over = self.hands_on and CS.out.steeringPressed
-      steer_max = round(float(np.interp(CS.out.vEgoRaw, CCP.STEER_MAX_LOOKUP[0], CCP.STEER_MAX_LOOKUP[1])))
+      steer_max = self.steer_max_at(CS.out.vEgoRaw)
       hold_target = abs(int(round(float(actuators.torque) * steer_max)))
       if not epas_holding or driver_took_over or hold_target < TORQUE_PREARM_MIN_HOLD:
         # EPAS not holding (nothing to lose), driver already steering, or a near-straight wheel: switch now
@@ -642,16 +666,20 @@ class ExternalController:
       return
 
     v_ego = CS.out.vEgoRaw
-    steer_max = round(float(np.interp(v_ego, CCP.STEER_MAX_LOOKUP[0], CCP.STEER_MAX_LOOKUP[1])))
+    # FM Pilot "Torque Limit": steer_max scales the request (AP's curve, or EVPilot's), steer_cap is the most sent (the
+    # same, or FM Max Torque's higher low-speed curve, which also ramps faster under 25 mph). All AP's by default.
+    steer_max = self.steer_max_at(v_ego)
+    steer_cap = self.steer_cap_at(v_ego, steer_max)
+    limits = self.fast_ramp_params if self.high_torque and v_ego < CCP.FAST_RAMP_MAX_SPEED else CCP
     new_torque = int(round(float(actuators.torque) * steer_max))
     # FM Pilot "Let Me Tighten Slow Turns" (off by default): no pulling back against a driver tightening the turn
     if self.assist_yield and self._driver_assisting_turn(CS, desired_angle) and new_torque * CS.out.steeringAngleDeg < 0:
       new_torque = 0
     apply_torque = apply_driver_steer_torque_limits(new_torque, self.apply_torque_last,
-                                                    CS.out.steeringTorque, CCP, steer_max)
+                                                    CS.out.steeringTorque, limits, steer_cap)
 
-    if abs(CS.out.steeringAngleDeg) > HIGH_ANGLE_THRESHOLD_DEG:
-      cap = int(round(steer_max * HIGH_ANGLE_CAP_FRAC))
+    if abs(CS.out.steeringAngleDeg) > HIGH_ANGLE_THRESHOLD_DEG and not self.high_torque:
+      cap = int(round(steer_cap * HIGH_ANGLE_CAP_FRAC))
       apply_torque = max(-cap, min(cap, apply_torque))
     apply_torque = self.rt_limiter.limit(apply_torque)
     # dev reports this limited value in carOutput even on blip frames (the wire carries 0);

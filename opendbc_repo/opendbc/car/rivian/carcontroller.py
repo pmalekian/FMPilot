@@ -11,6 +11,7 @@ from opendbc.car.rivian.values import CarControllerParams, RivianFlags
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
 
 from opendbc.sunnypilot.car.rivian.mads import MadsCarController
+from opendbc.sunnypilot.car.rivian.values import RivianFlagsSP, high_torque_cap
 
 GearShifter = structs.CarState.GearShifter
 
@@ -62,6 +63,13 @@ class CarController(CarControllerBase, MadsCarController):
     self.cancel_frames = 0
     self.standstill_hold = StandstillHold(CP.stopAccel)  # keeps the brake on at a stop until a real move-off
     self.erc = ExternalController(CP)
+    # FM Pilot "Torque Limit" (FM_TorqueLimitMode), fixed for the drive at onroad start (sunnypilot setup_interfaces):
+    # AdventurePilot's curve unless EVPilot's is set, or FM Max Torque above 385 with a panda that enforces the same level
+    # (high_torque_cap reads it from the safety param the panda gets)
+    # (getattr: AP's frozen-dev equivalence test hands in a CarControlSP here)
+    sp_flags, sp_safety_param = getattr(CP_SP, "flags", 0), getattr(CP_SP, "safetyParam", 0)
+    self.erc.set_torque_limit(evp=bool(sp_flags & RivianFlagsSP.EVP_TORQUE_LIMIT),
+                              high_cap=high_torque_cap(sp_safety_param) if sp_flags & RivianFlagsSP.HIGH_TORQUE_PANDA else 0)
     self.angle_harness = bool(CP.flags & RivianFlags.ANGLE_HARNESS)
     self.dual_intercept = bool(CP.flags & RivianFlags.DUAL_INTERCEPT)
 
@@ -113,8 +121,7 @@ class CarController(CarControllerBase, MadsCarController):
     actuators = CC.actuators
     can_sends = []
 
-    steer_max = round(float(np.interp(CS.out.vEgoRaw, CarControllerParams.STEER_MAX_LOOKUP[0],
-                                      CarControllerParams.STEER_MAX_LOOKUP[1])))
+    steer_max = self.erc.steer_max_at(CS.out.vEgoRaw)  # AP's STEER_MAX_LOOKUP unless the Torque Limit picks EVPilot's
 
     # Rivian angle-steering hold-to-confirm toggle (angle hardware only). The state machine reads the
     # capacitive-touch hands-on signal + current channel from the ExternalController (prior frame), sets

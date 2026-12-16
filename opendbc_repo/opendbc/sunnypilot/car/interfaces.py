@@ -24,7 +24,8 @@ from opendbc.car.toyota.values import ToyotaSafetyFlags
 from opendbc.sunnypilot.car.hyundai.enable_radar_tracks import enable_radar_tracks as hyundai_enable_radar_tracks
 from opendbc.sunnypilot.car.hyundai.longitudinal.helpers import LongitudinalTuningType
 from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP
-from opendbc.sunnypilot.car.rivian.values import RivianFlagsSP, RivianSafetyFlagsSP
+from opendbc.sunnypilot.car.rivian import values as rivian_values_sp
+from opendbc.sunnypilot.car.rivian.values import RivianFlagsSP, RivianSafetyFlagsSP, TorqueLimitMode, max_torque_level, torque_limit_mode
 from opendbc.sunnypilot.car.subaru.values_ext import SubaruFlagsSP, SubaruSafetyFlagsSP
 from opendbc.sunnypilot.car.tesla.values import MadsScreenButtonType, TeslaFlagsSP, TeslaSafetyFlagsSP
 from opendbc.sunnypilot.car.toyota.values import ToyotaFlagsSP
@@ -117,6 +118,7 @@ def setup_interfaces(CI, CP: structs.CarParams, CP_SP: structs.CarParamsSP,
   _initialize_tesla_mads_screen_button(CP, CP_SP, params_dict)
   _initialize_rivian_enhanced_mads(CP, CP_SP, params_dict)
   _initialize_rivian_low_speed_steering(CP, params_dict)
+  _initialize_rivian_torque_limit(CP, CP_SP, params_dict)
   _initialize_radar_tracks(CP, CP_SP, can_recv, can_send)
   _initialize_stop_and_go(CP, CP_SP, params_dict)
   _initialize_toyota(CP, CP_SP, params_dict)
@@ -192,6 +194,24 @@ def _initialize_rivian_low_speed_steering(CP: structs.CarParams, params_dict: di
       CP.lateralSmoothSeconds = 0.0
     if not _fm_toggle(params_dict, "FM_AngleCrawlHold", True):
       CP.lateralCrawlHoldSpeed = 0.0
+
+
+def _initialize_rivian_torque_limit(CP: structs.CarParams, CP_SP: structs.CarParamsSP, params_dict: dict[str, str]) -> None:
+  # FM Pilot "Torque Limit" (FM_TorqueLimitMode), read once at onroad start so the panda and the car code use the same
+  # steering limit for the whole drive. AdventurePilot (default) sets nothing. EVPilot: the car code uses EVPilot's
+  # curve, inside AP's panda envelope (no safety change). FM Max Torque (FM_CustomMaxTorque, 385-580): above 385 the
+  # panda must enforce the same level (safety bit + level in the sunnypilot safety param), so it applies only on a build
+  # whose panda supports it (MAX_TORQUE_PANDA_SUPPORT); otherwise it is AdventurePilot's 385.
+  if CP.brand != 'rivian':
+    return
+  mode = torque_limit_mode(params_dict.get("FM_TorqueLimitMode", 0))
+  if mode == TorqueLimitMode.EVPILOT:
+    CP_SP.flags |= RivianFlagsSP.EVP_TORQUE_LIMIT.value
+  elif mode == TorqueLimitMode.FM_MAX_TORQUE and rivian_values_sp.MAX_TORQUE_PANDA_SUPPORT:
+    level = max_torque_level(params_dict.get("FM_CustomMaxTorque", None))
+    if level >= 1:
+      CP_SP.flags |= RivianFlagsSP.HIGH_TORQUE_PANDA.value
+      CP_SP.safetyParam |= RivianSafetyFlagsSP.HIGH_TORQUE | (level << RivianSafetyFlagsSP.TORQUE_LEVEL_SHIFT)
 
 
 def _initialize_radar_tracks(CP: structs.CarParams, CP_SP: structs.CarParamsSP,

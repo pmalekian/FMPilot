@@ -388,6 +388,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_AngleCurbGuardRear", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Curb Guard: also the inside rear ultrasonics
     {"FM_CurbGuardSlowDist", {PERSISTENT | BACKUP, FLOAT, "1.6"}},  // FM Pilot Curb Guard: Slow From, m (0.8-3.0)
     {"FM_CurbGuardHoldDist", {PERSISTENT | BACKUP, FLOAT, "0.9"}},  // FM Pilot Curb Guard: Hold At, m (0.3-1.5)
+    {"FM_TorqueLimitMode", {PERSISTENT | BACKUP, INT, "0"}},  // FM Pilot Torque Limit: 0 AdventurePilot, 1 EVPilot, 2 FM Max Torque; per drive
+    {"FM_CustomMaxTorque", {PERSISTENT | BACKUP, INT, "385"}},  // FM Pilot Max Torque, 385-580 step 15; 385 = stock AP; per drive
 
     // Stop Distance
     {"SPStopDistance",            {PERSISTENT | BACKUP, INT, "60"}},
