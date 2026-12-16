@@ -29,6 +29,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.fm_follow_plan import (FmFollow
                                                                         read_turn_follow_mode)
 from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_gain import LaneTurnGain, plan_curvature
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_queue_straight import FmQueueStraight
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn_start import FmTurnStart
 
 State = log.SelfdriveState.OpenpilotState
 LaneChangeState = log.LaneChangeState
@@ -64,6 +65,7 @@ class Controls(ControlsExt):
     self.lane_turn_gain = LaneTurnGain()  # EVPilot's turn follower (Turn Follow = EVPilot)
     self.turn_follow_mode = read_turn_follow_mode(self.params)
     self.fm_queue_straight = FmQueueStraight(self.params)  # Keep Steering Straight During a Hold (Queue Guard)
+    self.fm_turn_start = FmTurnStart(self.params)  # No Swing-Out at the Start of a Turn
 
     self.pose_calibrator = PoseCalibrator()
     self.calibrated_pose: Pose | None = None
@@ -189,6 +191,11 @@ class Controls(ControlsExt):
     # FM Pilot Keep Steering Straight During a Hold (FM_TurnQueueStraight, off by default): after off-tracking
     side = int(self.sm['modelDataV2SP'].fmQueueStraight) if self.sm.seen['modelDataV2SP'] else 0
     new_desired_curvature = self.fm_queue_straight.update(new_desired_curvature, side, CC.latActive, self.curvature)
+    # FM Pilot No Swing-Out at the Start of a Turn (FM_TurnNoSwingOut, off by default): steering away from a slow
+    # blinker turn held to the approach's own steering until the turn is under way (fm_turn_start.py)
+    new_desired_curvature = self.fm_turn_start.update(new_desired_curvature, turn_sign, CS.vEgo, CC.latActive,
+                                                      model_v2.meta.laneChangeState != LaneChangeState.off,
+                                                      CS.steeringAngleDeg)
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
     lat_delay = self.sm["lateralDelay"].lateralDelay + get_lat_smooth_seconds(CS.vEgo, self.CP.lateralSmoothSeconds)
 
@@ -288,6 +295,11 @@ class Controls(ControlsExt):
     cc_send.valid = CS.canValid
     cc_send.carControl = CC
     self.pm.send('carControl', cc_send)
+
+  def state_control_ext(self, sm):
+    CC_SP = super().state_control_ext(sm)
+    CC_SP.fmTurnStartCut = float(self.fm_turn_start.cut)  # FM Pilot No Swing-Out at the Start of a Turn (0 when off)
+    return CC_SP
 
   def run(self):
     rk = Ratekeeper(100, print_delay_threshold=None)

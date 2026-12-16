@@ -223,3 +223,17 @@ def test_turn_follow_off_is_a_pass_through():
     direction = [TurnDirection.none, TurnDirection.turnLeft, TurnDirection.turnRight][int(rng.integers(0, 3))]
     plan_k = plan_curvature(model.orientationRate.t, model.orientationRate.z, model.velocity.x)
     assert ltg.update(k, float(rng.uniform(0, 12)), direction, False, plan_k) == k  # evp_follow False
+
+
+def test_queue_straight_and_no_swing_out_off_are_pass_throughs():
+  from openpilot.sunnypilot.selfdrive.controls.lib.fm_queue_straight import FmQueueStraight
+  from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn_start import FmTurnStart
+  rng = np.random.default_rng(11)
+  qs, ts = FmQueueStraight(_ParamsOff()), FmTurnStart(_ParamsOff())
+  for _ in range(20000):
+    k = float(rng.uniform(-0.2, 0.2))
+    lat = bool(rng.random() < 0.9)
+    assert qs.update(k, int(rng.choice([-1, 0, 1])), lat, float(rng.uniform(-0.2, 0.2))) == k
+    assert ts.update(k, int(rng.choice([-1, 0, 1])), float(rng.uniform(0, 12)), lat, bool(rng.random() < 0.1),
+                     float(rng.uniform(-300, 300))) == k
+    assert ts.cut == 0.0  # carControlSP.fmTurnStartCut stays 0

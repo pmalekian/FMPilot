@@ -299,6 +299,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_TurnQueueGuardApproach", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"FM_TurnQueueGuardRivian", {PERSISTENT | BACKUP, BOOL, "0"}},  // Catch a Crawling Queue (Rivian's camera)
     {"FM_TurnQueueStraight", {PERSISTENT | BACKUP, BOOL, "0"}},  // Keep Steering Straight During a Hold
+    {"FM_TurnNoSwingOut", {PERSISTENT | BACKUP, BOOL, "0"}},  // No Swing-Out at the Start of a Turn
     {"Blendful", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"PlanplusControl", {PERSISTENT | BACKUP, FLOAT, "1.0"}},
 
