@@ -154,6 +154,7 @@ class ModelRenderer(BaseModelRenderer, ModelRendererSP):
     self._visible = 1 - self._status.weight(UIStatus.DISENGAGED)
     if self._visible > 1e-2:
       self._draw_lane_lines()
+      self.fm_rivian_lines.draw(self)  # FM Pilot: Rivian's lane lines over the comma's (FM_LaneLinesUI; display only)
       self._draw_path()
       self.blendful.draw(self._rect)
 
