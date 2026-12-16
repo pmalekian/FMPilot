@@ -20,6 +20,8 @@ import numpy as np
 from openpilot.cereal import messaging
 from openpilot.cereal import custom
 from openpilot.common.params import Params
+# FM Pilot: the Curve Speed dropdown (FM_CurveBoost 3) turns this on, in place of the CurveSpeedControl toggle
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_curve_boost import ap_curve_speed_control_enabled
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.car.cruise import V_CRUISE_UNSET
 from openpilot.selfdrive.modeld.constants import ModelConstants
@@ -48,7 +50,7 @@ class CurveSpeedController:
   def __init__(self):
     self.params = Params()
     self.frame = -1
-    self.enabled = self.params.get_bool("CurveSpeedControl")
+    self.enabled = ap_curve_speed_control_enabled(self.params)
 
     self.long_enabled = False
     self.long_override = False
@@ -68,7 +70,7 @@ class CurveSpeedController:
 
   def _update_params(self) -> None:
     if self.frame % int(PARAMS_UPDATE_PERIOD / DT_MDL) == 0:
-      self.enabled = self.params.get_bool("CurveSpeedControl")
+      self.enabled = ap_curve_speed_control_enabled(self.params)
 
   def _plan(self, sm: messaging.SubMaster) -> None:
     """Build kappa(s) ahead from the model, cap speed by a_lat_max, back-propagate a_decel, emit v_target."""

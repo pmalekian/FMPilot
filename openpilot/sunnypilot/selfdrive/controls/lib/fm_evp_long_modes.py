@@ -12,9 +12,12 @@ The boosts only act on the model's request, so with "Use Legacy (Chill) Speed Co
 
 Smoother Aggressive Personality (FM_AggressiveSmooth, off by default): the lead MPC's jerk cost on Aggressive is EVPilot's
 0.75 instead of AdventurePilot's (upstream's) 0.5 (long_mpc.get_jerk_factor). Other personalities are unchanged.
+
+Curve Speed (FM_CurveBoost): Off / Hold / Light Boost / AP Curve Speed Control, see fm_curve_boost.py.
 """
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_curve_boost import CURVE_OFF, read_curve_mode
 
 PARAM_ACCEL = "FM_AccelBoostMode"
 PARAM_AGGRESSIVE_SMOOTH = "FM_AggressiveSmooth"
@@ -41,11 +44,13 @@ class FmEvpLongModes:
     self.frame = 0
     self.accel_mode = ACCEL_DEFAULT
     self.aggressive_smooth = False
+    self.curve_mode = CURVE_OFF
     self.read()
 
   def read(self) -> None:
     self.accel_mode = parse_accel_mode(read_int(self.params, PARAM_ACCEL))
     self.aggressive_smooth = self.params.get_bool(PARAM_AGGRESSIVE_SMOOTH)
+    self.curve_mode = read_curve_mode(self.params)
 
   def update(self) -> None:
     self.frame += 1

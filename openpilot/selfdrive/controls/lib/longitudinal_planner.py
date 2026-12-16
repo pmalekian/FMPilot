@@ -9,7 +9,6 @@ from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.modeld.constants import ModelConstants
-from openpilot.selfdrive.controls.lib.accel_boost import AccelBoost
 from openpilot.selfdrive.controls.lib.curve_speed import CurveSpeed
 from openpilot.selfdrive.controls.lib.longcontrol import LongCtrlState
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LongitudinalMpc, LongitudinalPlanSource
@@ -18,9 +17,11 @@ from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_accel_
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.common.swaglog import cloudlog
 
-from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerSP, LongitudinalPlanSource as TargetSource
+from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerSP, NoCurveSpeed, \
+  LongitudinalPlanSource as TargetSource
 from openpilot.sunnypilot.selfdrive.controls.lib.set_speed_assist import SetSpeedAssist
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_evp_long_modes import ACCEL_OFF, ACCEL_OP_BOOST, FmEvpLongModes
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_curve_boost import CurveAccelBoost, FmCurveBoost
 
 J_CRUISE_VALS = [1.6, 1.2, 0.8, 0.6]
 J_CRUISE_BP = [0., 10.0, 25., 40.]
@@ -75,7 +76,6 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     LongitudinalPlannerSP.__init__(self, self.CP, CP_SP, self.mpc)
     self.fcw = False
     self.dt = dt
-    self.accel_boost = AccelBoost()
     self.curve_speed = CurveSpeed(dt)
     self._fm_init(dt)
     # Model off ("Use Legacy (Chill) Speed Control" on): the model's acceleration request is left out of the planner,
@@ -105,6 +105,11 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     self.fm_modes = FmEvpLongModes()
     self.accel_mode = self.fm_modes.accel_mode
     self.set_speed_assist = SetSpeedAssist()
+    # openpilot's AccelBoost (#39248); gate_floor 0 (every Curve Speed mode but Light Boost) is it exactly
+    self.accel_boost = CurveAccelBoost()
+    # Curve Speed dropdown (FM_CurveBoost, fm_curve_boost.py): Off (default) keeps openpilot's curve slowdown as is; Hold /
+    # Light Boost swap in a later backstop, Light eases the boost gate; AP Curve Speed Control runs AP's controllers
+    self.fm_curve_boost = FmCurveBoost(dt)
 
   def _read_model_controls_speed(self) -> bool:
     # the setting is "Use Legacy (Chill) Speed Control": off (the default) leaves the model in charge of the speed
@@ -127,7 +132,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     self.set_speed_assist = SetSpeedAssist()
     self.set_speed_assist.engaged = engaged
 
-  def _fm_accel(self, sm, output_a_target_e2e: float, curve_offset: float) -> float:
+  def _fm_accel(self, sm, output_a_target_e2e: float) -> float:
     """FM Pilot Accel picker on the model's request. OP: Boost (the default) is exactly AdventurePilot's AccelBoost; EP: Set
     Speed runs it and then EVPilot's Set Speed Assist; Off adds nothing. A switch starts the picked mode clean."""
     if self.fm_modes.accel_mode != self.accel_mode:
@@ -136,9 +141,10 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
       self._fm_reset_set_speed_assist(sm['selfdriveState'].enabled)
     if self.accel_mode == ACCEL_OFF:
       return output_a_target_e2e
-    output_a_target_e2e = self.accel_boost.update(sm, output_a_target_e2e, curve_offset)
+    fm_curve = self.fm_curve_boost  # in Off and AP Curve Speed Control both offsets are openpilot's curve_offset
+    output_a_target_e2e = self.accel_boost.update(sm, output_a_target_e2e, fm_curve.boost_curve_offset, fm_curve.gate_floor)
     if self.accel_mode != ACCEL_OP_BOOST:
-      output_a_target_e2e = self.set_speed_assist.update(sm, output_a_target_e2e, self.a_cruise, curve_offset)
+      output_a_target_e2e = self.set_speed_assist.update(sm, output_a_target_e2e, self.a_cruise, fm_curve.assist_curve_offset)
     return output_a_target_e2e
 
   def update(self, sm):
@@ -171,6 +177,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
       self.a_cruise = self.output_a_target
       self.accel_boost.reset()
       self.curve_speed.reset()
+      self.fm_curve_boost.reset()
 
     # Prevent divergence, smooth in current v_ego
     self.v_desired_filter.x = max(0.0, self.v_desired_filter.update(v_ego))
@@ -208,7 +215,8 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
                                               action_t=action_t)
     output_should_stop_mpc = should_stop(v_ego, output_a_target_mpc)
     curve_offset = self.curve_speed.update(sm['modelV2'], sm['vehicleParameters'].roll)
-    output_a_target_e2e = sm['modelV2'].action.desiredAcceleration + curve_offset
+    self.fm_curve_boost.update(sm, curve_offset, self.fm_modes.curve_mode, scc_vision=isinstance(self.curve_speed, NoCurveSpeed))
+    output_a_target_e2e = sm['modelV2'].action.desiredAcceleration + self.fm_curve_boost.slow_offset  # curve_offset unless Hold/Light
     output_should_stop_e2e = sm['modelV2'].action.shouldStop
 
     min_accel = a_cruise_min  # A_FORCE_DECEL_MIN while the driver is unresponsive (upstream #39574)
@@ -227,7 +235,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
                   (self.a_cruise, LongitudinalPlanSource.cruise, cruise_should_stop)]
 
     if self.model_controls_speed:
-      output_a_target_e2e = self._fm_accel(sm, output_a_target_e2e, curve_offset)
+      output_a_target_e2e = self._fm_accel(sm, output_a_target_e2e)
       if self.model_switch_blending:
         # just switched on: bring the model's braking in gradually. Only the model's request is held back;
         # braking for a lead car is never delayed.

@@ -21,6 +21,8 @@ import numpy as np
 
 from openpilot.cereal import messaging
 from openpilot.common.params import Params
+# FM Pilot: the Curve Speed dropdown (FM_CurveBoost 3) turns this on, in place of the CurveSpeedControl toggle
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_curve_boost import ap_curve_speed_control_enabled
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.car.cruise import V_CRUISE_UNSET
 from openpilot.selfdrive.controls.lib.drive_helpers import MAX_LATERAL_ACCEL_NO_ROLL
@@ -46,7 +48,7 @@ class LateralLoadGovernor:
   def __init__(self):
     self.params = Params()
     self.frame = -1
-    self.enabled = self.params.get_bool("CurveSpeedControl")  # shares the curve-speed master toggle
+    self.enabled = ap_curve_speed_control_enabled(self.params)  # shares the curve-speed master toggle
     self.ceiling = A_LAT_CEILING_TORQUE   # resolved per active lateral controller each frame in _measure
 
     self.long_enabled = False
@@ -59,7 +61,7 @@ class LateralLoadGovernor:
 
   def _update_params(self) -> None:
     if self.frame % int(PARAMS_UPDATE_PERIOD / DT_MDL) == 0:
-      self.enabled = self.params.get_bool("CurveSpeedControl")
+      self.enabled = ap_curve_speed_control_enabled(self.params)
 
   def _measure(self, sm: messaging.SubMaster, v_ego: float) -> tuple[float, bool]:
     """Measured lateral load from the lateral controller's ground truth (+ yaw-rate fallback). Also resolves the

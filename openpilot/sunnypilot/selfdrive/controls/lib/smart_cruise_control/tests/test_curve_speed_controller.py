@@ -59,6 +59,7 @@ def sm_for(yaw_rate, speed, curvature=0.0, saturated=False, actual=0.0, desired=
 class TestCurveSpeedController:
   def setup_method(self):
     Params().put_bool("CurveSpeedControl", True)
+    Params().put("FM_CurveBoost", 3)  # FM Pilot: the Curve Speed dropdown on AP Curve Speed Control
     self.scc = CurveSpeedController()
     self.scc.enabled = True
 
@@ -99,6 +100,7 @@ class TestCurveSpeedController:
 class TestLateralLoadGovernor:
   def setup_method(self):
     Params().put_bool("CurveSpeedControl", True)
+    Params().put("FM_CurveBoost", 3)  # FM Pilot: the Curve Speed dropdown on AP Curve Speed Control
     self.gov = LateralLoadGovernor()
     self.gov.enabled = True
 

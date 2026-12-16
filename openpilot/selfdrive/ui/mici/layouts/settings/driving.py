@@ -6,6 +6,7 @@ from openpilot.system.ui.lib.application import gui_app
 from openpilot.selfdrive.ui.layouts.settings.common import restart_needed_callback
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.mici.layouts.settings.initial_cruise_speed import InitialCruiseSpeedButton
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_curve_boost import read_curve_mode
 
 PERSONALITY_TO_INT = log.LongitudinalPersonality.schema.enumerants
 
@@ -21,7 +22,12 @@ class DrivingLayoutMici(NavScroller):
                                                                "Use the steering wheel distance button on supported cars.")
     self._initial_cruise_speed = InitialCruiseSpeedButton()
     self._initial_cruise_speed.set_visible(lambda: ui_state.CP is not None and ui_state.has_longitudinal_control and not ui_state.CP.pcmCruise)
-    self._curve_speed_toggle = BigParamControl("curve speed control", "CurveSpeedControl")
+    # FM Pilot Curve Speed (FM_CurveBoost): one choice, in place of AdventurePilot's Curve Speed Control toggle
+    self._curve_speed_toggle = BigMultiParamToggle("curve speed", "FM_CurveBoost", ["off", "hold", "light boost", "ap curve control"],
+                                                   description="Off: openpilot slows a little in sharp curves.\n" +
+                                                               "Hold: the model's own curve speed, backstop from 3.2 m/s².\n" +
+                                                               "Light boost: Hold, plus a little boost in gentle curves.\n" +
+                                                               "AP curve control: AdventurePilot's Curve Speed Control.")
     self._model_controls_speed_toggle = BigParamControl("use legacy (chill) speed control", "LegacySpeedControl",
                                                         description="On: cruise holds the set speed and slows only for a lead car.\n" +
                                                                     "It will not slow for stop lights, stop signs or curves.\n" +
@@ -54,7 +60,6 @@ class DrivingLayoutMici(NavScroller):
 
     # Toggle lists
     self._refresh_toggles = (
-      ("CurveSpeedControl", self._curve_speed_toggle),
       ("LegacySpeedControl", self._model_controls_speed_toggle),
       ("IsLdwEnabled", ldw_toggle),
       ("AlwaysShowSetSpeed", always_show_set_speed_toggle),
@@ -102,3 +107,4 @@ class DrivingLayoutMici(NavScroller):
     # Refresh toggles from params to mirror external changes
     for key, item in self._refresh_toggles:
       item.set_checked(ui_state.params.get_bool(key))
+    self._curve_speed_toggle.set_value(self._curve_speed_toggle._options[read_curve_mode(ui_state.params)])

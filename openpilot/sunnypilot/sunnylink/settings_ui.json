@@ -1100,7 +1100,7 @@
               "key": "LegacySpeedControl",
               "widget": "toggle",
               "title": "Use Legacy (Chill) Speed Control",
-              "description": "Off (default): the driving model can slow the car below the set speed, as in Experimental Mode. On: cruise holds the set speed and slows only for a lead car, like the old Chill mode. With it on the car will not slow for stop lights, stop signs or curves; turn on Curve Speed Control for curves. Can only be changed here while parked. While driving above 20 mph/30 km/h, tap the MAX box on the screen to switch it (on a comma 4, tap once to show the box, then again); the set speed (and on a comma 4 the distance bars) shows light blue while it is on.",
+              "description": "Off (default): the driving model can slow the car below the set speed, as in Experimental Mode. On: cruise holds the set speed and slows only for a lead car, like the old Chill mode. With it on the car will not slow for stop lights, stop signs or curves; set Curve Speed to AP Curve Speed Control for curves. Can only be changed here while parked. While driving above 20 mph/30 km/h, tap the MAX box on the screen to switch it (on a comma 4, tap once to show the box, then again); the set speed (and on a comma 4 the distance bars) shows light blue while it is on.",
               "enablement": [
                 {
                   "type": "offroad_only"
@@ -2145,10 +2145,28 @@
               ]
             },
             {
-              "key": "CurveSpeedControl",
-              "widget": "toggle",
-              "title": "Curve",
-              "description": "Slow down ahead of curves and power smoothly through them, keeping cornering within the steering's limits. Uses the vision path; no map data required.",
+              "key": "FM_CurveBoost",
+              "widget": "multiple_button",
+              "title": "Curve Speed",
+              "description": "What slows or boosts the car in curves; only one at a time (FM Pilot). Off (default): openpilot as is: once the plan shows 2.8 m/s\u00b2 of lateral acceleration within 6 s, openpilot slows 0.5 m/s\u00b2 and drops the acceleration boost, which also drops whenever the model holds or lowers speed. Hold: the same boost, but no extra slowdown; the model's own curve speed stands (a backstop still slows from 3.2 m/s\u00b2). Light Boost: Hold, plus half the boost in gentle road curves (above 25 mph, no car ahead, no blinker), fading out by 2.0 m/s\u00b2. AP Curve Speed Control (AdventurePilot): slow down ahead of curves and power smoothly through them, keeping cornering within the steering's limits; uses the vision path, no map data required. Can be changed while driving.",
+              "options": [
+                {
+                  "value": 0,
+                  "label": "Off"
+                },
+                {
+                  "value": 1,
+                  "label": "Hold"
+                },
+                {
+                  "value": 2,
+                  "label": "Light Boost"
+                },
+                {
+                  "value": 3,
+                  "label": "AP Curve Speed Control"
+                }
+              ],
               "visibility": [
                 {
                   "type": "any",
