@@ -92,7 +92,8 @@ def save_param_from_base64_encoded_string(param_name: str, base64_encoded_data: 
   params = Params()
   # Find real param name (with correct casing)
   param_type = params.get_type(param_name)
-  value = base64.b64decode(base64_encoded_data)
+  # EVPilot (8e1ddd359): strict, so plain text (spaces, bad padding) raises binascii.Error instead of decoding to garbage
+  value = base64.b64decode(base64_encoded_data, validate=True)
 
   if is_compressed:
     value = gzip.decompress(value)

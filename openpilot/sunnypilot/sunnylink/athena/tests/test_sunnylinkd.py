@@ -92,3 +92,34 @@ class TestSunnylinkdMethods(OpenpilotTestCase):
       assert key in sunnylinkd.OFFROAD_ONLY_PARAMS, key
     # changeable while driving when live torque override is on, so not parked-only
     assert "TorqueParamsOverrideLatAccelFactor" not in sunnylinkd.OFFROAD_ONLY_PARAMS
+
+
+class TestSaveParamsReal(OpenpilotTestCase):
+  """EVPilot (8e1ddd359): the real decode path (no mock). sunnylink's map download sends OsmLocationTitle unencoded."""
+
+  @staticmethod
+  def _params(monkeypatch):
+    # sunnylinkd's module-level Params was made before this test's isolated params folder
+    from openpilot.common.params import Params
+    p = Params()
+    p.put_bool("IsOffroad", True)  # saveParams keeps parked-only settings for when the device is offroad
+    monkeypatch.setattr(sunnylinkd, "params", p)
+    return p
+
+  def test_map_download_payload_is_saved(self, monkeypatch):
+    from openpilot.system.athena.rpc import dispatcher
+    p = self._params(monkeypatch)
+    payload = {"OsmLocationName": "VVM=", "OsmLocationTitle": "United States", "OsmLocal": "MQ==",
+               "OsmDbUpdatesCheck": "MQ==", "OsmStateName": "VFg=", "OsmStateTitle": "VGV4YXM="}
+    dispatcher["saveParams"](payload, False)  # through the RPC validator, as sunnylink calls it
+    assert p.get("OsmLocationName") == "US"
+    assert p.get("OsmLocationTitle") == "United States"  # plain text kept for a STRING param
+    assert p.get("OsmStateName") == "TX" and p.get("OsmStateTitle") == "Texas"
+    assert p.get_bool("OsmLocal") and p.get_bool("OsmDbUpdatesCheck")
+
+  def test_plain_text_for_a_non_text_param_is_skipped(self, monkeypatch):
+    p = self._params(monkeypatch)
+    p.put_bool("OsmLocal", False, block=True)
+    sunnylinkd.saveParams({"OsmLocal": "not base64!", "OsmStateName": "VFg="})
+    assert p.get_bool("OsmLocal") is False  # BOOL: skipped, not guessed
+    assert p.get("OsmStateName") == "TX"  # the rest of the save still lands
