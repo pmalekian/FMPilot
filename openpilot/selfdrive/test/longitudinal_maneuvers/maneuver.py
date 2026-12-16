@@ -14,6 +14,18 @@ from openpilot.selfdrive.modeld.constants import ModelConstants
 LEAD_STEPS = (np.asarray(ModelConstants.LEAD_T_IDXS) / DT_MDL).astype(int)
 
 
+class Messages(dict):
+  """The planner's messages, plus the one SubMaster field it reads besides them: logMonoTime (the speed-limit resolver's
+  GPS age, AdventurePilot PR #40). 0 for every service = never received, so map data counts as stale, as with no GPS."""
+  class _Never(dict):
+    def __missing__(self, key):
+      return 0
+
+  def __init__(self, msgs):
+    super().__init__(msgs)
+    self.logMonoTime = self._Never()
+
+
 class Maneuver:
   def __init__(self, title, duration, **kwargs):
     # scenario
@@ -108,7 +120,7 @@ class Maneuver:
     }
 
   def _step(self, i):
-    self.planner.update(self._make_messages(i))
+    self.planner.update(Messages(self._make_messages(i)))
     a_ego = self.planner.output_a_target
     if self.planner.output_should_stop:
       a_ego = min(-0.5, a_ego)
