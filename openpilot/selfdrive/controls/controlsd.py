@@ -30,6 +30,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.fm_follow_plan import (FmFollow
 from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_gain import LaneTurnGain, plan_curvature
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_queue_straight import FmQueueStraight
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn_start import FmTurnStart
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_soft_stop_fb import PARAM as FM_SOFT_FB_PARAM, BrakeFeedback, Lead
 
 State = log.SelfdriveState.OpenpilotState
 LaneChangeState = log.LaneChangeState
@@ -53,7 +54,7 @@ class Controls(ControlsExt):
 
     self.sm = messaging.SubMaster(['lateralDelay', 'vehicleParameters', 'lateralTorqueParameters', 'modelV2', 'selfdriveState',
                                    'extrinsicsCalibration', 'deviceMotion', 'longitudinalPlan', 'lateralManeuverPlan', 'carState', 'carOutput',
-                                   'driverMonitoringState', 'onroadEvents', 'driverAssistance', 'modelDataV2SP'] + self.sm_services_ext,
+                                   'driverMonitoringState', 'onroadEvents', 'driverAssistance', 'modelDataV2SP', 'fmCarState'] + self.sm_services_ext,
                                   poll='selfdriveState')
     self.pm = messaging.PubMaster(['carControl', 'controlsState'] + self.pm_services_ext)
 
@@ -96,6 +97,7 @@ class Controls(ControlsExt):
     # FM Pilot longitudinal options in longcontrol.py, Rivian only, off by default
     if self.CP.brand == 'rivian':
       self.LoC.soft_stop = self.params.get_bool("FM_SoftFinalStop")  # Soft Final Stop
+      self.LoC.fm_soft_fb_active = self.params.get_bool(FM_SOFT_FB_PARAM)  # its feedback candidate (hidden, off)
 
   def state_control(self):
     CS = self.sm['carState']
@@ -154,6 +156,13 @@ class Controls(ControlsExt):
 
     if self.sm.frame % int(1. / DT_CTRL) == 0:
       self._fm_update_params()
+
+    # FM Pilot Soft Final Stop feedback candidate (fm_soft_stop_fb.py): the brakes' feedback and the lead, every frame
+    fm = self.sm['fmCarState']
+    fm_ok = self.sm.seen['fmCarState'] and self.sm.alive['fmCarState'] and self.sm.valid['fmCarState'] and fm.brakeFeedbackFresh
+    self.LoC.fm_brake_fb = BrakeFeedback.from_fm_car_state(fm) if fm_ok else None
+    rs_ok = self.sm.seen['radarState'] and self.sm.alive['radarState'] and self.sm.valid['radarState']
+    self.LoC.fm_lead = Lead.from_radar(self.sm['radarState'].leadOne) if rs_ok else None  # stale: the normal path
 
     # accel PID loop
     pid_accel_limits = self.CI.get_pid_accel_limits(self.CP, self.CP_SP, CS.vEgo, CS.vCruise * CV.KPH_TO_MS)
@@ -307,6 +316,7 @@ class Controls(ControlsExt):
   def state_control_ext(self, sm):
     CC_SP = super().state_control_ext(sm)
     CC_SP.fmTurnStartCut = float(self.fm_turn_start.cut)  # FM Pilot No Swing-Out at the Start of a Turn (0 when off)
+    self.LoC.fm_soft_fb.fill(CC_SP.fmSoftStopFb, self.LoC.fm_soft_fb_active)  # FM Pilot Soft Final Stop feedback candidate
     return CC_SP
 
   def run(self):

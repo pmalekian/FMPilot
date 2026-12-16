@@ -424,6 +424,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_CurveBoost", {PERSISTENT | BACKUP, INT, "0"}},  // FM Pilot Curve Speed: 0 Off (openpilot), 1 Hold, 2 Light Boost, 3 AP Curve Speed Control (replaces CurveSpeedControl)
     {"FM_CameraCurveSpeed", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: Rivian camera lane curvature caps accel in highway curves
     {"FM_SoftFinalStop", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: hold the request through the last ~0.7 s of a stop (Rivian)
+    {"FM_SoftFinalStopFeedback", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: send the Soft Final Stop feedback candidate (Rivian; hidden, off until long-active logs check it)
 
     // Torque lateral control custom params
     {"CustomTorqueParams", {PERSISTENT | BACKUP , BOOL}},

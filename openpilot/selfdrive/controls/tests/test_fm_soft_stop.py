@@ -177,3 +177,27 @@ def test_after_the_stop_soft_and_stock_are_the_same():
   soft, _ = full_stop(True)
   stock, _ = full_stop(False)
   assert [r[1] for r in soft[-100:]] == pytest.approx([r[1] for r in stock[-100:]])
+
+
+@pytest.mark.parametrize("candidate_active", [False, True])
+def test_candidate_error_never_breaks_longcontrol(candidate_active):
+  """The Soft Final Stop feedback candidate (shadow, or sent with its hidden key) raising: longcontrol runs the stock
+  path, the same requests as with no candidate at all."""
+  ref, _ = loc(False)
+  lc, _ = loc(False)
+  lc.fm_soft_fb_active = candidate_active
+
+  def boom(*args, **kwargs):
+    raise ValueError("test")
+  lc.fm_soft_fb.update = boom
+  assert approach(ref) == approach(lc)
+  assert stop(ref, 80, standstill_after=60) == stop(lc, 80, standstill_after=60)
+  assert lc.fm_soft_fb_failed
+
+
+def test_controlsd_feeds_and_logs_the_candidate():
+  src = (REPO / "openpilot" / "selfdrive" / "controls" / "controlsd.py").read_text()
+  assert "'fmCarState'" in src and "self.LoC.fm_brake_fb = BrakeFeedback.from_fm_car_state(fm)" in src
+  assert "self.LoC.fm_soft_fb.fill(CC_SP.fmSoftStopFb, self.LoC.fm_soft_fb_active)" in src
+  i = src.index("if self.CP.brand == 'rivian':", src.index("def _fm_update_params"))
+  assert "self.LoC.fm_soft_fb_active = self.params.get_bool(FM_SOFT_FB_PARAM)" in src[i:i + 400]
