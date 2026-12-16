@@ -35,6 +35,13 @@ Rebuilt the input frame by frame from rlogs --22/--23 through a real SubMaster +
 always 0: the Rivian radar doesn't fill `deprecated.aRel`. Rivian route branch (`7c520983a`) is off `c6f282951` and
 lacks #2144 (MMMK would get zeros there).
 
+## Dec 15 (late, 2): Navigation View picker (Map / Minimal) on `fm-sync/evp-rivian-route-tt` `1961139f8` (NOT installed)
+
+Sunnylink Developer > Navigation View (`FM_NavView`, Map default). Minimal = 132 px column: arrow + distance to the
+turn + trip minutes. Preview rendered with the real UI code at 536x240 (`~/fm-scratch/navview/render_minimal.py`,
+xvfb; needs real fonts copied into an LFS-skipped worktree) -> `fmbench/previews/FM-nav-minimal-preview.png`. The
+preview caught `rl.draw_triangle` missing from raylib_nb (would have crashed on device). Not seen on the comma yet.
+
 ## Dec 15 (late): Follow Rivian Navigation on the comma: `fm-sync/evp-rivian-route-tt` `bac58a7a6` (pushed, NOT installed) + app 0.4
 
 Frankie asked to move the Rivian listener from the phone to the comma, with the phone only for setup (Sunnylink can't
