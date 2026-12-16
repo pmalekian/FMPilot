@@ -3741,6 +3741,12 @@
           ]
         },
         {
+          "key": "FM_TorqueAssistYield",
+          "widget": "toggle",
+          "title": "Let Me Tighten Slow Turns",
+          "description": "(EVPilot) When you've touched the wheel in a turn, openpilot steers with torque and pulls toward its own, often wider, path. With this on, under 20 mph with the wheel past 30 degrees, when you push the wheel further into the turn than openpilot wants, it stops pulling the wheel back (easing to zero). It still resists you unwinding, still helps when the wheel is short of its target, and pulls back to its path once you let go. Off by default."
+        },
+        {
           "key": "RivianOfftrackCompensationEnabled",
           "widget": "toggle",
           "title": "Rear-Axle Off-Tracking Compensation",

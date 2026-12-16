@@ -160,6 +160,10 @@ class CarController(CarControllerBase, MadsCarController):
           self._params.put("RivianAngleSteerPhase", phase)  # INT param: must be an int, not str
           self._angle_phase_last = phase
 
+    # FM Pilot toggles, polled once a second: "Let Me Tighten Slow Turns" (FM_TorqueAssistYield, EVPilot's torque yield)
+    if self._params is not None and self.frame % 100 == 0:
+      self.erc.assist_yield = self._params.get_bool("FM_TorqueAssistYield")
+
     if getattr(CS, "torque_tx_refused", False):
       self.erc.notify_torque_refused()
     self.erc.update(CS, self.mads.lat_active, actuators)

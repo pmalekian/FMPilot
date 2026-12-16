@@ -89,6 +89,13 @@ TOI_DROPOUT_WARN_FRAMES = 70     # still not taking torque this long after the r
 TOI_DROPOUT_WARN_HOLD_FRAMES = 300  # keep the warning up at least this long: it turns lateral off, which ends the torque
                                     # stint and would clear it the next frame (route 4440a486580ed7c6/00000038, 20 ms)
 
+# FM Pilot "Let Me Tighten Slow Turns" (FM_TorqueAssistYield, off by default; carcontroller polls it): in torque mode,
+# don't pull the wheel back against a driver steering further into a slow turn than openpilot wants; the request fades
+# to 0 through the rate limiter. EVPilot 85ed55f62 ("rivian: yield torque to a driver tightening a low-speed turn",
+# evpilotgo, MIT), behind FM Pilot's toggle (c6f282951).
+ASSIST_YIELD_MAX_SPEED = 9.0     # m/s, ~20 mph, turns only
+ASSIST_YIELD_MIN_ANGLE_DEG = 30.0
+
 # Above this wheel angle the rack is saturated >75% of the time (route data); cap output so the
 # controller can recover from saturation faster when geometry eases
 HIGH_ANGLE_THRESHOLD_DEG = 90
@@ -247,6 +254,8 @@ class ExternalController:
     self.angle_saturated = False
     self.angle_sat_frames = 0
     self.rate_budget = _RateBudget()
+    # FM Pilot "Let Me Tighten Slow Turns" (FM_TorqueAssistYield), set by carcontroller
+    self.assist_yield = False
     # vehicleParameters, pushed in from card each frame
     self.roll = 0.0
     self.angle_offset_deg = 0.0
@@ -277,7 +286,7 @@ class ExternalController:
     self._update_torque_active(CS, lat_active, desired_angle, actuators)
     desired_lat_accel = float(actuators.curvature) * CS.out.vEgo ** 2
     self._update_angle(CS, lat_active, desired_angle, desired_lat_accel)
-    self._update_torque(CS, actuators)
+    self._update_torque(CS, actuators, desired_angle)
 
   def _update_wheel_touched(self, wheel_touched, wheel_touched_min_count):
     self.wheel_touch_cnt += 1 if wheel_touched else -1
@@ -586,7 +595,17 @@ class ExternalController:
       return True
     return False
 
-  def _update_torque(self, CS, actuators):
+  @staticmethod
+  def _driver_assisting_turn(CS, desired_angle: float) -> bool:
+    # EVPilot: driver pushing the wheel further into the turn, already past the angle openpilot wants
+    angle = CS.out.steeringAngleDeg
+    turn_dir = math.copysign(1.0, angle)
+    return (CS.out.steeringPressed and CS.out.vEgoRaw < ASSIST_YIELD_MAX_SPEED and
+            abs(angle) > ASSIST_YIELD_MIN_ANGLE_DEG and
+            CS.out.steeringTorque * turn_dir > 0 and
+            angle * turn_dir > desired_angle * turn_dir)
+
+  def _update_torque(self, CS, actuators, desired_angle: float = 0.0):
     # dev's refusal bookkeeping runs every frame, lateral state or not (it sat at the top of dev's
     # CarController.update): a refused frame restarts the refusal counter and zeroes the rate-limiter
     # memory, every other frame ages the counter toward the ToiFlt/dropout release condition. Gating
@@ -619,6 +638,9 @@ class ExternalController:
     v_ego = CS.out.vEgoRaw
     steer_max = round(float(np.interp(v_ego, CCP.STEER_MAX_LOOKUP[0], CCP.STEER_MAX_LOOKUP[1])))
     new_torque = int(round(float(actuators.torque) * steer_max))
+    # FM Pilot "Let Me Tighten Slow Turns" (off by default): no pulling back against a driver tightening the turn
+    if self.assist_yield and self._driver_assisting_turn(CS, desired_angle) and new_torque * CS.out.steeringAngleDeg < 0:
+      new_torque = 0
     apply_torque = apply_driver_steer_torque_limits(new_torque, self.apply_torque_last,
                                                     CS.out.steeringTorque, CCP, steer_max)
 
