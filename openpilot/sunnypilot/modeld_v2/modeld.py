@@ -42,7 +42,7 @@ from openpilot.selfdrive.modeld.modeld import ChestnutGpuState
 
 from openpilot.sunnypilot.modeld_v2.fill_model_msg import fill_model_msg, fill_pose_msg, PublishState, get_curvature_from_output
 from openpilot.sunnypilot.modeld_v2.parse_model_outputs import Parser
-from openpilot.sunnypilot.modeld_v2.blendful import Blendful
+from openpilot.sunnypilot.modeld_v2.blendful import Blendful, min_speed_from_param as blendful_min_speed_from_param
 from openpilot.sunnypilot.modeld_v2.fm_turn_clear import forget_cancelled_turn, PARAM as FM_TURN_CLEAR_PARAM
 from openpilot.sunnypilot.modeld_v2.constants import ModelConstants, Plan
 from openpilot.sunnypilot.modeld_v2.meta_helper import load_meta_constants
@@ -455,6 +455,8 @@ def main(demo=False):
       model.PLANPLUS_CONTROL = params.get("PlanplusControl", return_default=True)
       camera_offset_helper.load_offset(params)
       blendful_enabled = params.get_bool("Blendful")
+      # FM Pilot Blendful Minimum Speed (FM_BlendfulMinSpeed, m/s; default 5.0 = AdventurePilot's)
+      blendful.min_speed = blendful_min_speed_from_param(params.get("FM_BlendfulMinSpeed", return_default=True))
       fm_turn_clear_on = params.get_bool(FM_TURN_CLEAR_PARAM)
     # the car's speed-scheduled crawl smoothing (CP.lateralSmoothSeconds), as stock modeld and controlsd use;
     # the model's own `lat` override still applies when it is larger. Only post-FOF models smooth (generation >= 10).

@@ -3660,6 +3660,49 @@
               ]
             },
             {
+              "key": "FM_BlendfulMinSpeed",
+              "widget": "option",
+              "title": "Blendful: Minimum Speed",
+              "description": "(FM Pilot) Blendful lets go of the lane lines below this speed. 11 mph (5 m/s) is the default, as before (Lane Centering stops there too). Lower keeps Blendful centering in slow traffic; 0.7 mph (0.3 m/s) is FM Pilot's setting and the speed Blendful's author runs. Only while Blendful is on.",
+              "options": [
+                {
+                  "value": 0.3,
+                  "label": "0.7 mph (FM Pilot)"
+                },
+                {
+                  "value": 0.9,
+                  "label": "2 mph"
+                },
+                {
+                  "value": 1.8,
+                  "label": "4 mph"
+                },
+                {
+                  "value": 2.7,
+                  "label": "6 mph"
+                },
+                {
+                  "value": 3.6,
+                  "label": "8 mph"
+                },
+                {
+                  "value": 4.5,
+                  "label": "10 mph"
+                },
+                {
+                  "value": 5.0,
+                  "label": "11 mph (default)"
+                }
+              ],
+              "visibility": [
+                {
+                  "type": "param",
+                  "key": "Blendful",
+                  "equals": true
+                }
+              ]
+            },
+            {
               "key": "LaneTurnDesire",
               "widget": "toggle",
               "title": "Use Lane Turn Desires",

@@ -3,6 +3,10 @@ Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
+
+FM Pilot: Blendful Minimum Speed (FM_BlendfulMinSpeed, m/s): the speed below which Blendful lets go, MIN_SPEED (5.0, as
+AdventurePilot) by default; FM Pilot runs 0.3 m/s (FM c6f282951, 55aa3c5944: the value Blendful's author James
+Vecellio-Grant / Discountchubbs runs himself), so it can be set anywhere from MIN_SPEED_FM to MIN_SPEED. A reset keeps it.
 """
 import numpy as np
 
@@ -15,14 +19,25 @@ LANE_WIDTH_CLIP = (2.8, 4.5)  # m
 LOOKAHEAD_TIME = 1.5  # s
 MIN_LOOKAHEAD = 10.0  # m
 MIN_SPEED = 5.0  # m/s
+MIN_SPEED_FM = 0.3  # m/s, FM Pilot's (the lowest FM_BlendfulMinSpeed)
 LINE_STD = (0.2, 0.6)
 POINT_STD = 0.1
 YIELD = (0.2, 0.45)
 X_IDXS = np.array(ModelConstants.X_IDXS)
 
 
+def min_speed_from_param(value) -> float:
+  """FM Pilot: FM_BlendfulMinSpeed (m/s) -> Blendful's minimum speed, within MIN_SPEED_FM..MIN_SPEED; MIN_SPEED if unset."""
+  try:
+    v = float(value)
+  except (TypeError, ValueError):
+    return MIN_SPEED
+  return float(np.clip(v, MIN_SPEED_FM, MIN_SPEED)) if np.isfinite(v) else MIN_SPEED
+
+
 class Blendful:
-  def __init__(self):
+  def __init__(self, min_speed: float = MIN_SPEED):
+    self.min_speed = min_speed  # FM Pilot: FM_BlendfulMinSpeed
     self.lane_width = FirstOrderFilter(LANE_WIDTH_DEFAULT, 10.0, DT_MDL, initialized=False)
     self.line_gone = FirstOrderFilter(np.zeros(2), 2.0, DT_MDL)
     self.line_probs_slow = FirstOrderFilter(np.zeros(2), 3.0, DT_MDL)
@@ -44,9 +59,9 @@ class Blendful:
     self.model_curvature = model_curvature
     if not enabled:
       if self.curvature or self.trust:
-        self.__init__()
+        self.__init__(self.min_speed)
       return 0.0
-    fading = not active or v_ego < MIN_SPEED
+    fading = not active or v_ego < self.min_speed
     if fading:
       self.trust = self.line_trust = 0.0
       self.usual_offset.initialized = False
