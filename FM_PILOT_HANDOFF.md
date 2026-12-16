@@ -24,6 +24,19 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 16 (11:05): comma on `fm-ap-dev-src` `ed040bed3` (78 commits)
+
+Since the first install (`834cba519`, below): `1fed7382c` Follow Rivian Navigation read `IsOnroad`, which is not a param
+on this line (every connection ended with UnknownKeyName; now `IsOffroad`; after the update the comma shows "Connected");
+`8018b6cfb` Camera navigation + AR chevrons (another session); `cd01eaac8` Turn Slow: `FM_TurnPlanSlowBlinker` (default
+on = blinker AND route, gas pauses, blinker off cancels; off = route only, gas cancels); `752e9a78d`..`ed040bed3` six
+steering settings read while driving with eased transitions (`FM_AngleHandBack`, `RivianAngleSteerMinSpeed`,
+`RivianOfftrackCompensationEnabled` / `Gain`, `FM_AngleLowSpeedSmoothing`, `FM_AngleCrawlHold`); new log fields
+`modelDataV2SP.fmLatSmoothScale @25` and `fmCrawlHold @26` (0 not reported, 1 off, 2 on, 3 holding, 4 fading). Mid-drive
+changes of hand-back, Always-Torque and off-tracking are NOT logged (initData start value only). Boot check OK: MMMK,
+both pandas, all processes. On the comma at 11:05: Blendful Minimum Speed 2 mph (0.9), crawl hold on (I had set 0.7 mph
+and off at 09:00; changed since, not by me).
+
 ## Dec 16: comma INSTALLED on `fm-ap-dev-src` `834cba519` (FM Pilot on AdventurePilot `dev-a-src`); not driven yet
 
 Switched over SSH ~08:40 CST, parked at home (staged in ~3 min, on-device build ~8 min). After boot: MMMK still the
