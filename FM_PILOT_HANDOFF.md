@@ -476,7 +476,9 @@ radial warp from sunnypilot PR #2144 (`foveation.py`, commit "512x352 canvas"): 
 toward the edges, covering about 93 % of the road camera (29 deg side, 16 up, 16 down) and 85 % of the wide (54 / 36 /
 34). Vision was fine-tuned for it (~3 % overall, the stage 2-3 downsample convs 26-36 %), so LK's vision is no longer
 pure frozen CHD. Policy, adapters, light module and the speed_limit + radar input are identical to MMMK. **Needs PR
-#2144 to run:** without its foveated warp, our modeld would build the stock 128-row warp for a 176-row input. Not added
+#2144, which the installed `fm-sync/evp-turn-tracker` `1c110d9ae` already has** (its foveation.py, frame_fusion.py and
+foveated-warp pkls are identical to the PR head `64ad29ff7`; frame_fusion picks the foveated warp when the model says
+`view = "foveated"`), so LK should run on the comma as installed. Branches without the PR would feed a 128-row warp. Not added
 to the tuner (model_replay can't build the foveated warp yet). Relevant to the full-frame project (`~/fm-train`):
 this is sunnypilot's own wider-view approach. Impala Model v1.1 (-936) is a big model: skipped.
 
