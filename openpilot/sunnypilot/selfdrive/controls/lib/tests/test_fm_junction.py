@@ -279,3 +279,88 @@ def test_mapbox_receiving_lanes_fill_an_untagged_road():
   assert d["m"][1]["olanes"] == 2
   j = FJ.describe_nav(d, 1, 250.0, None)
   assert j.out_lanes == 2 and j.landing_lane == 1 and j.out_lanes_mapbox == 2   # right turn: curb lane
+
+
+# ---- the FM OSM file (tools/fm/osm_extract.py): turn:lanes, per-direction lanes, points, restrictions
+
+def test_osm_turn_lanes():
+  ln = FJ.osm_turn_lanes("left|through|through;right", 1)
+  assert [x["valid"] for x in ln] == [False, False, True] and ln[2]["ind"] == ["through", "right"]
+  assert [x["valid"] for x in FJ.osm_turn_lanes("left;reverse|left|through|", -1)] == [True, True, False, False]
+  assert [x["valid"] for x in FJ.osm_turn_lanes("left|through|", 1)] == [False, False, True]   # unmarked curb lane
+  assert [x["valid"] for x in FJ.osm_turn_lanes("through|merge_to_right", 1)] == [False, False]
+  assert FJ.osm_turn_lanes("", 1) == []
+
+
+def write_full_area(tmp_path, ways, points=(), restrictions=()):
+  """an FM OSM file for area (41.75, -88.25) like osm_extract writes. ways: (pts, lanes, oneway, name, speed,
+  lanes_fwd, lanes_bwd, turn_fwd, turn_bwd, hwy, flags)"""
+  from openpilot.sunnypilot.selfdrive.controls.lib import fm_osm_map as OM
+  lat, lon, way_of, turns = [], [], [], [""]
+  cols = {k: [] for k in ("lanes", "oneway", "name", "speed", "lanes_fwd", "lanes_bwd", "turn_fwd", "turn_bwd", "hwy",
+                          "flags")}
+  for i, (pts, ln, ow, nm, sp, lf, lb, tf, tb, hwy, fl) in enumerate(ways):
+    for n, e in pts:
+      a, b = ll(n, e)
+      lat.append(a)
+      lon.append(b)
+      way_of.append(i)
+    for k, v in zip(cols, (ln, ow, nm, sp, lf, lb, tf, tb, hwy, fl), strict=True):
+      if k in ("turn_fwd", "turn_bwd"):
+        if v not in turns:
+          turns.append(v)
+        v = turns.index(v)
+      cols[k].append(v)
+  d = OM.edges_from_ways(np.array(lat), np.array(lon), np.array(way_of), np.array(cols["lanes"]),
+                         np.array(cols["oneway"], bool), cols["name"], np.array(cols["speed"], np.float32))
+  w = d["name"]
+  for k, dt in OM.FULL_EDGE.items():
+    d[k] = np.array(cols[k], dt)[w] if k in cols else np.zeros(len(w), dt)
+  d["pt_lat"] = np.array([ll(*p[:2])[0] for p in points], np.float64)
+  d["pt_lon"] = np.array([ll(*p[:2])[1] for p in points], np.float64)
+  d["pt_kind"] = np.array([p[2] for p in points], np.int8)
+  d["pt_dir"] = np.zeros(len(points), np.int8)
+  d["rs_from"] = np.array([r[0] for r in restrictions], np.int64)
+  d["rs_via"] = np.array([int(OM._key(*ll(*r[1]))) for r in restrictions], np.int64)
+  d["rs_to"] = np.array([r[2] for r in restrictions], np.int64)
+  d["rs_type"] = np.array([r[3] for r in restrictions], np.int8)
+  os_dir = tmp_path / "fm_osm"
+  os_dir.mkdir(exist_ok=True)
+  names = d.pop("names")
+  np.savez_compressed(os_dir / "41.75_-88.25.npz", **d, names=np.array(names, dtype=str), turns=np.array(turns, dtype=str))
+  m = OM.OsmMap(root=str(tmp_path), cache_dir=str(tmp_path / "cache"))
+  m.ensure(*ll(0, 0))
+  return m.graph, OM
+
+
+def test_full_file_turn_lanes_signals_and_restrictions(tmp_path):
+  # Main north: 3 lanes northbound at the junction (turn:lanes:forward), 2 southbound; Elm east/west residential
+  OM_FLAGS = 8   # FLAG_PARK_RIGHT
+  g, _ = write_full_area(tmp_path, [
+    ([(0, 0), (300, 0)], 5, False, "Main", 0.0, 3, 2, "left|through|through;right", "", 3, 0),
+    ([(300, 0), (450, 0)], 4, False, "Main N", 0.0, 2, 2, "", "", 3, 0),
+    ([(300, -200), (300, 0), (300, 200)], 0, False, "Elm", 0.0, 0, 0, "", "", 7, OM_FLAGS)],
+    points=[(301, 1, 1), (290, 0, 5), (300, 10, 5)],          # a signal at the node, crosswalks before / after
+    restrictions=[(0, (300, 0), 2, 1)])                        # no turn from Main onto Elm (both ways of it)
+  assert g.full_areas == 1
+  node = ll(300, 0)
+  info = g.junction_info(node[0], node[1], 0.0, 90.0)
+  assert info["full"] and info["signal"] and info["restricted"]
+  assert info["approach"]["lanes_our"] == 3 and info["approach"]["turn_lanes"] == "left|through|through;right"
+  assert info["receiving"]["hwy"] == "residential" and info["receiving"]["flags"] == OM_FLAGS
+  assert abs(info["crosswalk_in"] - 10) < 1 and abs(info["crosswalk_out"] - 10) < 1
+  m = FJ.maneuvers_from_steps(mapbox_steps())
+  for x in m["m"]:
+    x["lanes"] = []                                            # Mapbox without lane data here
+  j = FJ.describe_nav(m, 1, 250.0, info)
+  assert j.lane_source == "osm" and j.lane_target == 2 and j.lanes_approach == 3 and j.lanes_valid == 0b100
+  assert j.restricted and j.out_parking and j.osm_class_out == "residential" and j.osm_full
+  # southbound on Main the backward direction has no turn:lanes and 2 lanes
+  info_s = g.junction_info(node[0], node[1], 180.0, 90.0)
+  assert info_s is None or info_s["approach"] is None or info_s["approach"]["turn_lanes"] == ""
+
+
+def test_mapd_tile_areas_still_load_without_the_extra_tags():
+  g = graph([([(0, 0), (100, 0), (200, 0)], 2, False, "Main", 0.0), ([(100, 0), (100, 80)], 0, False, "East", 0.0)])
+  info = g.junction_info(*ll(100, 0), 0.0, 90.0)
+  assert info is not None and not info["full"] and info["approach"]["turn_lanes"] == "" and not info["restricted"]

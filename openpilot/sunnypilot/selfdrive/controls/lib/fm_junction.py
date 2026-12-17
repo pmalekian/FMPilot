@@ -453,6 +453,17 @@ class Junction:
   out_lanes_mapbox: int = 0         # Mapbox through lanes on the receiving road at its next junction (0 unknown)
   prev_gap: float = -1.0            # m from the previous junction to this one (Mapbox)
   lane_width_measured: float = 0.0  # m, Rivian camera (0: not used)
+  lane_source: str = ""             # where the approach lanes came from: "mapbox", "osm" (turn:lanes) or ""
+  lane_arrows: str = ""             # those lanes' arrows, leftmost first, OSM style ("left|through|through;right")
+  osm_full: bool = False            # the FM OSM file (all tags) was loaded here, not only mapd's tiles
+  stop_all: bool = False            # OSM all-way stop
+  crosswalk_in: float = -1.0        # m before the node of the approach's crosswalk (OSM; -1 none)
+  crosswalk_out: float = -1.0       # m after the node on the receiving road
+  restricted: bool = False          # an OSM turn restriction forbids this turn
+  out_unmarked: bool = False        # receiving road: lane_markings=no
+  out_parking: bool = False         # receiving road: street parking
+  osm_class_in: str = ""            # OSM highway class of the approach / receiving road
+  osm_class_out: str = ""
   osm_matched: bool = False
   maneuver_idx: int = -1
 
@@ -532,6 +543,30 @@ NO_PATH_TYPES = RAMP_TYPES | {"roundabout", "rotary", "exit roundabout", "exit r
                               "depart", "continue", "new name", "notification"}
 
 
+# OSM highway classes -> the same posted-speed stand-in (m/s)
+OSM_CLASS_SPEED = {"motorway": 29.0, "trunk": 24.6, "primary": 20.1, "secondary": 17.9, "tertiary": 15.6,
+                   "unclassified": 11.2, "residential": 11.2, "living_street": 6.7, "service": 6.7}
+
+
+def osm_turn_lanes(text: str, side: int) -> list[dict]:
+  """OSM turn:lanes ("left|through|through;right", leftmost lane first) -> lanes in navd's format: valid = the lane's
+  arrows include the turn side (merge_to_* doesn't count). With no arrow that way, an unmarked outermost lane on the
+  turn side ("none" / empty) takes the turn. active = valid (OSM has no recommendation)."""
+  if not text or side == 0:
+    return []
+  key = "right" if side > 0 else "left"
+  lanes = []
+  for lane in text.split("|"):
+    ind = [x.strip() for x in lane.split(";") if x.strip()] or ["none"]
+    ok = any(key in x and not x.startswith("merge_to") for x in ind)
+    lanes.append({"valid": ok, "active": ok, "ind": ind})
+  if lanes and not any(ln["valid"] for ln in lanes):
+    edge = lanes[-1] if side > 0 else lanes[0]
+    if edge["ind"] == ["none"]:
+      edge["valid"] = edge["active"] = True
+  return lanes
+
+
 def road_from(info: dict | None, class_speed: float = 0.0) -> Road:
   """a Road from fm_osm_map junction_info's road dict (untagged lanes: one each way)"""
   if not info:
@@ -540,7 +575,8 @@ def road_from(info: dict | None, class_speed: float = 0.0) -> Road:
   one_way = bool(info["one_way"])
   ours = max(1, int(info["lanes_our"]))
   total = int(info["lanes_total"]) if info["lanes_total"] > 0 else (ours if one_way else 2 * ours)
-  speed = float(info.get("max_speed", 0.0)) or class_speed
+  total = max(total, ours if one_way else 2 * ours) if info.get("lanes_tagged_dir") else total
+  speed = float(info.get("max_speed", 0.0)) or OSM_CLASS_SPEED.get(info.get("hwy", ""), 0.0) or class_speed
   return Road(ours, max(total, ours), one_way, 0.0, lane_width(speed), speed)
 
 
@@ -578,9 +614,27 @@ def finish(j: Junction, lanes: list[dict] | None, info: dict | None, class_in: f
   j.lane_width = receiving.width_lane
   j.cross_width = receiving.width
   j.curb_radius = curb_radius(max(approach.max_speed, receiving.max_speed), max(approach.lanes_total, receiving.lanes_total))
+  j.side = side_of(j.turn_angle)
+  if info:
+    app_i, rec_i = info.get("approach") or {}, info.get("receiving") or {}
+    j.osm_full = bool(info.get("full"))
+    j.signal = j.signal or bool(info.get("signal"))
+    j.stop = j.stop or bool(info.get("stop"))
+    j.stop_all = bool(info.get("stop_all"))
+    j.crosswalk_in, j.crosswalk_out = float(info.get("crosswalk_in", -1.0)), float(info.get("crosswalk_out", -1.0))
+    j.restricted = bool(info.get("restricted"))
+    j.out_unmarked = bool(rec_i.get("flags", 0) & 4)        # fm_osm_map.FLAG_UNMARKED
+    j.out_parking = bool(rec_i.get("flags", 0) & (8 | 16))  # FLAG_PARK_RIGHT | FLAG_PARK_LEFT
+    j.osm_class_in, j.osm_class_out = app_i.get("hwy", ""), rec_i.get("hwy", "")
+  if lanes:
+    j.lane_source = "mapbox"
+    j.lane_arrows = "|".join(";".join(ln.get("ind") or ["none"]) for ln in lanes)
+  elif info and (info.get("approach") or {}).get("turn_lanes") and j.side != 0:
+    lanes = osm_turn_lanes(info["approach"]["turn_lanes"], j.side)
+    j.lane_source = "osm"
+    j.lane_arrows = info["approach"]["turn_lanes"]
   if lanes:
     j.lanes_valid, j.lanes_active = _bits(lanes, "valid"), _bits(lanes, "active")
-  j.side = side_of(j.turn_angle)
   if j.side == 0:
     j.lanes_approach = len(lanes) if lanes else approach.lanes_our
     return j

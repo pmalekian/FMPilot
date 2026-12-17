@@ -802,6 +802,17 @@ struct FmJunction @0x8bb10b3d5dd0f3fd {
   egoFromLeft @56 :Int8;        # Rivian lines: 0 leftmost lane of our direction, 1 a lane to the left, -1 unknown
   egoFromRight @57 :Int8;       # 0 curb lane, 1 a lane to the right, -1 unknown
   inTargetLane @58 :Int8;       # 1 in the approach lane to be in, 0 not (lane change toward the turn due), -1 unknown
+  laneSource @59 :Text;         # approach lanes from "mapbox" or "osm" (turn:lanes), "" none
+  laneArrows @60 :Text;         # their arrows, leftmost first ("left|through|through;right")
+  osmFull @61 :Bool;            # the FM OSM file (all tags) is loaded, not only mapd's tiles
+  stopAllWay @62 :Bool;         # OSM all-way stop
+  crosswalkIn @63 :Float32;     # m before the node, approach crosswalk (OSM; -1 none)
+  crosswalkOut @64 :Float32;    # m after the node on the receiving road
+  turnRestricted @65 :Bool;     # an OSM turn restriction forbids this turn
+  outUnmarked @66 :Bool;        # receiving road: lane_markings=no
+  outParking @67 :Bool;         # receiving road: street parking
+  osmClassIn @68 :Text;         # OSM highway class (residential, primary...)
+  osmClassOut @69 :Text;
 }
 
 struct CustomReserved12 @0x9ccdc8676701b412 {

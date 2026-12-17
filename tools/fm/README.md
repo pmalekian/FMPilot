@@ -86,3 +86,15 @@ Limits: settings come from initData only (a mid-drive change shows as a replay m
 truck is compared with the wheel only above 3 m/s. Nothing in the signals says where the road went, so a path that was
 simply wrong for the road stays "uncertain" unless you corrected it. Tests:
 `python -m pytest tools/fm/tests/test_steer_report.py`.
+
+## osm_extract.py: the FM OSM file (PC)
+
+Builds the comma's road map from a full OSM extract with the tags mapd's tiles drop (turn:lanes, lanes:forward/backward,
+highway class, width, parking, lane_markings, roundabouts; signals / stops / crossings / calming / rail points; turn
+restrictions). One .npz per 0.25 deg area; on the comma it goes in `/data/media/0/osm/fm_osm/` and replaces mapd's tile
+for that area (fm_osm_map.OsmMap). Needs pyosmium (`~/fm-osm/venv`):
+
+    ~/fm-osm/venv/bin/python tools/fm/osm_extract.py ~/fm-valhalla/illinois-latest.osm.pbf ~/fm-osm/out/fm_osm
+    ssh comma 'mkdir -p /data/media/0/osm/fm_osm' && scp -O ~/fm-osm/out/fm_osm/*.npz comma:/data/media/0/osm/fm_osm/
+
+Illinois (Geofabrik, Dec 11): 304 areas, 76 MB, ~3 min, 2 GB RAM. Map data (c) OpenStreetMap contributors, ODbL.

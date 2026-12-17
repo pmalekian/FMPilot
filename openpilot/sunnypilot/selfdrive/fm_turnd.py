@@ -183,6 +183,10 @@ class JunctionLog:
     jo.laneWidthMeasured = j.lane_width_measured
     jo.egoFromLeft, jo.egoFromRight = rl.from_left, rl.from_right
     jo.inTargetLane = FJ.in_target_lane(j, rl)
+    jo.laneSource, jo.laneArrows, jo.osmFull = j.lane_source, j.lane_arrows[:120], j.osm_full
+    jo.stopAllWay, jo.crosswalkIn, jo.crosswalkOut = j.stop_all, j.crosswalk_in, j.crosswalk_out
+    jo.turnRestricted, jo.outUnmarked, jo.outParking = j.restricted, j.out_unmarked, j.out_parking
+    jo.osmClassIn, jo.osmClassOut = j.osm_class_in, j.osm_class_out
 
 
 def main():

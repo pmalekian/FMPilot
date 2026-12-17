@@ -40,6 +40,23 @@ RETRY_S = 120.0        # s before a missing / unreadable area is tried again
 MAX_CACHE_FILES = 40   # .npz area caches kept (oldest deleted)
 EDGE_KEYS = ("ku", "kv", "fwd", "rev", "lanes", "lanes_total", "oneway", "name", "maxspeed")
 CACHE_VERSION = "v2"   # v2 adds maxspeed
+# FM OSM file (tools/fm/osm_extract.py, built on the PC from a full OSM extract; <mapd_root>/fm_osm/<lat>_<lon>.npz):
+# the tags mapd's tiles drop. Per edge (default when an area comes from mapd's tiles):
+FULL_EDGE = {"lanes_fwd": np.int16, "lanes_bwd": np.int16,   # lanes:forward / :backward along the way (0 untagged)
+             "turn_fwd": np.int32, "turn_bwd": np.int32,     # index into turns (turn:lanes per direction; 0 = none)
+             "hwy": np.int8,                                 # HWY_CLASSES index (0 unknown)
+             "width": np.float32,                            # m (0 untagged)
+             "flags": np.uint16}                             # FLAG_*
+# per area: points (signals, stops, crossings, calming, rail) and turn restrictions (from way, via node, to way)
+POINT_KEYS = ("pt_lat", "pt_lon", "pt_kind", "pt_dir")
+RESTRICT_KEYS = ("rs_from", "rs_via", "rs_to", "rs_type")
+HWY_CLASSES = ("", "motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential",
+               "living_street", "service")
+FLAG_ROUNDABOUT, FLAG_LINK, FLAG_UNMARKED, FLAG_PARK_RIGHT, FLAG_PARK_LEFT, FLAG_UNPAVED = 1, 2, 4, 8, 16, 32
+PT_SIGNAL, PT_STOP, PT_STOP_ALL, PT_GIVE_WAY, PT_CROSSING, PT_CALMING, PT_RAIL = 1, 2, 3, 4, 5, 6, 7
+DIR_BOTH, DIR_FWD, DIR_BWD = 0, 1, 2   # direction= on stops / signals (relative to the way it sits on; 0 = any)
+RS_NO, RS_ONLY = 1, 2
+FM_OSM_DIR = "fm_osm"
 SCHEMA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fm_osm_offline.capnp")
 
 
@@ -126,13 +143,36 @@ class OsmGraph:
   def _build(self) -> None:
     parts = list(self.areas.values())
     names: list[str] = []
-    cat = {k: [] for k in EDGE_KEYS}
+    turns: list[str] = [""]
+    cat = {k: [] for k in EDGE_KEYS + tuple(FULL_EDGE)}
+    pts = {k: [] for k in POINT_KEYS}
+    rs = {k: [] for k in RESTRICT_KEYS}
+    self.full_areas = 0
     for p in parts:
+      n_e = len(p["ku"])
       if "maxspeed" not in p:
-        p = {**p, "maxspeed": np.zeros(len(p["ku"]), np.float32)}
+        p = {**p, "maxspeed": np.zeros(n_e, np.float32)}
+      full = "hwy" in p
+      self.full_areas += full
       for k in cat:
-        cat[k].append(p[k] + len(names) if k == "name" else p[k])  # name indexes shift past earlier areas' names
+        if k in FULL_EDGE:
+          v = np.asarray(p[k]) if full else np.zeros(n_e, FULL_EDGE[k])
+          if k in ("turn_fwd", "turn_bwd") and full:
+            v = np.where(v > 0, v + len(turns) - 1, 0)  # turn indexes shift past earlier areas' turns (0 stays none)
+          cat[k].append(v)
+        else:
+          cat[k].append(p[k] + len(names) if k == "name" else p[k])  # name indexes shift past earlier areas' names
+      if full:
+        for k in POINT_KEYS:
+          pts[k].append(np.asarray(p[k]))
+        for k in RESTRICT_KEYS:
+          v = np.asarray(p[k])
+          rs[k].append(v + len(names) if k in ("rs_from", "rs_to") else v)
+        turns.extend(list(p["turns"])[1:])
       names.extend(p["names"])
+    self.turns = turns
+    self.P = {k: (np.concatenate(v) if v else np.zeros(0)) for k, v in pts.items()}
+    self.R = {k: (np.concatenate(v) if v else np.zeros(0, np.int64)) for k, v in rs.items()}
     if not parts or not sum(len(x) for x in cat["ku"]):
       self.n = 0
       return
@@ -291,11 +331,46 @@ class OsmGraph:
 
   # ---- FM Junction Geometry: the roads at one junction
   def _road(self, e: int, into_node: bool, node: int, nb: int) -> dict:
+    """the road on edge e driven into node (approach) or out of it (receiving): lanes our way (lanes:forward /
+    :backward when the FM OSM file has them), its turn:lanes for our direction, class, width, flags"""
     E = self.E
     one_way = bool(E["oneway"][e])
     total = int(E["lanes_total"][e])
-    return {"lanes_total": total, "one_way": one_way, "lanes_our": lanes_our_way(total, one_way),
-            "max_speed": float(E["maxspeed"][e]) if "maxspeed" in E else 0.0}
+    a, b = (nb, node) if into_node else (node, nb)
+    fwd = int(self.eu[e]) == a and int(self.ev[e]) == b   # driving along the way's own direction
+    ours = lanes_our_way(total, one_way)
+    per_dir = int(E["lanes_fwd"][e] if fwd else E["lanes_bwd"][e])
+    if per_dir > 0:
+      ours = per_dir
+    t = int(E["turn_fwd"][e] if fwd else E["turn_bwd"][e])
+    hwy = int(E["hwy"][e])
+    return {"lanes_total": total, "one_way": one_way, "lanes_our": ours, "lanes_tagged_dir": per_dir > 0,
+            "max_speed": float(E["maxspeed"][e]), "turn_lanes": self.turns[t] if 0 < t < len(self.turns) else "",
+            "hwy": HWY_CLASSES[hwy] if 0 <= hwy < len(HWY_CLASSES) else "", "width": float(E["width"][e]),
+            "flags": int(E["flags"][e]), "way": int(E["name"][e]), "fwd": fwd}
+
+  def points_near(self, lat: float, lon: float, radius: float) -> list[tuple[float, float, int, int]]:
+    """(east m, north m, kind, direction) of the FM OSM file's points within radius"""
+    if not len(self.P["pt_lat"]):
+      return []
+    k = math.cos(math.radians(lat)) * M_PER_DEG
+    e = (self.P["pt_lon"] - lon) * k
+    n = (self.P["pt_lat"] - lat) * M_PER_DEG
+    m = np.flatnonzero(e * e + n * n <= radius * radius)
+    return [(float(e[i]), float(n[i]), int(self.P["pt_kind"][i]), int(self.P["pt_dir"][i])) for i in m]
+
+  def restriction(self, from_way: int, node: int, to_way: int) -> bool:
+    """True when an OSM turn restriction forbids from_way -> to_way at node (no_*, or only_* to another way)"""
+    if not len(self.R["rs_via"]):
+      return False
+    via = _key(self.lat[node], self.lon[node])
+    m = np.flatnonzero((self.R["rs_via"] == via) & (self.R["rs_from"] == from_way))
+    for i in m:
+      if self.R["rs_type"][i] == RS_NO and self.R["rs_to"][i] == to_way:
+        return True
+      if self.R["rs_type"][i] == RS_ONLY and self.R["rs_to"][i] != to_way:
+        return True
+    return False
 
   def _nodes_near(self, lat: float, lon: float, radius: float, min_degree: int = 3) -> list[tuple[float, int]]:
     out = {}
@@ -364,9 +439,30 @@ class OsmGraph:
         _, n_in, e_in = min(ins)
         app = self._road(e_in, True, node, n_in)
       sep = self._opposite_carriageway(node, h_out, -1) if rec["one_way"] else None
-      return {"lat": float(self.lat[node]), "lon": float(self.lon[node]), "bearing_out": float(h_out),
+      lat0, lon0 = float(self.lat[node]), float(self.lon[node])
+      pts = self.points_near(lat0, lon0, 35.0)
+      bi, bo = math.radians(bearing_in), math.radians(h_out)
+      cw_in = cw_out = -1.0
+      signal = stop = stop_all = False
+      for pe, pn, kind, _ in pts:
+        along_in = -(pe * math.sin(bi) + pn * math.cos(bi))     # m before the node along the approach
+        off_in = abs(pe * math.cos(bi) - pn * math.sin(bi))
+        along_out = pe * math.sin(bo) + pn * math.cos(bo)       # m after the node along the receiving road
+        off_out = abs(pe * math.cos(bo) - pn * math.sin(bo))
+        if kind == PT_SIGNAL and math.hypot(pe, pn) < 30.0:
+          signal = True
+        if kind in (PT_STOP, PT_STOP_ALL) and 0.0 <= along_in < 30.0 and off_in < 12.0:
+          stop, stop_all = True, stop_all or kind == PT_STOP_ALL
+        if kind == PT_CROSSING:
+          if 2.0 < along_in < 30.0 and off_in < 8.0 and (cw_in < 0 or along_in < cw_in):
+            cw_in = along_in
+          if 2.0 < along_out < 30.0 and off_out < 8.0 and (cw_out < 0 or along_out < cw_out):
+            cw_out = along_out
+      restricted = app is not None and self.restriction(app["way"], node, rec["way"])
+      return {"lat": lat0, "lon": lon0, "bearing_out": float(h_out),
               "legs": len(legs), "receiving": rec, "approach": app, "divided_sep": sep,
-              "far_node": node != node0}
+              "far_node": node != node0, "full": self.full_areas > 0, "signal": signal, "stop": stop,
+              "stop_all": stop_all, "crosswalk_in": cw_in, "crosswalk_out": cw_out, "restricted": restricted}
     return None
 
 
@@ -431,6 +527,16 @@ class OsmMap:
     return area_origin(lat, lon) in self.graph.areas
 
   def _load(self, o: tuple[float, float]) -> dict | None:
+    full = os.path.join(self.root, FM_OSM_DIR, f"{o[0]:.2f}_{o[1]:.2f}.npz")
+    if os.path.isfile(full):   # the FM OSM file (all the tags) beats mapd's tile for this area
+      try:
+        z = np.load(full, allow_pickle=False)
+        d = {k: z[k] for k in EDGE_KEYS + tuple(FULL_EDGE) + POINT_KEYS + RESTRICT_KEYS}
+        d["names"] = [str(x) for x in z["names"]]
+        d["turns"] = [str(x) for x in z["turns"]]
+        return d
+      except Exception:
+        pass
     path = area_path(self.root, *o)
     if path is None:
       return None
