@@ -51,6 +51,8 @@ memory. Scripts: `~/fm-scratch/apport/lag/` (cpufix, latency, stale, gpu_share, 
   48.0 without (-4.9 ms, model-only benchmark); the no-table build is bit-identical to the downloaded file, the table build
   differs only by FP16 rounding. Listed in the on-device picker as "Large Kronos (BEAM table, Dec 15)" (short LKBT, folder
   "Compiled on this comma"; Sunnylink does not list local models). Dec 17: made ACTIVE over comma prime SSH at his request. Next: he drives it; check modelExecutionTime / frameDropPerc and DM timing.
+- `24d2a05f7` (pushed, not installed): Navigation Chevrons only in the Camera navigation view (were in Map and Minimal too).
+- Dec 17 morning lag/locationd errors (also on Chronos 1.1): road cameras stall 0.1-0.35 s while the comma is busier (Map view mapsd, loggerd spikes, core 4 at 100 %); root cause not proven. Details in picks.md.
 - StarPilot 7.1.2 runs its extra vision models on the 845's DSP (Qualcomm SNPE, INT8). FM has no CPU-run models to move; the only
   related idea is DM on the DSP to free the GPU for Large Kronos (safety-critical: parity test + his decision first). Notes in picks.md.
 
