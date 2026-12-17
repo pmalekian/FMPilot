@@ -24,6 +24,28 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 17: Alpha large Kronos (v1.0 Dec 15, v1.1 Dec 17) = Large Kronos + stop-sign module; full-frame-modeld branch updates (files only)
+
+**ALK (HF -938, ref 23606ba, parent = LK)**: adds a stop-sign detector `sign.*`: a narrow trunk on the light crop and a wide
+trunk on the top 128 rows of the foveated wide view, pooled (max + mean + 4-way spatial attention) into a 3-output head; a
+new recurrent `state_sign` [1,5] keeps a smoothed detection, a decaying memory after the sign leaves view (x0.905 or
+x0.995 per frame), a distance-like value (-10..100), a latch and a timer (+0.05/frame). It is encoded (`sign_encoder`
+5->512) and feeds **only `stop_long`** (net and gate), which was retrained from scratch-like (corr ~0.1, output bias
+0.018 -> -0.139). Policy, vision (LK's foveated fine-tune), steering add-ons, pace_long identical to LK.
+**ALK v1.1 (-941, ref c1ddc68, parent = ALK)**: light module fine-tuned (light.o.0 16 %), nothing else. Compiled with the
+branch's new CI flags (FUSE_CALLS, NO_MEMORY_PLANNER): 280 GPU launches vs 424, buffers 128 MB vs 110 MB; same
+`SPTGPLN1` format and only "program" calls, so our modeld_v2 runner handles it. Both run on the installed `1c110d9ae`
+(the new `state_sign` is paired automatically; foveated + speed_limit inputs present). Not replayable in the tuner yet
+(foveated warp). Impala v1.2 / v1.3 = big models, skipped.
+
+**sunnypilot `full-frame-modeld` since what we merged (`64ad29ff7`):** a precomputed tinygrad BEAM kernel table for the
+comma GPU, applied when compiling models (`beam_table.py/json`, compile_modeld_v2; "bit-exact" = same outputs, faster
+kernels); CI compiles with FUSE_CALLS + NO_MEMORY_PLANNER; tinygrad bumped twice; `Launch cache` (helpers.py: skip
+re-checking realized tensors each frame); `QCOM_PRIORITY=1` for the driving model; camera-offset fix #2197
+(actual_camera_offset starts at the configured offset instead of ramping from 0); plus a master sync (openpilot 1.0,
+comma's Scarab / Springbock models and #39534 in the STOCK modeld, not modeld_v2). foveation.py and speed_limit_input.py
+unchanged. Not merged into our branches.
+
 ## Dec 17: Rivian Sign-In by QR code (no app), branch `fm-ap/w-rivian-signin` `a3a9ded6c`, NOT installed
 
 Comma still on `fm-ap-dev-src` (this is one commit on top of `24d2a05f7`). Lets anyone sign in for Follow Rivian
