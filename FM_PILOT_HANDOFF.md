@@ -71,6 +71,7 @@ memory. Scripts: `~/fm-scratch/apport/lag/` (cpufix, latency, stale, gpu_share, 
   "Compiled on this comma"; Sunnylink does not list local models). Dec 17: made ACTIVE over comma prime SSH at his request. Next: he drives it; check modelExecutionTime / frameDropPerc and DM timing.
 - `24d2a05f7` (pushed, not installed): Navigation Chevrons only in the Camera navigation view (were in Map and Minimal too).
 - Dec 17 morning lag/locationd errors (also on Chronos 1.1): road cameras stall 0.1-0.35 s while the comma is busier (Map view mapsd, loggerd spikes, core 4 at 100 %); root cause not proven. Details in picks.md.
+- **AP upstream port (Dec 17, pushed, NOT installed; fm-ap-dev-src = f5d6c4010):** Accel picker 4th option "Model: Speed Boost" (`FM_AccelBoostMode` 6; `ModelSpeedBoost` 10 %, 20-80 mph), crawl hold rework (live toggle kept; `fmCrawlHold` 4 = any crossfade out; Turn Boost zeroed while the hold is in the output), MADS blocked-ACC fix (behaviour already on FM), SLA onroad UI (comma 3X only: no effect on his comma 4). Untested on the truck; AP device buttons for Speed Boost not ported (Sunnylink only).
 - **Turn Boost slider** (`da6f43910`, pushed, NOT installed; Frankie skipped the FM Bench check): `FM_TurnBoostScale`
   (0-100 %, default 100 = unchanged) scales the model's turn head (a 64-unit GRU adding up to 3 m/s² while a turn desire
   is in the 6.6 s history), removed in controlsd after Tracker. Needs a model compiled with the extra output:

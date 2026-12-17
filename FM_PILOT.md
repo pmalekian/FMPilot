@@ -80,6 +80,10 @@ Rivian R1S Launch Edition (Gen 1) with a comma 4 on the torque harness. Every FM
 | Off-tracking maths cannot raise on near-zero curvature | always on | - | EVPilot |
 | Repeat the Turn Desire | `FM_TurnDesireRepeat` (Steering > Turns): Off / sunnypilot / EVPilot / FM Pilot | Off | sunnypilot #2097; EVPilot; FM |
 | Turn Follow | `FM_TurnFollowPlan`: Off / FM Pilot / EVPilot / Tracker | Off | FM; EVPilot |
+| Accel: Model: Speed Boost (fm-ap-dev-src 3b6fa5aa7) | `FM_AccelBoostMode` = 6: OP: Boost + AdventurePilot's Model Speed Boost (model cruises `ModelSpeedBoost` 5-20 % faster, default 10, between `ModelSpeedBoostMinSpeed` / `MaxSpeed` 20-80 mph; set speed and every cap still win) | Accel default stays OP: Boost | AdventurePilot 762cb1ae3 + c68b53455 (Logan Rossignol) |
+| Crawl Hold rework (c295096e2) | `FM_AngleCrawlHold` (live): eases in on the approach, follows the planned path while crawling, crossfades out (2 s, 0.5 s in a bend, 1 s when switched off) | On | AdventurePilot d2bfa70f2 + dbaf54f38 (Logan Rossignol) |
+| Blocked ACC press doesn't arm MADS (f675fe10d) | always (Rivian) | - | AdventurePilot 2975e1daf (Logan Rossignol); FM had the same fix from EVPilot |
+| SLA onroad speed + badge (38349f53c, f5d6c4010) | comma 3X screen only | - | AdventurePilot 9459eac62, 20bcb52f0 (Geomglot) |
 | Turn Boost (fm-ap-dev-src da6f43910) | `FM_TurnBoostScale` 0-100 %: share of the model's turn head kept (Chronos/Kronos add up to 3 m/s² while a turn desire is in the 6.6 s history); removed after Turn Follow; only models compiled on the comma with the `fm_turn_boost` output (LKTB) | 100 (unchanged) | FM |
 | Queue Guard (+ Pull Away, Creep, Approach, Catch a Crawling Queue, Keep Steering Straight) | `FM_TurnQueueGuard` + sub-page (`FM_TurnQueueGuard*`, `FM_TurnQueueStraight`) | Off | FM |
 | No Swing-Out at the Start of a Turn | `FM_TurnNoSwingOut` | Off | FM |
