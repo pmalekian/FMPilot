@@ -26,8 +26,8 @@ from openpilot.common.params import Params, ParamKeyType
 from openpilot.common.realtime import set_core_affinity
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.hardware.hw import Paths
-from openpilot.system.athena.athenad import REDACTED_METHODS, ws_send, jsonrpc_handler, die_with_parent, fork, get_route_source, \
-  recv_queue, UploadQueueCache, upload_queue, backoff, ws_manage, log_handler, start_local_proxy_shim, upload_handler, stat_handler
+from openpilot.system.athena.athenad import LOCAL_PROXY_HANDSHAKE_TIMEOUT, REDACTED_METHODS, ws_send, jsonrpc_handler, die_with_parent, fork, \
+  get_route_source, recv_queue, UploadQueueCache, upload_queue, backoff, ws_manage, log_handler, start_local_proxy_shim, upload_handler, stat_handler
 from websocket import (ABNF, WebSocket, WebSocketException, WebSocketTimeoutException,
                        create_connection, WebSocketConnectionClosedException)
 
@@ -317,8 +317,10 @@ def startLocalProxy(global_end_event: threading.Event, remote_ws_uri: str, local
 
   cloudlog.debug("athena.startLocalProxy.starting")
   ws = create_connection(
-    remote_ws_uri, header={"Authorization": f"Bearer {sunnylink_api.get_token()}"}, enable_multithread=True, sslopt={"cert_reqs": ssl.CERT_NONE}
+    remote_ws_uri, header={"Authorization": f"Bearer {sunnylink_api.get_token()}"}, enable_multithread=True, sslopt={"cert_reqs": ssl.CERT_NONE},
+    timeout=LOCAL_PROXY_HANDSHAKE_TIMEOUT,
   )
+  ws.settimeout(None)  # FM, as commaai/openpilot#39640: only bound the handshake, the proxy threads block on the open connection
 
   return start_local_proxy_shim(global_end_event, local_port, ws)
 

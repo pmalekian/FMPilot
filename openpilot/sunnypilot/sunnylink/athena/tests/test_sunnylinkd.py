@@ -143,3 +143,19 @@ def test_a_rivian_sign_in_is_never_in_the_receive_log():
   assert secret not in sunnylinkd.loggable(call.encode())
   other = '{"jsonrpc": "2.0", "method": "getParams", "params": {}, "id": 2}'
   assert sunnylinkd.loggable(other) == other
+
+
+def test_local_proxy_handshake_times_out(monkeypatch):
+  """FM Pilot, as commaai/openpilot#39640: a stalled handshake can't hold an RPC worker forever; the open connection
+  still blocks."""
+  from unittest.mock import MagicMock
+  ws = MagicMock()
+  create_connection = MagicMock(return_value=ws)
+  shim = MagicMock(return_value={"success": 1})
+  monkeypatch.setattr(sunnylinkd, "create_connection", create_connection)
+  monkeypatch.setattr(sunnylinkd, "SunnylinkApi", MagicMock())
+  monkeypatch.setattr(sunnylinkd, "start_local_proxy_shim", shim)
+  assert sunnylinkd.startLocalProxy(None, "wss://ssh.sunnypilot.ai/abc", 8022) == {"success": 1}
+  assert create_connection.call_args.kwargs["timeout"] == sunnylinkd.LOCAL_PROXY_HANDSHAKE_TIMEOUT
+  ws.settimeout.assert_called_once_with(None)
+  shim.assert_called_once_with(None, 8022, ws)
