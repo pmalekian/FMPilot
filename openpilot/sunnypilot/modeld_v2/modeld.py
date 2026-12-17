@@ -44,7 +44,7 @@ from openpilot.selfdrive.modeld.modeld import ChestnutGpuState
 from openpilot.sunnypilot.modeld_v2.fill_model_msg import fill_model_msg, fill_pose_msg, PublishState, get_curvature_from_output
 from openpilot.sunnypilot.modeld_v2.parse_model_outputs import Parser
 from openpilot.sunnypilot.modeld_v2.blendful import Blendful, min_speed_from_param as blendful_min_speed_from_param
-from openpilot.sunnypilot.modeld_v2.fm_lane_borrow import FmLaneBorrow, blend_pair, borrow_inputs, borrow_suppressed, \
+from openpilot.sunnypilot.modeld_v2.fm_lane_borrow import BorrowTrial, FmLaneBorrow, blend_pair, borrow_inputs, borrow_suppressed, \
   PARAM as FM_BORROW_PARAM
 from openpilot.sunnypilot.modeld_v2.fm_turn_clear import forget_cancelled_turn, PARAM as FM_TURN_CLEAR_PARAM
 from openpilot.sunnypilot.modeld_v2.constants import ModelConstants, Plan
@@ -420,6 +420,7 @@ def main(demo=False):
   # a second Blendful runs on the other input (without the borrow while the toggle is on, with it while off) so every
   # drive logs both. Lane Centering takes the borrowed line in controlsd (fm_lane_borrow.borrowed_model_v2).
   FM_BORROW = FmLaneBorrow()
+  borrow_trial = BorrowTrial() if CP.brand == "rivian" else None
   blendful_alt = Blendful()
   fm_borrow_on = False
   lane_centering_enabled = False
@@ -590,6 +591,10 @@ def main(demo=False):
                                            partial(blend_pair, blendful, blendful_alt, blend_input, alt_input, model_output,
                                                    v_ego, blendful_active, blendful_enabled),
                                            lat_smooth_seconds=lat_smooth_seconds)
+      # Blendful has finished its correction. Log the comparison before DH advances to the next frame.
+      if borrow_trial is not None:
+        borrow_trial.log(mdv2sp_send.modelDataV2SP, model_output, sm['fmCarState'], fm_fresh, v_ego, sm['carState'], DH,
+                         blendful_active, blendful_enabled, lane_centering_enabled, blendful.model_curvature, blendful.min_speed)
       if 'plan' in model_output:
         plan_xy = model_output['plan'][0][:, Plan.POSITION]
         action.desiredCurvature = low_speed.crawl(action.desiredCurvature, prev_action.desiredCurvature, v_ego,
@@ -652,6 +657,7 @@ def main(demo=False):
       mdv2sp_send.modelDataV2SP.fmBorrowReason = int(FM_BORROW.reason)
       mdv2sp_send.modelDataV2SP.fmBorrowAltCurvature = float(blendful_alt.curvature)
       mdv2sp_send.modelDataV2SP.fmBorrowOn = fm_borrow_on
+      mdv2sp_send.modelDataV2SP.fmBorrowScaleSamples = FM_BORROW.ratio.n
       mdv2sp_send.modelDataV2SP.fmTurnBoost = turn_boost.curvature  # FM Pilot Turn Boost, for controlsd and logs
       mdv2sp_send.modelDataV2SP.fmTurnBoostScale = turn_boost.scale
       mdv2sp_send.modelDataV2SP.fmTurnBoostAvailable = turn_boost.available

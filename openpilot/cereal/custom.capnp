@@ -214,6 +214,12 @@ struct LongitudinalPlanSP @0xf35cc4560bbf6ec2 {
   modelSpeedOff @9 :Bool;
   fmCameraCurve @10 :FmCameraCurve;  # FM Pilot (its @9 on the fm-sync/evp line; 9 is modelSpeedOff here)
 
+  # Log-only caps evaluated as if the feature were enabled, regardless of its setting.
+  # The existing fmCameraCurve alone reports the live state and is the only one used by the UI.
+  fmCameraCurveShadow @11 :FmCameraCurve;     # current near curvature
+  fmCameraCurveTrial @12 :FmCameraCurve;      # full-width quadratic field
+  fmCameraShadowValid @13 :Bool;              # both comparison runs completed this step
+
   # FM Pilot Camera Curve Speed (sunnypilot/selfdrive/controls/lib/fm_camera_curve.py)
   struct FmCameraCurve {
     state @0 :UInt8;          # 0 off, 1 watching, 2 capping, 3 leaving
@@ -224,6 +230,7 @@ struct LongitudinalPlanSP @0xf35cc4560bbf6ec2 {
     lateralAccel @5 :Float32; # m/s^2, v^2 |curvature|
     vTarget @6 :Float32;      # m/s, the speed that gives 2.0 m/s^2 (100 = none)
     holding @7 :Bool;         # holding the pre-lane-change value
+    curvatureValid @8 :Bool;  # filtered reading available, including a straight road
   }
 
   deprecated :group {
@@ -656,6 +663,22 @@ struct ModelDataV2SP @0xa1680744031fdb2d {
   fmTurnBoostScale @28 :Float32;       # 0-1 kept share (eased 1/s); 1 = unchanged
   fmTurnBoostAvailable @29 :Bool;      # the running model exposes the boost
 
+  # Log-only full-width lane comparison. Existing fmBorrow* fields keep their original meaning.
+  fmBorrowTrial @30 :BorrowTrial;
+  fmBorrowScaleSamples @31 :UInt32;    # original Borrow width learner
+  struct BorrowTrial {
+    valid @0 :Bool;          # trial ran this frame
+    side @1 :Int8;           # -1 left, 1 right
+    weight @2 :Float32;
+    width @3 :Float32;       # m, after the trial's own width learning
+    reason @4 :UInt8;        # same codes as fmBorrowReason
+    curvature @5 :Float32;   # trial Blendful correction (1/m), only with Blendful enabled
+    blendful @6 :Bool;
+    headingDelta @7 :Int16;  # right minus left, raw counts
+    scaleSamples @8 :UInt32;
+    geometryAvailable @9 :Bool;  # fresh complete input this frame
+  }
+
   enum TurnDirection {
     none @0;
     turnLeft @1;
@@ -810,6 +833,18 @@ struct FmCarState @0xfc6241ed8877b611 {
   # FM Pilot Park Sensors Test Mode (Dec 2026): all 12 ultrasonics as Rivian sends them, m, in parkSensors' order; a raw
   # 0 (blocked or faulted) stays 0 here (parkSensors reads it as 5.1, nothing). Empty without the red panda.
   parkSensorsRaw @55 :List(Float32);
+
+  # Full unsigned fields from the same validated 0x2a3 as the original signals above.
+  # These estimates are used by the overlay and log-only comparisons.
+  rivianGeometryValid @56 :Bool;
+  rivianLeftGeometry @57 :LaneGeometry;
+  rivianRightGeometry @58 :LaneGeometry;
+  struct LaneGeometry {
+    offset @0 :UInt16;       # 11 bits
+    heading @1 :UInt16;      # 10 bits
+    quadratic @2 :UInt16;
+    cubic @3 :UInt16;
+  }
 
   struct RivianObject {
     slot @0 :UInt8;            # 0-13, the record's place in this cycle's list

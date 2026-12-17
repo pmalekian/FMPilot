@@ -130,3 +130,21 @@ def test_brake_feedback_not_fresh_leaves_zeros():
   fill_brake(msg.fmCarState, None)
   fm = msg.fmCarState
   assert not fm.brakeFeedbackFresh and fm.vdmLfcRequestType == 0 and fm.espBrakeTorque == 0.0
+
+
+def test_full_lane_geometry_from_real_can():
+  # Decode raw MSB-first bits independently of the DBC. Include both signs and distinct cubic fields.
+  from opendbc.car.rivian.tests.test_fm_front_object import LANES_0X2A3, research_bits
+
+  for payload in LANES_0X2A3:
+    data = bytes.fromhex(payload)
+    cp = CANParser(FRONT_CAMERA_DBC, [("FO_LaneLines", math.nan)], FRONT_CAMERA_BUS)
+    cp.update([(0, [(0x2a3, data, FRONT_CAMERA_BUS)])])
+    fm = messaging.new_message('fmCarState').fmCarState
+    fill_rivian_lanes(fm, {"FO_LaneLines": dict(cp.vl["FO_LaneLines"])})
+    assert fm.rivianGeometryValid
+    for line, start, cubic in [(fm.rivianLeftGeometry, 120, 168), (fm.rivianRightGeometry, 272, 344)]:
+      assert line.offset == research_bits(data, start, 11, False)
+      assert line.heading == research_bits(data, start + 14, 10, False)
+      assert line.quadratic == research_bits(data, start + 24, 16, False)
+      assert line.cubic == research_bits(data, cubic, 16, False)

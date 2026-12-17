@@ -13,6 +13,7 @@ from openpilot.common.params import Params
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX
 from openpilot.selfdrive.controls.lib.curve_speed import CurveSpeed
 from openpilot.sunnypilot.selfdrive.controls.lib.e2e_alerts_helper import E2EAlertsHelper
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_camera_curve import fill_camera_curve
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn_plan import TurnSlowPlanner
 from openpilot.sunnypilot.selfdrive.controls.lib.smart_cruise_control.smart_cruise_control import SmartCruiseControl
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_assist import SpeedLimitAssist
@@ -40,6 +41,7 @@ class NoCurveSpeed:
 
 class LongitudinalPlannerSP:
   dt: float
+  fm_curve_comparison = None
   fm_camera_curve = None  # FM Pilot Camera Curve Speed, set and run by LongitudinalPlanner (fm_camera_curve.py)
   slf = None  # FM Pilot: EVPilot's Speed Limit Follow (Speed Limit Mode "Follow", Rivian with openpilot long)
 
@@ -245,15 +247,9 @@ class LongitudinalPlannerSP:
 
     # FM Pilot Camera Curve Speed
     if (fm_curve := self.fm_camera_curve) is not None:
-      fmCurve = longitudinalPlanSP.fmCameraCurve
-      fmCurve.state = fm_curve.state
-      fmCurve.enabled = fm_curve.enabled
-      fmCurve.active = fm_curve.active
-      fmCurve.aCap = float(fm_curve.cap) if fm_curve.active else 0.
-      fmCurve.curvature = float(fm_curve.lane.k) if fm_curve.lane.k == fm_curve.lane.k else 0.
-      fmCurve.lateralAccel = float(fm_curve.lat_accel)
-      fmCurve.vTarget = float(min(fm_curve.v_target, 100.))
-      fmCurve.holding = fm_curve.lane.holding
+      fill_camera_curve(longitudinalPlanSP.fmCameraCurve, fm_curve)
+    if self.fm_curve_comparison is not None:
+      self.fm_curve_comparison.fill(longitudinalPlanSP)
 
     # Speed Limit
     speedLimit = longitudinalPlanSP.speedLimit

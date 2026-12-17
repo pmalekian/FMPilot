@@ -11,10 +11,9 @@ changes how the truck drives.
 - 2 Both Always: Rivian's two near lines (fmCarState rivianLeft*/rivianRight*) always, over the comma's, plus the
   above.
 
-Rivian's near lines are drawn from its own shape, offset + heading * x + curvature / 2 * x^2 out to the distance it
-sees them, with only its frame's known offset corrected (FRAME_SHIFT_M: its lane centre reads ~0.25 m left of
-openpilot's while both see the same lane, handoff Dec 2-9); its ~11 % wider lanes are left as they are, so a real
-disagreement shows. Lane lines are yellow, a line Rivian marks as an edge (color none, type 2 or 3: curb, barrier,
+Rivian's near lines use the full 0x2a3 polynomial in comma coordinates out to the distance Rivian reports.
+This fit is empirical. Old logs without the full coefficients use the original quadratic and frame shift.
+Lane lines are yellow, a line Rivian marks as an edge (color none, type 2 or 3: curb, barrier,
 grass; our decode, r 0.91 against openpilot's right edge) dark translucent orange. The shape tells what Rivian sees:
 two thin parallel lines = double (type 4), dashes = dashed (type 0), one line = solid (others). A side's look changes
 only after Rivian has reported the new one for STYLE_HOLD_S (its right-side type flickers). A coasting line (detected
@@ -28,6 +27,7 @@ import numpy as np
 import raylib_nb as rl
 
 from openpilot.common.constants import CV
+from openpilot.selfdrive.car.fm_rivian_lanes import display_coefficients
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import FontWeight, gui_app
 from openpilot.system.ui.lib.polygon import draw_polygon
@@ -65,9 +65,10 @@ def style_of(line_type: int, color: int) -> str:
   return SOLID
 
 
-def rivian_line_y(offset: float, heading: float, curvature: float, x: np.ndarray) -> np.ndarray:
-  """Rivian's line in openpilot's frame (y positive right, as modelV2), at distances x ahead."""
-  return offset + FRAME_SHIFT_M + heading * x + 0.5 * curvature * x ** 2
+def rivian_line_y(coefficients: tuple[float, float, float, float], x: np.ndarray) -> np.ndarray:
+  """The projection applies the camera offset once, after evaluating the polynomial."""
+  offset, heading, quadratic, cubic = coefficients
+  return offset + x * (heading + x * (quadratic + x * cubic))
 
 
 def dash_spans(x_end: float) -> list[tuple[float, float]]:
@@ -142,6 +143,7 @@ class RivianLinesRenderer:
       return
     thick = CURVE_THICK if curve else 1.0
     ends = []
+    full = getattr(fm, "rivianGeometryValid", False)
     for side, seen, detected, ltype, color, off, head, curv, rng in (
         (-1, fm.rivianLeftSeen, fm.rivianLeftDetected, fm.rivianLeftType, fm.rivianLeftColor, fm.rivianLeftOffset,
          fm.rivianLeftHeading, fm.rivianLeftCurvature, fm.rivianLeftRange),
@@ -152,8 +154,12 @@ class RivianLinesRenderer:
         continue
       style = self._holds[side].update(style_of(int(ltype), int(color)), dt)
       strength = 0.5 if detected == DETECTED_COASTING else 1.0
-      self._draw_rivian_line(r, side, style, off, head, curv, x_end, thick, strength)
-      ends.append((x_end, float(rivian_line_y(off, head, curv, np.array([x_end]))[0]) + r._camera_offset))
+      if full:
+        coeffs = display_coefficients(fm.rivianLeftGeometry if side < 0 else fm.rivianRightGeometry)
+      else:
+        coeffs = (off + FRAME_SHIFT_M, head, 0.5 * curv, 0.0)
+      self._draw_rivian_line(r, side, style, coeffs, x_end, thick, strength)
+      ends.append((x_end, float(rivian_line_y(coeffs, np.array([x_end]))[0]) + r._camera_offset))
     if curve and cc.vTarget < NO_TARGET and len(ends) == 2:
       self._draw_target(r, cc.vTarget, min(e[0] for e in ends), (ends[0][1] + ends[1][1]) / 2)
 
@@ -168,7 +174,7 @@ class RivianLinesRenderer:
     if points.size:
       draw_polygon(r._rect, points + r._draw_offset(), rl.Color(*color, int(np.clip(alpha, 0, 255))))
 
-  def _draw_rivian_line(self, r, side, style, off, head, curv, x_end, thick, strength) -> None:
+  def _draw_rivian_line(self, r, side, style, coeffs, x_end, thick, strength) -> None:
     color, alpha = (EDGE_COLOR, EDGE_ALPHA) if style == EDGE else (YELLOW, LINE_ALPHA)
     alpha *= strength * r._visible
     half_w = HALF_W[style] * thick
@@ -178,7 +184,7 @@ class RivianLinesRenderer:
       x = np.append(np.arange(x0, x1, SAMPLE_M), x1)
       if x.shape[0] < 2:
         continue
-      y = rivian_line_y(off, head, curv, x) + r._camera_offset
+      y = rivian_line_y(coeffs, x) + r._camera_offset
       z = self._z_at(r, side, x)
       for dy in shifts:
         self._poly(r, np.stack([x, y + dy, z], axis=1), half_w, color, alpha)

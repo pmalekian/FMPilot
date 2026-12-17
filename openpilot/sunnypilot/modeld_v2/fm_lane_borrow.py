@@ -50,7 +50,8 @@ import numpy as np
 
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.realtime import DT_MDL
-from openpilot.sunnypilot.modeld_v2.blendful import LANE_WIDTH_CLIP
+from openpilot.selfdrive.car.fm_rivian_lanes import ShadowLanes
+from openpilot.sunnypilot.modeld_v2.blendful import LANE_WIDTH_CLIP, Blendful
 
 PARAM = "FM_BlendfulBorrowLine"
 
@@ -374,6 +375,47 @@ def blend_pair(main, alt, main_input: dict, alt_input: dict, raw_input: dict, v_
   except Exception:
     cloudlog.exception("FM Pilot lane borrow: Blendful on the borrowed line failed, using the model's own")
     return main.update(raw_input, v_ego, active, model_curvature, enabled=enabled)
+
+
+class BorrowTrial:
+  """Independent full-heading comparison. No output from this class goes to either centering controller."""
+
+  def __init__(self):
+    self.borrow = FmLaneBorrow()
+    self.blend = Blendful()
+    self.running = False
+
+  def log(self, msg, model_output: dict, fm, fresh: bool, v_ego: float, car_state, dh, active: bool,
+          blendful_enabled: bool, lane_centering_enabled: bool, model_curvature: float, min_speed: float) -> None:
+    if not (blendful_enabled or lane_centering_enabled):
+      if self.running:
+        self.__init__()
+      return
+    try:
+      available = fresh and fm.rivianLanesFresh and fm.rivianGeometryValid
+      if not available and not self.running:
+        return
+      self.running = True
+      lanes = ShadowLanes(fm) if available else None
+      # Advance the dropout and fade timers even if the source disappears.
+      trial = self.borrow.update(model_output, lanes, available, v_ego, borrow_suppressed(car_state, dh))
+      self.blend.min_speed = min_speed
+      k = self.blend.update(trial, v_ego, active, model_curvature, enabled=blendful_enabled)
+      out = msg.fmBorrowTrial
+      out.side = self.borrow.side
+      out.weight = float(self.borrow.weight)
+      out.width = float(self.borrow.borrow_width)
+      out.reason = self.borrow.reason
+      out.curvature = float(k)
+      out.blendful = blendful_enabled
+      out.headingDelta = lanes.heading_delta if lanes is not None else 0
+      out.scaleSamples = self.borrow.ratio.n
+      out.geometryAvailable = available
+      out.valid = True
+    except Exception:
+      from openpilot.common.swaglog import cloudlog
+      self.__init__()
+      cloudlog.exception("FM Pilot lane borrow comparison failed")
 
 
 class _Line:

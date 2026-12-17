@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 from types import SimpleNamespace
 
-from openpilot.cereal import messaging
+from openpilot.cereal import log, messaging
 from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_MDL
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_camera_curve import (
@@ -245,3 +245,71 @@ def test_planner_unchanged_with_camera_off_publishes_state():
   with open(S.GOLDEN) as f:
     golden = json.load(f)["planner"]["gentle_curve_with_camera"]
   assert S.compare(_drive(0, False), golden) < 1e-5
+
+
+def test_curve_comparison_uses_independent_inputs_and_does_not_change_live_cap():
+  from openpilot.sunnypilot.selfdrive.controls.lib.fm_camera_curve import CameraCurveComparison
+  shadows = CameraCurveComparison()
+  live = curve(False)
+  live.params = SimpleNamespace(get_bool=lambda _: False)
+  sm = _sm(0.)
+  f = sm['fmCarState']
+  f.rivianGeometryValid = True
+  for line in (f.rivianLeftGeometry, f.rivianRightGeometry):
+    line.quadratic = 32753 + round(k_for(2.5) / 2.24e-6)
+    line.cubic = 60000  # must have no effect on curvature at the truck
+  for _ in range(50):
+    assert math.isinf(live.update_from_sm(sm, 0.5))
+    assert shadows.update(sm, 0.5) is None
+  msg = messaging.new_message('longitudinalPlanSP')
+  shadows.fill(msg.longitudinalPlanSP)
+  with log.Event.from_bytes(msg.to_bytes()) as wire:
+    lp = wire.longitudinalPlanSP
+    assert lp.fmCameraShadowValid
+    assert lp.fmCameraCurveShadow.curvatureValid and lp.fmCameraCurveShadow.curvature == 0
+    assert lp.fmCameraCurveTrial.curvatureValid
+    assert not lp.fmCameraCurve.active and not lp.fmCameraCurveShadow.active
+    assert lp.fmCameraCurveTrial.active and lp.fmCameraCurveTrial.aCap == MAX_BRAKE
+    assert lp.fmCameraCurveTrial.lateralAccel == pytest.approx(2.5, abs=0.002)
+  sm['carState'].gasPressed = True
+  shadows.update(sm, 0.5)
+  assert not shadows.current.active and not shadows.trial.active
+  f.rivianGeometryValid = False
+  for _ in range(50):
+    shadows.update(sm, 0.5)
+  plan = messaging.new_message('longitudinalPlanSP').longitudinalPlanSP
+  shadows.fill(plan)
+  assert plan.fmCameraShadowValid and plan.fmCameraCurveShadow.curvatureValid
+  assert not plan.fmCameraCurveTrial.curvatureValid and plan.fmCameraCurveTrial.curvature == 0
+
+
+def test_curve_comparison_closed_loop_matches_no_comparison(monkeypatch):
+  from openpilot.common.params import Params
+  from openpilot.common.prefix import OpenpilotPrefix
+  from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
+  from openpilot.selfdrive.controls.tests import fm_long_scenarios as S
+
+  messages = S.messages
+
+  def with_trial(*args, **kwargs):
+    msgs = messages(*args, **kwargs)
+    fm_msg = msgs['fmCarState']
+    fm_msg.rivianGeometryValid = True
+    for line in (fm_msg.rivianLeftGeometry, fm_msg.rivianRightGeometry):
+      line.quadratic = 32753 + 1800
+    return msgs
+
+  def without_comparison(cp, cp_sp, sc):
+    planner = LongitudinalPlanner(cp, cp_sp, init_v=sc["v0"])
+    planner.fm_curve_comparison = None
+    return planner
+
+  monkeypatch.setattr(S, 'messages', with_trial)
+  with OpenpilotPrefix(shared_download_cache=True):
+    Params().put_bool(PARAM, False, block=True)
+    baseline = S.run_planner("gentle_curve_with_camera", planner_factory=without_comparison)
+    tested = S.run_planner("gentle_curve_with_camera", record=lambda p: {
+      "live": p.fm_camera_curve.active, "old": p.fm_curve_comparison.current.active, "trial": p.fm_curve_comparison.trial.active})
+  assert any(tested["old"]) and any(tested["trial"]) and not any(tested["live"])
+  for key in baseline:
+    np.testing.assert_array_equal(tested[key], baseline[key])

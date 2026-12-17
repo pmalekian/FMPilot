@@ -2,6 +2,8 @@
 brakes' stop feedback (primary bus), for the planner, the desire helper, controlsd, the UI and the logs. FM original
 (Frankie Malekian): from FM Pilot's fm-dev-sync-a line (card.py fill_rivian_lanes/fill_park), ported unchanged from
 FM Pilot c6f282951 (fm-evp-tt) to fm-ap-dev-src."""
+from openpilot.selfdrive.car.fm_rivian_lanes import fill_geometry
+
 PARK_CORNERS = {"parkFrontLeft": ("PAM_FrontLeftSide", "PAM_FrontLeftCorner"),
                 "parkFrontRight": ("PAM_FrontRightSide", "PAM_FrontRightCorner"),
                 "parkRearLeft": ("PAM_RearLeftSide", "PAM_RearLeftCorner"),
@@ -36,6 +38,10 @@ def fill_rivian_lanes(fm, cam: dict) -> None:
     fm.rivianLeftRange, fm.rivianRightRange = float(near["FO_LaneLeftRange"]), float(near["FO_LaneRightRange"])
     fm.rivianLeftHeading, fm.rivianRightHeading = float(near["FO_LaneLeftHeading"]), float(near["FO_LaneRightHeading"])
     fm.rivianLeftDetected, fm.rivianRightDetected = int(near["FO_LaneLeftDetected"]), int(near["FO_LaneRightDetected"])
+    if "FO_LaneLeftCubicRaw" in near and "FO_LaneRightCubicRaw" in near:
+      fill_geometry(fm.rivianLeftGeometry, near, "FO_LaneLeft")
+      fill_geometry(fm.rivianRightGeometry, near, "FO_LaneRight")
+      fm.rivianGeometryValid = True
   if outer is not None:
     fm.rivianOuterFresh = True
     fm.rivianOuterLeftSeen, fm.rivianOuterRightSeen = outer["FO_OuterLeftDetected"] >= 1, outer["FO_OuterRightDetected"] >= 1

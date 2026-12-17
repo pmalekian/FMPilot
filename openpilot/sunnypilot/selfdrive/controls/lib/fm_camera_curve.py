@@ -26,6 +26,7 @@ from statistics import median
 from openpilot.common.constants import CV
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
+from openpilot.selfdrive.car.fm_rivian_lanes import ShadowLanes
 from openpilot.sunnypilot import PARAMS_UPDATE_PERIOD
 
 PARAM = "FM_CameraCurveSpeed"
@@ -198,3 +199,50 @@ class FmCameraCurveSpeed:
     self.cap = math.inf
     self.below_time = 0.
     self.leave_time = 0.
+
+
+def fill_camera_curve(out, curve: FmCameraCurveSpeed) -> None:
+  out.state = curve.state
+  out.enabled = curve.enabled
+  out.active = curve.active
+  out.aCap = float(curve.cap) if curve.active else 0.
+  out.curvature = float(curve.lane.k) if math.isfinite(curve.lane.k) else 0.
+  out.lateralAccel = float(curve.lat_accel)
+  out.vTarget = float(min(curve.v_target, 100.))
+  out.holding = curve.lane.holding
+  out.curvatureValid = curve.enabled and math.isfinite(curve.lane.k)
+
+
+class CameraCurveComparison:
+  """Log the two hypothetical caps, using separate filters and the actual previous request.
+  Neither cap participates in the planner's minimum. The driving limiter still obeys its own setting.
+  """
+
+  def __init__(self, dt: float = DT_MDL):
+    self.current = FmCameraCurveSpeed(dt)
+    self.trial = FmCameraCurveSpeed(dt)
+    self.current.enabled = self.trial.enabled = True
+    self.valid = False
+
+  def update(self, sm, a_prev: float) -> None:
+    self.valid = False
+    try:
+      fm = sm['fmCarState']
+      fresh = bool(sm.seen['fmCarState'] and sm.alive['fmCarState'] and fm.rivianLanesFresh)
+      available = fresh and fm.rivianGeometryValid
+      cs, cc = sm['carState'], sm['carControl']
+      maneuver = cs.leftBlinker or cs.rightBlinker or sm['modelV2'].meta.laneChangeState != 0
+      inputs = (cs.vEgo, cc.longActive, cc.cruiseControl.override or cs.gasPressed, maneuver, a_prev)
+      self.current.update(fm, fresh, *inputs)
+      self.trial.update(ShadowLanes(fm) if available else None, available, *inputs)
+      self.valid = True
+    except Exception:
+      from openpilot.common.swaglog import cloudlog
+      self.__init__(self.current.dt)
+      cloudlog.exception("FM Pilot curve comparison failed")
+
+  def fill(self, plan) -> None:
+    if self.valid:
+      fill_camera_curve(plan.fmCameraCurveShadow, self.current)
+      fill_camera_curve(plan.fmCameraCurveTrial, self.trial)
+      plan.fmCameraShadowValid = True

@@ -23,7 +23,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import Lon
 from openpilot.sunnypilot.selfdrive.controls.lib.set_speed_assist import SetSpeedAssist
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_evp_long_modes import ACCEL_EP_SET_SPEED, ACCEL_OFF, OP_BOOST_MODES, FmEvpLongModes
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_curve_boost import CurveAccelBoost, FmCurveBoost
-from openpilot.sunnypilot.selfdrive.controls.lib.fm_camera_curve import FmCameraCurveSpeed
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_camera_curve import CameraCurveComparison, FmCameraCurveSpeed
 
 J_CRUISE_VALS = [1.6, 1.2, 0.8, 0.6]
 J_CRUISE_BP = [0., 10.0, 25., 40.]
@@ -80,6 +80,8 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     self.dt = dt
     self.curve_speed = CurveSpeed(dt)
     self._fm_init(dt)
+    if CP.brand == "rivian" and CP.openpilotLongitudinalControl:
+      self.fm_curve_comparison = CameraCurveComparison(dt)
     # Model off ("Use Legacy (Chill) Speed Control" on): the model's acceleration request is left out of the planner,
     # as in the old Chill mode. A key that was never written (fresh params, simulations, replay) reads as off, so the
     # model stays on, the upstream behaviour.
@@ -317,6 +319,10 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     self.model_switch_prev_a = float(self.output_a_target)
 
     self.v_desired_filter.x = self.v_desired_filter.x + self.dt * (self.output_a_target + a_prev) / 2.0
+
+    # Logging only, after the final acceleration, stop decision and planner state are fixed.
+    if self.fm_curve_comparison is not None:
+      self.fm_curve_comparison.update(sm, a_prev)
 
   def publish(self, sm, pm):
     plan_send = messaging.new_message('longitudinalPlan')

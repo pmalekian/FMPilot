@@ -97,7 +97,7 @@ def test_style_of():
 
 
 def test_frame_shift_and_shape():
-  y = frl.rivian_line_y(-2.0, 0.01, 0.002, np.array([0.0, 10.0]))
+  y = frl.rivian_line_y((-2.0 + frl.FRAME_SHIFT_M, 0.01, 0.001, 0.0), np.array([0.0, 10.0]))
   assert y == pytest.approx([-2.0 + 0.25, -2.0 + 0.25 + 0.1 + 0.1])
 
 
@@ -202,3 +202,44 @@ def test_has_fields():
   assert frl.has_fields(fm, 'rivianLeftOffset', 'parkSensors') and not frl.has_fields(fm, 'noSuchField')
   assert frl.has_fields(messaging.new_message('fmCarState').as_reader().fmCarState, 'rivianLeftOffset')
   assert frl.has_fields(SimpleNamespace(a=1), 'a') and not frl.has_fields(SimpleNamespace(a=1), 'b')
+
+
+def test_full_geometry_projection_and_curve_target(setup):
+  r, lines, _, targets = setup
+  r._camera_offset = 0.02
+  sm = messages(left=(1, 1, 3), right=(1, 1, 3), curve_state=2, v_target=23.)
+  fm = sm['fmCarState']
+  fm.rivianGeometryValid = True
+  for sign, g in [(-1, fm.rivianLeftGeometry), (1, fm.rivianRightGeometry)]:
+    g.offset, g.heading, g.quadratic, g.cubic = 997 + sign * 175, 365, 32753 + 100, 32708 + 1200
+  with mock.patch.object(ui_state, 'fm_lane_lines_ui', frl.MODE_BOTH, create=True), mock.patch.object(ui_state, 'sm', sm):
+    lines.draw(r)
+  assert len(r.polys) == 2
+  for sign, (poly, _) in zip((-1, 1), r.polys, strict=True):
+    x = poly[:, 0].astype(float)
+    assert poly[:, 1] == pytest.approx(sign * 175 * 0.0089 + 0.02 + 100 * 1.12e-6 * x**2 + 1200 * 3.7e-9 * x**3)
+  assert targets[0] == pytest.approx((23., 40., 0.02 + 100 * 1.12e-6 * 40**2 + 1200 * 3.7e-9 * 40**3))
+
+
+def test_heading_crosses_legacy_wrap_smoothly():
+  g = SimpleNamespace(offset=997, quadratic=32753, cubic=32708)
+  for h in (319, 447):
+    g.heading = h
+    y1 = frl.rivian_line_y(frl.display_coefficients(g), np.array([30.]))
+    g.heading += 1
+    y2 = frl.rivian_line_y(frl.display_coefficients(g), np.array([30.]))
+    assert (y2 - y1)[0] == pytest.approx(0.03)
+
+
+def test_shadows_never_appear_as_active_control(setup):
+  r, lines, _, targets = setup
+  sm = messages()
+  md = sm['modelDataV2SP'].fmBorrowTrial
+  md.valid, md.side, md.width, md.weight = True, 1, 3.2, 1.
+  lp = sm['longitudinalPlanSP']
+  lp.fmCameraShadowValid = True
+  for curve in (lp.fmCameraCurveShadow, lp.fmCameraCurveTrial):
+    curve.enabled, curve.active, curve.state = True, True, 2
+  with mock.patch.object(ui_state, 'fm_lane_lines_ui', frl.MODE_USED, create=True), mock.patch.object(ui_state, 'sm', sm):
+    lines.draw(r)
+  assert not r.polys and not targets
