@@ -21,6 +21,7 @@ from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 from openpilot.selfdrive.selfdrived.events import Events, ET
 from openpilot.selfdrive.selfdrived.helpers import ExcessiveActuationCheck
 from openpilot.selfdrive.selfdrived.state import StateMachine
+from openpilot.selfdrive.selfdrived.rivian_enable import filter_blocked_enable_for_selfdrive, filter_blocked_enable_for_mads
 from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroad_alert
 
 from openpilot.common.version import get_build_metadata
@@ -694,17 +695,13 @@ class SelfdriveD:
   def step(self):
     CS = self.data_sample()
     self.update_events(CS)
-    # Rivian (pcmCruise) never sets buttonEnable itself; card only sets it for an ACC press that was kept from the ACM
-    # because openpilot couldn't engage. It may only surface the noEntry alert, never engage.
-    rivian_alert_only = self.CP.brand == 'rivian' and self.events.has(EventName.buttonEnable)
-    if rivian_alert_only and not self.events.contains(ET.NO_ENTRY):
-      self.events.remove(EventName.buttonEnable)
+    # Rivian: a buttonEnable is an ACC press kept from the ACM. It may only surface the noEntry alert, and must not
+    # arm MADS lateral the panda never allowed (see rivian_enable.py).
+    filter_blocked_enable_for_selfdrive(self.events, self.CP.brand)
     if not self.CP.passive and self.initialized:
       self.enabled, self.active = self.state_machine.update(self.events)
-    # EVPilot (8061a601c): remove it again before MADS, which would take it as an engagement the panda refuses (MADS
-    # drops NO_ENTRY reasons such as pedalPressed, so with Unified Engagement Mode it would see a bare enable)
-    if rivian_alert_only:
-      self.events.remove(EventName.buttonEnable)
+    # FM Pilot had this since ff39e110b (as EVPilot 8061a601c does); now AdventurePilot's own helpers (2975e1daf)
+    filter_blocked_enable_for_mads(self.events, self.CP.brand)
     if not self.CP.notCar:
       self.mads.update(CS)
     self.update_alerts(CS)
