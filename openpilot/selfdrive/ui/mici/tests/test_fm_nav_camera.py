@@ -215,3 +215,11 @@ def test_nav_turn_leaves_straight_model_path_unchanged(route_sm, modifier, sign)
     assert renderer._nav_ground(sm) is None
   np.testing.assert_array_equal(renderer._path.projected_points, straight)
   np.testing.assert_array_equal(renderer._path.raw_points, lane)
+
+
+def test_chevrons_only_in_camera_view():
+  from openpilot.selfdrive.ui.mici.onroad.navigation import chevrons_shown
+  assert chevrons_shown(True, True)
+  assert not chevrons_shown(False, True)   # Map or Minimal: no AR chevrons / turn marker even with the toggle on
+  assert not chevrons_shown(True, False)
+  assert not chevrons_shown(False, False)

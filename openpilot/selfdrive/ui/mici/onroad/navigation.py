@@ -78,6 +78,11 @@ def draw_maneuver(cx: float, cy: float, scale: float, maneuver_type: str, modifi
       rl.draw_circle_v(pt, width / 2, color)
 
 
+def chevrons_shown(camera_nav: bool, chevrons_on: bool) -> bool:
+  """FM Pilot: the AR chevrons and turn marker (FM_NavChevrons) draw only in the Camera navigation view."""
+  return camera_nav and chevrons_on
+
+
 class NavigationPanel(Widget):
   """Turn instructions around the map frames mapsd publishes for the model."""
 

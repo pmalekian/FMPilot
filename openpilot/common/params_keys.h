@@ -401,7 +401,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_TorqueLimitMode", {PERSISTENT | BACKUP, INT, "0"}},  // FM Pilot Torque Limit: 0 AdventurePilot, 1 EVPilot, 2 FM Max Torque; per drive
     {"FM_CustomMaxTorque", {PERSISTENT | BACKUP, INT, "385"}},  // FM Pilot Max Torque, 385-580 step 15; 385 = stock AP; per drive
     {"FM_NavView", {PERSISTENT | BACKUP, INT, "0"}},  // FM Pilot navigation on comma 4: 0 Map, 1 Minimal, 2 Camera
-    {"FM_NavChevrons", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: navigation markers on the displayed path
+    {"FM_NavChevrons", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: navigation markers on the displayed path (Camera view only)
     {"FM_RivianNav", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: fm_rivian_navd follows the truck's Rivian navigation
     {"FM_RivianNavStatus", {CLEAR_ON_MANAGER_START, STRING}},  // fm_rivian_navd status for Sunnylink (no secrets)
 

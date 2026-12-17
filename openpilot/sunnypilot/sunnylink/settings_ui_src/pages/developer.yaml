@@ -73,10 +73,11 @@ sections:
   - key: FM_NavChevrons
     widget: toggle
     title: Navigation Chevrons
-    description: Show chevrons and a turn marker on the camera in any navigation view. They follow the approximate route, which can differ from the driving path. This setting has no effect on steering.
+    description: Show chevrons and a turn marker on the road in the Camera navigation view (not in Map or Minimal). They follow the approximate route, which can differ from the driving path. This setting has no effect on steering.
     visibility:
     - {type: capability, field: device_type, equals: mici}
     - {type: param, key: NavigationEnabled, equals: true}
+    - {type: param, key: FM_NavView, equals: 2}
   - key: FM_RivianNav
     widget: toggle
     title: Follow Rivian Navigation

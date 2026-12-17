@@ -11,7 +11,7 @@ from openpilot.selfdrive.ui.mici.onroad.status import StatusFade
 from openpilot.selfdrive.ui.mici.onroad.hud_renderer import HudRenderer
 from openpilot.selfdrive.ui.mici.onroad.long_indicator import LongIndicator
 from openpilot.selfdrive.ui.mici.onroad.model_renderer import ModelRenderer
-from openpilot.selfdrive.ui.mici.onroad.navigation import NavigationPanel
+from openpilot.selfdrive.ui.mici.onroad.navigation import NavigationPanel, chevrons_shown
 from openpilot.selfdrive.ui.mici.onroad.confidence_ball import ConfidenceBall
 from openpilot.selfdrive.ui.mici.onroad.cameraview import CameraView
 from openpilot.system.ui.lib.application import FontWeight, gui_app, MousePos, MouseEvent, TextAlignment, TextAlignmentVertical
@@ -269,10 +269,11 @@ class AugmentedRoadView(CameraView):
     super()._render(self._content_rect)
 
     # Draw all UI overlays
+    # FM Pilot: the camera's maneuver chip and the AR chevrons / turn marker belong to the Camera view only (not Map or Minimal)
     instruction = None
-    if show_navigation and self.frame is not None and (camera_nav or ui_state.fm_nav_chevrons):
+    if camera_nav and self.frame is not None:
       instruction = self._navigation.camera_instruction()
-    self._model_renderer.nav_instruction = instruction if ui_state.fm_nav_chevrons else None
+    self._model_renderer.nav_instruction = instruction if chevrons_shown(camera_nav, ui_state.fm_nav_chevrons) else None
     self._model_renderer.render(self._content_rect)
 
     # Fade out bottom of overlays for looks
