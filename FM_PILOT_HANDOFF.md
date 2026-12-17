@@ -46,6 +46,18 @@ re-checking realized tensors each frame); `QCOM_PRIORITY=1` for the driving mode
 comma's Scarab / Springbock models and #39534 in the STOCK modeld, not modeld_v2). foveation.py and speed_limit_input.py
 unchanged. Not merged into our branches.
 
+## Dec 17: Rivian route matching VERIFIED on Dec 16 drives (fm-ap-dev-src)
+
+7 navigated drives on Dec 16 (`00000176`, `00000178`, `0000017a`, `0000017c`, `0000017f`, `00000182`, `00000186`): comma's
+Mapbox proxy accepted the vias every time ("navd: route through 4-13 vias", never "refused"). navd's route after the
+first recompute sat within 7 m (max 21 m) of Rivian's route on every drive. Where the truck kept to Rivian's route, it
+drove within ~2-10 m of it (median); on `00000182` it left the route for part of the drive. The comma's own listener
+(`fm_rivian_navd`) wrote first each time and navd started from its route (same length as the app's); the phone app (0.3)
+also sent the same route ~0.4 s later, so a listener-only drive is still untested. Known gap: on `00000178` and `0000017a`
+the FIRST route left Rivian's for 60-680 m right after the start (no via that close to the truck; AHEAD_M 150), fixed by
+navd's recompute 10-20 s later. Not measured: how often plain Mapbox (no vias) would differ (needs a plain query
+through the proxy). Scripts: `~/fm-scratch/dec17-signin/routecmp.py`, `where.py`.
+
 ## Dec 17: Rivian Sign-In by QR code (no app), branch `fm-ap/w-rivian-signin` `a3a9ded6c`, NOT installed
 
 Comma still on `fm-ap-dev-src` (this is one commit on top of `24d2a05f7`). Lets anyone sign in for Follow Rivian
