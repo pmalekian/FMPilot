@@ -9,7 +9,12 @@ from openpilot.selfdrive.navigation.route import RouteTracker, local_meters
 from openpilot.selfdrive.ui.mici.onroad.navigation import draw_maneuver
 from openpilot.system.ui.lib.polygon import draw_polygon
 
-TURN_RANGE = 50.0
+TURN_RANGE = 60.0  # m before a turn where the chevrons follow the route around it and the turn sign stands on the road
+TURN_MIN = 6.0  # m; nearer than this the corner is under the hood
+EXIT_LEG = 20.0  # m of route after the turn that the chevrons may follow
+EXIT_SHOWN = 15.0  # m of it drawn
+ROUTE_STALE = 30.0  # s; navd resends the route every 10 updates, and makes none while it waits for a new route
+MAX_TURN_MARKS = 24
 
 
 class TurnRoute:
@@ -20,15 +25,17 @@ class TurnRoute:
     self.last_fix = None
     self.last_update = 0.
     self.target = 0.
-    self.result = None
+    self.progress = 0.
+    self.position = (0., 0.)
+    self.fix_time = 0.
 
   def points(self, sm, nav):
     source = latest_gps_source(sm)
     if not source or not sm.valid['navRoute'] or not sm.seen['navRoute']:
       return None
-    # navd resends the route every 10 s, including when it has not changed.
+    # navd resends the route, including when it has not changed. A fresh instruction already shows navd is running.
     now = time.monotonic()
-    if not 0 <= now - sm.recv_time['navRoute'] < 15:
+    if not 0 <= now - sm.recv_time['navRoute'] < ROUTE_STALE:
       return None
     if sm.recv_frame['navRoute'] != self.frame:
       self.frame = sm.recv_frame['navRoute']
@@ -54,21 +61,28 @@ class TurnRoute:
       if self.last_fix is None or fix[2] != self.last_fix[2]:
         self.target = progress + nav.maneuverDistance
       self.last_fix = fix
-      self.result = turn_points(self.tracker, position, self.target - progress, nav.maneuverModifier)
-    return self.result
+      self.progress, self.position, self.fix_time = progress, position, now
+    # GPS comes at 10 Hz or less. Carry the car forward at its speed in between, so the turn approaches smoothly.
+    advance = max(0., sm['carState'].vEgo) * float(np.clip(now - self.fix_time, 0., 0.5))
+    progress = self.progress + advance
+    return turn_points(self.tracker, self.position, self.target - progress, nav.maneuverModifier, progress)
 
 
-def turn_points(route, position, distance, modifier):
+def turn_points(route, position, distance, modifier, progress=None):
   """Put the incoming route on the camera's forward axis. Reject a missed or mismatched turn."""
-  if not 6 <= distance <= TURN_RANGE:
+  if not TURN_MIN <= distance <= TURN_RANGE:
     return None
-  end = min(distance + 8, route.distance[-1] - route.progress)
+  if progress is None:
+    progress = route.progress
+  end = min(distance + EXIT_LEG, route.distance[-1] - progress)
   if end < distance:
     return None
   # One metre steps with padding to soften angular street-centerline corners.
-  samples = route.progress + np.arange(-4, end + 5)
+  samples = progress + np.arange(-4, end + 5)
   local = np.column_stack([np.interp(samples, route.distance, axis) for axis in route.path.T])
-  if np.linalg.norm(local[4] - local_meters(position, route.route[0])) > 12:
+  # The GPS fix has to be on the route. route.progress is where that fix was projected.
+  fix = np.array([np.interp(route.progress, route.distance, axis) for axis in route.path.T])
+  if np.linalg.norm(fix - local_meters(position, route.route[0])) > 12:
     return None
   heading = local[9] - local[0]
   length = np.linalg.norm(heading)
@@ -77,8 +91,14 @@ def turn_points(route, position, distance, modifier):
   east, north = heading / length
   xy = (local - local[4]) @ np.array([[east, north], [north, -east]])
   side = -1 if 'left' in modifier else 1
-  lateral = xy[4:-4, 1] * side
-  if lateral[-1] - lateral[round(distance) - 4] < 2 or lateral.min() < -2:
+  # The route has to leave to the instruction's side at the turn. A bend earlier on the approach doesn't count,
+  # and navd's distance can be several metres off the corner of the route.
+  first = max(0, round(distance) - 12)
+  near = xy[4 + first:-4] - xy[4 + first]
+  along = near[3]  # the approach, before a corner that comes early
+  along = along / max(1e-6, np.linalg.norm(along))
+  lateral = (along[0] * near[:, 1] - along[1] * near[:, 0]) * side
+  if lateral[-1] < 2 or lateral.min() < -2:
     return None
   ground = np.column_stack([np.convolve(axis, np.ones(9) / 9, mode='valid') for axis in xy.T])
   # Smoothing shortens corners. Keep the anchor on the same sample of the original route.
@@ -119,7 +139,7 @@ def ground_markers(ground, transform, height, limit, turn_distance=None, phase=0
   arc = np.r_[0., np.cumsum(np.linalg.norm(np.diff(ground[:, :2], axis=0), axis=1))]
   end = arc[-1]
   if turn_distance is not None:
-    end = min(end, turn_distance + 6.5)
+    end = min(end, turn_distance + EXIT_SHOWN)
   if end < 1:
     return (), None
 
@@ -128,18 +148,32 @@ def ground_markers(ground, transform, height, limit, turn_distance=None, phase=0
 
   # Start just above the torque bar in both camera zooms, then space the marks in metres.
   cut = transform[1] - (height - 54) * transform[2]
+  # The turn sign stands on the turn. Nearer than the visible road it waits at the bottom, straight ahead, until the turn.
+  foot = None
+  if turn_distance is not None and turn_distance <= arc[-1]:
+    base = sample(turn_distance)
+    if base @ cut > 0 and cut[0] < -1e-6:
+      origin = ground[0]
+      base = np.array([-(cut[1] * origin[1] + cut[2] * origin[2]) / cut[0], origin[1], origin[2]])
+    if 0 < base[0] + FOOT[:, 0].max() < limit:
+      foot = project(base + FOOT, transform)
   crossing = ground @ cut
   visible = np.flatnonzero(crossing <= 0)
   if not len(visible):
-    return (), None
+    return (), foot
   i = visible[0]
   start = np.interp(0, crossing[i-1:i+1][::-1], arc[i-1:i+1][::-1]) if i else 0.
   stride = max(2.05, start * 0.19)
+  # Nine markings ahead of the car. Towards a turn, as many as it takes to reach it and go around the corner.
+  count = 9
+  if turn_distance is not None:
+    stride = max(stride, (end - start) / MAX_TURN_MARKS)
+    count = max(9, int(np.ceil((end - start) / stride)))
   # During forward motion, fade in one extra marking at the bottom as the others advance.
-  s = start + (np.arange(-1 if phase else 0, 9) + phase) * stride
+  s = start + (np.arange(-1 if phase else 0, count) + phase) * stride
   s = s[(s > 0) & (s < end - 0.5)]
   if not len(s):
-    return (), None
+    return (), foot
   tangent = sample(s + 0.5) - sample(s - 0.5)
   tangent /= np.maximum(1e-6, np.linalg.norm(tangent[:, :2], axis=1, keepdims=True))
   across = np.column_stack((-tangent[:, 1], tangent[:, 0], np.zeros_like(s)))
@@ -156,16 +190,11 @@ def ground_markers(ground, transform, height, limit, turn_distance=None, phase=0
       if pixels is not None:
         marks.append(pixels)
     if not marks:
-      return (), None
+      return (), foot
   else:
     marks = project(world, transform)
     if marks is None:
-      return (), None
-  foot = None
-  if turn_distance is not None and start <= turn_distance <= end:
-    base = sample(turn_distance) + FOOT
-    if base[:, 0].max() < limit:
-      foot = project(base, transform)
+      return (), foot
   return marks, foot
 
 

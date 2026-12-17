@@ -1,6 +1,8 @@
 import itertools
 import math
 import time
+from types import SimpleNamespace
+
 import numpy as np
 import raylib_nb as rl
 
@@ -20,6 +22,9 @@ PANEL_WIDTH = 261
 MINI_PANEL_WIDTH = 132  # FM Pilot "Minimal" navigation view (FM_NavView 1): just the next turn's arrow and distance
 CAMERA_VIEW = 2
 STALE_SECONDS = 3
+# navd sends an instruction a second, and none while it waits for a new route (1 to 9 s on the Dec 17 drives)
+CAMERA_STALE_SECONDS = 6
+PAST_MANEUVER = 10  # m past the maneuver point until navd moves on to the next step (its MANEUVER_TRANSITION_THRESHOLD)
 MARKER_MARGIN = 18  # pixels kept below the ego so its marker stays visible
 
 # Recolor the model's grayscale frame for people: dim the white roads and make the grey route pop. Only the route's
@@ -138,22 +143,28 @@ class NavigationPanel(Widget):
     return MINI_PANEL_WIDTH if ui_state.fm_nav_view == 1 else PANEL_WIDTH
 
   def camera_instruction(self):
-    """navd can keep publishing the last position while GPS is lost."""
+    """The instruction for the camera overlays, its distance carried forward at the car's speed since navd sent it.
+    navd can keep publishing the last position while GPS is lost."""
     sm = ui_state.sm
     if not self.routing or not ui_state.received_since_started('navInstruction') or ui_state.fm_park_test_mode:
       return None
-    if not 0 <= time.monotonic() - sm.recv_time['navInstruction'] < STALE_SECONDS or latest_gps_source(sm) is None:
+    age = time.monotonic() - sm.recv_time['navInstruction']
+    if not 0 <= age < CAMERA_STALE_SECONDS or latest_gps_source(sm) is None:
       return None
     nav = sm['navInstruction']
-    if not math.isfinite(nav.maneuverDistance) or nav.maneuverDistance < 0:
+    if not math.isfinite(nav.maneuverDistance) or nav.maneuverDistance < -PAST_MANEUVER:
       return None
     if not nav.maneuverModifier and nav.maneuverType not in ('continue', 'depart', 'arrive'):
       return None
-    return nav
+    distance = nav.maneuverDistance - max(0., sm['carState'].vEgo) * age
+    if distance < -PAST_MANEUVER:
+      return None
+    return SimpleNamespace(maneuverType=nav.maneuverType, maneuverModifier=nav.maneuverModifier, maneuverDistance=distance,
+                           maneuverPrimaryText=nav.maneuverPrimaryText, timeRemaining=nav.timeRemaining, lanes=nav.lanes)
 
   def draw_camera(self, rect, nav):
     """An overlay on the full camera. No map subscriber updates or touch target."""
-    text = format_distance(nav.maneuverDistance)
+    text = format_distance(max(0, nav.maneuverDistance))
     w = max(64, math.ceil(measure_text_cached(gui_app.font(FontWeight.BOLD), text, 17).x) + 14)
     cx, y = rect.x + rect.width / 2, rect.y + 7
     rl.draw_rectangle_rounded(rl.Rectangle(cx - w / 2, y, w, 57), 0.42, 8, rl.Color(5, 16, 22, 189))

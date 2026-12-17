@@ -17,7 +17,8 @@ from openpilot.selfdrive.ui.ui_state import ui_state
 
 
 def instruction(direction='right', distance=18.):
-  return SimpleNamespace(maneuverType='turn', maneuverModifier=direction, maneuverDistance=distance)
+  return SimpleNamespace(maneuverType='turn', maneuverModifier=direction, maneuverDistance=distance, maneuverPrimaryText='Main Street',
+                         timeRemaining=600., lanes=[])
 
 
 def test_camera_instruction(monkeypatch):
@@ -33,12 +34,14 @@ def test_camera_instruction(monkeypatch):
     monkeypatch.setitem(sm.recv_time, key, time.monotonic())
     monkeypatch.setitem(sm.recv_frame, key, ui_state._started_frame + 1)
   monkeypatch.setitem(sm.alive, 'navInstruction', True)
-  assert panel.camera_instruction() is nav
+  monkeypatch.setitem(sm.data, 'carState', SimpleNamespace(vEgo=0.))
+  shown = panel.camera_instruction()
+  assert (shown.maneuverType, shown.maneuverModifier, shown.maneuverDistance) == ('turn', 'right', 18.)
   for data, key, value in ((sm.valid, 'navInstruction', False), (sm.alive, 'navInstruction', False),
                            (sm.recv_time, 'navInstruction', 0), (sm.recv_time, 'gpsLocation', 0), (sm.recv_frame, 'navInstruction', 0)):
     with patch.dict(data, {key: value}):
       assert panel.camera_instruction() is None
-  for distance in (float('nan'), -1., float('inf')):
+  for distance in (float('nan'), -11., float('inf')):
     with patch.object(nav, 'maneuverDistance', distance):
       assert panel.camera_instruction() is None
   with patch.object(ui_state, 'fm_park_test_mode', True):
@@ -160,7 +163,9 @@ def route_sm(monkeypatch):
 def test_stale_or_missing_route_hides_turn_marker(route_sm):
   sm, nav, route = route_sm, instruction(), TurnRoute()
   assert route.points(sm, nav) is not None
-  with patch.dict(sm.recv_time, {'navRoute': time.monotonic() - 20}):
+  with patch.dict(sm.recv_time, {'navRoute': time.monotonic() - 20}):  # navd waiting for a new route
+    assert route.points(sm, nav) is not None
+  with patch.dict(sm.recv_time, {'navRoute': time.monotonic() - 40}):
     assert route.points(sm, nav) is None
   with patch.dict(sm.valid, {'navRoute': False}):
     assert route.points(sm, nav) is None
@@ -244,3 +249,113 @@ def test_camera_view_stays_on_narrow_camera():
   view.switch_stream.assert_not_called()
   AugmentedRoadView._switch_stream_if_needed(view, sm, lock_narrow=True)
   view.switch_stream.assert_called_once_with(NARROW_ROAD_CAM)
+
+
+def test_instruction_survives_a_navd_pause(monkeypatch):
+  """navd sends nothing while it waits for a new route. The last instruction carries on at the car's speed."""
+  panel = object.__new__(NavigationPanel)
+  monkeypatch.setattr(ui_state, 'fm_park_test_mode', False)
+  sm = ui_state.sm
+  monkeypatch.setitem(sm.data, 'navInstruction', instruction(distance=100.))
+  monkeypatch.setitem(sm.data, 'gpsLocation', SimpleNamespace(hasFix=True))
+  monkeypatch.setitem(sm.data, 'carState', SimpleNamespace(vEgo=10.))
+  monkeypatch.setitem(sm.valid, 'gpsLocationExternal', False)
+  for key in ('gpsLocation', 'navInstruction'):
+    monkeypatch.setitem(sm.valid, key, True)
+    monkeypatch.setitem(sm.alive, key, True)
+    monkeypatch.setitem(sm.recv_frame, key, ui_state._started_frame + 1)
+  now = time.monotonic()
+  monkeypatch.setitem(sm.recv_time, 'gpsLocation', now)
+  with patch('openpilot.selfdrive.ui.mici.onroad.navigation.time.monotonic', return_value=now), \
+       patch('openpilot.selfdrive.navigation.helpers.time.monotonic', return_value=now):
+    for age, expected in ((0., 100.), (0.5, 95.), (4., 60.), (5.9, 41.), (6.5, None), (-1., None)):
+      sm.recv_time['navInstruction'] = now - age
+      shown = panel.camera_instruction()
+      assert shown is None if expected is None else np.isclose(shown.maneuverDistance, expected)
+    # through the turn the instruction stays until navd moves on to the next step, 10 m past the maneuver point
+    sm.recv_time['navInstruction'] = now - 0.5
+    for distance, expected in ((2., -3.), (-4., -9.), (-6., None)):
+      sm.data['navInstruction'].maneuverDistance = distance
+      shown = panel.camera_instruction()
+      assert shown is None if expected is None else np.isclose(shown.maneuverDistance, expected)
+
+
+def test_road_markings_stay_under_ordinary_alerts():
+  from openpilot.selfdrive.ui.mici.onroad.augmented_road_view import guidance_under_alert
+  status = log.SelfdriveState.AlertStatus
+  assert guidance_under_alert(None)
+  assert guidance_under_alert(SimpleNamespace(status=status.normal))  # "Turning Right" at every signalled turn
+  assert not guidance_under_alert(SimpleNamespace(status=status.userPrompt))
+  assert not guidance_under_alert(SimpleNamespace(status=status.critical))
+
+
+def turn_ground(distance, exit_leg=20.):
+  return np.array([[0., 0., 1.55], [distance, 0., 1.55], [distance, exit_leg, 1.55]])
+
+
+@pytest.mark.parametrize('transform', [TRANSFORM, np.array([[268., 913., 0.], [100., 0., 913.], [1., 0., 0.]])], ids=['wide', 'narrow'])
+def test_chevrons_reach_the_turn_and_go_around_it(transform):
+  focal = transform[0, 1]
+  for distance in (20., 35., 50., 60.):
+    marks, foot = ground_markers(turn_ground(distance), transform, 240, 100., distance)
+    assert foot is not None and abs(foot.mean(axis=0)[0] - 268) < 2
+    depth = focal * 1.55 / (np.array([m[:, 1].mean() for m in marks]) - 100.)
+    assert depth.max() > distance - 1.  # the trail gets to the corner
+    assert np.all(np.diff(depth[depth < distance - 2]) > 0)
+    beyond = [m for m in marks if m[:, 0].mean() > 268 + 0.02 * focal]
+    assert len(beyond) >= 3  # and follows the new road
+    assert np.all(np.diff([m[:, 0].mean() for m in beyond]) > 0)
+  # without a turn the nine markings are as before
+  assert len(ground_markers(np.array([[0., 0., 1.55], [200., 0., 1.55]]), transform, 240, 250.)[0]) == 9
+
+
+@pytest.mark.parametrize('transform', [TRANSFORM, np.array([[268., 913., 0.], [100., 0., 913.], [1., 0., 0.]])], ids=['wide', 'narrow'])
+def test_turn_sign_waits_at_the_bottom_when_the_turn_is_near(transform):
+  rows = []
+  for distance in (30., 12., 6.5, 6.):
+    _, foot = ground_markers(turn_ground(distance), transform, 240, 100., distance)
+    assert foot is not None
+    x, y = foot.mean(axis=0)
+    assert abs(x - 268) < 2 and y <= 186.5
+    rows.append(y)
+  assert rows[-1] == pytest.approx(186, abs=0.5) and rows[-2] == pytest.approx(186, abs=0.5)  # pinned on the first visible row
+  assert rows[0] < 186
+  # a lead between the car and the sign still hides it
+  assert ground_markers(turn_ground(6.), transform, 240, 3., 6.)[1] is None
+
+
+def test_turn_found_when_navd_distance_misses_the_corner(route_sm):
+  """The fix is 18 m before the corner. navd's distance comes from a straight line and can be several metres off."""
+  sm = route_sm
+  for distance in (11., 13., 18., 23., 25.):
+    route = TurnRoute()
+    assert route.points(sm, instruction(distance=distance)) is not None
+  assert TurnRoute().points(sm, instruction('left')) is None  # the route goes right
+  # a left-hand bend well before a right turn is not a mismatch
+  bend = [(-6, -60), (0, -30), (0, 18), (35, 18)]
+  sm.data['navRoute'] = SimpleNamespace(coordinates=[SimpleNamespace(longitude=x / METERS_PER_DEGREE, latitude=y / METERS_PER_DEGREE) for x, y in bend])
+  sm.recv_frame['navRoute'] += 1
+  sm.data['gpsLocation'] = SimpleNamespace(hasFix=True, longitude=-5.4 / METERS_PER_DEGREE, latitude=-57. / METERS_PER_DEGREE)
+  assert TurnRoute().points(sm, instruction(distance=27. + 48.)) is None  # out of range
+  sm.data['gpsLocation'] = SimpleNamespace(hasFix=True, longitude=-2. / METERS_PER_DEGREE, latitude=-40. / METERS_PER_DEGREE)
+  assert TurnRoute().points(sm, instruction(distance=10.2 + 48.)) is not None
+
+
+def test_turn_approaches_smoothly_between_gps_fixes(route_sm, monkeypatch):
+  sm, nav, route = route_sm, instruction(), TurnRoute()
+  monkeypatch.setitem(sm.data, 'carState', SimpleNamespace(vEgo=10.))
+  now = time.monotonic()
+  with patch('openpilot.selfdrive.ui.mici.onroad.nav_chevrons.time.monotonic', return_value=now), \
+       patch('openpilot.selfdrive.navigation.helpers.time.monotonic', return_value=now) as clock:
+    for key in ('gpsLocation', 'navRoute'):
+      sm.recv_time[key] = now
+    _, first = route.points(sm, nav)
+    clock.return_value = now + 0.05
+    with patch('openpilot.selfdrive.ui.mici.onroad.nav_chevrons.time.monotonic', return_value=now + 0.05):
+      _, later = route.points(sm, nav)
+    assert np.isclose(first - later, 0.5, atol=0.05)
+    # no fix for a long time: carry on for half a second at most
+    with patch('openpilot.selfdrive.ui.mici.onroad.nav_chevrons.time.monotonic', return_value=now + 1.5):
+      clock.return_value = now + 1.5
+      _, held = route.points(sm, nav)
+    assert np.isclose(first - held, 5., atol=0.3)

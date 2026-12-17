@@ -48,6 +48,11 @@ CAM_Y_OFFSET = 20
 LEFT_COLUMN_WIDTH = 92
 
 
+def guidance_under_alert(alert) -> bool:
+  """FM Pilot: the Camera view's road markings stay under an alert that asks nothing of the driver."""
+  return alert is None or alert.status == log.SelfdriveState.AlertStatus.normal
+
+
 def road_stream(wide_allowed: bool, v_ego: float, current, lock_narrow: bool = False):
   """The road camera to show: the wide one at low speed, with hysteresis.
   FM Pilot: the Camera navigation view stays on the narrow camera, so its road markings never jump between two lenses."""
@@ -251,7 +256,8 @@ class AugmentedRoadView(CameraView):
 
     # FM Pilot: the Camera navigation view is locked to the narrow camera, also while an alert covers the navigation
     navigating = ui_state.navigation_enabled and ui_state.nav_destination_set
-    self._switch_stream_if_needed(ui_state.sm, lock_narrow=navigating and ui_state.fm_nav_view == CAMERA_VIEW)
+    camera_view = navigating and ui_state.fm_nav_view == CAMERA_VIEW
+    self._switch_stream_if_needed(ui_state.sm, lock_narrow=camera_view)
 
     # Update calibration before rendering
     self._update_calibration()
@@ -284,10 +290,11 @@ class AugmentedRoadView(CameraView):
 
     # Draw all UI overlays
     # FM Pilot: the camera's maneuver chip and the AR chevrons / turn marker belong to the Camera view only (not Map or Minimal)
+    # The road markings stay under an ordinary alert ("Turning Right" comes up at every signalled turn); the chip gives way.
     instruction = None
-    if camera_nav and self.frame is not None:
+    if camera_view and self.frame is not None and guidance_under_alert(alert_to_render):
       instruction = self._navigation.camera_instruction()
-    self._model_renderer.nav_instruction = instruction if chevrons_shown(camera_nav, ui_state.fm_nav_chevrons) else None
+    self._model_renderer.nav_instruction = instruction if chevrons_shown(camera_view, ui_state.fm_nav_chevrons) else None
     self._model_renderer.render(self._content_rect)
 
     # Fade out bottom of overlays for looks
