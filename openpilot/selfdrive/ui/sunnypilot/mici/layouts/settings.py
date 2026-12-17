@@ -11,6 +11,7 @@ from openpilot.selfdrive.ui.mici.widgets.button import BigCircleButton
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigConfirmationDialog, BigDialog
 from openpilot.selfdrive.ui.sunnypilot.mici.layouts.sunnylink import SunnylinkLayoutMici
 from openpilot.selfdrive.ui.sunnypilot.mici.layouts.models import ModelsLayoutMici
+from openpilot.selfdrive.ui.sunnypilot.mici.layouts.bluetooth import BluetoothLayoutMici
 from openpilot.selfdrive.ui.sunnypilot.mici.widgets.logo_upload_dialog import LogoUploadDialogMici
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app, FontWeight
@@ -54,6 +55,11 @@ class SettingsLayoutSP(OP.SettingsLayout):
     # A fresh dialog each time, so the server is only ever started by a widget that is on screen
     logo_btn = SettingsBigButton(tr("screen saver"), "", gui_app.texture("icons_mici/settings.png", ICON_SIZE, ICON_SIZE))
     logo_btn.set_click_callback(lambda: gui_app.push_widget(LogoUploadDialogMici()))
+    network_btn = self._scroller._items[1]
+    bluetooth_panel = BluetoothLayoutMici()
+    bluetooth_btn = SettingsBigButton(tr("bluetooth"), "",
+                                      gui_app.texture("../../sunnypilot/selfdrive/assets/offroad/icon_bluetooth.png", ICON_SIZE, ICON_SIZE))
+    bluetooth_btn.set_click_callback(lambda: gui_app.push_widget(bluetooth_panel))
 
     # onroad: enable button sits at the front (left of toggles)
     self._enable_offroad_btn_onroad = BigCircleButton(self.icon_offroad_enable, red=True)
@@ -74,6 +80,7 @@ class SettingsLayoutSP(OP.SettingsLayout):
     items.insert(1, models_btn)
     items.insert(5, sunnylink_btn)
     items.insert(6, logo_btn)
+    items.insert(items.index(network_btn) + 1, bluetooth_btn)
 
     # front slots (only one ever visible at a time): exit-always-offroad, then enable-onroad
     items.insert(0, self._enable_offroad_btn_onroad)

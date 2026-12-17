@@ -167,6 +167,7 @@ class SelfdriveD:
     # take control away from the driver (route 000000e6: a webrtcd crash raised processNotRunning)
     self.ignored_processes = {'mapd', 'webrtcd', 'stream_encoderd', jetlink_adapter.OWNER}
     self.ignored_processes.add('fm_rivian_navd')  # FM Pilot Rivian navigation: only sets the nav destination
+    self.ignored_processes.add('bluetooth_manager')  # FM Pilot: the phone-app Bluetooth link is not a driving process
     self.ignored_processes.add('fm_turnd')  # FM Pilot Turn Plan: a crash or restart never disengages (the plan just goes stale)
 
     # Determine startup event
