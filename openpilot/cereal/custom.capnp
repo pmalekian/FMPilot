@@ -729,6 +729,7 @@ struct FmTurnPlan @0xc2243c65e0340384 {
   longitude @22 :Float64;
   navAngle @23 :Float32;        # deg of the OSM road at the route's next turn, + right (0: not matched)
   navSlight @24 :Bool;          # the route calls its next turn slight
+  junction @25 :FmJunction;     # FM Junction Geometry (FM_TurnJunction): the next junction + its geometric path
 
   enum Kind {
     none @0;
@@ -736,6 +737,71 @@ struct FmTurnPlan @0xc2243c65e0340384 {
     laneChange @2;
     unknown @3;
   }
+}
+
+# FM Pilot Junction Geometry (fm-ap/w-junction, FM_TurnJunction, logging only): filled by fm_turnd inside fmTurnPlan.
+# Mapbox route data (navd -> FM_NavManeuvers) first, OSM (mapd tiles) for the receiving road and for driving without a
+# route. Angles in deg + right, curvature 1/m + right, x in the junction frame (metres along the approach, 0 = node).
+struct FmJunction @0x8bb10b3d5dd0f3fd {
+  valid @0 :Bool;
+  source @1 :Text;              # "nav" (Mapbox only), "navOsm", "osm" (no route: blinker side)
+  distance @2 :Float32;         # m to the junction node
+  latitude @3 :Float64;
+  longitude @4 :Float64;
+  bearingIn @5 :Float32;        # deg
+  bearingOut @6 :Float32;
+  turnAngle @7 :Float32;        # deg + right
+  maneuverType @8 :Text;        # Mapbox (turn, fork, off ramp...)
+  maneuverModifier @9 :Text;
+  ramp @10 :Bool;
+  fork @11 :Bool;
+  legs @12 :UInt8;              # roads meeting at the junction
+  signal @13 :Bool;             # Mapbox: traffic signal / stop sign / yield
+  stopSign @14 :Bool;
+  yieldSign @15 :Bool;
+  roadClassIn @16 :Text;        # Mapbox road class (street, primary, motorway_link...)
+  roadClassOut @17 :Text;
+  lanesApproach @18 :UInt8;     # lanes at the stop bar (Mapbox, else OSM)
+  laneTarget @19 :Int8;         # approach lane to be in before the turn, from the left (-1 unknown)
+  lanesValid @20 :UInt32;       # bit i: Mapbox lane i (from the left) may be used for the maneuver
+  lanesActive @21 :UInt32;      # bit i: Mapbox recommends lane i (accounts for the next maneuver)
+  outLanes @22 :UInt8;          # receiving road, lanes our way
+  outOneWay @23 :Bool;
+  outDivided @24 :Bool;
+  outMedian @25 :Float32;       # m
+  laneWidth @26 :Float32;       # m (estimate)
+  landingLane @27 :Int8;        # from the left of the new direction
+  crossWidth @28 :Float32;      # m, receiving road width
+  curbRadius @29 :Float32;      # m (estimate)
+  pathValid @30 :Bool;
+  pathRadius @31 :Float32;      # m
+  pathLimit @32 :Text;          # gate / corner / min / max
+  turnInX @33 :Float32;         # m, where steering should start (junction frame; negative = before the node)
+  arcStartX @34 :Float32;
+  turnInDistance @35 :Float32;  # m from the truck to that point
+  vTurn @36 :Float32;           # m/s at the path radius
+  swAnglePeak @37 :Float32;     # deg steering wheel (+ left)
+  laneOffsetIn @38 :Float32;    # m, approach lane centre from the approach road's centre line (+ right)
+  laneOffsetOut @39 :Float32;   # m, landing lane centre from the node along the new direction's right normal
+  nextDistance @40 :Float32;    # m from this maneuver to the next (-1 none)
+  nextAngle @41 :Float32;
+  nextType @42 :Text;
+  nextModifier @43 :Text;
+  outHeadingChange @44 :Float32; # deg over the first 100 m after the maneuver
+  outCurvature @45 :Float32;    # 1/m, largest along it
+  outVCurve @46 :Float32;       # m/s for it at 2 m/s^2
+  osmMatched @47 :Bool;
+  tracking @48 :Bool;           # in-turn heading-to-go active
+  psiToGo @49 :Float32;         # deg + right, heading still to turn
+  yToGo @50 :Float32;           # m across the landing lane's centre line still to cover
+  kappaGeo @51 :Float32;        # 1/m + right, (1 - cos psi) / y
+  kappaMeasured @52 :Float32;   # 1/m + right, yaw rate / speed
+  outLanesMapbox @53 :UInt8;    # Mapbox: through lanes on the receiving road at its next junction (0 unknown)
+  prevIntersection @54 :Float32; # m from the junction before this one (Mapbox; -1 none)
+  laneWidthMeasured @55 :Float32; # m, current lane from Rivian's camera (0: not measured)
+  egoFromLeft @56 :Int8;        # Rivian lines: 0 leftmost lane of our direction, 1 a lane to the left, -1 unknown
+  egoFromRight @57 :Int8;       # 0 curb lane, 1 a lane to the right, -1 unknown
+  inTargetLane @58 :Int8;       # 1 in the approach lane to be in, 0 not (lane change toward the turn due), -1 unknown
 }
 
 struct CustomReserved12 @0x9ccdc8676701b412 {

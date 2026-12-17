@@ -12,6 +12,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation.helpers import latest_gps_source
 from openpilot.selfdrive.navigation.route import along_path, local_meters
 from openpilot.selfdrive.navigation.route_vias import REFRESH_M, RivianRoute, mapbox_query
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_junction import maneuvers_from_steps
 
 REROUTE_DISTANCE = 25
 MANEUVER_TRANSITION_THRESHOLD = 10
@@ -219,6 +220,18 @@ class RouteEngine:
     self.route = steps
     self.route_geometry = [np.array(step['geometry']['coordinates'], dtype=np.float64).reshape((-1, 2)) for step in self.route]
     self.step_idx = 0
+    self.write_maneuvers(steps)
+
+  def write_maneuvers(self, steps):
+    """FM Junction Geometry (FM_TurnJunction): the route's Mapbox maneuvers (headings, lanes, junction legs, signals,
+    road classes, shape after each) for fm_turnd. Once per route; nothing here changes the route."""
+    try:
+      if steps is not None and self.params.get_bool("FM_TurnJunction"):
+        self.params.put("FM_NavManeuvers", maneuvers_from_steps(steps))
+      elif steps is None:
+        self.params.remove("FM_NavManeuvers")
+    except Exception:
+      cloudlog.exception("navd: FM_NavManeuvers")
 
   def send_instruction(self):
     msg = messaging.new_message('navInstruction', valid=True)
@@ -270,6 +283,8 @@ class RouteEngine:
     self.pm.send('navRoute', msg)
 
   def clear_route(self):
+    if self.route is not None:
+      self.write_maneuvers(None)
     self.route = None
     self.route_geometry = None
     self.step_idx = None

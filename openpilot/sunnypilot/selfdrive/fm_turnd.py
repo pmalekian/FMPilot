@@ -21,6 +21,7 @@ import openpilot.cereal.messaging as messaging
 from openpilot.common.params import Params
 from openpilot.common.realtime import Ratekeeper
 from openpilot.common.swaglog import cloudlog
+from openpilot.sunnypilot.selfdrive.controls.lib import fm_junction as FJ
 from openpilot.sunnypilot.selfdrive.controls.lib import fm_turn_plan as TP
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_osm_map import OsmMap
 
@@ -98,12 +99,99 @@ def nav_from(sm, v_ego: float) -> dict | None:
           "type": str(n.maneuverType), "modifier": str(n.maneuverModifier)}
 
 
+def car_geometry(params: Params) -> tuple[float, float]:
+  """(wheelbase, steer ratio) from CarParams; the R1S defaults when it can't be read"""
+  try:
+    from openpilot.cereal import car
+    cp = messaging.log_from_bytes(params.get("CarParams"), car.CarParams)
+    if cp.wheelbase > 1.0 and cp.steerRatio > 1.0:
+      return float(cp.wheelbase), float(cp.steerRatio)
+  except Exception:
+    pass
+  return FJ.DEFAULT_WHEELBASE, FJ.DEFAULT_STEER_RATIO
+
+
+class JunctionLog:
+  """FM Junction Geometry (FM_TurnJunction): fills fmTurnPlan.junction. Logging only."""
+
+  def __init__(self, params: Params):
+    self.params = params
+    self.enabled = False
+    self.data = None
+    self.wheelbase, self.steer_ratio = car_geometry(params)
+    self.track = FJ.TurnTrack()
+
+  def refresh(self) -> None:  # once a second
+    self.enabled = self.params.get_bool("FM_TurnJunction")
+    if self.enabled:
+      try:
+        self.data = self.params.get("FM_NavManeuvers")
+      except Exception:
+        self.data = None
+
+  def update(self, sm, graph, look, side: int, lat: float, lon: float, heading: float | None, v: float,
+             dt: float, out) -> None:
+    j = FJ.Junction()
+    rl = FJ.rivian_lanes(sm['fmCarState'] if sm.seen['fmCarState'] and sm.valid['fmCarState'] else None)
+    nav = None
+    if sm.seen['navInstruction'] and sm.valid['navInstruction'] and \
+       time.monotonic() - sm.recv_time['navInstruction'] < NAV_MAX_AGE:
+      nav = FJ.next_maneuver(self.data, float(sm['navInstruction'].distanceRemaining))
+    if nav is not None:
+      idx, dist = nav
+      m = self.data["m"][idx]
+      dist = max(0.0, dist - v * (time.monotonic() - sm.recv_time['navInstruction']))
+      info = graph.junction_info(m["lat"], m["lon"], m["bin"], m["bout"]) if graph.n else None
+      j = FJ.describe_nav(self.data, idx, dist, info, self.wheelbase, self.steer_ratio, rl.width)
+    elif look is not None and side != 0:
+      j = FJ.describe_osm(look, side, graph.junction_info, self.wheelbase, self.steer_ratio, rl.width)
+    self.track.arm(j, heading)
+    yaw = None
+    dm = sm['deviceMotion']
+    if sm.seen['deviceMotion'] and dm.angularVelocityDevice.valid:
+      yaw = float(dm.angularVelocityDevice.z)  # rad/s, + right (checked against GPS course on a Dec 16 drive)
+    psi, y_e, k_geo = self.track.update(lat, lon, yaw, v, dt)
+    jo = out.init('junction')
+    jo.valid, jo.source, jo.distance = j.valid, j.source, j.distance
+    jo.latitude, jo.longitude = j.lat, j.lon
+    jo.bearingIn, jo.bearingOut, jo.turnAngle = j.bearing_in, j.bearing_out, j.turn_angle
+    jo.maneuverType, jo.maneuverModifier, jo.ramp, jo.fork = j.mtype, j.modifier, j.ramp, j.fork
+    jo.legs = max(0, min(255, j.legs))
+    jo.signal, jo.stopSign, jo.yieldSign = j.signal, j.stop, j.yield_sign
+    jo.roadClassIn, jo.roadClassOut = j.road_class_in, j.road_class_out
+    jo.lanesApproach = max(0, min(255, j.lanes_approach))
+    jo.laneTarget = max(-1, min(127, j.lane_target))
+    jo.lanesValid, jo.lanesActive = j.lanes_valid, j.lanes_active
+    jo.outLanes = max(0, min(255, j.out_lanes))
+    jo.outOneWay, jo.outDivided, jo.outMedian = j.out_one_way, j.out_divided, j.out_median
+    jo.laneWidth, jo.landingLane = j.lane_width, max(-1, min(127, j.landing_lane))
+    jo.crossWidth, jo.curbRadius = j.cross_width, j.curb_radius
+    p = j.path
+    jo.pathValid, jo.pathRadius, jo.pathLimit = p.valid, p.radius, p.limit
+    jo.turnInX, jo.arcStartX = p.turn_in_x, p.arc_start_x
+    jo.turnInDistance = j.distance + p.turn_in_x if p.valid else -1.0
+    jo.vTurn, jo.swAnglePeak = p.v_turn, p.sw_angle
+    jo.laneOffsetIn, jo.laneOffsetOut = p.y_in, p.y_out
+    jo.nextDistance, jo.nextAngle, jo.nextType, jo.nextModifier = j.next_distance, j.next_angle, j.next_type, j.next_modifier
+    jo.outHeadingChange, jo.outCurvature, jo.outVCurve = j.out_heading_change, j.out_curvature, j.out_v_curve
+    jo.osmMatched = j.osm_matched
+    jo.tracking = self.track.active
+    jo.psiToGo, jo.yToGo, jo.kappaGeo = psi, y_e, k_geo
+    jo.kappaMeasured = yaw / v if yaw is not None and v > 1.0 else 0.0
+    jo.outLanesMapbox = max(0, min(255, j.out_lanes_mapbox))
+    jo.prevIntersection = j.prev_gap
+    jo.laneWidthMeasured = j.lane_width_measured
+    jo.egoFromLeft, jo.egoFromRight = rl.from_left, rl.from_right
+    jo.inTargetLane = FJ.in_target_lane(j, rl)
+
+
 def main():
   try:
     os.nice(10)  # below the driving processes; the map build is the heavy part
   except OSError:
     pass
-  sm = messaging.SubMaster(['carState', 'carControl', 'gpsLocation', 'gpsLocationExternal', 'navInstruction'])
+  sm = messaging.SubMaster(['carState', 'carControl', 'gpsLocation', 'gpsLocationExternal', 'navInstruction',
+                            'deviceMotion', 'fmCarState'])
   pm = messaging.PubMaster(['fmTurnPlan'])
   osm = OsmMap()
   loader = Loader(osm)
@@ -111,6 +199,7 @@ def main():
   heading = Heading()
   gate, slow = TP.DesireGate(), TP.TurnSlow()
   params = Params()
+  jlog = JunctionLog(params)
   require_blinker, frame = True, 0
   rk = Ratekeeper(RATE, print_delay_threshold=None)
   dt = 1.0 / RATE
@@ -118,6 +207,7 @@ def main():
     sm.update(0)
     if frame % int(RATE) == 0:  # the shadow follows Turn Slow's mode (FM_TurnPlanSlowBlinker), read once a second
       require_blinker = TP.read_require_blinker(params)
+      jlog.refresh()
     frame += 1
     msg = messaging.new_message('fmTurnPlan', valid=True)
     tp = msg.fmTurnPlan
@@ -173,6 +263,11 @@ def main():
                                                                     plan.nav_angle, plan.nav_slight)
       tp.slowTarget = TP.turn_speed(t_angle, t_side) if t_side else 0.0
       tp.slowCapShadow = cap if cap is not None else 0.0
+      if jlog.enabled:
+        try:
+          jlog.update(sm, osm.graph, look, SIDE[side], lat, lon, h, cs.vEgo, dt, tp)
+        except Exception:
+          cloudlog.exception("fm_turnd: junction failed")
     else:
       tp.kind = "none"
     pm.send('fmTurnPlan', msg)

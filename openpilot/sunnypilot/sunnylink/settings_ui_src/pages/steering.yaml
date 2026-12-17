@@ -515,6 +515,17 @@ sections:
       enablement:
       - {type: param, key: FM_TurnPlan, equals: true}
       - {type: param, key: FM_TurnPlanSlow, equals: true}
+    - key: FM_TurnJunction
+      widget: toggle
+      title: 'Turn Plan: Junction Geometry Log'
+      description: Records what each junction ahead looks like and the path a turn through it should take, without
+        changing how the truck drives. With a route it uses the navigation's turn-by-turn data (turn type, road headings,
+        which lanes can be used for the turn, signals and stop signs, the road after the turn) plus the offline map for
+        the road you turn onto (lanes, one-way, divided); without a route, the map and your blinker. Logged per junction -
+        turn radius, where steering should start, turn speed, landing lane - and, during the turn, the curvature the
+        geometry calls for next to what the truck did. Logging only, for tuning turns from your drives.
+      enablement:
+      - {type: param, key: FM_TurnPlan, equals: true}
 - id: torque
   title: Torque Control
   description: Steering torque tuning and lateral control method

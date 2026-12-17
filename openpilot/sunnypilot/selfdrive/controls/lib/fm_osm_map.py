@@ -38,6 +38,8 @@ M_PER_DEG = 111320.0
 MAX_AREAS = 6          # 0.25 deg areas kept loaded
 RETRY_S = 120.0        # s before a missing / unreadable area is tried again
 MAX_CACHE_FILES = 40   # .npz area caches kept (oldest deleted)
+EDGE_KEYS = ("ku", "kv", "fwd", "rev", "lanes", "lanes_total", "oneway", "name", "maxspeed")
+CACHE_VERSION = "v2"   # v2 adds maxspeed
 SCHEMA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fm_osm_offline.capnp")
 
 
@@ -80,7 +82,7 @@ def read_area(path: str) -> dict:
   with open(path, "rb") as f:
     o = schema.Offline.from_bytes_packed(f.read(), traversal_limit_in_words=2 ** 62)
   lat, lon, way_of = [], [], []
-  lanes, oneway, names = [], [], []
+  lanes, oneway, names, speed = [], [], [], []
   for wi, w in enumerate(o.ways):
     nodes = w.nodes
     for c in nodes:
@@ -90,17 +92,22 @@ def read_area(path: str) -> dict:
     lanes.append(w.lanes)
     oneway.append(w.oneWay)
     names.append(w.name)
+    speed.append(w.maxSpeed)
   return edges_from_ways(np.array(lat), np.array(lon), np.array(way_of, dtype=np.int64),
-                         np.array(lanes, dtype=np.int64), np.array(oneway, dtype=bool), names)
+                         np.array(lanes, dtype=np.int64), np.array(oneway, dtype=bool), names,
+                         np.array(speed, dtype=np.float32))
 
 
-def edges_from_ways(lat, lon, way_of, lanes, oneway, names) -> dict:
+def edges_from_ways(lat, lon, way_of, lanes, oneway, names, maxspeed=None) -> dict:
   """consecutive nodes of the same way -> one edge each"""
   same = way_of[1:] == way_of[:-1]
   i = np.flatnonzero(same)
   k = _key(lat, lon)
   w = way_of[i]
+  if maxspeed is None:
+    maxspeed = np.zeros(len(lanes), np.float32)
   return {"ku": k[i], "kv": k[i + 1], "fwd": np.ones(len(i), bool), "rev": ~oneway[w],
+          "maxspeed": np.asarray(maxspeed, np.float32)[w],  # m/s, 0 = not tagged (FM Junction Geometry)
           "lanes": np.array([lanes_our_way(int(lanes[x]), bool(oneway[x])) for x in w], dtype=np.int16),
           "lanes_total": lanes[w].astype(np.int16), "oneway": oneway[w], "name": w, "names": list(names)}
 
@@ -119,8 +126,10 @@ class OsmGraph:
   def _build(self) -> None:
     parts = list(self.areas.values())
     names: list[str] = []
-    cat = {k: [] for k in ("ku", "kv", "fwd", "rev", "lanes", "lanes_total", "oneway", "name")}
+    cat = {k: [] for k in EDGE_KEYS}
     for p in parts:
+      if "maxspeed" not in p:
+        p = {**p, "maxspeed": np.zeros(len(p["ku"]), np.float32)}
       for k in cat:
         cat[k].append(p[k] + len(names) if k == "name" else p[k])  # name indexes shift past earlier areas' names
       names.extend(p["names"])
@@ -235,7 +244,7 @@ class OsmGraph:
     E = self.E
     out = {"lanes": int(E["lanes"][e]), "lanes_total": int(E["lanes_total"][e]), "one_way": bool(E["oneway"][e]),
            "name": self.names[int(E["name"][e])] if int(E["name"][e]) < len(self.names) else "", "match_m": float(off),
-           "left": [], "right": [], "end": None}
+           "left": [], "right": [], "end": None, "left_nodes": [], "right_nodes": []}
     dist = self.dist_m(x, y) * (1 - f)
     prev, node, head = x, y, self.bearing(x, y)
     for _ in range(400):
@@ -264,10 +273,13 @@ class OsmGraph:
         if (rel, n, ei) == straight and abs(rel) < STRAIGHT_DEG:
           continue
         item = (round(float(dist), 1), round(float(rel), 1), int(E["lanes"][ei]))
+        where = (float(self.lat[node]), float(self.lon[node]), float(head))  # junction node + heading into it
         if SIDE_MIN <= rel <= SIDE_MAX:
           out["right"].append(item)
+          out["right_nodes"].append(where)
         elif -SIDE_MAX <= rel <= -SIDE_MIN:
           out["left"].append(item)
+          out["left_nodes"].append(where)
       if abs(straight[0]) >= STRAIGHT_DEG:   # a T or a fork with no straight way on: the road ends here
         out["end"] = float(dist)
         break
@@ -275,6 +287,87 @@ class OsmGraph:
       dist += self.dist_m(node, straight[1])
       prev, node = node, straight[1]
     return out
+
+
+  # ---- FM Junction Geometry: the roads at one junction
+  def _road(self, e: int, into_node: bool, node: int, nb: int) -> dict:
+    E = self.E
+    one_way = bool(E["oneway"][e])
+    total = int(E["lanes_total"][e])
+    return {"lanes_total": total, "one_way": one_way, "lanes_our": lanes_our_way(total, one_way),
+            "max_speed": float(E["maxspeed"][e]) if "maxspeed" in E else 0.0}
+
+  def _nodes_near(self, lat: float, lon: float, radius: float, min_degree: int = 3) -> list[tuple[float, int]]:
+    out = {}
+    for e in self._cell_edges(lat, lon):
+      for nd in (int(self.eu[e]), int(self.ev[e])):
+        if nd in out or self.ptr[nd + 1] - self.ptr[nd] < min_degree:
+          continue
+        d = math.hypot((self.lat[nd] - lat) * M_PER_DEG, (self.lon[nd] - lon) * M_PER_DEG * math.cos(math.radians(lat)))
+        if d <= radius:
+          out[nd] = d
+    return sorted((d, nd) for nd, d in out.items())
+
+  def _legs(self, node: int) -> list[tuple[float, int, bool, int]]:
+    nbr, ok, eids = self.neighbors(node)
+    return [(self.branch_heading(node, int(n)), int(n), bool(o), int(ei)) for n, o, ei in zip(nbr, ok, eids, strict=True)]
+
+  def _opposite_carriageway(self, node: int, bearing: float, side: int) -> float | None:
+    """m to a one-way road near node running opposite to bearing on that side (-1 left): a divided road's other half"""
+    best = None
+    lat0, lon0 = float(self.lat[node]), float(self.lon[node])
+    k = math.cos(math.radians(lat0)) * M_PER_DEG
+    b = math.radians(bearing)
+    for e in self._cell_edges(lat0, lon0):
+      if not bool(self.E["oneway"][e]):
+        continue
+      a, c = int(self.eu[e]), int(self.ev[e])  # one-way edges run eu -> ev
+      if abs(_ang(self.bearing(a, c) - (bearing + 180.0))) > 25.0:
+        continue
+      # the segment's point nearest the node
+      ax, ay = (self.lon[a] - lon0) * k, (self.lat[a] - lat0) * M_PER_DEG
+      cx, cy = (self.lon[c] - lon0) * k, (self.lat[c] - lat0) * M_PER_DEG
+      L = (cx - ax) ** 2 + (cy - ay) ** 2
+      f = max(0.0, min(1.0, -(ax * (cx - ax) + ay * (cy - ay)) / L)) if L else 0.0
+      mx, my = ax + f * (cx - ax), ay + f * (cy - ay)
+      along = mx * math.sin(b) + my * math.cos(b)
+      across = mx * math.cos(b) - my * math.sin(b)   # + right of bearing
+      if side * across < 4.0 or abs(across) > 40.0 or abs(along) > 60.0:
+        continue
+      if best is None or abs(across) < best:
+        best = abs(across)
+    return best
+
+  def junction_info(self, lat: float, lon: float, bearing_in: float, bearing_out: float,
+                    radius: float = 25.0) -> dict | None:
+    """the junction node near (lat, lon) where a road leaves toward bearing_out, the road arriving on bearing_in and
+    the one left on: lanes, one-way, maxspeed; and whether the receiving road is divided (median width estimate).
+    A left turn onto a divided road crosses the near (opposite) carriageway first: then the node is the far one."""
+    if not self.n:
+      return None
+    cands = self._nodes_near(lat, lon, radius)
+    if not cands:
+      return None
+    node0 = cands[0][1]
+    tried = [node0] + [nd for d, nd in self._nodes_near(lat, lon, radius + 40.0)
+                       if nd != node0 and abs(_ang(self.bearing(node0, nd) - bearing_in)) < 35.0]
+    for node in tried:
+      legs = self._legs(node)
+      outs = [(abs(_ang(h - bearing_out)), h, n, ei) for h, n, o, ei in legs if o and abs(_ang(h - bearing_out)) < 40.0]
+      if not outs:
+        continue
+      _, h_out, n_out, e_out = min(outs)
+      ins = [(abs(_ang(h - (bearing_in + 180.0))), n, ei) for h, n, o, ei in legs if abs(_ang(h - (bearing_in + 180.0))) < 45.0]
+      rec = self._road(e_out, False, node, n_out)
+      app = None
+      if ins:
+        _, n_in, e_in = min(ins)
+        app = self._road(e_in, True, node, n_in)
+      sep = self._opposite_carriageway(node, h_out, -1) if rec["one_way"] else None
+      return {"lat": float(self.lat[node]), "lon": float(self.lon[node]), "bearing_out": float(h_out),
+              "legs": len(legs), "receiving": rec, "approach": app, "divided_sep": sep,
+              "far_node": node != node0}
+    return None
 
 
 def _ang(a: float) -> float:
@@ -341,11 +434,11 @@ class OsmMap:
     path = area_path(self.root, *o)
     if path is None:
       return None
-    cache = os.path.join(self.cache_dir, f"{o[0]:.2f}_{o[1]:.2f}_{int(os.path.getmtime(path))}.npz")
+    cache = os.path.join(self.cache_dir, f"{o[0]:.2f}_{o[1]:.2f}_{int(os.path.getmtime(path))}_{CACHE_VERSION}.npz")
     if os.path.isfile(cache):
       try:
         z = np.load(cache, allow_pickle=False)
-        d = {k: z[k] for k in ("ku", "kv", "fwd", "rev", "lanes", "lanes_total", "oneway", "name")}
+        d = {k: z[k] for k in EDGE_KEYS}
         d["names"] = [str(s) for s in z["names"]]
         return d
       except Exception:
@@ -354,7 +447,7 @@ class OsmMap:
     try:
       os.makedirs(self.cache_dir, exist_ok=True)
       tmp = cache + ".tmp.npz"
-      np.savez_compressed(tmp, **{k: d[k] for k in ("ku", "kv", "fwd", "rev", "lanes", "lanes_total", "oneway", "name")},
+      np.savez_compressed(tmp, **{k: d[k] for k in EDGE_KEYS},
                           names=np.array(d["names"], dtype=str))
       os.replace(tmp, cache)
       old = sorted(glob.glob(os.path.join(self.cache_dir, "*.npz")), key=os.path.getmtime)
