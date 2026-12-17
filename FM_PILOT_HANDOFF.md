@@ -24,6 +24,31 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 17 (night): Junction Geometry log, branch `fm-ap/w-junction` `dca1b2dc9` (= installed `9ccf08b5d` + 1), NOT installed
+
+Frankie's direction (Dec 17, standing): design from logs + math + code again; replays are smoke tests, not pass/fail gates.
+Phase 1 of the nav plan: **logging only, `FM_TurnJunction` off by default** (Sunnylink: Steering > Turn Plan > Junction
+Geometry Log; needs `FM_TurnPlan` on). fm_turnd fills `fmTurnPlan.junction` (new `FmJunction`) at 5 Hz:
+- **Mapbox (route) first:** navd writes `FM_NavManeuvers` once per route (headings in/out, approach lanes valid/active,
+  junction legs, signal/stop/yield, road class, through lanes on the receiving road, gap from the previous junction, the
+  100 m after each maneuver). The comma's proxy passing `intersections` fields through is **unverified** (check
+  `junction.lanesApproach` / `signal` on the first navigated drive).
+- **OSM:** receiving road lanes / one-way / divided (opposite carriageway search; a left onto a divided road uses the far
+  node), maxspeed; no-route mode from the blinker. **Rivian camera:** measured lane width, curb / leftmost-lane flags ->
+  `inTargetLane` (move toward the turn side first: Frankie said yes to lane changes BEFORE a turn, not after).
+- **Math** (`fm_junction.py` docstring): arc tangent to approach + landing lane lines, R bounded by the entry gate (curb
+  return Rc tan(D/2), or 3 m for a left) and the inside corner; turn-in with a clothoid at 250 deg/s wheel rate;
+  v = sqrt(2.4 R). Arterial right -> 12.9 mph, left with median -> 13.8 mph (his medians 12.5 / 13.7). In the turn:
+  kappa_geo = (1 - cos psi_e) / y_e (integrated yaw + GPS) next to the measured curvature.
+- **Smoke check** (Dec 16 drives, OSM + blinker mode, PC tiles): 121 blinker-side lookups all valid; only 3 turns
+  latched (R_geo/R_meas 0.88-1.3, v 0.84-0.92); early in the turn kappa_geo reads ~2.4x the measured curvature (the
+  truck is behind the pure arc, or GPS offset): calibrate from logged drives. Script: scratchpad `junction_smoke.py`
+  (not kept).
+- Checks: 190 unit tests (test_fm_junction, turn plan, navd, sunnylink) + build + ruff + Sunnylink compile/validate.
+- Next: Frankie installs, turns on Turn Plan + Junction Geometry Log, drives a navigated route; then calibrate A_LAT /
+  gates from logged R vs measured, and build phase 2 (pre-turn lane change from `laneTarget`/`inTargetLane`; heading-to-go
+  blended with the plan on the angle path).
+
 ## Dec 17: Alpha large Kronos (v1.0 Dec 15, v1.1 Dec 17) = Large Kronos + stop-sign module; full-frame-modeld branch updates (files only)
 
 **ALK (HF -938, ref 23606ba, parent = LK)**: adds a stop-sign detector `sign.*`: a narrow trunk on the light crop and a wide
