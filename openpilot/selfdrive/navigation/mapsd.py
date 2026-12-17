@@ -6,6 +6,7 @@ import numpy as np
 import openpilot.cereal.messaging as messaging
 from msgq.visionipc import VisionIpcServer
 from openpilot.cereal.visionipc import VisionStreamType
+from openpilot.common.params import Params
 from openpilot.common.realtime import Ratekeeper
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation.helpers import latest_gps_source
@@ -15,6 +16,17 @@ from openpilot.selfdrive.navigation.route import RouteTracker
 from openpilot.selfdrive.navigation.tiles import RemoteTiles
 
 RETRY_SECONDS = 10
+MAP_VIEW = 0          # FM Pilot FM_NavView: 0 Map, 1 Minimal, 2 Camera (comma 4)
+VIEW_CHECK_FRAMES = 20  # read the view once a second
+
+
+def map_shown(nav_view) -> bool:
+  """FM Pilot: only the Map view draws mapsd's frames (the UI's navigation panel is the only VISION_STREAM_MAP client),
+  so with Minimal or Camera the 20 Hz render (40-75 % of a core on the comma 4, Dec 17) is skipped."""
+  try:
+    return int(nav_view) == MAP_VIEW
+  except (TypeError, ValueError):
+    return True
 
 
 class MapsD:
@@ -25,14 +37,17 @@ class MapsD:
     self.prefetched = False
     self.retry_at = 0.0
 
-  def update(self, sm) -> tuple[np.ndarray, int]:
-    """The map frame for the latest messages: black with a zero timestamp without a usable map, never stale."""
+  def update(self, sm, render: bool = True) -> tuple[np.ndarray, int]:
+    """The map frame for the latest messages: black with a zero timestamp without a usable map, never stale. FM Pilot:
+    render=False (no Map view shown) follows the route but draws nothing."""
     if sm.updated['navRoute']:
       route = np.array([(c.longitude, c.latitude) for c in sm['navRoute'].coordinates], dtype=np.float64).reshape((-1, 2))
       if not np.array_equal(route, self.route):
         self.route = route
         self.tracker = RouteTracker(route) if len(route) >= 2 else None  # progress along the route starts over
         self.prefetched = False
+    if not render:
+      return np.zeros((SIZE, SIZE), dtype=np.uint8), 0
     now = time.monotonic()
     source = latest_gps_source(sm)
     try:
@@ -70,10 +85,14 @@ def main():
   server.create_buffers_with_sizes(VisionStreamType.VISION_STREAM_MAP, 4, SIZE, SIZE, SIZE * SIZE, SIZE, SIZE * SIZE)
   server.start_listener()
   mapsd = MapsD()
+  params = Params()
+  shown = map_shown(params.get("FM_NavView", return_default=True))
   try:
     while True:
       sm.update(0)
-      image, timestamp = mapsd.update(sm)
+      if rk.frame % VIEW_CHECK_FRAMES == 0:
+        shown = map_shown(params.get("FM_NavView", return_default=True))
+      image, timestamp = mapsd.update(sm, render=shown)
       server.send(VisionStreamType.VISION_STREAM_MAP, image.tobytes(), rk.frame, timestamp, time.monotonic_ns())
       rk.keep_time()
   finally:
