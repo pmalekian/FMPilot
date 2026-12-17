@@ -71,6 +71,12 @@ memory. Scripts: `~/fm-scratch/apport/lag/` (cpufix, latency, stale, gpu_share, 
   "Compiled on this comma"; Sunnylink does not list local models). Dec 17: made ACTIVE over comma prime SSH at his request. Next: he drives it; check modelExecutionTime / frameDropPerc and DM timing.
 - `24d2a05f7` (pushed, not installed): Navigation Chevrons only in the Camera navigation view (were in Map and Minimal too).
 - Dec 17 morning lag/locationd errors (also on Chronos 1.1): road cameras stall 0.1-0.35 s while the comma is busier (Map view mapsd, loggerd spikes, core 4 at 100 %); root cause not proven. Details in picks.md.
+- **Turn Boost slider** (`da6f43910`, pushed, NOT installed; Frankie skipped the FM Bench check): `FM_TurnBoostScale`
+  (0-100 %, default 100 = unchanged) scales the model's turn head (a 64-unit GRU adding up to 3 m/s² while a turn desire
+  is in the 6.6 s history), removed in controlsd after Tracker. Needs a model compiled with the extra output:
+  "Large Kronos (BEAM + Turn Boost, Dec 15)" (LKTB) is on the comma (43.05 ms; shared outputs bit-identical to LKBT).
+  Logged: modelDataV2SP fmTurnBoost / fmTurnBoostScale / fmTurnBoostAvailable. ONNX tool:
+  `openpilot/sunnypilot/modeld_v2/fm_expose_turn_boost.py` (PC, needs `onnx`). Chronos 1.1 version not built yet.
 - StarPilot 7.1.2 runs its extra vision models on the 845's DSP (Qualcomm SNPE, INT8). FM has no CPU-run models to move; the only
   related idea is DM on the DSP to free the GPU for Large Kronos (safety-critical: parity test + his decision first). Notes in picks.md.
 

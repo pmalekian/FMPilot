@@ -80,6 +80,7 @@ Rivian R1S Launch Edition (Gen 1) with a comma 4 on the torque harness. Every FM
 | Off-tracking maths cannot raise on near-zero curvature | always on | - | EVPilot |
 | Repeat the Turn Desire | `FM_TurnDesireRepeat` (Steering > Turns): Off / sunnypilot / EVPilot / FM Pilot | Off | sunnypilot #2097; EVPilot; FM |
 | Turn Follow | `FM_TurnFollowPlan`: Off / FM Pilot / EVPilot / Tracker | Off | FM; EVPilot |
+| Turn Boost (fm-ap-dev-src da6f43910) | `FM_TurnBoostScale` 0-100 %: share of the model's turn head kept (Chronos/Kronos add up to 3 m/s² while a turn desire is in the 6.6 s history); removed after Turn Follow; only models compiled on the comma with the `fm_turn_boost` output (LKTB) | 100 (unchanged) | FM |
 | Queue Guard (+ Pull Away, Creep, Approach, Catch a Crawling Queue, Keep Steering Straight) | `FM_TurnQueueGuard` + sub-page (`FM_TurnQueueGuard*`, `FM_TurnQueueStraight`) | Off | FM |
 | No Swing-Out at the Start of a Turn | `FM_TurnNoSwingOut` | Off | FM |
 | Forget a Cancelled Turn | `FM_TurnDesireClear` | Off | FM |
