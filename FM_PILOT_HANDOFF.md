@@ -45,6 +45,13 @@ Geometry Log; needs `FM_TurnPlan` on). fm_turnd fills `fmTurnPlan.junction` (new
   truck is behind the pure arc, or GPS offset): calibrate from logged drives. Script: scratchpad `junction_smoke.py`
   (not kept).
 - Checks: 190 unit tests (test_fm_junction, turn plan, navd, sunnylink) + build + ruff + Sunnylink compile/validate.
+- **FM OSM file (`6c1648c2e`, same branch):** `tools/fm/osm_extract.py` builds, from the full Illinois OSM file, one
+  .npz per area with what mapd's tiles drop (turn:lanes per direction, lanes:forward/backward, class, width, parking,
+  lane_markings, roundabouts; signals/stops/crossings/calming/rail points; turn restrictions). Built: `~/fm-osm/out/fm_osm`
+  (304 areas, 76 MB). **Not yet copied to the comma** (offline): `ssh comma 'mkdir -p /data/media/0/osm/fm_osm' && scp -O
+  ~/fm-osm/out/fm_osm/*.npz comma:/data/media/0/osm/fm_osm/`. OSM turn:lanes pick the approach lane where Mapbox has none
+  (`laneSource`). Coverage on Dec 16 junction approaches: secondary 7/9, tertiary 3/6, residential 0/7 have turn:lanes.
+  Other session's note (Dec 17): Mapbox had lane data only on a few highway parts of his suburban routes.
 - Next: Frankie installs, turns on Turn Plan + Junction Geometry Log, drives a navigated route; then calibrate A_LAT /
   gates from logged R vs measured, and build phase 2 (pre-turn lane change from `laneTarget`/`inTargetLane`; heading-to-go
   blended with the plan on the angle path).
