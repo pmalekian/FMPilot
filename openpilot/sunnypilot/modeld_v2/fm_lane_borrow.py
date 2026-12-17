@@ -377,45 +377,250 @@ def blend_pair(main, alt, main_input: dict, alt_input: dict, raw_input: dict, v_
     return main.update(raw_input, v_ego, active, model_curvature, enabled=enabled)
 
 
-class BorrowTrial:
+TRIAL_KEYS = ('lane_lines', 'lane_lines_stds', 'lane_lines_prob', 'plan')  # all the trial's Borrow and Blendful read
+TRIAL_CORES = {0, 1, 2, 3}  # off modeld's core 7 (and card/selfdrived's 4, ui's 5, controlsd/camerad's 6)
+
+
+class BorrowTrialCore:
   """Independent full-heading comparison. No output from this class goes to either centering controller."""
 
   def __init__(self):
+    self.reset()
+
+  def reset(self):
     self.borrow = FmLaneBorrow()
     self.blend = Blendful()
     self.running = False
 
-  def log(self, msg, model_output: dict, fm, fresh: bool, v_ego: float, car_state, dh, active: bool,
-          blendful_enabled: bool, lane_centering_enabled: bool, model_curvature: float, min_speed: float) -> None:
-    if not (blendful_enabled or lane_centering_enabled):
-      if self.running:
-        self.__init__()
-      return
+  def step(self, model_output: dict, lanes, available: bool, v_ego: float, suppressed: bool, active: bool,
+           blendful_enabled: bool, model_curvature: float, min_speed: float) -> dict | None:
+    """One frame of the comparison; None when it has nothing to log this frame."""
+    if not available and not self.running:
+      return None
+    self.running = True
+    # Advance the dropout and fade timers even if the source disappears.
+    trial = self.borrow.update(model_output, lanes, available, v_ego, suppressed)
+    self.blend.min_speed = min_speed
+    k = self.blend.update(trial, v_ego, active, model_curvature, enabled=blendful_enabled)
+    return {'side': int(self.borrow.side), 'weight': float(self.borrow.weight), 'width': float(self.borrow.borrow_width),
+            'reason': int(self.borrow.reason), 'curvature': float(k), 'blendful': bool(blendful_enabled),
+            'headingDelta': int(lanes.heading_delta) if lanes is not None else 0, 'scaleSamples': int(self.borrow.ratio.n),
+            'geometryAvailable': bool(available)}
+
+
+LANE_FIELDS = ('rivianLanesFresh', 'rivianLeftDetected', 'rivianRightDetected', 'rivianLeftSeen', 'rivianRightSeen',
+               'rivianLeftRange', 'rivianRightRange', 'rivianLeftOffset', 'rivianRightOffset', 'heading_delta',
+               'rivianLeftHeading', 'rivianRightHeading', 'rivianLeftCurvature', 'rivianRightCurvature')
+OUT_FIELDS = ('side', 'weight', 'width', 'reason', 'curvature', 'blendful', 'headingDelta', 'scaleSamples', 'geometryAvailable')
+# plan: x and y only (Blendful reads columns 0-1)
+_SHAPES = (('lane_lines', (1, 4, 33, 1)), ('lane_lines_stds', (1, 4, 33, 1)), ('lane_lines_prob', (1, 8)), ('plan', (1, 33, 2)))
+_ARRAYS = sum(int(np.prod(shape)) for _, shape in _SHAPES)
+# one slot: [kind (1 job, 2 reset), arrays..., lanes present, lane fields..., available, v, suppressed, active, blendful, k, min speed]
+SLOT = 1 + _ARRAYS + 1 + len(LANE_FIELDS) + 7
+RING = 16          # frames the worker may fall behind before it starts over
+POLL_S = 0.005     # the worker looks for new frames every 5 ms (a log, never read by controls)
+
+
+def _pack(slot: np.ndarray, job) -> None:
+  if job is None:
+    slot[0] = 2
+    return
+  model_output, lanes, available, v_ego, suppressed, active, blendful_enabled, model_curvature, min_speed = job
+  slot[0], o = 1, 1
+  for key, shape in _SHAPES:
+    a = model_output[key]
+    a = a[..., :1] if a.ndim == 4 else a[..., :2] if key == 'plan' else a
+    n = int(np.prod(shape))
+    slot[o:o + n] = np.asarray(a, dtype=np.float64).reshape(-1)[:n]
+    o += n
+  slot[o] = lanes is not None
+  o += 1
+  if lanes is not None:
+    slot[o:o + len(LANE_FIELDS)] = [float(getattr(lanes, f)) for f in LANE_FIELDS]
+  o += len(LANE_FIELDS)
+  slot[o:o + 7] = (available, v_ego, suppressed, active, blendful_enabled, model_curvature, min_speed)
+
+
+def _unpack(slot: np.ndarray):
+  from types import SimpleNamespace
+  if slot[0] == 2:
+    return None
+  o, model_output = 1, {}
+  for key, shape in _SHAPES:
+    n = int(np.prod(shape))
+    model_output[key] = slot[o:o + n].astype(np.float32).reshape(shape)
+    o += n
+  present = bool(slot[o])
+  o += 1
+  lanes = SimpleNamespace(**dict(zip(LANE_FIELDS, slot[o:o + len(LANE_FIELDS)].tolist(), strict=True))) if present else None
+  if lanes is not None:
+    lanes.rivianLanesFresh = bool(lanes.rivianLanesFresh)
+    lanes.rivianLeftSeen, lanes.rivianRightSeen = bool(lanes.rivianLeftSeen), bool(lanes.rivianRightSeen)
+    lanes.heading_delta = int(lanes.heading_delta)
+  o += len(LANE_FIELDS)
+  a, v, sup, act, blend, k, mins = slot[o:o + 7].tolist()
+  return model_output, lanes, bool(a), v, bool(sup), bool(act), bool(blend), k, mins
+
+
+_HDR = 3 + len(OUT_FIELDS)  # [frames written, frames done, has result, result fields...] then the ring
+
+
+def _views(buf):
+  arr = np.ndarray((_HDR + RING * SLOT,), dtype=np.float64, buffer=buf)
+  return arr, arr[_HDR:].reshape(RING, SLOT)
+
+
+def worker_main(name: str) -> None:
+  """FM Pilot: the comparison in its own small process (python -m openpilot.sunnypilot.modeld_v2.fm_lane_borrow <shm>)
+  on cores 0-3, so its ~0.7 ms of Python per frame (two Blendful passes' worth of numpy on a comma 4) stays off modeld's
+  core and out of modeld's GIL (tinygrad's GPU wait spins in Python). modeld only copies the frame's numbers into
+  shared memory; this process works through every frame in order."""
+  import ctypes
+  import os
+  import signal
+  import time
+  from multiprocessing import resource_tracker, shared_memory
+  try:
+    ctypes.CDLL(None).prctl(1, signal.SIGKILL)  # PR_SET_PDEATHSIG: go when modeld goes
+    os.sched_setaffinity(0, TRIAL_CORES)
+    os.nice(10)
+  except (OSError, AttributeError):
+    pass
+  shm = shared_memory.SharedMemory(name=name)
+  try:
+    resource_tracker.unregister(shm._name, 'shared_memory')  # modeld owns the segment; don't unlink it when we exit
+  except Exception:
+    pass
+  hdr, ring = _views(shm.buf)
+  core, done = BorrowTrialCore(), int(hdr[1])
+  while True:
+    written = int(hdr[0])
+    if written - done > RING:  # fell behind: start over from the newest frame
+      core.reset()
+      done = written - 1
+    while done < written:
+      slot = ring[done % RING].copy()
+      done += 1
+      try:
+        job = _unpack(slot)
+        r = None if job is None else core.step(*job)
+        if job is None:
+          core.reset()
+      except Exception:
+        core.reset()
+        r = None
+      hdr[2] = 0.0 if r is None else 1.0
+      if r is not None:
+        hdr[3:3 + len(OUT_FIELDS)] = [float(r[f]) for f in OUT_FIELDS]
+      hdr[1] = done  # last: the result for frame `done` is complete
+    time.sleep(POLL_S)
+
+
+def _typed(field: str, x: float):
+  if field in ('blendful', 'geometryAvailable'):
+    return bool(x)
+  return int(x) if field in ('side', 'reason', 'headingDelta', 'scaleSamples') else float(x)
+
+
+class BorrowTrial:
+  """modeld's side of the comparison: copies each frame's inputs into shared memory for the worker process and logs the
+  newest finished result in modelDataV2SP.fmBorrowTrial (normally one or two frames, 50-100 ms, behind the rest of the
+  message). Without a worker (it failed to start or died) the comparison logs nothing (valid false); driving is never
+  affected."""
+
+  WORKER_MODULE = 'openpilot.sunnypilot.modeld_v2.fm_lane_borrow'
+
+  def __init__(self, in_process: bool = False):
+    self.in_process = in_process
+    self.core = BorrowTrialCore() if in_process else None
+    self.proc = None
+    self.latest = None
+    self.enabled = False
+    self.written = 0
+    if not in_process:
+      self._start()
+
+  def _start(self) -> None:
+    import atexit
+    import subprocess
+    import sys
+    from multiprocessing import shared_memory
     try:
-      available = fresh and fm.rivianLanesFresh and fm.rivianGeometryValid
-      if not available and not self.running:
-        return
-      self.running = True
-      lanes = ShadowLanes(fm) if available else None
-      # Advance the dropout and fade timers even if the source disappears.
-      trial = self.borrow.update(model_output, lanes, available, v_ego, borrow_suppressed(car_state, dh))
-      self.blend.min_speed = min_speed
-      k = self.blend.update(trial, v_ego, active, model_curvature, enabled=blendful_enabled)
-      out = msg.fmBorrowTrial
-      out.side = self.borrow.side
-      out.weight = float(self.borrow.weight)
-      out.width = float(self.borrow.borrow_width)
-      out.reason = self.borrow.reason
-      out.curvature = float(k)
-      out.blendful = blendful_enabled
-      out.headingDelta = lanes.heading_delta if lanes is not None else 0
-      out.scaleSamples = self.borrow.ratio.n
-      out.geometryAvailable = available
-      out.valid = True
+      self.shm = shared_memory.SharedMemory(create=True, size=(_HDR + RING * SLOT) * 8)
+      self.hdr, self.ring = _views(self.shm.buf)
+      self.hdr[:] = 0.0
+      self.proc = subprocess.Popen([sys.executable, '-m', self.WORKER_MODULE, self.shm.name])
+      atexit.register(self._stop)
     except Exception:
       from openpilot.common.swaglog import cloudlog
-      self.__init__()
+      cloudlog.exception("FM Pilot lane borrow comparison: worker did not start")
+      self.proc = None
+
+  def _stop(self) -> None:
+    try:
+      if self.proc is not None:
+        self.proc.kill()
+      self.shm.close()
+      self.shm.unlink()
+    except Exception:
+      pass
+
+  def _alive(self) -> bool:
+    return self.proc is not None and self.proc.poll() is None
+
+  def _read(self) -> None:
+    done = int(self.hdr[1])
+    if done <= 0:
+      return
+    vals = self.hdr[2:3 + len(OUT_FIELDS)].copy()
+    if int(self.hdr[1]) != done:  # the worker wrote while we read: keep the previous result this frame
+      return
+    if vals[0] == 0.0:
+      self.latest = None
+    else:
+      self.latest = {f: _typed(f, x) for f, x in zip(OUT_FIELDS, vals[1:], strict=True)}
+
+  def log(self, msg, model_output: dict, fm, fresh: bool, v_ego: float, car_state, dh, active: bool,
+          blendful_enabled: bool, lane_centering_enabled: bool, model_curvature: float, min_speed: float) -> None:
+    try:
+      if not (blendful_enabled or lane_centering_enabled):
+        if self.enabled:
+          self.enabled, self.latest = False, None
+          self._submit(None)
+        return
+      self.enabled = True
+      available = bool(fresh and fm.rivianLanesFresh and fm.rivianGeometryValid)
+      lanes = ShadowLanes(fm) if available else None
+      self._submit((model_output, lanes, available, float(v_ego), borrow_suppressed(car_state, dh), bool(active),
+                    bool(blendful_enabled), float(model_curvature), float(min_speed)))
+      if self.latest is not None:
+        out = msg.fmBorrowTrial
+        for name, value in self.latest.items():
+          setattr(out, name, value)
+        out.valid = True
+    except Exception:
+      from openpilot.common.swaglog import cloudlog
+      self.latest = None
       cloudlog.exception("FM Pilot lane borrow comparison failed")
+
+  def _submit(self, job) -> None:
+    if self.in_process:
+      if job is None:
+        self.core.reset()
+        return
+      try:
+        self.latest = self.core.step(*job)
+      except Exception:
+        self.core.reset()
+        self.latest = None
+      return
+    if not self._alive():
+      self.latest = None
+      return
+    self._read()
+    _pack(self.ring[self.written % RING], job)
+    self.written += 1
+    self.hdr[0] = self.written  # last: the slot is complete
 
 
 class _Line:
@@ -465,3 +670,8 @@ def borrowed_model_v2(model_v2, mdv2sp, mdv2sp_ok: bool):
     from openpilot.common.swaglog import cloudlog
     cloudlog.exception("FM Pilot lane borrow: Lane Centering's borrowed view failed, using modelV2")
     return model_v2
+
+
+if __name__ == "__main__":
+  import sys
+  worker_main(sys.argv[1])

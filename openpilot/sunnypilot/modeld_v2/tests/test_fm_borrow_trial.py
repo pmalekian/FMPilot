@@ -33,7 +33,7 @@ def step(test, fm, raw, blinker=False):
 def test_exact_cutoff_across_signed_wraps(center, gap):
   headings = (center - 5, center - 5 + abs(gap))
   fm = inputs(*headings) if gap > 0 else inputs(*headings[::-1])
-  test = flb.BorrowTrial()
+  test = flb.BorrowTrial(in_process=True)
   clear, missing = frame(), frame(probs=(0.9, 0.1), center=0.2)
   snapshot = {k: v.copy() for k, v in missing.items()}
   for _ in range(60):
@@ -54,7 +54,7 @@ def test_exact_cutoff_across_signed_wraps(center, gap):
 
 
 def test_no_legacy_or_stale_inputs_in_trial():
-  fm, test = inputs(365, 365), flb.BorrowTrial()
+  fm, test = inputs(365, 365), flb.BorrowTrial(in_process=True)
   for _ in range(60):
     step(test, fm, frame())
   for key in ("rivianLanesFresh", "rivianGeometryValid"):
@@ -66,8 +66,46 @@ def test_no_legacy_or_stale_inputs_in_trial():
 
 
 def test_trial_failure_leaves_driving_output_alone(monkeypatch):
-  test = flb.BorrowTrial()
-  monkeypatch.setattr(test.blend, "update", lambda *args, **kw: 1 / 0)
+  test = flb.BorrowTrial(in_process=True)
+  monkeypatch.setattr(test.core.blend, "update", lambda *args, **kw: 1 / 0)
   msg = step(test, inputs(365, 365), frame())
   assert not msg.fmBorrowTrial.valid
   assert step(test, inputs(365, 365), frame()).fmBorrowTrial.valid
+
+
+def test_worker_process_matches_in_process():
+  """The worker process on cores 0-3 (shared memory, no wake-ups) gives the in-process results, a frame or so later."""
+  import time
+  fm = inputs(360, 370)
+  frames = [frame()] * 20 + [frame(probs=(0.9, 0.1), center=0.2)] * 20
+  ref, worker = flb.BorrowTrial(in_process=True), flb.BorrowTrial()
+  try:
+    expected, got = [], []
+    for raw in frames:
+      expected.append(step(ref, fm, raw).fmBorrowTrial.to_dict())
+      deadline = time.monotonic() + 10
+      while int(worker.hdr[1]) < worker.written and time.monotonic() < deadline:  # the test waits; modeld never does
+        time.sleep(0.001)
+      got.append(step(worker, fm, raw).fmBorrowTrial.to_dict())
+    # model outputs are float32 in modeld; this test's frames are float64, so allow float32 rounding
+    assert len(got) == len(expected)
+    for g, e in zip(got[1:], expected[:-1], strict=True):
+      assert g.keys() == e.keys()
+      for key in g:
+        assert g[key] == (pytest.approx(e[key], rel=1e-5, abs=1e-9) if isinstance(e[key], float) else e[key])
+  finally:
+    worker._stop()
+
+
+def test_pack_round_trip():
+  fm = inputs(360, 370)
+  lanes = flb.ShadowLanes(fm)
+  raw = frame()
+  slot = np.zeros(flb.SLOT)
+  flb._pack(slot, (raw, lanes, True, 12.5, False, True, True, 0.002, 5.0))
+  mo, l2, a, v, sup, act, blend, k, mins = flb._unpack(slot)
+  for key in flb.TRIAL_KEYS:
+    src = raw[key][..., :1] if raw[key].ndim == 4 else raw[key][..., :2] if key == 'plan' else raw[key]
+    assert np.array_equal(mo[key], src.astype(np.float32))
+  assert all(getattr(l2, f) == getattr(lanes, f) for f in flb.LANE_FIELDS)
+  assert (a, v, sup, act, blend, k, mins) == (True, 12.5, False, True, True, 0.002, 5.0)
