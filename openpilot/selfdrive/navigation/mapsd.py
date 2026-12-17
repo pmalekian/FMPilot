@@ -18,6 +18,7 @@ from openpilot.selfdrive.navigation.tiles import RemoteTiles
 RETRY_SECONDS = 10
 MAP_VIEW = 0          # FM Pilot FM_NavView: 0 Map, 1 Minimal, 2 Camera (comma 4)
 VIEW_CHECK_FRAMES = 20  # read the view once a second
+RENDER_EVERY = 4  # FM Pilot: draw and publish at 5 Hz (the loop stays at 20 Hz so route updates are never missed)
 
 
 def map_shown(nav_view) -> bool:
@@ -92,8 +93,10 @@ def main():
       sm.update(0)
       if rk.frame % VIEW_CHECK_FRAMES == 0:
         shown = map_shown(params.get("FM_NavView", return_default=True))
-      image, timestamp = mapsd.update(sm, render=shown)
-      server.send(VisionStreamType.VISION_STREAM_MAP, image.tobytes(), rk.frame, timestamp, time.monotonic_ns())
+      publish = rk.frame % RENDER_EVERY == 0
+      image, timestamp = mapsd.update(sm, render=shown and publish)
+      if publish:
+        server.send(VisionStreamType.VISION_STREAM_MAP, image.tobytes(), rk.frame, timestamp, time.monotonic_ns())
       rk.keep_time()
   finally:
     mapsd.close()

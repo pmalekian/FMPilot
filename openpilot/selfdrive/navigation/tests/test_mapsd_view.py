@@ -27,3 +27,7 @@ def test_no_render_still_follows_the_route(monkeypatch):
   image, ts = m.update(FakeSM([(-97.7, 30.2), (-97.71, 30.21), (-97.72, 30.22)]), render=False)
   assert ts == 0 and image.shape == (M.SIZE, M.SIZE) and not image.any()
   assert m.tracker is not None and m.renderer is None and not m.prefetched
+
+
+def test_render_rate_is_5hz():
+  assert 20.0 / M.RENDER_EVERY == 5.0
