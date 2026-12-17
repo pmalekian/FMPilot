@@ -24,6 +24,24 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 17: Rivian Sign-In by QR code (no app), branch `fm-ap/w-rivian-signin` `a3a9ded6c`, NOT installed
+
+Comma still on `fm-ap-dev-src` (this is one commit on top of `24d2a05f7`). Lets anyone sign in for Follow Rivian
+Navigation from any phone's browser (iPhone too), no FM Pilot app:
+- **Use:** with `FM_RivianNav` on, Settings > rivian sign-in on the comma, or Sunnylink > Developer > Rivian Sign-In
+  (one-shot; parked only). The comma shows a QR code; the phone must be on the same network (its hotspot, or home
+  Wi-Fi). Page: email + password -> Rivian's code (resend) -> vehicle pick if several -> done. The comma signs in itself
+  and writes only the session token to `/data/fm/rivian_session.json`; `fm_rivian_navd` reconnects on the file change.
+- **Security:** 256-bit key in the QR `#` fragment (never sent to the server); every request/answer sealed with
+  ChaCha20-Poly1305 (page has its own JS, since browsers block WebCrypto on plain http); replays and wrong keys refused;
+  server (port 8083, in the UI process) only while the dialog is open, closes after 10 min or 20 bad requests.
+- **Files:** `sunnypilot/fm_rivian_nav/{rivian_login.py,signin_server.py,signin_page.html,tests/test_signin.py}`,
+  `selfdrive/ui/sunnypilot/mici/widgets/rivian_signin_dialog.py`, mici settings button, `FM_RivianSignIn` param.
+- **Checked:** unit tests (28 in `fm_rivian_nav/tests`), ruff, Sunnylink compile/validate; headless Chromium e2e
+  against a fake Rivian; Login/CSRF queries validate on Rivian's server with a made-up account; dialog rendered at
+  536x240 and its QR decodes. **Not checked:** a real account sign-in, on the comma, and an iPhone reading the inverted
+  QR (stock pairing uses the same style). Next: install, sign in with his account, confirm navd connects.
+
 ## Dec 16 (afternoon): comma on `fm-ap-dev-src` `8dcc602ff`; core-6 fix verified; Large Kronos lag = GPU oversubscribed
 
 **CPU fix works.** `8dcc602ff` (controlsd on core 6) on `0000017f--ac37a50097` --1..4 (model OP Model 16 Deep, not
