@@ -24,7 +24,7 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
-## Dec 17 (night): Junction Geometry log, branch `fm-ap/w-junction` `8d6d45310` (= fm-ap-dev-src `943ce630a` + 1; installing reflashes AGNOS 20.8-sunnypilot.1), NOT installed. Same commit on the installed build: `fm-ap/w-junction-9ccf` `dca1b2dc9` (no AGNOS flash)
+## Dec 17 (night): Junction Geometry log, branch `fm-ap/w-junction` `8d6d45310` (= fm-ap-dev-src `943ce630a` + 1; comma is on `6a26bbe27`, so no AGNOS flash), NOT installed.
 
 Frankie's direction (Dec 17, standing): design from logs + math + code again; replays are smoke tests, not pass/fail gates.
 Phase 1 of the nav plan: **logging only, `FM_TurnJunction` off by default** (Sunnylink: Steering > Turn Plan > Junction
