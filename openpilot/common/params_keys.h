@@ -434,7 +434,12 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"CurveSpeedControl", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: no longer read; FM_CurveBoost 3 turns Curve Speed Control on
 
     // FM Pilot longitudinal options (speed tranche)
-    {"FM_AccelBoostMode", {PERSISTENT | BACKUP, INT, "5"}},  // FM Pilot Accel: 0 Off, 3 EP: Set Speed (AccelBoost + EVPilot Set Speed Assist), 5 OP: Boost (default, AP as is)
+    {"FM_AccelBoostMode", {PERSISTENT | BACKUP, INT, "5"}},  // FM Pilot Accel: 0 Off, 3 EP: Set Speed (AccelBoost + EVPilot Set Speed Assist), 5 OP: Boost (default, AP as is), 6 Model: Speed Boost (OP: Boost + AP's Model Speed Boost)
+    // AdventurePilot's Model Speed Boost (762cb1ae3, c68b53455), on FM Pilot only with FM_AccelBoostMode 6: percent the model
+    // cruises above the speed it picks (5, 10, 15, 20; AP's default is 0 = off, FM's on/off is the Accel picker) and its speed window
+    {"ModelSpeedBoost", {PERSISTENT | BACKUP, INT, "10"}},
+    {"ModelSpeedBoostMinSpeed", {PERSISTENT | BACKUP, INT, "20"}},  // mph; no boost below
+    {"ModelSpeedBoostMaxSpeed", {PERSISTENT | BACKUP, INT, "80"}},  // mph; no boost above
     {"FM_AggressiveSmooth", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: Aggressive personality jerk factor 0.75 (EVPilot) instead of 0.5
     {"FM_CurveBoost", {PERSISTENT | BACKUP, INT, "0"}},  // FM Pilot Curve Speed: 0 Off (openpilot), 1 Hold, 2 Light Boost, 3 AP Curve Speed Control (replaces CurveSpeedControl)
     {"FM_CameraCurveSpeed", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: Rivian camera lane curvature caps accel in highway curves

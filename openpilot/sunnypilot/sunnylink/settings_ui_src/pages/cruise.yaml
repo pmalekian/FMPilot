@@ -37,7 +37,11 @@ sections:
       AdventurePilot runs): openpilot''s personality boost (none on Relaxed, more on Standard and most on Aggressive,
       only while the road ahead is clear and not in curves). EP Set Speed (what EVPilot runs): the same boost plus Set
       Speed Assist, which lets the car speed up toward the set speed when only the model holds it back (above 5 mph).
-      Off: none, the model''s acceleration as it comes. Can be changed while driving.'
+      Model Speed Boost (from AdventurePilot): OP Boost, plus the model cruises a chosen percentage faster than it would
+      on its own. The model still picks the speed and every slowdown and your set speed stays the maximum; the extra
+      speed builds up over a few seconds between the minimum and maximum speeds below, eases off ahead of curves and
+      slowdowns, and drops right away for a car ahead or a stop. Off: none, the model''s acceleration as it comes. None of
+      them has an effect with Legacy (Chill) Speed Control on. Can be changed while driving.'
     options:
     - value: 0
       label: 'Off'
@@ -45,8 +49,59 @@ sections:
       label: 'EP: Set Speed'
     - value: 5
       label: 'OP: Boost'
+    - value: 6
+      label: 'Model: Speed Boost'
     enablement:
     - $ref: '#/macros/longitudinal'
+  - key: ModelSpeedBoost
+    widget: multiple_button
+    title: 'Model Speed Boost: How Much'
+    description: (AdventurePilot) With Accel on Model Speed Boost, how much faster than its own pick the driving model
+      cruises. Your set speed stays the maximum. Default +10%. Can be changed while driving; lowering it eases the extra
+      speed off over a few seconds.
+    options:
+    - value: 5
+      label: +5%
+    - value: 10
+      label: +10%
+    - value: 15
+      label: +15%
+    - value: 20
+      label: +20%
+    enablement:
+    - $ref: '#/macros/longitudinal'
+    visibility:
+    - {type: param, key: FM_AccelBoostMode, equals: 6}
+  - key: ModelSpeedBoostMinSpeed
+    widget: option
+    title: 'Model Speed Boost: Minimum Speed'
+    description: (AdventurePilot) No boost below this speed; the boost eases off as you slow past it. Default 20 mph/32
+      km/h. Can be changed while driving.
+    min: 0
+    max: 60
+    step: 5
+    unit:
+      metric: km/h
+      imperial: mph
+    enablement:
+    - $ref: '#/macros/longitudinal'
+    visibility:
+    - {type: param, key: FM_AccelBoostMode, equals: 6}
+  - key: ModelSpeedBoostMaxSpeed
+    widget: option
+    title: 'Model Speed Boost: Maximum Speed'
+    description: (AdventurePilot) No boost above this speed; the boosted speed never goes past it, and the boost eases off
+      if the model itself goes faster. Default 80 mph/129 km/h. Can be changed while driving.
+    min: 30
+    max: 100
+    step: 5
+    unit:
+      metric: km/h
+      imperial: mph
+    enablement:
+    - $ref: '#/macros/longitudinal'
+    visibility:
+    - {type: param, key: FM_AccelBoostMode, equals: 6}
   - key: FM_AggressiveSmooth
     widget: toggle
     title: Smoother Aggressive Personality

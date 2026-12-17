@@ -1,6 +1,7 @@
 """FM Pilot: AdventurePilot's longitudinal maneuvers and OP MPC adversarial maneuvers (test_longitudinal.py: openpilot
 #39445, 7837414, Armand du Parc Locmaria, comma.ai, MIT) with every choice of FM Pilot's Accel picker (FM_AccelBoostMode:
-OP: Boost, the default and AdventurePilot's behaviour; EP: Set Speed, EVPilot's Set Speed Assist; Off), on
+OP: Boost, the default and AdventurePilot's behaviour; EP: Set Speed, EVPilot's Set Speed Assist; Off; Model: Speed Boost,
+AdventurePilot's Model Speed Boost at +20 % from 0 mph), on
 maneuver_model.py, where the picked mode actually acts (test_longitudinal.py gives the planner no model plan and a
 disengaged selfdriveState, so neither boost runs there).
 
@@ -25,13 +26,16 @@ from openpilot.common.prefix import OpenpilotPrefix
 from openpilot.selfdrive.selfdrived.selfdrived import LONGITUDINAL_PERSONALITY_MAP
 from openpilot.selfdrive.test.longitudinal_maneuvers import test_longitudinal as ap_maneuvers
 from openpilot.selfdrive.test.longitudinal_maneuvers.maneuver_model import Maneuver
-from openpilot.sunnypilot.selfdrive.controls.lib.fm_evp_long_modes import (ACCEL_EP_SET_SPEED, ACCEL_OFF, ACCEL_OP_BOOST,
-                                                                           PARAM_ACCEL)
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_evp_long_modes import (ACCEL_EP_SET_SPEED, ACCEL_MODEL_SPEED_BOOST, ACCEL_OFF,
+                                                                           ACCEL_OP_BOOST, PARAM_ACCEL, PARAM_SPEED_BOOST,
+                                                                           PARAM_SPEED_BOOST_MIN)
 
 SETTINGS = {
   "op_boost": {PARAM_ACCEL: ACCEL_OP_BOOST},
   "ep_set_speed": {PARAM_ACCEL: ACCEL_EP_SET_SPEED},
   "off": {PARAM_ACCEL: ACCEL_OFF},
+  # AdventurePilot's Model Speed Boost at its most eager: +20 %, from 0 mph
+  "model_speed_boost": {PARAM_ACCEL: ACCEL_MODEL_SPEED_BOOST, PARAM_SPEED_BOOST: 20, PARAM_SPEED_BOOST_MIN: 0},
 }
 GAP_TOL = 0.01  # m
 
@@ -63,7 +67,7 @@ def _check(per_setting):
                   f"force_decel {maneuver.force_decel}"
     present = maneuver.lead_present[:len(logs)]
     gaps[name] = float(np.min(logs[present, 6])) if present.any() else np.inf
-  for name in ("ep_set_speed", "off"):
+  for name in ("ep_set_speed", "off", "model_speed_boost"):
     assert gaps[name] >= gaps["op_boost"] - GAP_TOL, \
       f"{name} came closer to the lead than OP: Boost ({gaps[name]:.2f} m vs {gaps['op_boost']:.2f} m)"
 
