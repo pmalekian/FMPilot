@@ -257,6 +257,7 @@ def run_session(ws_uri: str, dongle_id: str, retries: int) -> None:
   end_event.wait()  # any thread ending the session ends the process
 
 
+LOCAL_PROXY_HANDSHAKE_TIMEOUT = 30  # s
 COMMA_PROXY_URI = regex(r'wss://ssh\.comma\.ai(:(443|8443))?/[0-9a-f]{16}')
 
 
@@ -843,7 +844,8 @@ def startLocalProxy(remote_ws_uri: str, local_port: int) -> dict[str, int]:
   cloudlog.debug("athena.startLocalProxy.starting")
   dongle_id = Params().get("DongleId")
   identity_token = Api(dongle_id).get_token()
-  ws = create_connection(remote_ws_uri, cookie="jwt=" + identity_token, redirect_limit=0, enable_multithread=True)
+  ws = create_connection(remote_ws_uri, cookie="jwt=" + identity_token, redirect_limit=0, enable_multithread=True, timeout=LOCAL_PROXY_HANDSHAKE_TIMEOUT)
+  ws.settimeout(None)  # only bound the handshake, the proxy threads block on the open connection
 
   return start_local_proxy_shim(None, local_port, ws)
 
