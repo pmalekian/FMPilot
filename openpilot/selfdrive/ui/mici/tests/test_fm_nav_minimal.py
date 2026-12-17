@@ -24,7 +24,7 @@ def test_map_is_the_default(monkeypatch):
   monkeypatch.setattr(ui_state, 'fm_nav_view', 0)
   monkeypatch.setattr(ui_state, 'fm_nav_chevrons', False)
   real = ui_state.params
-  for value, width in ((None, PANEL_WIDTH), (0, PANEL_WIDTH), (1, MINI_PANEL_WIDTH), (2, 0), (99, PANEL_WIDTH)):
+  for value, width in ((None, PANEL_WIDTH), (0, PANEL_WIDTH), (1, MINI_PANEL_WIDTH), (2, 0), (3, 0), (99, PANEL_WIDTH)):
     def get(k, return_default=False, v=value):
       if k == 'FM_NavView':
         return real.get_default_value(k) if v is None and return_default else v

@@ -11,7 +11,7 @@ from openpilot.selfdrive.ui.mici.onroad.status import StatusFade
 from openpilot.selfdrive.ui.mici.onroad.hud_renderer import HudRenderer
 from openpilot.selfdrive.ui.mici.onroad.long_indicator import LongIndicator
 from openpilot.selfdrive.ui.mici.onroad.model_renderer import ModelRenderer
-from openpilot.selfdrive.ui.mici.onroad.navigation import CAMERA_VIEW, NavigationPanel, chevrons_shown
+from openpilot.selfdrive.ui.mici.onroad.navigation import CAMERA_VIEW, MINIMAL_CAM_VIEW, NavigationPanel, chevrons_shown
 from openpilot.selfdrive.ui.mici.onroad.confidence_ball import ConfidenceBall
 from openpilot.selfdrive.ui.mici.onroad.cameraview import CameraView
 from openpilot.system.ui.lib.application import FontWeight, gui_app, MousePos, MouseEvent, TextAlignment, TextAlignmentVertical
@@ -292,7 +292,8 @@ class AugmentedRoadView(CameraView):
     # FM Pilot: the camera's maneuver chip and the AR chevrons / turn marker belong to the Camera view only (not Map or Minimal)
     # The road markings stay under an ordinary alert ("Turning Right" comes up at every signalled turn); the chip gives way.
     instruction = None
-    if camera_view and self.frame is not None and guidance_under_alert(alert_to_render):
+    # FM Pilot "Minimal Cam" (FM_NavView 3) has the same full camera with a head-up card instead of the chip, and no road markings.
+    if ((camera_view and guidance_under_alert(alert_to_render)) or camera_nav) and self.frame is not None:
       instruction = self._navigation.camera_instruction()
     self._model_renderer.nav_instruction = instruction if chevrons_shown(camera_view, ui_state.fm_nav_chevrons) else None
     self._model_renderer.render(self._content_rect)
@@ -318,7 +319,10 @@ class AugmentedRoadView(CameraView):
     self._alert_renderer.render(self._content_rect)
     self._hud_renderer.render(self._content_rect)
     if camera_nav and instruction is not None and not self._hud_renderer.drawing_top_icons():
-      self._navigation.draw_camera(self._content_rect, instruction)
+      if ui_state.fm_nav_view == MINIMAL_CAM_VIEW:
+        self._navigation.draw_hud(self._content_rect, instruction)
+      else:
+        self._navigation.draw_camera(self._content_rect, instruction)
 
     self._confidence_ball.set_hidden(show_navigation or (alert_to_render is not None and not not_animating_out) or
                                      getattr(ui_state, 'fm_park_test_mode', False))  # FM Pilot Park Sensors Test Mode

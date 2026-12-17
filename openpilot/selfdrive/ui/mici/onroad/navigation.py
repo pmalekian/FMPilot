@@ -21,6 +21,8 @@ from openpilot.system.ui.widgets.label import UnifiedLabel, gui_label
 PANEL_WIDTH = 261
 MINI_PANEL_WIDTH = 132  # FM Pilot "Minimal" navigation view (FM_NavView 1): just the next turn's arrow and distance
 CAMERA_VIEW = 2
+MINIMAL_CAM_VIEW = 3  # FM Pilot "Minimal Cam" (FM_NavView 3): the full camera with a head-up card, no road markings
+FULL_CAMERA_VIEWS = (CAMERA_VIEW, MINIMAL_CAM_VIEW)
 STALE_SECONDS = 3
 # navd sends an instruction a second, and none while it waits for a new route (1 to 9 s on the Dec 17 drives)
 CAMERA_STALE_SECONDS = 6
@@ -83,6 +85,38 @@ def draw_maneuver(cx: float, cy: float, scale: float, maneuver_type: str, modifi
       rl.draw_circle_v(pt, width / 2, color)
 
 
+# FM Pilot "Minimal Cam": a head-up card at the top of the camera, right of the icon column and the set speed chip
+HUD_CARD = (176, 64)  # px
+HUD_TOP = 6
+LANE_CELL = (26, 28)  # px per lane in the strip under the card
+LANE_GAP = 4
+LANE_STRIP_MAX_WIDTH = 240
+LANE_MODIFIERS = {'straight': 'straight', 'left': 'left', 'right': 'right', 'slightLeft': 'slight left', 'slightRight': 'slight right'}
+
+
+def lane_arrows(lane) -> tuple[bool, list[str]]:
+  """(usable for the maneuver, arrows to draw) for one of navInstruction's lanes: a usable lane shows the arrow
+  to follow, the others every direction painted on them."""
+  active = bool(lane.active)
+  directions = [str(d) for d in lane.directions]
+  if active and str(lane.activeDirection) in LANE_MODIFIERS:
+    directions = [str(lane.activeDirection)]
+  arrows = list(dict.fromkeys(LANE_MODIFIERS[d] for d in directions if d in LANE_MODIFIERS))
+  return active, arrows or ['straight']
+
+
+def hud_layout(rect, lanes) -> tuple[rl.Rectangle, list[tuple[rl.Rectangle, bool, list[str]]]]:
+  """The card and one cell per lane, leftmost lane first, centered under it. No cells without lane data."""
+  cx = rect.x + rect.width / 2
+  card = rl.Rectangle(cx - HUD_CARD[0] / 2, rect.y + HUD_TOP, *HUD_CARD)
+  lanes = list(lanes)
+  if not lanes:
+    return card, []
+  width = min(LANE_CELL[0], LANE_STRIP_MAX_WIDTH / len(lanes))
+  x, y = cx - width * len(lanes) / 2, card.y + card.height + LANE_GAP
+  return card, [(rl.Rectangle(x + i * width, y, width, LANE_CELL[1]), *lane_arrows(lane)) for i, lane in enumerate(lanes)]
+
+
 def chevrons_shown(camera_nav: bool, chevrons_on: bool) -> bool:
   """FM Pilot: the AR chevrons and turn marker (FM_NavChevrons) draw only in the Camera navigation view."""
   return camera_nav and chevrons_on
@@ -138,7 +172,7 @@ class NavigationPanel(Widget):
 
   @staticmethod
   def width() -> int:
-    if ui_state.fm_nav_view == CAMERA_VIEW:
+    if ui_state.fm_nav_view in FULL_CAMERA_VIEWS:
       return 0
     return MINI_PANEL_WIDTH if ui_state.fm_nav_view == 1 else PANEL_WIDTH
 
@@ -170,6 +204,29 @@ class NavigationPanel(Widget):
     rl.draw_rectangle_rounded(rl.Rectangle(cx - w / 2, y, w, 57), 0.42, 8, rl.Color(5, 16, 22, 189))
     draw_maneuver(cx, y + 18, 0.73, nav.maneuverType, nav.maneuverModifier, self._accent, 4)
     gui_label(rl.Rectangle(cx - w / 2, y + 32, w, 21), text, 17, rl.WHITE, FontWeight.BOLD, alignment=TextAlignment.CENTER)
+
+  def draw_hud(self, rect, nav):
+    """FM Pilot "Minimal Cam": the next maneuver as a head-up card on the full camera, with the lanes to use under it
+    when the route has lane data. Shown and hidden like the Camera view's chip."""
+    card, lanes = hud_layout(rect, nav.lanes)
+    panel = rl.Color(5, 16, 22, 189)
+    rl.draw_rectangle_rounded(card, 0.3, 8, panel)
+    draw_maneuver(card.x + 32, card.y + 25, 1.25, nav.maneuverType, nav.maneuverModifier, self._accent, 6)
+    gui_label(rl.Rectangle(card.x + 62, card.y + 3, card.width - 68, 42), format_distance(max(0, nav.maneuverDistance)), 34, rl.WHITE,
+              FontWeight.BOLD)
+    if nav.maneuverPrimaryText:
+      gui_label(rl.Rectangle(card.x + 12, card.y + 44, card.width - 24, 18), nav.maneuverPrimaryText, 16, self._muted, FontWeight.MEDIUM)
+    if not lanes:
+      return
+    first, last = lanes[0][0], lanes[-1][0]
+    rl.draw_rectangle_rounded(rl.Rectangle(first.x - 4, first.y, last.x + last.width - first.x + 8, first.height), 0.3, 8, panel)
+    for i, (cell, active, arrows) in enumerate(lanes):
+      if i:  # a dashed lane line
+        for y in range(3, int(cell.height) - 3, 7):
+          rl.draw_line_ex(rl.Vector2(cell.x, cell.y + y), rl.Vector2(cell.x, cell.y + y + 4), 1.5, rl.Color(255, 255, 255, 120))
+      color = rl.Color(72, 235, 132, 255) if active else rl.Color(140, 150, 158, 210)
+      for modifier in arrows:
+        draw_maneuver(cell.x + cell.width / 2, cell.y + cell.height / 2, min(0.55, cell.width / 47), 'turn', modifier, color, 2.5)
 
   def _render_minimal(self, rect):
     """FM: the next turn's arrow in the middle, its distance underneath, the trip's minutes small at the bottom."""

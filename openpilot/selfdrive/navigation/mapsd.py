@@ -16,14 +16,14 @@ from openpilot.selfdrive.navigation.route import RouteTracker
 from openpilot.selfdrive.navigation.tiles import RemoteTiles
 
 RETRY_SECONDS = 10
-MAP_VIEW = 0          # FM Pilot FM_NavView: 0 Map, 1 Minimal, 2 Camera (comma 4)
+MAP_VIEW = 0          # FM Pilot FM_NavView: 0 Map, 1 Minimal, 2 Camera, 3 Minimal Cam (comma 4)
 VIEW_CHECK_FRAMES = 20  # read the view once a second
 RENDER_EVERY = 4  # FM Pilot: draw and publish at 5 Hz (the loop stays at 20 Hz so route updates are never missed)
 
 
 def map_shown(nav_view) -> bool:
   """FM Pilot: only the Map view draws mapsd's frames (the UI's navigation panel is the only VISION_STREAM_MAP client),
-  so with Minimal or Camera the 20 Hz render (40-75 % of a core on the comma 4, Dec 17) is skipped."""
+  so with Minimal, Camera or Minimal Cam the 20 Hz render (40-75 % of a core on the comma 4, Dec 17) is skipped."""
   try:
     return int(nav_view) == MAP_VIEW
   except (TypeError, ValueError):
