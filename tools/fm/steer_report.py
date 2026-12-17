@@ -1736,7 +1736,7 @@ def explain(L: Loaded, res: dict, name: str) -> str:
   return "\n".join(lines)
 
 
-CRAWL_HOLD_TEXT = {1: "off", 2: "on", 3: "on, holding", 4: "off, fading out"}
+CRAWL_HOLD_TEXT = {1: "off", 2: "on", 3: "on, holding", 4: "fading out of a hold"}
 
 
 def low_speed_logged(ctl: list) -> str | None:

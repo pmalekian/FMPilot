@@ -647,7 +647,9 @@ struct ModelDataV2SP @0xa1680744031fdb2d {
   fmLatSmoothScale @25 :Float32;       # 0-1, share of CarParams.lateralSmoothSeconds in use (FM_AngleLowSpeedSmoothing:
                                        # 1 on, 0 off, between = easing over 1 s after a change); valid when fmCrawlHold > 0
   fmCrawlHold @26 :UInt8;              # FM_AngleCrawlHold: 0 not reported (older logs), 1 off, 2 on, 3 on and holding
-                                       # (request replaced this frame), 4 turned off while holding: fading out (1 s)
+                                       # (request replaced this frame), 4 leaving a hold: crossfading back to the request
+                                       # (setting turned off 1 s; since AP d2bfa70f2 also speed above the hold speed 2 s,
+                                       # path bending 0.5 s)
   # FM Pilot Turn Boost (FM_TurnBoostScale): the model's turn head output (fm_turn_boost, only models compiled on the comma
   # with it) as curvature in the request, and the share of it controlsd keeps (fm_turn_boost.py)
   fmTurnBoost @27 :Float32;            # 1/m, same sign as desiredCurvature, smoothed like the request; 0 without the output

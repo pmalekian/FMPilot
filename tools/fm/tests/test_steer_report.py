@@ -1001,4 +1001,4 @@ def test_low_speed_aids_read_from_the_log():
   rows = [{"mdsp": NS(fmLatSmoothScale=1.0, fmCrawlHold=2)}, {"mdsp": NS(fmLatSmoothScale=1.0, fmCrawlHold=3)}]
   assert sr.low_speed_logged(rows) == "crawl smoothing on; crawl hold on / on, holding"
   rows = [{"mdsp": NS(fmLatSmoothScale=0.6, fmCrawlHold=4)}, {"mdsp": NS(fmLatSmoothScale=0.4, fmCrawlHold=1)}]
-  assert sr.low_speed_logged(rows) == "crawl smoothing easing (0.40..0.60 of full); crawl hold off / off, fading out"
+  assert sr.low_speed_logged(rows) == "crawl smoothing easing (0.40..0.60 of full); crawl hold off / fading out of a hold"

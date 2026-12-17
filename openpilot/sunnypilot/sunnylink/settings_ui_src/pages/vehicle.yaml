@@ -62,10 +62,12 @@ sections:
     widget: toggle
     title: Crawl Hold While the Path Is Straight
     description: '(AdventurePilot) Under about 7 mph, while the model''s planned path stays straight, keeps the steering
-      where it was instead of following the model''s noisy turn requests, so the wheel doesn''t end up turned at a stop
-      or swing on the pull-away. A path that bends (a turn from a stop) passes straight through. Angle steering only. On
-      by default. Can be changed while driving: applies within about a second; turned off while it is holding, the
-      steering eases from the held position to the model''s over about a second.'
+      calm instead of following the model''s noisy turn requests, so the wheel doesn''t end up turned at a stop or swing
+      on the pull-away: it settles on the average of the approach, follows the planned path while creeping, stays still
+      at a stop, and eases back to the model over about 2 seconds when you speed up (half a second when the path bends
+      for a turn from a stop). Angle steering only. On by default. Can be changed while driving: applies within about a
+      second; turned off while it is holding, the steering eases from the held position to the model''s over about a
+      second.'
   - key: FM_TorqueAssistYield
     widget: toggle
     title: Let Me Tighten Slow Turns

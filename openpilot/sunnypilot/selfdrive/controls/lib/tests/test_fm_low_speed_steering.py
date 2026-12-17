@@ -8,11 +8,13 @@ import numpy as np
 import pytest
 
 from openpilot.common.realtime import DT_MDL
-from openpilot.selfdrive.controls.lib.drive_helpers import CRAWL_RELEASE_FRAMES, CrawlHold, get_lat_smooth_seconds, smooth_value
+from openpilot.selfdrive.controls.lib.drive_helpers import (CRAWL_BLEND_BEND_S, CRAWL_BLEND_OFF_S, CRAWL_BLEND_S, CrawlHold,
+                                                            get_lat_smooth_seconds, smooth_value)
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_low_speed_steering import (
   CRAWL_HOLDING, CRAWL_NOT_REPORTED, CRAWL_OFF, CRAWL_ON, CRAWL_PARAM, CRAWL_RELEASING, READ_PERIOD_FRAMES, SMOOTH_PARAM,
   FmLowSpeedSteering, read_toggle, smooth_scale_from_model)
 
+CRAWL_RELEASE_FRAMES = round(CRAWL_BLEND_OFF_S / DT_MDL)  # the 1 s fade after the hold is switched off while holding
 CP = SimpleNamespace(lateralSmoothSeconds=0.4000000059604645, lateralCrawlHoldSpeed=3.0)  # AP's (float32) values
 STRAIGHT = (np.linspace(0.0, 15.0, 33), np.zeros(33))
 BENDING = (np.linspace(0.0, 15.0, 33), np.linspace(0.0, 15.0, 33) ** 2 / 20.0)
@@ -192,22 +194,31 @@ def test_crawl_hold_off_when_not_holding_changes_nothing():
   assert on == off
 
 
-def test_crawl_hold_on_mid_crawl_starts_from_the_current_output():
+@pytest.mark.parametrize("v_ego", [0.2, 1.5], ids=["standstill", "moving"])
+def test_crawl_hold_on_mid_crawl_starts_from_the_current_output(v_ego):
   params = FakeParams({SMOOTH_PARAM: False, CRAWL_PARAM: False})
   ls = FmLowSpeedSteering(CP, params)
-  prev = 0.0
-  for i in range(60):
+  prev, out = 0.0, []
+  for i in range(160):
     if i == 30:
       params.values[CRAWL_PARAM] = True
       ls.frame = 0
     ls.update()
-    request = 0.002 * i
-    c = ls.crawl(request, prev, 1.5, *STRAIGHT, True)
+    request = 0.002 * min(i, 40)
+    c = ls.crawl(request, prev, v_ego, *STRAIGHT, True)
     if i < 30:
-      assert c == request
+      assert c == request and not ls.held and ls.crawl_state == CRAWL_OFF
     else:
-      assert c == pytest.approx(0.002 * 29)  # holds the last output: no step
+      assert ls.held and ls.crawl_state == CRAWL_HOLDING
+    out.append(c)
     prev = c
+  start = 0.002 * 29
+  if v_ego < 0.3:  # standing: holds the last output
+    assert out[30:] == pytest.approx([start] * 130)
+  else:  # moving on a long straight plan: from the last output it eases (2 s) to the path's curvature (0), no step
+    steps = [b - a for a, b in pairwise(out[29:])]
+    assert all(-0.03 * start <= st <= 0 for st in steps)
+    assert out[30] == pytest.approx(start, rel=0.03) and abs(out[-1]) < 0.05 * start
 
 
 def test_crawl_hold_back_on_during_the_fade_holds_where_the_fade_was():
@@ -219,10 +230,54 @@ def test_crawl_hold_back_on_during_the_fade_holds_where_the_fade_was():
       params.values[CRAWL_PARAM] = i == 15  # off at 10, back on at 15
       ls.frame = 0
     ls.update()
-    prev = ls.crawl(0.06, prev, 1.5, *STRAIGHT, True)
+    prev = ls.crawl(0.06, prev, 0.2, *STRAIGHT, True)  # standing, so the hold does not follow the path
     out.append(prev)
   assert 0.0 < out[14] < 0.06
   assert out[15:] == [out[14]] * 25  # holds where the fade had got to: no step either way
+
+
+def _hold_then_leave(leave, frames=80, request=0.06):
+  """hold at a crawl with the setting on, then from frame 20 leave the hold AdventurePilot's way: `leave` gives
+  (speed, plan) for the rest. Returns outputs, states and Turn Boost's `held` per frame."""
+  ls = FmLowSpeedSteering(CP, FakeParams({SMOOTH_PARAM: False, CRAWL_PARAM: True}))
+  prev, out, states, held = 0.0, [], [], []
+  for i in range(frames):
+    v, plan = (1.5, STRAIGHT) if i < 20 else leave
+    ls.update()
+    prev = ls.crawl(request, prev, v, *plan, True)
+    assert type(prev) is float
+    out.append(prev)
+    states.append(ls.crawl_state)
+    held.append(ls.held)
+  return out, states, held
+
+
+@pytest.mark.parametrize("leave, seconds", [((3.5, STRAIGHT), CRAWL_BLEND_S), ((1.5, BENDING), CRAWL_BLEND_BEND_S)],
+                         ids=["speed above the hold speed", "path bends"])
+def test_leaving_a_hold_crossfades_and_is_reported_as_fading_out(leave, seconds):
+  # AdventurePilot d2bfa70f2: the hold no longer steps to the request when it ends; the setting stays on
+  n = round(seconds / DT_MDL)
+  out, states, held = _hold_then_leave(leave)
+  assert out[:20] == [0.0] * 20 and states[:20] == [CRAWL_HOLDING] * 20 and all(held[:20])
+  steps = [b - a for a, b in pairwise(out[19:])]
+  assert all(st >= 0 for st in steps) and max(steps) <= 0.06 / n + 1e-12  # no jump to the request
+  assert set(states[20:20 + n - 1]) == {CRAWL_RELEASING}
+  # `held` (Turn Boost leaves its boost out) for as long as any of the held value is in the output, and no longer
+  assert all(held[20:20 + n - 1])
+  assert all(h == (o != 0.06) for h, o in zip(held[20 + n:], out[20 + n:], strict=True))
+  assert out[-1] == 0.06 and states[-1] == CRAWL_ON and not held[-1]
+
+
+def test_setting_off_never_holds_with_the_reworked_hold():
+  # approach from above the hold speed, crawl, stand, pull away: with the setting off every frame is the request
+  ls = FmLowSpeedSteering(CP, FakeParams({SMOOTH_PARAM: False, CRAWL_PARAM: False}))
+  prev = 0.0
+  for i in range(400):
+    v = max(0.0, 5.0 - 0.05 * i) if i < 200 else 0.03 * (i - 200)
+    request = 0.03 * math.sin(i * 0.4)
+    ls.update()
+    prev = ls.crawl(request, prev, v, *STRAIGHT, True)
+    assert prev == request and not ls.held and ls.crawl_state == CRAWL_OFF
 
 
 def test_fill_and_controlsd_reader():
