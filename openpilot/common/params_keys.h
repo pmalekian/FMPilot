@@ -404,6 +404,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_NavChevrons", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: navigation markers on the displayed path (Camera view only)
     {"FM_RivianNav", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot: fm_rivian_navd follows the truck's Rivian navigation
     {"FM_RivianNavStatus", {CLEAR_ON_MANAGER_START, STRING}},  // fm_rivian_navd status for Sunnylink (no secrets)
+    {"FM_RivianSignIn", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, BOOL, "0"}},  // FM Pilot: Sunnylink asks the comma to show the Rivian sign-in QR code
 
     // Stop Distance
     {"SPStopDistance",            {PERSISTENT | BACKUP, INT, "60"}},

@@ -7,12 +7,13 @@ navd follows (route_vias.py). Clears NavDestination when Rivian navigation ends,
 when the stop changes, when Rivian reroutes (over 150 m off the last route written), and after going onroad again if
 the offroad transition cleared it mid-trip.
 
-Sign-in: the FM Pilot app logs in to Rivian (password + code stay on the phone) and sends only the session token and
-vehicle id through comma connect (athena fmSetRivianSession, not logged). It is kept in SESSION_PATH (0600), outside
-Params, so it is never in a log, a Sunnylink settings read or a backup.
+Sign-in: the comma shows a QR code that opens a sign-in page it serves itself (signin_server.py; any phone's browser,
+no app), or the FM Pilot app sends the session token and vehicle id through comma connect (athena fmSetRivianSession,
+not logged). Only the token is kept, in SESSION_PATH (0600), outside Params, so it is never in a log, a Sunnylink
+settings read or a backup.
 
 Runs while FM_RivianNav is on (Sunnylink > Developer > Navigation, off by default). Status: FM_RivianNavStatus.
-Login queries and the subscription handshake follow rivian-python-client (bretterer, Apache-2.0).
+Login queries and the subscription handshake follow rivian-python-client (bretterer, MIT).
 FM Pilot original (FM fm-sync/evp-rivian-route-tt bac58a7a6), ported onto AdventurePilot unchanged.
 """
 import base64
@@ -202,7 +203,7 @@ def main() -> None:
   while True:
     session = load_session()
     if session is None:
-      nav.set_status("Not signed in: in the FM Pilot app, log in to Rivian and tap Send to the comma")
+      nav.set_status("Not signed in: tap Rivian Sign-In (here or in the comma's Settings) and scan the code on the comma")
       time.sleep(10)
       continue
     if not params.get_bool("NavigationEnabled"):
@@ -213,7 +214,7 @@ def main() -> None:
       run_socket(session, nav, params, lambda m=mtime: session_mtime() != m)
       backoff = 5.0  # a new sign-in arrived: connect with it at once
     except AuthError:
-      nav.set_status("Rivian sign-in expired: log in again in the FM Pilot app and tap Send to the comma")
+      nav.set_status("Rivian sign-in expired: tap Rivian Sign-In and scan the code on the comma again")
       cloudlog.warning("fm_rivian_navd: session refused")
       while session_mtime() == mtime:
         time.sleep(5)

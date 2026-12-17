@@ -12,6 +12,7 @@ from openpilot.selfdrive.ui.mici.widgets.dialog import BigConfirmationDialog, Bi
 from openpilot.selfdrive.ui.sunnypilot.mici.layouts.sunnylink import SunnylinkLayoutMici
 from openpilot.selfdrive.ui.sunnypilot.mici.layouts.models import ModelsLayoutMici
 from openpilot.selfdrive.ui.sunnypilot.mici.widgets.logo_upload_dialog import LogoUploadDialogMici
+from openpilot.selfdrive.ui.sunnypilot.mici.widgets.rivian_signin_dialog import RivianSignInDialogMici
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.multilang import tr
@@ -55,6 +56,14 @@ class SettingsLayoutSP(OP.SettingsLayout):
     logo_btn = SettingsBigButton(tr("screen saver"), "", gui_app.texture("icons_mici/settings.png", ICON_SIZE, ICON_SIZE))
     logo_btn.set_click_callback(lambda: gui_app.push_widget(LogoUploadDialogMici()))
 
+    # FM Pilot: Rivian sign-in by QR code for Follow Rivian Navigation; shown only while that is on. Sunnylink opens the
+    # same dialog through FM_RivianSignIn (offroad only, on the home screen)
+    self._rivian_dialog: RivianSignInDialogMici | None = None
+    rivian_btn = SettingsBigButton(tr("rivian sign-in"), "", gui_app.texture("icons_mici/settings.png", ICON_SIZE, ICON_SIZE))
+    rivian_btn.set_click_callback(self._open_rivian_signin)
+    rivian_btn.set_visible(lambda: ui_state.fm_rivian_nav)
+    gui_app.add_nav_stack_tick(self._rivian_signin_tick)
+
     # onroad: enable button sits at the front (left of toggles)
     self._enable_offroad_btn_onroad = BigCircleButton(self.icon_offroad_enable, red=True)
     self._enable_offroad_btn_onroad.set_click_callback(lambda: self._handle_always_offroad(True))
@@ -74,6 +83,7 @@ class SettingsLayoutSP(OP.SettingsLayout):
     items.insert(1, models_btn)
     items.insert(5, sunnylink_btn)
     items.insert(6, logo_btn)
+    items.insert(7, rivian_btn)
 
     # front slots (only one ever visible at a time): exit-always-offroad, then enable-onroad
     items.insert(0, self._enable_offroad_btn_onroad)
@@ -87,6 +97,19 @@ class SettingsLayoutSP(OP.SettingsLayout):
 
   def _update_state(self):
     super()._update_state()
+
+  def _open_rivian_signin(self):
+    if self._rivian_dialog is not None and gui_app.widget_in_stack(self._rivian_dialog):
+      return
+    self._rivian_dialog = RivianSignInDialogMici()  # fresh each time: a new key and a new code
+    gui_app.push_widget(self._rivian_dialog)
+
+  def _rivian_signin_tick(self):
+    if ui_state.fm_rivian_signin:
+      ui_state.fm_rivian_signin = False  # one request, one dialog: the param works like a button
+      ui_state.params.remove("FM_RivianSignIn")
+      if ui_state.fm_rivian_nav and not ui_state.started:
+        self._open_rivian_signin()
 
   def _handle_always_offroad(self, enable: bool):
 

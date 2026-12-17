@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>Rivian sign-in for FM Pilot</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; font: 17px/1.4 -apple-system, system-ui, sans-serif; background: #111; color: #eee; }
+  main { max-width: 420px; margin: 0 auto; padding: 28px 20px 60px; }
+  h1 { font-size: 24px; margin: 0 0 6px; }
+  p { color: #aaa; margin: 6px 0 18px; }
+  label { display: block; font-size: 14px; color: #aaa; margin: 14px 0 6px; }
+  input { box-sizing: border-box; width: 100%; padding: 14px; font-size: 17px; border-radius: 10px; border: 1px solid #444;
+          background: #1c1c1c; color: #fff; }
+  button { box-sizing: border-box; width: 100%; margin-top: 18px; padding: 15px; font-size: 17px; font-weight: 600;
+           border: 0; border-radius: 10px; background: #2f7cf6; color: #fff; }
+  button.link { background: none; color: #6aa5ff; font-weight: 500; margin-top: 8px; }
+  button:disabled { opacity: .5; }
+  .err { color: #ff6b6b; min-height: 1.4em; margin-top: 14px; }
+  .info { color: #7bd88f; }
+  .hide { display: none; }
+  .small { font-size: 13px; color: #777; margin-top: 28px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Rivian sign-in</h1>
+  <p id="lead">For FM Pilot on your comma, so it can follow your Rivian's navigation.</p>
+
+  <form id="f-login" class="hide" autocomplete="on">
+    <label for="email">Rivian email</label>
+    <input id="email" name="username" type="email" autocomplete="username" autocapitalize="off" spellcheck="false" required>
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required>
+    <button type="submit">Sign in</button>
+  </form>
+
+  <form id="f-otp" class="hide">
+    <label for="code" id="code-label">Code from Rivian</label>
+    <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required>
+    <button type="submit">Verify</button>
+    <button type="button" class="link" id="resend">Send a new code</button>
+  </form>
+
+  <div id="f-vehicle" class="hide"></div>
+
+  <div class="err" id="msg"></div>
+  <p class="small">Your password and code go only to the comma, sealed with the key in the code you scanned; the comma
+    signs in to Rivian itself and keeps only the sign-in session, never your password.</p>
+</main>
+<script>
+"use strict";
+// ChaCha20-Poly1305 (RFC 8439). Written here because browsers only give pages their built-in encryption on https.
+function rotl(v, c) { return (v << c) | (v >>> (32 - c)); }
+function words(b, o, n) { const w = new Uint32Array(n); for (let i = 0; i < n; i++) w[i] = b[o+4*i] | b[o+4*i+1] << 8 | b[o+4*i+2] << 16 | b[o+4*i+3] << 24; return w; }
+function chachaBlock(key, counter, nonce) {
+  const s = new Uint32Array(16);
+  s[0] = 0x61707865; s[1] = 0x3320646e; s[2] = 0x79622d32; s[3] = 0x6b206574;
+  s.set(words(key, 0, 8), 4); s[12] = counter; s.set(words(nonce, 0, 3), 13);
+  const x = s.slice();
+  function qr(a, b, c, d) {
+    x[a] += x[b]; x[d] = rotl(x[d] ^ x[a], 16); x[c] += x[d]; x[b] = rotl(x[b] ^ x[c], 12);
+    x[a] += x[b]; x[d] = rotl(x[d] ^ x[a], 8);  x[c] += x[d]; x[b] = rotl(x[b] ^ x[c], 7);
+  }
+  for (let i = 0; i < 10; i++) {
+    qr(0, 4, 8, 12); qr(1, 5, 9, 13); qr(2, 6, 10, 14); qr(3, 7, 11, 15);
+    qr(0, 5, 10, 15); qr(1, 6, 11, 12); qr(2, 7, 8, 13); qr(3, 4, 9, 14);
+  }
+  const out = new Uint8Array(64);
+  for (let i = 0; i < 16; i++) { const v = (x[i] + s[i]) >>> 0; out[4*i] = v; out[4*i+1] = v >>> 8; out[4*i+2] = v >>> 16; out[4*i+3] = v >>> 24; }
+  return out;
+}
+function chacha20(key, counter, nonce, data) {
+  const out = new Uint8Array(data.length);
+  for (let i = 0; i < data.length; i += 64) {
+    const ks = chachaBlock(key, counter + i / 64, nonce);
+    for (let j = 0; j < 64 && i + j < data.length; j++) out[i+j] = data[i+j] ^ ks[j];
+  }
+  return out;
+}
+function leBig(b) { let n = 0n; for (let i = b.length - 1; i >= 0; i--) n = (n << 8n) | BigInt(b[i]); return n; }
+function poly1305(key, msg) {
+  const p = (1n << 130n) - 5n;
+  const r = leBig(key.subarray(0, 16)) & 0x0ffffffc0ffffffc0ffffffc0fffffffn;
+  const s = leBig(key.subarray(16, 32));
+  let acc = 0n;
+  for (let i = 0; i < msg.length; i += 16) {
+    const blk = msg.subarray(i, i + 16);
+    acc = ((acc + leBig(blk) + (1n << BigInt(8 * blk.length))) * r) % p;
+  }
+  acc = (acc + s) & ((1n << 128n) - 1n);
+  const tag = new Uint8Array(16);
+  for (let i = 0; i < 16; i++) { tag[i] = Number(acc & 0xffn); acc >>= 8n; }
+  return tag;
+}
+function macData(aad, ct) {
+  const pad = n => (16 - n % 16) % 16;
+  const m = new Uint8Array(aad.length + pad(aad.length) + ct.length + pad(ct.length) + 16);
+  m.set(aad, 0); m.set(ct, aad.length + pad(aad.length));
+  const dv = new DataView(m.buffer, m.length - 16);
+  dv.setUint32(0, aad.length, true); dv.setUint32(8, ct.length, true);
+  return m;
+}
+function aeadSeal(key, nonce, plain, aad) {
+  const ct = chacha20(key, 1, nonce, plain);
+  const tag = poly1305(chachaBlock(key, 0, nonce).subarray(0, 32), macData(aad, ct));
+  const out = new Uint8Array(ct.length + 16); out.set(ct); out.set(tag, ct.length); return out;
+}
+function aeadOpen(key, nonce, sealed, aad) {
+  if (sealed.length < 16) return null;
+  const ct = sealed.subarray(0, sealed.length - 16), tag = sealed.subarray(sealed.length - 16);
+  const want = poly1305(chachaBlock(key, 0, nonce).subarray(0, 32), macData(aad, ct));
+  let diff = 0; for (let i = 0; i < 16; i++) diff |= want[i] ^ tag[i];
+  return diff ? null : chacha20(key, 1, nonce, ct);
+}
+const b64 = { enc: b => btoa(String.fromCharCode.apply(null, b)), dec: s => Uint8Array.from(atob(s), c => c.charCodeAt(0)) };
+const UP = new TextEncoder().encode("fm-rivian-signin up"), DOWN = new TextEncoder().encode("fm-rivian-signin down");
+
+function keyFromHash() {
+  // kept for this tab only, so a reload (or iOS reloading a page left in the background) still works
+  const m = /[#&]k=([A-Za-z0-9_-]{43})/.exec(location.hash) || /^([A-Za-z0-9_-]{43})$/.exec(sessionStorage.getItem("k") || "");
+  if (!m) return null;
+  sessionStorage.setItem("k", m[1]);
+  const k = b64.dec(m[1].replace(/-/g, "+").replace(/_/g, "/") + "=");
+  return k.length === 32 ? k : null;
+}
+const KEY = keyFromHash();
+// keep the key out of the address bar and history once read
+if (KEY && history.replaceState) history.replaceState(null, "", location.pathname);
+
+const $ = id => document.getElementById(id);
+function say(text, ok) { $("msg").textContent = text || ""; $("msg").className = ok ? "err info" : "err"; }
+function show(id) { for (const f of ["f-login", "f-otp", "f-vehicle"]) $(f).classList.toggle("hide", f !== id); }
+function busy(on) { for (const b of document.querySelectorAll("button")) b.disabled = on; }
+
+async function send(msg) {
+  const nonce = crypto.getRandomValues(new Uint8Array(12));
+  const body = JSON.stringify({ n: b64.enc(nonce), c: b64.enc(aeadSeal(KEY, nonce, new TextEncoder().encode(JSON.stringify(msg)), UP)) });
+  busy(true); say(msg.step === "login" ? "Signing in to Rivian..." : "Working...", true);
+  try {
+    const r = await fetch("/api", { method: "POST", headers: { "Content-Type": "application/json" }, body, cache: "no-store" });
+    if (r.status === 403) throw new Error("This sign-in page has closed or the code changed. Open Rivian sign-in on the comma again and scan the new code.");
+    if (!r.ok) throw new Error("The comma answered " + r.status);
+    const box = await r.json();
+    const plain = aeadOpen(KEY, b64.dec(box.n), b64.dec(box.c), DOWN);
+    if (!plain) throw new Error("The answer wasn't from your comma");
+    render(JSON.parse(new TextDecoder().decode(plain)));
+  } catch (e) {
+    say(e.message || String(e));
+  } finally {
+    busy(false);
+  }
+}
+
+function render(r) {
+  say(r.error || r.info || "", !r.error);
+  if (r.state === "otp") {
+    $("code-label").textContent = r.target ? "Code Rivian sent to " + r.target : "Code from Rivian";
+    $("password").value = "";
+    show("f-otp"); $("code").focus();
+  } else if (r.state === "vehicle") {
+    const box = $("f-vehicle"); box.textContent = "";
+    const p = document.createElement("p"); p.textContent = "Which vehicle is this comma in?"; box.appendChild(p);
+    for (const v of r.vehicles) {
+      const b = document.createElement("button"); b.type = "button"; b.textContent = v.name;
+      b.onclick = () => send({ step: "vehicle", id: v.id }); box.appendChild(b);
+    }
+    show("f-vehicle");
+  } else if (r.state === "done") {
+    show(null); $("password").value = ""; $("code").value = "";
+    $("lead").textContent = "Signed in" + (r.vehicle ? " for " + r.vehicle : "") + ". The comma will now follow your Rivian's navigation. You can close this page.";
+    say("");
+  } else {
+    show("f-login");
+  }
+}
+
+if (!KEY) {
+  $("lead").textContent = "Open this page by scanning the code on the comma's screen (Settings > Rivian sign-in).";
+} else {
+  show("f-login");
+  $("f-login").onsubmit = e => { e.preventDefault(); send({ step: "login", email: $("email").value.trim(), password: $("password").value }); };
+  $("f-otp").onsubmit = e => { e.preventDefault(); send({ step: "otp", code: $("code").value.trim() }); };
+  $("resend").onclick = () => send({ step: "resend" });
+}
+</script>
+</body>
+</html>

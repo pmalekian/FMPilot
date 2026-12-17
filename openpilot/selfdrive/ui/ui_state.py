@@ -105,6 +105,8 @@ class UIState(UIStateSP):
     self.nav_destination_set: bool = self.params.get("NavDestination") is not None
     self.fm_nav_view: int = 0
     self.fm_nav_chevrons: bool = False
+    self.fm_rivian_nav: bool = False
+    self.fm_rivian_signin: bool = False
     self.chestnut_present: bool = False
     self.chestnut_compiled: bool = chestnut_compiled()
     self.chestnut_active: bool | None = None
@@ -295,6 +297,8 @@ class UIState(UIStateSP):
     self.nav_destination_set = self.params.get("NavDestination") is not None
     self.fm_nav_view = self.params.get("FM_NavView", return_default=True)
     self.fm_nav_chevrons = self.params.get_bool("FM_NavChevrons")
+    self.fm_rivian_nav = self.params.get_bool("FM_RivianNav")
+    self.fm_rivian_signin = self.params.get_bool("FM_RivianSignIn")  # Sunnylink asked to show the sign-in QR code
     self.chestnut_active = self.params.get("ChestnutActive")
     self.chestnut_loading = self.params.get_bool("ChestnutLoading")
     self.chestnut_alert = any(self.params.get(k) is not None for k, a in OFFROAD_ALERTS.items() if k.startswith("Offroad_Chestnut") and a["severity"] >= 0)
