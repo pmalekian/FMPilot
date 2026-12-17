@@ -11,7 +11,7 @@ from openpilot.selfdrive.ui.mici.onroad.status import StatusFade
 from openpilot.selfdrive.ui.mici.onroad.hud_renderer import HudRenderer
 from openpilot.selfdrive.ui.mici.onroad.long_indicator import LongIndicator
 from openpilot.selfdrive.ui.mici.onroad.model_renderer import ModelRenderer
-from openpilot.selfdrive.ui.mici.onroad.navigation import NavigationPanel, chevrons_shown
+from openpilot.selfdrive.ui.mici.onroad.navigation import CAMERA_VIEW, NavigationPanel, chevrons_shown
 from openpilot.selfdrive.ui.mici.onroad.confidence_ball import ConfidenceBall
 from openpilot.selfdrive.ui.mici.onroad.cameraview import CameraView
 from openpilot.system.ui.lib.application import FontWeight, gui_app, MousePos, MouseEvent, TextAlignment, TextAlignmentVertical
@@ -46,6 +46,18 @@ ROAD_CAM_MIN_SPEED = 10.0  # m/s (22 mph)
 
 CAM_Y_OFFSET = 20
 LEFT_COLUMN_WIDTH = 92
+
+
+def road_stream(wide_allowed: bool, v_ego: float, current, lock_narrow: bool = False):
+  """The road camera to show: the wide one at low speed, with hysteresis.
+  FM Pilot: the Camera navigation view stays on the narrow camera, so its road markings never jump between two lenses."""
+  if lock_narrow or not wide_allowed:
+    return NARROW_ROAD_CAM
+  if v_ego < WIDE_CAM_MAX_SPEED:
+    return WIDE_CAM
+  if v_ego > ROAD_CAM_MIN_SPEED:
+    return NARROW_ROAD_CAM
+  return current  # hysteresis zone
 
 
 class BookmarkIcon(Widget):
@@ -237,13 +249,15 @@ class AugmentedRoadView(CameraView):
       self._render_left_panel(False)
       return
 
-    self._switch_stream_if_needed(ui_state.sm)
+    # FM Pilot: the Camera navigation view is locked to the narrow camera, also while an alert covers the navigation
+    navigating = ui_state.navigation_enabled and ui_state.nav_destination_set
+    self._switch_stream_if_needed(ui_state.sm, lock_narrow=navigating and ui_state.fm_nav_view == CAMERA_VIEW)
 
     # Update calibration before rendering
     self._update_calibration()
 
     alert_to_render, not_animating_out = self._alert_renderer.will_render()
-    show_navigation = ui_state.navigation_enabled and ui_state.nav_destination_set and alert_to_render is None
+    show_navigation = navigating and alert_to_render is None
     nav_width = self._navigation.width() if show_navigation else 0
     camera_nav = show_navigation and nav_width == 0
 
@@ -356,19 +370,9 @@ class AugmentedRoadView(CameraView):
     self._navigation.close()
     super().close()
 
-  def _switch_stream_if_needed(self, sm):
-    if sm['carParams'].openpilotLongitudinalControl and WIDE_CAM in self.available_streams:
-      v_ego = sm['carState'].vEgo
-      if v_ego < WIDE_CAM_MAX_SPEED:
-        target = WIDE_CAM
-      elif v_ego > ROAD_CAM_MIN_SPEED:
-        target = NARROW_ROAD_CAM
-      else:
-        # Hysteresis zone - keep current stream
-        target = self.stream_type
-    else:
-      target = NARROW_ROAD_CAM
-
+  def _switch_stream_if_needed(self, sm, lock_narrow: bool = False):
+    wide_allowed = sm['carParams'].openpilotLongitudinalControl and WIDE_CAM in self.available_streams
+    target = road_stream(wide_allowed, sm['carState'].vEgo, self.stream_type, lock_narrow)
     if self.stream_type != target:
       self.switch_stream(target)
 

@@ -1,7 +1,7 @@
 """FM Pilot camera navigation, including a turn before the model has any turn desire."""
 import time
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import numpy as np
 import pytest
@@ -223,3 +223,24 @@ def test_chevrons_only_in_camera_view():
   assert not chevrons_shown(False, True)   # Map or Minimal: no AR chevrons / turn marker even with the toggle on
   assert not chevrons_shown(True, False)
   assert not chevrons_shown(False, False)
+
+
+def test_camera_view_stays_on_narrow_camera():
+  from openpilot.selfdrive.ui.mici.onroad.augmented_road_view import NARROW_ROAD_CAM, WIDE_CAM, AugmentedRoadView, road_stream
+  # other views: wide below 5 m/s, narrow above 10 m/s, unchanged in between
+  assert road_stream(True, 2., NARROW_ROAD_CAM) == WIDE_CAM
+  assert road_stream(True, 7., WIDE_CAM) == WIDE_CAM
+  assert road_stream(True, 7., NARROW_ROAD_CAM) == NARROW_ROAD_CAM
+  assert road_stream(True, 12., WIDE_CAM) == NARROW_ROAD_CAM
+  assert road_stream(False, 2., WIDE_CAM) == NARROW_ROAD_CAM
+  # Camera navigation view: narrow at every speed, whatever was showing
+  for v in (0., 2., 7., 12., 30.):
+    for current in (WIDE_CAM, NARROW_ROAD_CAM):
+      assert road_stream(True, v, current, lock_narrow=True) == NARROW_ROAD_CAM
+
+  view = SimpleNamespace(stream_type=WIDE_CAM, available_streams={WIDE_CAM, NARROW_ROAD_CAM}, switch_stream=Mock())
+  sm = {'carParams': SimpleNamespace(openpilotLongitudinalControl=True), 'carState': SimpleNamespace(vEgo=2.)}
+  AugmentedRoadView._switch_stream_if_needed(view, sm)
+  view.switch_stream.assert_not_called()
+  AugmentedRoadView._switch_stream_if_needed(view, sm, lock_narrow=True)
+  view.switch_stream.assert_called_once_with(NARROW_ROAD_CAM)
