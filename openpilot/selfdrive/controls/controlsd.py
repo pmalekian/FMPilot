@@ -26,6 +26,7 @@ from openpilot.selfdrive.controls.lib.drive_helpers import get_lat_smooth_second
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 
 from openpilot.sunnypilot.selfdrive.controls.controlsd_ext import ControlsExt
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn_boost import apply_turn_boost
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_follow_plan import (FmFollowPlan, TURN_FOLLOW_EVP, TURN_FOLLOW_FM, TURN_FOLLOW_TRACKER,
                                                                         read_turn_follow_mode)
 from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_gain import LaneTurnGain, plan_curvature
@@ -241,6 +242,13 @@ class Controls(ControlsExt):
       new_desired_curvature = self.lane_turn_gain.update(new_desired_curvature, CS.vEgo, lane_turn_direction, evp_follow, plan_k)
     else:
       self.lane_turn_gain.reset()
+    # FM Pilot Turn Boost (FM_TurnBoostScale, 100 % = unchanged): the share of the model's turn head the slider removes,
+    # taken out after the turn followers (Tracker, FM Pilot's, EVPilot's) so none of them adds it back (fm_turn_boost.py)
+    md_sp_ok = bool(self.sm.seen['modelDataV2SP'] and self.sm.alive['modelDataV2SP'])
+    new_desired_curvature = apply_turn_boost(new_desired_curvature, float(self.sm['modelDataV2SP'].fmTurnBoost),
+                                             float(self.sm['modelDataV2SP'].fmTurnBoostScale),
+                                             md_sp_ok and bool(self.sm['modelDataV2SP'].fmTurnBoostAvailable),
+                                             CC.latActive and not self.sm.valid['lateralManeuverPlan'])
     new_desired_curvature = self.rivian_offtrack.update(new_desired_curvature, CC.latActive)
     # FM Pilot Keep Steering Straight During a Hold (FM_TurnQueueStraight, off by default): after off-tracking
     side = int(self.sm['modelDataV2SP'].fmQueueStraight) if self.sm.seen['modelDataV2SP'] else 0

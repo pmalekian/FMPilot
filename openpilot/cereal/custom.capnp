@@ -648,6 +648,11 @@ struct ModelDataV2SP @0xa1680744031fdb2d {
                                        # 1 on, 0 off, between = easing over 1 s after a change); valid when fmCrawlHold > 0
   fmCrawlHold @26 :UInt8;              # FM_AngleCrawlHold: 0 not reported (older logs), 1 off, 2 on, 3 on and holding
                                        # (request replaced this frame), 4 turned off while holding: fading out (1 s)
+  # FM Pilot Turn Boost (FM_TurnBoostScale): the model's turn head output (fm_turn_boost, only models compiled on the comma
+  # with it) as curvature in the request, and the share of it controlsd keeps (fm_turn_boost.py)
+  fmTurnBoost @27 :Float32;            # 1/m, same sign as desiredCurvature, smoothed like the request; 0 without the output
+  fmTurnBoostScale @28 :Float32;       # 0-1 kept share (eased 1/s); 1 = unchanged
+  fmTurnBoostAvailable @29 :Bool;      # the running model exposes the boost
 
   enum TurnDirection {
     none @0;

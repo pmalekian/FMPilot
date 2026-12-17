@@ -344,6 +344,19 @@ sections:
       label: EVPilot
     - value: 3
       label: Tracker
+  - key: FM_TurnBoostScale
+    widget: option
+    title: Turn Boost
+    description: '(FM Pilot) How much of the model''s own turn boost to keep, in percent. Chronos and the Kronos models add
+      up to 3 m/s² of extra steering while a turn signal is in their memory (about 6.6 seconds); at walking speed that
+      can ask for full lock and cut a corner tight. 100 = unchanged (the default); lower takes that share out after Turn
+      Follow (Tracker included), 0 = no boost. Only works with a model compiled on this comma with the boost output
+      ("Compiled on this comma" in the model list); other models are unchanged. Changes apply while driving, easing in
+      over a second.'
+    min: 0
+    max: 100
+    step: 10
+    unit: '%'
   - key: FM_TurnNoSwingOut
     widget: toggle
     title: No Swing-Out at the Start of a Turn

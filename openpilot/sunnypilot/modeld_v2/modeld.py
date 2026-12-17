@@ -51,6 +51,7 @@ from openpilot.sunnypilot.modeld_v2.constants import ModelConstants, Plan
 from openpilot.sunnypilot.modeld_v2.meta_helper import load_meta_constants
 from openpilot.sunnypilot.modeld_v2.camera_offset_helper import CameraOffsetHelper
 from openpilot.sunnypilot.modeld_v2.light_frame import get_light_warp_matrix
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn_boost import PARAM as FM_TURN_BOOST_PARAM, TurnBoost, model_turn_boost, scale_from_param
 from openpilot.sunnypilot.livedelay.helpers import get_lat_delay
 from openpilot.sunnypilot.modeld_v2.modeld_base import ModelStateBase
 from openpilot.sunnypilot.modeld_v2.helpers import load_model
@@ -425,6 +426,8 @@ def main(demo=False):
   # the car's crawl smoothing (CP.lateralSmoothSeconds) and crawl hold (CP.lateralCrawlHoldSpeed), with FM Pilot's live
   # settings FM_AngleLowSpeedSmoothing / FM_AngleCrawlHold (read once a second; changes ease in, fm_low_speed_steering.py)
   low_speed = FmLowSpeedSteering(CP, params)
+  turn_boost = TurnBoost()  # FM Pilot Turn Boost (FM_TurnBoostScale; 100 % = unchanged)
+  turn_boost_target = scale_from_param(params.get(FM_TURN_BOOST_PARAM, return_default=True))
   fm_turn_clear_on = False  # FM Pilot Forget a Cancelled Turn (fm_turn_clear.py)
 
   while True:
@@ -478,6 +481,8 @@ def main(demo=False):
       fm_turn_clear_on = params.get_bool(FM_TURN_CLEAR_PARAM)
     # the car's speed-scheduled crawl smoothing (CP.lateralSmoothSeconds), as stock modeld and controlsd use;
     # the model's own `lat` override still applies when it is larger. Only post-FOF models smooth (generation >= 10).
+    if sm.frame % 20 == 0:
+      turn_boost_target = scale_from_param(params.get(FM_TURN_BOOST_PARAM, return_default=True))
     low_speed.update()
     lat_smooth_seconds = model.LAT_SMOOTH_SECONDS
     generation = getattr(model, 'generation', None)
@@ -589,6 +594,9 @@ def main(demo=False):
         plan_xy = model_output['plan'][0][:, Plan.POSITION]
         action.desiredCurvature = low_speed.crawl(action.desiredCurvature, prev_action.desiredCurvature, v_ego,
                                                   plan_xy[:, 0], plan_xy[:, 1], sm['carControl'].latActive)
+      # FM Pilot Turn Boost: the model's turn head as it is in this request (its smoothing only on post-FOF models)
+      turn_boost.update(model_turn_boost(model.adapter), v_ego, lat_smooth_seconds if model.generation is not None and model.generation >= 10 else 0.0,
+                        low_speed.held, turn_boost_target)
       prev_action = action
       fill_model_msg(drivingdata_send, modelv2_send, model_output, action,
                      publish_state, meta_main.frame_id, meta_extra.frame_id, frame_id,
@@ -644,6 +652,9 @@ def main(demo=False):
       mdv2sp_send.modelDataV2SP.fmBorrowReason = int(FM_BORROW.reason)
       mdv2sp_send.modelDataV2SP.fmBorrowAltCurvature = float(blendful_alt.curvature)
       mdv2sp_send.modelDataV2SP.fmBorrowOn = fm_borrow_on
+      mdv2sp_send.modelDataV2SP.fmTurnBoost = turn_boost.curvature  # FM Pilot Turn Boost, for controlsd and logs
+      mdv2sp_send.modelDataV2SP.fmTurnBoostScale = turn_boost.scale
+      mdv2sp_send.modelDataV2SP.fmTurnBoostAvailable = turn_boost.available
       low_speed.fill(mdv2sp_send.modelDataV2SP)  # FM Pilot: crawl smoothing share + crawl hold state, for controlsd and logs
       drivingdata_send.drivingModelData.meta.laneChangeState = DH.lane_change_state
       drivingdata_send.drivingModelData.meta.laneChangeDirection = DH.lane_change_direction
