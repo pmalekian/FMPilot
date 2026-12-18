@@ -57,6 +57,10 @@ Geometry Log; needs `FM_TurnPlan` on). fm_turnd fills `fmTurnPlan.junction` (new
   route: lanes on 14, signals 3, legs on all, road classes, receiving-road lanes on 11). GPS had 0 satellites in a
   downtown garage, locked ~90 s after leaving it; navd then routed and fmTurnPlan.junction went valid. CPU: fm_turnd 1.8 %,
   navd 0.2 %, fm_rivian_navd 6.5 %.
+- **Route mismatch on the Kennedy (Dec 18 ~00:33, open):** Rivian's route was stable (63.2 km via I-90) but navd's via
+  route left it 1.6 km ahead ("Exit 45C Belmont", 77.4 km remaining; 340 navd points > 150 m off Rivian's). Suspect a via
+  snapping to the parallel express / local lanes. Downtown before that Rivian itself sent new routes every ~10 s
+  (50.9-63.2 km) while GPS was poor. Analyse from this drive's rlogs (navRoute, navInstruction, NavDestination).
 - **Minimal Cam lane strip (`64ac9046a`):** when navd's banner has no lanes, it draws the lanes from
   `fmTurnPlan.junction` (Mapbox intersection lanes or OSM turn:lanes) for the route's next maneuver (distance within 50 m,
   same side, log < 1.5 s old). Needs Turn Plan + Junction Geometry Log on; banner lanes still win. UI subscribes fmTurnPlan.
