@@ -48,7 +48,7 @@ Geometry Log; needs `FM_TurnPlan` on). fm_turnd fills `fmTurnPlan.junction` (new
 - **FM OSM file (`6c1648c2e`, same branch):** `tools/fm/osm_extract.py` builds, from the full Illinois OSM file, one
   .npz per area with what mapd's tiles drop (turn:lanes per direction, lanes:forward/backward, class, width, parking,
   lane_markings, roundabouts; signals/stops/crossings/calming/rail points; turn restrictions). Built: `~/fm-osm/out/fm_osm`
-  (304 areas, 76 MB). **Not yet copied to the comma** (offline): `ssh comma 'mkdir -p /data/media/0/osm/fm_osm' && scp -O
+  (304 areas, 76 MB). **Copied to the comma Dec 17** over comma-prime (ssh.comma.ai relay, phone hotspot; checksums match) at `/data/media/0/osm/fm_osm/`; to refresh: `ssh comma 'mkdir -p /data/media/0/osm/fm_osm' && scp -O
   ~/fm-osm/out/fm_osm/*.npz comma:/data/media/0/osm/fm_osm/`. OSM turn:lanes pick the approach lane where Mapbox has none
   (`laneSource`). Coverage on Dec 16 junction approaches: secondary 7/9, tertiary 3/6, residential 0/7 have turn:lanes.
   Other session's note (Dec 17): Mapbox had lane data only on a few highway parts of his suburban routes.
