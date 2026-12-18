@@ -66,6 +66,19 @@ Geometry Log; needs `FM_TurnPlan` on). fm_turnd fills `fmTurnPlan.junction` (new
   route_vias.py copied, originals in `/data/fm/navd-backup/`, navd restarted by toggling NavigationEnabled 0 -> 1); the
   comma's tree is dirty until he installs `582aba7b9`. Right after: navd route = Rivian's (53.4 km both, 2 of 207 points
   > 150 m off). Frankie turned off the phone app's "follow" (only fm_rivian_navd writes NavDestination now).
+- **Dec 18 ~02:40: comma INSTALLED `b9781980b`** (junction log wrote numpy bools on divided roads: 5483 frames of drive
+  00000193 lost every field after outDivided, incl. the path; fixed + test). Settings and ALKTB unchanged.
+- **Junction Geometry evaluation, drive `00000193--a5905bb4e2` (77 segs, ALKTB, 64ac9046a; scratchpad
+  `junction_eval.py`):** junction valid 83 % of frames (navOsm 72 %, nav 28 %). 28 turns >= 45 deg; segs 3-8 = 15
+  human-driven garage spirals / downtown with no GPS (excluded); 13 openpilot-steered turns, 7 with a prediction 10-80 m
+  before turn-in. Misses: 2 ramps (no path by design), 2 onto divided roads (the bug above), 1 off-route (log said the
+  route's turn was 380 m ahead), 1 final turn after "arrive". On the 7: **R_pred/R_meas median 0.96 (IQR 0.78-1.05),
+  v_pred/v_apex 1.01 (0.98-1.15), turn-in point: truck 3 m earlier than the geometry (rights +0.8 m, lefts -7.7 m)**;
+  turn angle |error| median 11 deg (measured angle drops the low-curvature tails, so likely smaller). **Heading-to-go
+  with GPS lateral position: no correlation (0.03)**: GPS error 3-5 m is the size of y_e itself, so phase 2 should drive
+  the geometric profile by heading turned (integrated yaw, exact) and use vision (comma lane lines / road edges, Rivian
+  lines) for the landing lane, not GPS. Lanes known on ~46 % of approach frames (Mapbox 39 %, OSM turn:lanes +7 %);
+  inTargetLane decidable at 2 of 7 (both in lane).
 - **Dec 18 ~01:45: comma INSTALLED `fm-ap/w-junction` `b1f3de8f8`** (parked, home Wi-Fi; clean tree, ALKTB survived,
   Crawl Hold + No Swing-Out on). Adds the navd detour fix (`582aba7b9`) and the **No Swing-Out fix** (`b1f3de8f8`): its
   10 m window ended before turn-in (window now 80 m, ends at 30 deg of wheel into the turn) and its base learned the
