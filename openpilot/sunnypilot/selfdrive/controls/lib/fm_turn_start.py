@@ -24,7 +24,9 @@ from openpilot.common.realtime import DT_CTRL
 PARAM = "FM_TurnNoSwingOut"
 MARGIN = 0.003        # 1/m away from the turn always allowed (~8 deg of wheel at low speed): lane corrections
 BASE_TAU = 0.3        # s: low-pass on the request before the turn, the approach's own steering
-WINDOW_DIST = 10.0    # m travelled after the turn starts
+WINDOW_DIST = 80.0    # m travelled after the turn starts, at most (was 10 m: Dec 18 the guard ended ~12 m after a
+                      # 14 mph turn desire, still before turn-in, and the wheel swung 35 deg out; the turn desire comes
+                      # 20-55 m before the corner, so the window now ends at turn-in, TURNED_IN, in practice)
 TURNED_IN = 30.0      # deg of wheel into the turn: the turn is under way, the guard is done for this turn
 EASE_RATE = 0.04      # 1/m per s: the limit coming down from a request already past it at the start
 RELEASE_TIME = 0.5    # s: the limit lifting to the request once the window ends
@@ -60,9 +62,11 @@ class FmTurnStart:
     self.cut = 0.0         # logged: what was taken off the request this frame (1/m, positive right)
 
   def update(self, desired_curvature: float, turn_sign: int, v_ego: float, lat_active: bool, lane_changing: bool,
-             steering_angle_deg: float, dt: float = DT_CTRL) -> float:
+             steering_angle_deg: float, dt: float = DT_CTRL, blinker: int = 0) -> float:
     """desired_curvature: the request (1/m, positive right); turn_sign: +1 right, -1 left, 0 no turn desire
-    (modelDataV2SP.laneTurnDirection); steering_angle_deg: the wheel (positive left)."""
+    (modelDataV2SP.laneTurnDirection); steering_angle_deg: the wheel (positive left); blinker: +1 right, -1 left, 0.
+    The approach's own steering (base) is only learned with no blinker on: between the blinker and the turn desire the
+    model can already start the swing (Dec 18, a left turn: 16 deg right while base followed it)."""
     self.frame += 1
     if self.frame % PARAMS_PERIOD_FRAMES == 0:
       self.read_params()
@@ -73,7 +77,7 @@ class FmTurnStart:
       return desired_curvature
 
     if turn_sign == 0 or lane_changing:
-      if not lane_changing:
+      if not lane_changing and blinker == 0:
         self.base = desired_curvature if self.base is None else self.base + (desired_curvature - self.base) * min(dt / BASE_TAU, 1.0)
       if self.side == 0:
         self.done = False

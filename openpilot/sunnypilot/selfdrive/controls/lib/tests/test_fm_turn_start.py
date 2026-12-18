@@ -118,3 +118,29 @@ def test_fades_between_15_and_20_mph():
   step(ts, 0.0, LEFT, v=17.5 * 0.44704)
   out = step(ts, 0.02, LEFT, v=17.5 * 0.44704, n=20)
   assert MARGIN < out < 0.02
+
+
+def test_dec18_swing_15_m_after_the_turn_desire_is_still_capped():
+  """Dec 18 00000193 --74 +4481 s: right turn desire at ~14 mph, the swing left (-0.0127, 35 deg) came ~15 m later,
+  after the old 10 m window had ended. It must still be capped until the wheel is turned in."""
+  ts = FmTurnStart(FakeParams(True))
+  approach(ts, 0.0008)
+  v = 4.3                                                        # ~9.6 mph when the swing came
+  step(ts, -0.003, RIGHT, v=v, n=int(15.0 / v / DT_CTRL))       # 15 m of mild left
+  out = step(ts, -0.0127, RIGHT, v=v, n=20)
+  assert abs(out + MARGIN) < 1e-6                               # held to the margin
+  assert step(ts, 0.06, RIGHT, v=v, angle=-40.0, n=10) == 0.06  # turning in: never limited
+
+
+def test_base_is_not_learned_with_the_blinker_on():
+  """Dec 18 --74 +4464 s: the swing right started between the left blinker and the turn desire; the base must stay at
+  the approach's steering from before the blinker."""
+  ts = FmTurnStart(FakeParams(True))
+  for _ in range(int(1.0 / DT_CTRL)):
+    ts.update(0.0, 0, 3.0, True, False, 0.0, blinker=0)
+  for _ in range(int(0.8 / DT_CTRL)):                           # blinker on, no turn desire yet, the swing starts
+    ts.update(0.005, 0, 3.0, True, False, 0.0, blinker=LEFT)
+  out = None
+  for _ in range(50):
+    out = ts.update(0.008, LEFT, 3.0, True, False, 0.0, blinker=LEFT)
+  assert abs(out - MARGIN) < 1e-6                               # base stayed 0: capped at the margin, not 0.005 + margin

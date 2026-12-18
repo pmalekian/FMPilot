@@ -257,7 +257,8 @@ class Controls(ControlsExt):
     # blinker turn held to the approach's own steering until the turn is under way (fm_turn_start.py)
     new_desired_curvature = self.fm_turn_start.update(new_desired_curvature, turn_sign, CS.vEgo, CC.latActive,
                                                       model_v2.meta.laneChangeState != LaneChangeState.off,
-                                                      CS.steeringAngleDeg)
+                                                      CS.steeringAngleDeg,
+                                                      blinker=(1 if CS.rightBlinker else 0) - (1 if CS.leftBlinker else 0))
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
     # FM Pilot: the crawl smoothing's delay compensation at the share modeld used this frame (FM_AngleLowSpeedSmoothing is
     # live; fm_low_speed_steering.py), the setting read at start until modeld has reported it
