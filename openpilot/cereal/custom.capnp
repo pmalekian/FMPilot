@@ -472,9 +472,23 @@ struct CarControlSP @0xa5cd762cd951a455 {
   fmSoftStopFb @7 :FmSoftStopFb;  # FM Pilot Soft Final Stop feedback candidate (fm_soft_stop_fb.py), logged every frame
   laneGuard @8 :LaneGuardState;  # FM Pilot: EVPilot's Lane Guard (its @5 is AdventurePilot's laneCentering here)
   fmJunctionTurn @9 :FmJunctionTurn;  # FM Pilot Junction Turn (FM_JunctionTurn, fm_junction_turn.py)
+  fmKeepRight @10 :FmKeepRight;  # FM Pilot Keep Right / Parked Car Room (fm_keep_right.py)
+
+  struct FmKeepRight {
+    active @0 :Bool;
+    reason @1 :UInt8;          # not active because: 0 (active), 1 off, 2 map (not two-way unlaned), 3 real lane lines, 4 edges / width, 5 speed, 6 blinker / turn, 7 driver
+    width @2 :Float32;         # m, road width from the comma model's edges at the truck
+    dNow @3 :Float32;          # m, the right edge from the truck (model frame)
+    dTarget @4 :Float32;       # m, the target distance from the right edge (his rule)
+    added @5 :Float32;         # 1/m added, positive right
+    blendfulRemoved @6 :Float32;  # 1/m of Blendful's push taken out
+    room @7 :Bool;             # Parked Car Room is moving the target left now
+    objDist @8 :Float32;       # m to the nearest stopped object on the right (-1 none)
+    objLat @9 :Float32;        # m, its lateral (+ right)
+  }
 
   struct FmJunctionTurn {
-    state @0 :UInt8;       # 0 off, 1 armed (junction ahead), 2 active (turning), 3 done for this junction
+    state @0 :UInt8;       # 0 off, 1 armed (junction ahead), 2 active (turning), 3 done for this junction, 4 exit settle
     added @1 :Float32;     # 1/m added to the request, positive right
     target @2 :Float32;    # 1/m the geometric profile asks for now, positive right
     psi @3 :Float32;       # deg turned toward the turn (since arming)

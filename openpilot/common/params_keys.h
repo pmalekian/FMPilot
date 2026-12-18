@@ -313,7 +313,10 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_TurnPlanDesire", {PERSISTENT | BACKUP, BOOL, "0"}},  // Turn Plan: turn desire above 20 mph, timed to the turn
     {"FM_TurnPlanSlow", {PERSISTENT | BACKUP, BOOL, "0"}},  // Turn Slow: slow to turn speed before the route's next turn
     {"FM_TurnPlanSlowBlinker", {PERSISTENT | BACKUP, BOOL, "1"}},  // Turn Slow: on = needs the blinker too (gas pauses); off = route only (gas cancels)
-    {"FM_JunctionTurn", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Junction Turn: junction turns at least as tight as their geometry
+    {"FM_JunctionTurn", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"FM_JunctionTurnExit", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Junction Turn: hold back the steer-back after a turn
+    {"FM_KeepRight", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Keep Right on unmarked two-way streets
+    {"FM_ParkedCarRoom", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Parked Car Room (needs Keep Right)  // FM Pilot Junction Turn: junction turns at least as tight as their geometry
     {"FM_TurnJunction", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Junction Geometry: fm_turnd logs fmTurnPlan.junction (needs FM_TurnPlan)
     {"FM_NavManeuvers", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION, JSON}},  // navd: the route's Mapbox maneuvers for FM Junction Geometry
     {"Blendful", {PERSISTENT | BACKUP, BOOL, "0"}},

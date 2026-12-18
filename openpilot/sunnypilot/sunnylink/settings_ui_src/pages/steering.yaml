@@ -526,6 +526,30 @@ sections:
       enablement:
       - {type: param, key: FM_TurnPlan, equals: true}
       - {type: param, key: FM_TurnJunction, equals: true}
+    - key: FM_JunctionTurnExit
+      widget: toggle
+      title: 'Junction Turn: Settle After the Turn'
+      description: Once the truck is lined up with the road it turned onto, holds back the model steering the other way
+        (a small lane-keeping margin stays) for about 25 m, where it tends to keep turning instead of going straight.
+      enablement:
+      - {type: param, key: FM_TurnPlan, equals: true}
+      - {type: param, key: FM_JunctionTurn, equals: true}
+    - key: FM_KeepRight
+      widget: toggle
+      title: 'Turn Plan: Keep Right on Unmarked Streets'
+      description: On two-way streets with no lane markings (from the map and the camera), keeps the truck about a third
+        of the way across the road from the right curb - where you drive by hand - instead of the middle. Replaces
+        Blendful's push to the road's centre there. Under 34 mph; lets go for your blinker, turns and your hands.
+      enablement:
+      - {type: param, key: FM_TurnPlan, equals: true}
+    - key: FM_ParkedCarRoom
+      widget: toggle
+      title: 'Keep Right: Room for Parked Cars'
+      description: When the Rivian's camera sees a stopped car ahead on the right, moves left early to pass it with
+        about 0.6 m to spare. Never past the middle of the road, and not while the camera sees oncoming traffic.
+      enablement:
+      - {type: param, key: FM_TurnPlan, equals: true}
+      - {type: param, key: FM_KeepRight, equals: true}
     - key: FM_TurnJunction
       widget: toggle
       title: 'Turn Plan: Junction Geometry Log'

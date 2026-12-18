@@ -47,9 +47,21 @@ A_LAT_CAP = 2.5       # m/s^2: the profile never asks more than this at the curr
                       # 14-21 mph, 4-8 m/s^2, "cut in sharp and quickly"; his own turns run ~2.4 at the corner)
 FADE_TIME = 0.3       # s
 JUNCTION_MAX_AGE = 1.0  # s
+# Smoothing: what Junction Turn adds (or, at the exit, takes off) is rate-limited to a normal steering-wheel rate and
+# lightly low-passed, so it never steps the wheel when it starts, ends or hands back to the model. (Dec 18 loop: the turn
+# request was smooth while it added; the jitter Frankie felt isn't attributed to it yet.)
+ADJ_TAU = 0.05        # s (the profile is feed-forward now; this only rounds the corners)
+ADJ_RATE = math.radians(250.0) / (FJ.DEFAULT_STEER_RATIO * FJ.DEFAULT_WHEELBASE)  # 1/m per s (250 deg/s of wheel)
+# Exit settle (FM_JunctionTurnExit, off by default): Dec 18 Gatewood -> Winston left turn, every Crumbly / Kronos pass
+# with hands off: once lined up with Winston the model kept steering right (+0.021..+0.028 1/m) for ~20 m where Frankie
+# drove straight (<= +0.012). After a turn that ended on heading, steering away from the turn is held to EXIT_MARGIN
+# for EXIT_DIST (lane keeping keeps that much).
+PARAM_EXIT = "FM_JunctionTurnExit"
+EXIT_MARGIN = 0.008   # 1/m away from the turn still allowed (R 125 m)
+EXIT_DIST = 25.0      # m
 PARAMS_PERIOD_FRAMES = 50
 
-OFF, ARMED, ACTIVE, DONE = 0, 1, 2, 3
+OFF, ARMED, ACTIVE, DONE, EXIT = 0, 1, 2, 3, 4
 
 
 def clothoid_angle_deg(radius: float, v_turn: float, wheelbase: float, steer_ratio: float) -> float:
@@ -76,12 +88,15 @@ class FmJunctionTurn:
     self.params = params
     self.wheelbase, self.steer_ratio = wheelbase, steer_ratio
     self.enabled = False
+    self.exit_on = False
     self.frame = 0
+    self.adj = 0.0         # the smoothed adjustment applied (1/m, positive right); eases out on its own, never reset mid-way
     self._reset()
     self.read_params()
 
   def read_params(self) -> None:
     self.enabled = self.params.get_bool(PARAM)
+    self.exit_on = self.params.get_bool(PARAM_EXIT)
 
   def _reset(self) -> None:
     self.state = OFF
@@ -98,6 +113,7 @@ class FmJunctionTurn:
     self.target = 0.0      # logged: kappa_ff this frame (1/m, positive right)
     self.added = 0.0       # logged: what was added to the request (1/m, positive right)
     self.key = None        # the junction latched (lat, lon rounded): one turn per junction
+    self.exit_dist = 0.0
 
   def update(self, desired_curvature: float, junction, junction_age: float, yaw_rate: float | None, v_ego: float,
              lat_active: bool, dt: float = DT_CTRL, queue_hold: bool = False) -> float:
@@ -110,8 +126,30 @@ class FmJunctionTurn:
     self.added, self.target = 0.0, 0.0
     if not self.enabled or not lat_active:
       self._reset()
+      self.adj = 0.0
       return desired_curvature
+    raw = self._update(desired_curvature, junction, junction_age, yaw_rate, v_ego, dt, queue_hold)
+    goal = raw - desired_curvature
+    step = (goal - self.adj) * min(dt / ADJ_TAU, 1.0)
+    self.adj += min(max(step, -ADJ_RATE * dt), ADJ_RATE * dt)
+    if abs(self.adj) < 1e-6 and goal == 0.0:
+      self.adj = 0.0
+    self.added = self.adj
+    return desired_curvature + self.adj
+
+  def _update(self, desired_curvature, junction, junction_age, yaw_rate, v_ego, dt, queue_hold) -> float:
+    """the unsmoothed request: what the profile / the exit settle would make of it this frame"""
     turned = math.degrees(yaw_rate) * dt if yaw_rate is not None and math.isfinite(yaw_rate) else 0.0
+
+    if self.state == EXIT:
+      self.exit_dist += max(v_ego, 0.0) * dt
+      away = -self.side * desired_curvature
+      if self.exit_dist > EXIT_DIST or v_ego > MAX_SPEED or queue_hold:
+        self._finish()
+        return desired_curvature
+      if away > EXIT_MARGIN:
+        return -self.side * EXIT_MARGIN
+      return desired_curvature
 
     if self.state in (OFF, DONE):
       j_ok = junction is not None and junction_age < JUNCTION_MAX_AGE and junction.valid and junction.pathValid
@@ -163,7 +201,11 @@ class FmJunctionTurn:
     ending = self.psi >= self.psi_total or self.dist > self.max_dist or v_ego > MAX_SPEED or self.psi <= -WRONG_WAY_DEG
     self.weight = max(self.weight - dt / FADE_TIME, 0.0) if ending else min(self.weight + dt / FADE_TIME, 1.0)
     if ending and self.weight <= 0.0:
+      turned_out = self.psi >= self.psi_total  # ended on heading: lined up with the new road
+      side, key = self.side, self.key
       self._finish()
+      if turned_out and self.exit_on:
+        self.state, self.side, self.key, self.exit_dist = EXIT, side, key, 0.0
       return desired_curvature
     k_ff = profile(self.psi, self.psi_total, self.psi_c, self.radius)
     k_ff = min(k_ff, A_LAT_CAP / max(v_ego, 1.0) ** 2)
@@ -172,10 +214,9 @@ class FmJunctionTurn:
     if toward >= goal:
       return desired_curvature
     new = toward + (min(goal, 1.0 / self.radius) - toward)
-    self.added = self.side * (new - toward)
     return self.side * new
 
   def _finish(self) -> None:
     key = self.key
     self._reset()
-    self.state, self.key = DONE, key
+    self.state, self.key = DONE, key   # the adjustment (self.adj) eases out from where it is

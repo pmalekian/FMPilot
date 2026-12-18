@@ -33,6 +33,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_gain import LaneTurnG
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_queue_straight import FmQueueStraight
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn_start import FmTurnStart
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_junction_turn import FmJunctionTurn
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_keep_right import FmKeepRight
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_low_speed_steering import SMOOTH_PARAM, read_toggle, smooth_scale_from_model
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_soft_stop_fb import PARAM as FM_SOFT_FB_PARAM, BrakeFeedback, Lead
 from openpilot.sunnypilot.modeld_v2.fm_lane_borrow import borrowed_model_v2
@@ -75,6 +76,7 @@ class Controls(ControlsExt):
     self.fm_queue_straight = FmQueueStraight(self.params)  # Keep Steering Straight During a Hold (Queue Guard)
     self.fm_turn_start = FmTurnStart(self.params)  # No Swing-Out at the Start of a Turn
     self.fm_junction_turn = FmJunctionTurn(self.params, self.CP.wheelbase, self.CP.steerRatio)  # Junction Turn
+    self.fm_keep_right = FmKeepRight(self.params)  # Keep Right / Parked Car Room
     # FM Pilot Slow-Speed Steering Smoothing (live in modeld): its share until modeld reports one (modelDataV2SP)
     self.fm_lat_smooth_start = 1.0 if read_toggle(self.params, SMOOTH_PARAM) else 0.0
     # EVPilot's Lane Guard (LaneGuardEnabled, off by default) + FM Pilot's Watch the Side Sensors (Rivian)
@@ -216,6 +218,19 @@ class Controls(ControlsExt):
     new_desired_curvature = self.lane_centering.update(new_desired_curvature, lc_model, CS.vEgo,
                                                        bool(CS.leftBlinker or CS.rightBlinker), CC.latActive,
                                                        bool(self.sm.all_checks(['modelV2'])), CS.steeringPressed)
+    # FM Pilot Keep Right / Parked Car Room (FM_KeepRight / FM_ParkedCarRoom, off by default): on unmarked two-way streets
+    # the truck kept about a third of the way across from the right edge (his own rule), moved left for a parked car
+    # Rivian's camera sees; Blendful's road-centre push is taken out while it acts (fm_keep_right.py)
+    tp = self.sm['fmTurnPlan'] if self.sm.seen['fmTurnPlan'] else None
+    map_ok = bool(tp is not None and time.monotonic() - self.sm.recv_time['fmTurnPlan'] < 1.0 and tp.mapValid
+                  and not tp.oneWay and tp.lanes <= 1)
+    fc = self.sm['fmCarState'] if self.sm.seen['fmCarState'] else None
+    objects = [(o.distance, o.lateral, o.speed) for o in fc.rivianObjects] if fc is not None and fc.rivianObjectsFresh else None
+    bf_k = float(self.sm['modelDataV2SP'].blendfulCurvature) if self.sm.seen['modelDataV2SP'] else 0.0
+    new_desired_curvature = self.fm_keep_right.update(
+      new_desired_curvature, model_v2, map_ok, bf_k, objects, CS.vEgo, bool(CS.leftBlinker or CS.rightBlinker),
+      turn_sign != 0 or self.fm_junction_turn.state == 2, bool(CS.steeringPressed),
+      CC.latActive and not self.sm.valid['lateralManeuverPlan'])
     # EVPilot's Lane Guard (LaneGuardEnabled, off by default), with FM Pilot's Watch the Side Sensors
     # (FM_LaneGuardUltrasonics, Rivian, off by default): a gentle push away from a lane line, road edge or something beside
     # the body that the model's plan comes too close to. After the centering, so it sees what the centering already adds
@@ -229,7 +244,8 @@ class Controls(ControlsExt):
       self.fm_lane_guard_objects.reset()
     centering = self.lane_centering.correction
     if self.sm.seen['modelDataV2SP'] and self.sm.alive['modelDataV2SP']:
-      centering += float(self.sm['modelDataV2SP'].blendfulCurvature)
+      centering += float(self.sm['modelDataV2SP'].blendfulCurvature) - self.fm_keep_right.blendful_removed
+    centering += self.fm_keep_right.added
     lane_guard_curvature = self.lane_guard.update(CS.vEgo, model_v2, self.lane_guard_enabled and CC.latActive,
                                                   CS.leftBlinker or CS.rightBlinker, self.left_hand_traffic,
                                                   driver_steering=CS.steeringPressed, objects=objects, centering=centering)
@@ -388,6 +404,10 @@ class Controls(ControlsExt):
     jt = CC_SP.init('fmJunctionTurn')  # FM Pilot Junction Turn
     jt.state, jt.added, jt.target = int(self.fm_junction_turn.state), float(self.fm_junction_turn.added), float(self.fm_junction_turn.target)
     jt.psi, jt.psiTotal, jt.radius = float(self.fm_junction_turn.psi), float(self.fm_junction_turn.psi_total), float(self.fm_junction_turn.radius)
+    kr = CC_SP.init('fmKeepRight')  # FM Pilot Keep Right / Parked Car Room
+    k = self.fm_keep_right
+    kr.active, kr.reason, kr.width, kr.dNow, kr.dTarget = bool(k.active), int(k.reason), float(k.width), float(k.d_now), float(k.d_star)
+    kr.added, kr.blendfulRemoved, kr.room, kr.objDist, kr.objLat = float(k.added), float(k.blendful_removed), bool(k.room), float(k.obj_dist), float(k.obj_lat)
     self.LoC.fm_soft_fb.fill(CC_SP.fmSoftStopFb, self.LoC.fm_soft_fb_active)  # FM Pilot Soft Final Stop feedback candidate
     return CC_SP
 

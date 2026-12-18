@@ -1,6 +1,8 @@
 """FM Pilot Junction Turn (fm_junction_turn): the geometric profile by heading turned, raising only, surviving the turn
 desire dropping, and ending on heading. Closed loop on a kinematic truck: the truck follows the output curvature."""
 import math
+
+import numpy as np
 from types import SimpleNamespace
 
 from openpilot.common.realtime import DT_CTRL
@@ -59,7 +61,7 @@ def test_loose_model_is_raised_to_the_corner_and_the_turn_finishes():
     return 0.045 if heading < 45 else 0.023
   # the model has to start the turn: give it a small start
   heading, peak, _, jt = drive(lambda h, i: 0.0 if i < 100 else req(h, i) + (0.02 if h < 4.5 else 0.0))
-  assert abs(peak - 1 / 9.0) < 1e-6                 # raised to the corner, never above 1/R
+  assert abs(peak - 1 / 9.0) < 0.002 and peak <= 1 / 9.0 + 1e-9   # raised to the corner, never above 1/R
   assert 75.0 < heading < 95.0                      # the turn is made (ends at 0.9 x 90 deg, then the model)
   assert jt.state == JT.DONE
 
@@ -96,8 +98,10 @@ def test_one_turn_per_junction_and_a_stale_log_does_not_arm():
   assert jt.state == JT.OFF
   _, _, _, jt = drive(lambda h, i: 0.0 if i < 100 else (0.03 if h < 5 else 0.0))
   assert jt.state == JT.DONE
+  for _ in range(100):                                       # the last adjustment eases out
+    jt.update(0.0, junction(10.0), 0.1, 0.0, 4.6, True)
   for _ in range(50):
-    assert jt.update(0.0, junction(10.0), 0.1, 0.0, 4.6, True) == 0.0   # the same junction: not again
+    assert abs(jt.update(0.0, junction(10.0), 0.1, 0.0, 4.6, True)) < 1e-6   # the same junction: not again
 
 
 def test_queue_guard_hold_wins():
@@ -135,3 +139,29 @@ def test_lateral_accel_cap():
     out = jt.update(0.04, junction(20.0, R=9.3), 0.1, 0.3, 8.0, True)
   assert out <= JT.A_LAT_CAP / 8.0 ** 2 + 1e-9 or out == 0.04
   assert out < 1 / 9.3
+
+
+def test_no_step_when_it_starts_or_hands_back():
+  """the adjustment is rate-limited: no step in the output when Junction Turn starts adding or lets go"""
+  jt = JT.FmJunctionTurn(P(True))
+  jt.update(0.0, junction(30.0, R=9.0), 0.1, 0.0, 4.6, True)
+  outs = [jt.update(0.02, junction(20.0, R=9.0), 0.1, 0.45, 4.6, True) for _ in range(300)]
+  assert np.abs(np.diff(outs)).max() <= JT.ADJ_RATE * DT_CTRL + 1e-9
+
+
+def test_exit_settle_holds_back_the_steer_back():
+  class PE(P):
+    def get_bool(self, k):
+      return True if k in (JT.PARAM, JT.PARAM_EXIT) else False
+  jt = JT.FmJunctionTurn(PE())
+  jt.update(0.0, junction(30.0, R=9.0, angle=-62.0), 0.1, 0.0, 4.6, True)   # a 62 deg left
+  # turn left until lined up (yaw -0.5 rad/s), then the model asks right 0.025 for a while
+  out = 0.0
+  for _ in range(400):
+    if jt.state in (JT.EXIT, JT.DONE):
+      break
+    out = jt.update(-0.08, junction(10.0, R=9.0, angle=-62.0), 0.1, -0.5, 4.6, True)
+  assert jt.state == JT.EXIT
+  for _ in range(150):
+    out = jt.update(0.025, junction(-10.0, R=9.0, angle=-62.0), 0.1, 0.0, 4.6, True)
+  assert abs(out - JT.EXIT_MARGIN) < 0.002                    # held near the margin, not 0.025
