@@ -52,6 +52,11 @@ Geometry Log; needs `FM_TurnPlan` on). fm_turnd fills `fmTurnPlan.junction` (new
   ~/fm-osm/out/fm_osm/*.npz comma:/data/media/0/osm/fm_osm/`. OSM turn:lanes pick the approach lane where Mapbox has none
   (`laneSource`). Coverage on Dec 16 junction approaches: secondary 7/9, tertiary 3/6, residential 0/7 have turn:lanes.
   Other session's note (Dec 17): Mapbox had lane data only on a few highway parts of his suburban routes.
+- **On the comma Dec 18 ~00:25 (installed `64ac9046a`, verified live):** Turn Plan + Junction Geometry Log on; FM OSM file
+  loads on device (1.7 s, signals/class/turn lanes OK); comma's Mapbox proxy DOES pass intersection data (18-maneuver
+  route: lanes on 14, signals 3, legs on all, road classes, receiving-road lanes on 11). GPS had 0 satellites in a
+  downtown garage, locked ~90 s after leaving it; navd then routed and fmTurnPlan.junction went valid. CPU: fm_turnd 1.8 %,
+  navd 0.2 %, fm_rivian_navd 6.5 %.
 - **Minimal Cam lane strip (`64ac9046a`):** when navd's banner has no lanes, it draws the lanes from
   `fmTurnPlan.junction` (Mapbox intersection lanes or OSM turn:lanes) for the route's next maneuver (distance within 50 m,
   same side, log < 1.5 s old). Needs Turn Plan + Junction Geometry Log on; banner lanes still win. UI subscribes fmTurnPlan.
