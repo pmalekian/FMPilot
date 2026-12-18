@@ -111,3 +111,27 @@ def test_queue_guard_hold_wins():
   for _ in range(100):                                       # hold over: it picks the turn up again
     out = jt.update(0.01, junction(20.0), 0.1, 0.3, 4.6, True)
   assert out > 0.05
+
+
+def test_swing_out_before_the_turn_does_not_abort():
+  """Dec 18 0000019a --1: the heading swung 8 deg the wrong way before the turn and the old guard gave up."""
+  jt = JT.FmJunctionTurn(P(True))
+  jt.update(0.0, junction(30.0), 0.1, 0.0, 4.6, True)
+  for _ in range(100):                                      # 1 s swinging right before a left... here: left before a right
+    jt.update(-0.02, junction(25.0), 0.1, -0.15, 4.6, True)
+  assert jt.state == JT.ARMED and jt.psi_min < -8.0
+  for _ in range(250):                                      # then it turns right
+    out = jt.update(0.02, junction(20.0), 0.1, 0.2, 4.6, True)
+  assert jt.state == JT.ACTIVE and out > 0.02
+  assert jt.psi_total > 0.9 * 90.0                          # the swing is made up
+
+
+def test_lateral_accel_cap():
+  """Dec 18 --6: R 9.3 m asked at 14-21 mph. The profile never asks more than A_LAT_CAP at the current speed."""
+  jt = JT.FmJunctionTurn(P(True))
+  jt.update(0.0, junction(30.0, R=9.3), 0.1, 0.0, 8.0, True)
+  out = 0.0
+  for _ in range(300):
+    out = jt.update(0.04, junction(20.0, R=9.3), 0.1, 0.3, 8.0, True)
+  assert out <= JT.A_LAT_CAP / 8.0 ** 2 + 1e-9 or out == 0.04
+  assert out < 1 / 9.3

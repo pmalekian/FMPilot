@@ -144,3 +144,20 @@ def test_base_is_not_learned_with_the_blinker_on():
   for _ in range(50):
     out = ts.update(0.008, LEFT, 3.0, True, False, 0.0, blinker=LEFT)
   assert abs(out - MARGIN) < 1e-6                               # base stayed 0: capped at the margin, not 0.005 + margin
+
+
+def test_base_frozen_near_a_junction_and_guard_holds_while_the_blinker_stays_on():
+  """Dec 18 0000019a --1: the swing began before the blinker (base took it), then a Queue Guard hold dropped the turn
+  desire with the blinker still on, the guard lifted and the wheel swung 75 deg."""
+  ts = FmTurnStart(FakeParams(True))
+  for _ in range(int(1.0 / DT_CTRL)):
+    ts.update(0.0, 0, 3.0, True, False, 0.0)
+  for _ in range(int(1.0 / DT_CTRL)):                         # junction armed, no blinker yet: the swing starts
+    ts.update(0.01, 0, 3.0, True, False, 0.0, junction_near=True)
+  out = None
+  for _ in range(100):                                        # the limit eases down from the request (no step)
+    out = ts.update(0.03, LEFT, 3.0, True, False, 0.0, blinker=LEFT, junction_near=True)
+  assert abs(out - MARGIN) < 1e-6                             # base stayed 0
+  for _ in range(100):                                        # turn desire gone (hold), blinker still on
+    out = ts.update(0.03, 0, 3.0, True, False, 0.0, blinker=LEFT, junction_near=True)
+  assert abs(out - MARGIN) < 1e-6

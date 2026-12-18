@@ -261,7 +261,8 @@ class Controls(ControlsExt):
     new_desired_curvature = self.fm_turn_start.update(new_desired_curvature, turn_sign, CS.vEgo, CC.latActive,
                                                       model_v2.meta.laneChangeState != LaneChangeState.off,
                                                       CS.steeringAngleDeg,
-                                                      blinker=(1 if CS.rightBlinker else 0) - (1 if CS.leftBlinker else 0))
+                                                      blinker=(1 if CS.rightBlinker else 0) - (1 if CS.leftBlinker else 0),
+                                                      junction_near=self.fm_junction_turn.state in (1, 2))
     # FM Pilot Junction Turn (FM_JunctionTurn, off by default): the request toward a junction turn raised to the turn's
     # geometric curve (Junction Geometry's radius, shaped by heading turned), never lowered (fm_junction_turn.py)
     jt_seen = bool(self.sm.seen['fmTurnPlan'])

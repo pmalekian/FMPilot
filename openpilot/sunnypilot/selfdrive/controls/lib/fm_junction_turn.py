@@ -41,7 +41,10 @@ MAX_DIST = 80.0       # m travelled after the start, at most
 DIST_MARGIN = 15.0    # m: active for the turn's own length (arc + both clothoids) plus this, so a map angle a little too
                       # large can't keep nudging after the road has straightened
 ARM_TIMEOUT = 12.0    # s armed without starting: let go
-WRONG_WAY_DEG = 8.0   # heading turned this far the other way: not this turn
+WRONG_WAY_DEG = 30.0  # heading turned this far the other way: not this turn (a swing-out before the turn is less:
+                      # Dec 18 0000019a --1, two turns lost at the old 8 deg)
+A_LAT_CAP = 2.5       # m/s^2: the profile never asks more than this at the current speed (Dec 18 --6: R 9.3 m at
+                      # 14-21 mph, 4-8 m/s^2, "cut in sharp and quickly"; his own turns run ~2.4 at the corner)
 FADE_TIME = 0.3       # s
 JUNCTION_MAX_AGE = 1.0  # s
 PARAMS_PERIOD_FRAMES = 50
@@ -87,6 +90,7 @@ class FmJunctionTurn:
     self.psi_total = 0.0
     self.psi_c = 0.0
     self.psi = 0.0         # deg turned toward the turn since arming (then since the start)
+    self.psi_min = 0.0     # deg, the most the heading went the other way while armed (a swing-out)
     self.dist = 0.0
     self.max_dist = MAX_DIST
     self.timer = 0.0
@@ -142,9 +146,15 @@ class FmJunctionTurn:
       if self.psi <= -WRONG_WAY_DEG or self.timer > ARM_TIMEOUT or v_ego > MAX_SPEED:
         self._finish()
         return desired_curvature
-      if v_ego > START_MIN_SPEED and (self.psi >= START_DEG or toward >= START_SHARE / self.radius):
+      self.psi_min = min(self.psi_min, self.psi)
+      if v_ego > START_MIN_SPEED and (self.psi - self.psi_min >= START_DEG or toward >= START_SHARE / self.radius):
         self.state = ACTIVE
         self.dist = 0.0
+        # the ramp in sized to the speed the truck turns at, not only the predicted one: faster = a longer clothoid
+        self.psi_c = max(self.psi_c, clothoid_angle_deg(self.radius, v_ego, self.wheelbase, self.steer_ratio))
+        # a swing-out the other way before the turn: the turn needs that much more, counted from here
+        self.psi_total += max(-self.psi, 0.0)
+        self.psi = 0.0
       else:
         return desired_curvature
 
@@ -156,6 +166,7 @@ class FmJunctionTurn:
       self._finish()
       return desired_curvature
     k_ff = profile(self.psi, self.psi_total, self.psi_c, self.radius)
+    k_ff = min(k_ff, A_LAT_CAP / max(v_ego, 1.0) ** 2)
     self.target = self.side * k_ff
     goal = self.weight * k_ff
     if toward >= goal:

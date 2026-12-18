@@ -62,11 +62,16 @@ class FmTurnStart:
     self.cut = 0.0         # logged: what was taken off the request this frame (1/m, positive right)
 
   def update(self, desired_curvature: float, turn_sign: int, v_ego: float, lat_active: bool, lane_changing: bool,
-             steering_angle_deg: float, dt: float = DT_CTRL, blinker: int = 0) -> float:
+             steering_angle_deg: float, dt: float = DT_CTRL, blinker: int = 0, junction_near: bool = False) -> float:
     """desired_curvature: the request (1/m, positive right); turn_sign: +1 right, -1 left, 0 no turn desire
     (modelDataV2SP.laneTurnDirection); steering_angle_deg: the wheel (positive left); blinker: +1 right, -1 left, 0.
     The approach's own steering (base) is only learned with no blinker on: between the blinker and the turn desire the
-    model can already start the swing (Dec 18, a left turn: 16 deg right while base followed it)."""
+    model can already start the swing (Dec 18, a left turn: 16 deg right while base followed it). junction_near: a
+    junction turn is armed ahead (Junction Turn): base isn't learned either (Dec 18 0000019a --1: the swing began ~1 s
+    before the blinker and base took 0.009 of it). A turn desire dropping while the blinker stays on to the same side
+    (a Queue Guard hold, Forget a Cancelled Turn) keeps the guard on instead of lifting it (same turn: it swung 75 deg)."""
+    if turn_sign == 0 and self.side != 0 and blinker == self.side and not self.done:
+      turn_sign = self.side
     self.frame += 1
     if self.frame % PARAMS_PERIOD_FRAMES == 0:
       self.read_params()
@@ -77,7 +82,7 @@ class FmTurnStart:
       return desired_curvature
 
     if turn_sign == 0 or lane_changing:
-      if not lane_changing and blinker == 0:
+      if not lane_changing and blinker == 0 and not junction_near:
         self.base = desired_curvature if self.base is None else self.base + (desired_curvature - self.base) * min(dt / BASE_TAU, 1.0)
       if self.side == 0:
         self.done = False
