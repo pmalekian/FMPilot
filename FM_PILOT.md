@@ -95,6 +95,9 @@ Rivian R1S Launch Edition (Gen 1) with a comma 4 on the torque harness. Every FM
 | Turn Plan; Turn Slow | `FM_TurnPlan`, `FM_TurnPlanDesire`, `FM_TurnPlanSlow` (Steering > Turn Plan) | Off | FM |
 | Junction Geometry Log (logging only) | `FM_TurnJunction` (Steering > Turn Plan; `fm-ap/w-junction`) | Off | FM (Mapbox steps via navd; mapd OSM tiles, pfeiferj, MIT) |
 | Junction Turn (steer a junction turn to its geometry) | `FM_JunctionTurn` (Steering > Turn Plan; needs Junction Geometry Log) | Off | FM |
+| Junction Turn: Settle After the Turn | `FM_JunctionTurnExit` (Steering > Turn Plan) | Off | FM |
+| Keep Right on Unmarked Streets | `FM_KeepRight` (Steering > Turn Plan) | Off | FM |
+| Keep Right: Room for Parked Cars | `FM_ParkedCarRoom` (Steering > Turn Plan; needs Keep Right) | Off | FM |
 | Blendful minimum speed | `FM_BlendfulMinSpeed` (Models): 0.7-11 mph | 11 mph (AP) | FM |
 | Borrow a Missing Lane Line from Rivian (Blendful or AP Lane Centering) | `FM_BlendfulBorrowLine` (Steering > Lane Centering) | Off | FM |
 | Lane Guard; Watch the Side Sensors (aware of the centering: larger push, never the sum) | `LaneGuardEnabled`, `FM_LaneGuardUltrasonics` (Steering > Lane Guard) | Off | EVPilot (Gerrylum); FM |

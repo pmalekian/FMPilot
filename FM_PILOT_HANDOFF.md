@@ -24,7 +24,27 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
-## Dec 18 (current state): comma on `fm-ap/w-junction` `bdf22efd9` (worktree `~/fm-ap-w-junction`), installed by Frankie
+## Dec 18 (evening): Crumbly Cheddar focus; loop near home; `c89ae79db` pushed (assume installed)
+
+Frankie gave up on Chronos / Kronos: **tune around Crumbly Cheddar** (CLAUDE.md, memory). He drove a loop of unmarked two-way
+residential streets near home (Hawk Hollow, Gatewood, Village, Sparrow, Wildberry, Fairfax, Stockton, Winston): routes
+`0000019c` (Crumbly, ~3 laps, Blendful then Lane Centering), `0000019d` (OPM16D, 1 lap), `0000019e` (Crumbly loaded, **driven
+by hand** = reference), `0000019b` (Kronos, drive home before the laps). All on bdf22efd9, Queue Guard off.
+- **Lateral position:** by hand d = -0.60 + 0.409 W from the right edge (d/W 0.34, corr 0.77); openpilot d/W 0.26-0.49 (middle on
+  Gatewood end, Hawk Hollow home stretch); Blendful centres between the model's lines (near the curbs there), AP Lane Centering
+  rarely active (needs lines). A few spots openpilot 0.6-0.9 m closer to the curb than him.
+- **Parked white pickup (019c --1 bookmark):** Rivian camera saw it (28 -> 5 m, 3-5 m right, stopped), radar didn't; the comma's
+  road edge ran through it and its path moved toward it on a right bend; he took over ~2 s before.
+- **Gatewood -> Winston left:** the model turns ~30 % tighter, then steers right +0.021..+0.028 for ~20 m with hands off (his
+  manual pass <= +0.012); on the OPM16D pass the right swing was his correction (45 % hands, torque 8.6).
+- **Jitter:** wheel jitter in turns 4.2 deg vs 2.0 by hand; Junction Turn is active in most turns but its request is smooth (the
+  added part mirrors the model's 20 Hz steps); jitter not attributed yet: measure on the next drive with a better metric.
+- **Built `c89ae79db` (off by default):** Keep Right (`FM_KeepRight`), Parked Car Room (`FM_ParkedCarRoom`), Junction Turn exit
+  settle (`FM_JunctionTurnExit`), Junction Turn adjustment rate-limited. Open-loop replays + closed-loop sims in the commit message;
+  scripts in `~/fm-scratch/dec18-junction/` (loop_lateral.py, kr_replay.py, bend_compare.py, parked_bm.py, jitter*.py).
+  Unknown: what Rivian's object "lateral" points at (centre vs near side; OBJ_HALF = 1.0 m assumed): calibrate on passes by hand.
+
+## Dec 18 (current state, morning): comma on `fm-ap/w-junction` `bdf22efd9` (worktree `~/fm-ap-w-junction`), installed by Frankie
 
 Branch = fm-ap-dev-src `65daa316e` (AGNOS 20.8-sunnypilot.1, Minimal Cam) + the nav/junction work below. Model: Alpha
 large Kronos v1.1 + Turn Boost (ALKTB). Verified Dec 18 ~13:20 CST: 71 steering/turn settings as listed in the bullets of
