@@ -73,7 +73,7 @@ Geometry Log; needs `FM_TurnPlan` on). fm_turnd fills `fmTurnPlan.junction` (new
   action): late start, then pulled tight (route +158 s, +242 s); (2) Turn Boost 0 % removes the turn head (up to 0.065
   1/m) on top; (3) +137/+139 s: Queue Guard held a right turn ~1.5 s (rule 3, a stationary radar object 18 m ahead for
   ~1 s), Keep Straight capped it at 0.0100. Tracker was tuned on Chronos 1.1 / Smoked; not valid for ALKTB.
-  **Dec 18 ~10:30 at his request: FM_TurnFollowPlan 0 (Off), FM_TurnBoostScale 100, FM_TurnDesireRepeat 3 (FM Pilot)** (clean model baseline for turns;
+  **Dec 18 ~10:30 at his request: FM_TurnFollowPlan 0 (Off), FM_TurnBoostScale 100, FM_TurnDesireRepeat 3 (FM Pilot)**; ~10:45 Turn Follow -> 1 (FM Pilot) after 00000196 --13/--15: action peaks ~0.045 vs 0.11 needed (junction R 9.0 m vs 8.4 m driven), turn desire dropped mid-turn (--13 +2 s) (clean model baseline for turns;
   No Swing-Out and Queue Guard unchanged). Next: compare turn starts / tightness vs 00000194; per-model follower profiles.
 - **Dec 18 ~02:40: comma INSTALLED `b9781980b`** (junction log wrote numpy bools on divided roads: 5483 frames of drive
   00000193 lost every field after outDivided, incl. the path; fixed + test). Settings and ALKTB unchanged.
