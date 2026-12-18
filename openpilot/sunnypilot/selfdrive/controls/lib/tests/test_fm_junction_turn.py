@@ -98,3 +98,16 @@ def test_one_turn_per_junction_and_a_stale_log_does_not_arm():
   assert jt.state == JT.DONE
   for _ in range(50):
     assert jt.update(0.0, junction(10.0), 0.1, 0.0, 4.6, True) == 0.0   # the same junction: not again
+
+
+def test_queue_guard_hold_wins():
+  """Junction Turn sits after Keep Steering Straight in controlsd: while Queue Guard holds, it adds nothing."""
+  jt = JT.FmJunctionTurn(P(True))
+  jt.update(0.0, junction(30.0), 0.1, 0.0, 4.6, True)
+  out = 0.0
+  for _ in range(100):
+    out = jt.update(0.01, junction(25.0), 0.1, 0.3, 4.6, True, queue_hold=True)
+  assert out == 0.01
+  for _ in range(100):                                       # hold over: it picks the turn up again
+    out = jt.update(0.01, junction(20.0), 0.1, 0.3, 4.6, True)
+  assert out > 0.05

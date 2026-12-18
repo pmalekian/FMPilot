@@ -96,9 +96,10 @@ class FmJunctionTurn:
     self.key = None        # the junction latched (lat, lon rounded): one turn per junction
 
   def update(self, desired_curvature: float, junction, junction_age: float, yaw_rate: float | None, v_ego: float,
-             lat_active: bool, dt: float = DT_CTRL) -> float:
+             lat_active: bool, dt: float = DT_CTRL, queue_hold: bool = False) -> float:
     """desired_curvature: the request (1/m, positive right); junction: fmTurnPlan.junction or None; junction_age: s since
-    it was received; yaw_rate: rad/s, positive right (deviceMotion), or None."""
+    it was received; yaw_rate: rad/s, positive right (deviceMotion), or None; queue_hold: Queue Guard is holding a turn
+    (modelDataV2SP.fmQueueHold / fmQueueStraight): nothing is added and nothing starts while it holds."""
     self.frame += 1
     if self.frame % PARAMS_PERIOD_FRAMES == 0:
       self.read_params()
@@ -130,6 +131,9 @@ class FmJunctionTurn:
 
     self.psi += self.side * turned
     toward = self.side * desired_curvature
+    if queue_hold:  # waiting behind a car: the turn is Queue Guard's to hold (heading still counts)
+      self.weight = 0.0
+      return desired_curvature
     if self.state == ARMED:
       self.timer += dt
       if v_ego < START_MIN_SPEED:
