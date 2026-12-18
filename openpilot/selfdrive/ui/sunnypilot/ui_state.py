@@ -87,6 +87,7 @@ class UIStateSP:
       "lateralTorqueParameters", "carStateSP", "liveMapDataSP", "carParamsSP", "lateralDelay",
       "carControlSP", "modelDataV2SP",
       "fmCarState",  # FM Pilot: the Rivian sensors (Park Sensors icon and Test Mode, Rivian lane lines)
+      "fmTurnPlan",  # FM Pilot: Junction Geometry lanes (OSM turn:lanes) for the Minimal Cam lane strip
     ]
 
     self.sunnylink_state = SunnylinkState()

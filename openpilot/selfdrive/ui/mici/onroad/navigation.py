@@ -105,6 +105,39 @@ def lane_arrows(lane) -> tuple[bool, list[str]]:
   return active, arrows or ['straight']
 
 
+# OSM turn:lanes / Mapbox indications -> navInstruction lane directions (FM Junction Geometry lanes)
+ARROW_DIRECTION = {'left': 'left', 'sharp_left': 'left', 'slight_left': 'slightLeft', 'through': 'straight',
+                   'straight': 'straight', 'right': 'right', 'sharp_right': 'right', 'slight_right': 'slightRight',
+                   'reverse': 'left', 'uturn': 'left', 'merge_to_left': 'slightLeft', 'merge_to_right': 'slightRight'}
+MODIFIER_DIRECTION = {'left': 'left', 'sharp left': 'left', 'slight left': 'slightLeft', 'right': 'right',
+                      'sharp right': 'right', 'slight right': 'slightRight', 'straight': 'straight', 'uturn': 'left'}
+JUNCTION_MATCH_M = 50.0      # the junction log's distance must agree with navd's maneuver distance this well
+JUNCTION_MAX_AGE = 1.5       # s
+
+
+def junction_lanes(junction, nav) -> list:
+  """Lanes for the strip from fmTurnPlan.junction (FM_TurnJunction) when navd's banner has none: Mapbox's
+  intersection lanes or OSM turn:lanes for the route's next maneuver (most suburban junctions have no Mapbox lane
+  data). Same shape as navInstruction's lanes; active = recommended (Mapbox) or usable for the turn (OSM)."""
+  if junction is None or not junction.valid or not junction.laneArrows or junction.source not in ('nav', 'navOsm'):
+    return []
+  if not math.isfinite(nav.maneuverDistance) or abs(junction.distance - nav.maneuverDistance) > JUNCTION_MATCH_M:
+    return []
+  turn = MODIFIER_DIRECTION.get(str(nav.maneuverModifier), '')
+  side = 'left' if 'eft' in turn else ('right' if 'ight' in turn else '')
+  if side and (junction.turnAngle > 0) != (side == 'right'):
+    return []   # the log is about another junction
+  mask = junction.lanesActive or junction.lanesValid
+  lanes = []
+  for i, text in enumerate(str(junction.laneArrows).split('|')):
+    arrows = [a.strip().replace(' ', '_') for a in text.split(';') if a.strip()]
+    directions = list(dict.fromkeys(ARROW_DIRECTION[a] for a in arrows if a in ARROW_DIRECTION))
+    active = bool(mask >> i & 1) if i < 32 else False
+    active_dir = turn if turn in directions else next((d for d in directions if side and side in d.lower()), 'none')
+    lanes.append(SimpleNamespace(directions=directions, active=active, activeDirection=active_dir if active else 'none'))
+  return lanes
+
+
 def hud_layout(rect, lanes) -> tuple[rl.Rectangle, list[tuple[rl.Rectangle, bool, list[str]]]]:
   """The card and one cell per lane, leftmost lane first, centered under it. No cells without lane data."""
   cx = rect.x + rect.width / 2
@@ -193,8 +226,11 @@ class NavigationPanel(Widget):
     distance = nav.maneuverDistance - max(0., sm['carState'].vEgo) * age
     if distance < -PAST_MANEUVER:
       return None
+    lanes = list(nav.lanes)
+    if not lanes and sm.seen['fmTurnPlan'] and 0 <= time.monotonic() - sm.recv_time['fmTurnPlan'] < JUNCTION_MAX_AGE:
+      lanes = junction_lanes(sm['fmTurnPlan'].junction, nav)
     return SimpleNamespace(maneuverType=nav.maneuverType, maneuverModifier=nav.maneuverModifier, maneuverDistance=distance,
-                           maneuverPrimaryText=nav.maneuverPrimaryText, timeRemaining=nav.timeRemaining, lanes=nav.lanes)
+                           maneuverPrimaryText=nav.maneuverPrimaryText, timeRemaining=nav.timeRemaining, lanes=lanes)
 
   def draw_camera(self, rect, nav):
     """An overlay on the full camera. No map subscriber updates or touch target."""

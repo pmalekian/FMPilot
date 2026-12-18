@@ -113,3 +113,59 @@ def test_hud_uses_the_camera_chip_gating(monkeypatch):
   for data, key, value in ((sm.valid, 'navInstruction', False), (sm.recv_time, 'navInstruction', time.monotonic() - 30), (sm.recv_time, 'gpsLocation', 0)):
     with patch.dict(data, {key: value}):
       assert panel.camera_instruction() is None
+
+
+# ---- lanes from the Junction Geometry log (Mapbox intersections or OSM turn:lanes) when navd's banner has none
+
+def junction(arrows='left|through|through;right', active=0b100, valid=0b100, distance=200., turn=90., source='navOsm'):
+  return SimpleNamespace(valid=True, laneArrows=arrows, lanesActive=active, lanesValid=valid, distance=distance,
+                         turnAngle=turn, source=source)
+
+
+def turn_instruction(modifier='right', distance=206.):
+  return SimpleNamespace(maneuverType='turn', maneuverModifier=modifier, maneuverDistance=distance, maneuverPrimaryText='Elm St',
+                         timeRemaining=600., lanes=[])
+
+
+def test_junction_lanes_from_osm_turn_lanes():
+  lanes = navigation.junction_lanes(junction(), turn_instruction())
+  assert [ln.active for ln in lanes] == [False, False, True]
+  assert [lane_arrows(ln) for ln in lanes] == [(False, ['left']), (False, ['straight']), (True, ['right'])]
+  left = navigation.junction_lanes(junction('left|left|through', 0b11, 0b11, turn=-90.), turn_instruction('left'))
+  assert [lane_arrows(ln) for ln in left] == [(True, ['left']), (True, ['left']), (False, ['straight'])]
+  # an unmarked lane draws as straight; Mapbox spellings ("slight right") work too
+  assert lane_arrows(navigation.junction_lanes(junction('through|', 0b10, 0b10), turn_instruction())[1]) == (True, ['straight'])
+  assert lane_arrows(navigation.junction_lanes(junction('straight|slight right', 0b10, 0b10, turn=30.),
+                                               turn_instruction('slight right'))[1]) == (True, ['slight right'])
+
+
+def test_junction_lanes_only_for_the_same_maneuver():
+  assert navigation.junction_lanes(junction(distance=400.), turn_instruction()) == []        # another junction
+  assert navigation.junction_lanes(junction(turn=-90.), turn_instruction('right')) == []     # the other side
+  assert navigation.junction_lanes(junction(source='osm'), turn_instruction()) == []         # blinker-only, not the route
+  assert navigation.junction_lanes(junction(arrows=''), turn_instruction()) == []
+  assert navigation.junction_lanes(None, turn_instruction()) == []
+
+
+def test_camera_instruction_fills_lanes_from_the_junction_log(monkeypatch):
+  panel = object.__new__(NavigationPanel)
+  monkeypatch.setattr(ui_state, 'fm_park_test_mode', False)
+  sm = ui_state.sm
+  monkeypatch.setitem(sm.data, 'navInstruction', turn_instruction())
+  monkeypatch.setitem(sm.data, 'gpsLocation', SimpleNamespace(hasFix=True))
+  monkeypatch.setitem(sm.data, 'carState', SimpleNamespace(vEgo=0.))
+  monkeypatch.setitem(sm.data, 'fmTurnPlan', SimpleNamespace(junction=junction()))
+  monkeypatch.setitem(sm.valid, 'gpsLocationExternal', False)
+  for key in ('gpsLocation', 'navInstruction'):
+    monkeypatch.setitem(sm.valid, key, True)
+    monkeypatch.setitem(sm.alive, key, True)
+    monkeypatch.setitem(sm.recv_time, key, time.monotonic())
+    monkeypatch.setitem(sm.recv_frame, key, ui_state._started_frame + 1)
+  monkeypatch.setitem(sm.seen, 'fmTurnPlan', True)
+  monkeypatch.setitem(sm.recv_time, 'fmTurnPlan', time.monotonic())
+  assert [ln.active for ln in panel.camera_instruction().lanes] == [False, False, True]
+  monkeypatch.setitem(sm.recv_time, 'fmTurnPlan', time.monotonic() - 5)      # stale log: no strip
+  assert panel.camera_instruction().lanes == []
+  monkeypatch.setitem(sm.recv_time, 'fmTurnPlan', time.monotonic())
+  monkeypatch.setitem(sm.data, 'navInstruction', instruction(I355_NORTH, 206., 'I 355 North'))   # Mapbox banner lanes win
+  assert len(panel.camera_instruction().lanes) == 3
