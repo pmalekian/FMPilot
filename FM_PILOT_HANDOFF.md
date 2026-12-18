@@ -66,7 +66,7 @@ Geometry Log; needs `FM_TurnPlan` on). fm_turnd fills `fmTurnPlan.junction` (new
   route_vias.py copied, originals in `/data/fm/navd-backup/`, navd restarted by toggling NavigationEnabled 0 -> 1); the
   comma's tree is dirty until he installs `582aba7b9`. Right after: navd route = Rivian's (53.4 km both, 2 of 207 points
   > 150 m off). Frankie turned off the phone app's "follow" (only fm_rivian_navd writes NavDestination now).
-- **Junction Turn `77a5e8c4a` (fm-ap/w-junction, pushed, NOT installed; `FM_JunctionTurn` off by default):** raises the request
+- **Junction Turn `77a5e8c4a` (fm-ap/w-junction) INSTALLED Dec 18 ~11:40 over comma prime (parked, he was away); `FM_JunctionTurn` still off:** raises the request
   toward a junction turn to the geometric curve kappa(psi turned) = (1/R) min(1, psi/psi_c, (psi_total-psi)/psi_c) from
   fmTurnPlan.junction (R, 0.9 x turn angle), by integrated yaw (no GPS); never lowers / away / above 1/R; survives the
   desire dropping. Open loop on 00000196 --13/--15: 0.047 -> 0.111 and 0.038 -> 0.084 1/m. Tests: 6 new (closed loop on a
