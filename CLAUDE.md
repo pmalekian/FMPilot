@@ -10,8 +10,9 @@ claude.ai "FM Pilot" Project, which local sessions can't see. Standing rules liv
 1. **Branch:** work on the branch Frankie names. Otherwise `git fetch`, read the newest dated `## <date>` section near
    the top of `FM_PILOT_HANDOFF.md` (newest first; the "short" intro above it is old) and use the branch it says is
    installed on the comma. State the branch and commit you start from.
-   - As of Dec 9, 2026 he drives `fm-sync/evp-rivian-sensors` (worktree `~/fm-evp-rs`) = `fm-evp-dev` + FM Rivian
-     sensor / turn features, all off by default. Feature branches are `fm-sync/evp-...` off it.
+   - As of Dec 18, 2026 he drives `fm-ap/w-junction` (worktree `~/fm-ap-w-junction`) = `fm-ap-dev-src` (FM Pilot on
+     AdventurePilot, AGNOS 20.8-sunnypilot.1) + the nav / Junction Geometry / Junction Turn work. Earlier lines below
+     (EVP, fm-dev-sync-a) are history; the handoff's top section has the installed commit and settings.
    - `fm-evp-dev` (worktree `~/fm-evp`) = EVPilot `dev` (evpilotgo/openpilot, remote `evp`) + red-panda harness
      commits + AGNOS 20.6 port. Push it with `--no-verify` (the LFS hook lacks HF creds; first check new LFS oids exist
      on sunnypilot's HF LFS). `evp` is a blob:none promisor remote: fetch missing objects by SHA before pushing.
@@ -96,6 +97,11 @@ Sunnylink's model list comes from `driving_models_fm.json` on the `fm-models` br
 incl. Chronos). "Refresh the models" = the `refresh-models` skill (`~/.claude/skills/refresh-models/SKILL.md`).
 
 ## Analysis
+
+**Math first (Frankie, Dec 17):** design features from logs, math and plain code; derive in closed form, predict the
+numbers and sanity-check them on his real turns, unit-test the math. Log replays only check that code runs, inputs are
+valid and outputs stay in bounds: never use replay scores as pass/fail gates (a steering change moves the truck off the
+recorded path). Ship off by default with the computed values logged, then he drives it.
 
 Frankie tunes by driving, sharing rlogs and describing events. Use `tools/fm` (`turns.py`, `timeline.py`, `events.py`,
 `lead.py`, `sway.py`, `dm.py`, `settle.py`, `jetlink.py`). To get a log he names by time, date or drive, use the

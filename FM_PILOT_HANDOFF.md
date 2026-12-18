@@ -24,7 +24,29 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
-## Dec 17 (night): Junction Geometry log, branch `fm-ap/w-junction` `64ac9046a` (= fm-ap-dev-src `65daa316e` Minimal Cam + 3; comma is on `6a26bbe27`, so no AGNOS flash), NOT installed.
+## Dec 18 (current state): comma on `fm-ap/w-junction` `bdf22efd9` (worktree `~/fm-ap-w-junction`), installed by Frankie
+
+Branch = fm-ap-dev-src `65daa316e` (AGNOS 20.8-sunnypilot.1, Minimal Cam) + the nav/junction work below. Model: Alpha
+large Kronos v1.1 + Turn Boost (ALKTB). Verified Dec 18 ~13:20 CST: 71 steering/turn settings as listed in the bullets of
+the next section (Turn Follow **Off**, Turn Boost 100 %, Repeat FM Pilot (3), Forget a Cancelled Turn on, Crawl Hold on,
+No Swing-Out on, **Junction Turn on**, Junction Geometry Log + Turn Plan (Desire, Slow) on, **Queue Guard off on purpose**
+to collect turn data without it, Rivian Nav on).
+- **Standing direction (Dec 17): design from logs + math + code; replays are smoke tests, not pass/fail gates** (CLAUDE.md).
+- **Built on this branch (details in the next section):** Junction Geometry log (fmTurnPlan.junction: Mapbox steps via
+  navd `FM_NavManeuvers` + FM OSM file + Rivian camera lanes); FM OSM file (`tools/fm/osm_extract.py`, Illinois copy on
+  the comma at `/data/media/0/osm/fm_osm/`); Minimal Cam lane strip from OSM turn:lanes; navd drops vias that detour
+  (express/local lanes); No Swing-Out fixes; **Junction Turn** (`FM_JunctionTurn`: request toward a junction turn raised
+  to the geometric curve by heading turned, a_lat <= 2.5 m/s^2, never lowers / away, yields to Queue Guard holds).
+- **Findings that drive this:** on ALKTB the model's turn request is ~2.5x too loose at tight corners (0.045 vs 0.11 1/m)
+  and its plan lags at turn starts then overshoots, so the Tracker / FM Pilot followers start turns late and pull tight;
+  junction geometry predicted R and turn speed well (R ratio 0.96, v 1.01 on drive 00000193); GPS-based heading-to-go is
+  useless (corr 0.03); check settings **per turn** (he changes Turn Boost, Crawl Hold, etc. mid-drive).
+- **Open:** first drive data on bdf22efd9 + Queue Guard off (check swing-out, tightness, a_lat, Junction Turn states per
+  turn); swings that begin before the blinker (No Swing-Out acts from the turn desire on); per-model follower profile.
+  Scratch scripts for these evals: `junction_eval.py`, `turn_settings.py`, `replay19a.py`, `jt_check.py` (session
+  scratchpad, not kept; easy to rebuild from the notes below).
+
+## Dec 17-18: Junction Geometry log and the turn work (details, newest bullets first). Started as branch `fm-ap/w-junction` `64ac9046a`.
 
 Frankie's direction (Dec 17, standing): design from logs + math + code again; replays are smoke tests, not pass/fail gates.
 Phase 1 of the nav plan: **logging only, `FM_TurnJunction` off by default** (Sunnylink: Steering > Turn Plan > Junction
