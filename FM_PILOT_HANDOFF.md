@@ -69,7 +69,7 @@ Geometry Log; needs `FM_TurnPlan` on). fm_turnd fills `fmTurnPlan.junction` (new
 - **Left jerk when pulling away from a stop (Dec 18 drive `00000193--a5905bb4e2`, ALKTB):** the model's own
   `action.desiredCurvature` swings left for ~1.5 s at 0.3-2 m/s at every launch (seg 25 +14.8 s: +87 deg wheel; seg 26
   +29.1 s: +31; seg 31 +52.3 s: +98 before a right turn); controls pass it through (cmd = model). Amplified by modeld's
-  `action / max(1.0, v)^2` floor (FM keeps 1.0; upstream 2.5). His `FM_AngleCrawlHold` = 0. Open-loop sim of CrawlHold
+  `action / max(1.0, v)^2` floor (FM keeps 1.0; upstream 2.5). His `FM_AngleCrawlHold` was 0; **turned ON at his request Dec 18 ~00:50 over comma-prime while driving (modeld reports state 2 = on)**. Open-loop sim of CrawlHold
   (hold speed 3.0) on those launches: +87 -> +6, +31 -> +5, +98 -> +43 deg; it lags real crawl-speed turns (max
   59-72 deg of wheel in those segments). Script: scratchpad `crawl_sim.py`. Next: a launch-only settle (ramp by distance
   travelled since standstill, not damping toward the blinker side) if Crawl Hold isn't enough.
