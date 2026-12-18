@@ -24,7 +24,7 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
-## Dec 18 (evening): Crumbly Cheddar focus; loop near home; `c89ae79db` pushed (assume installed)
+## Dec 18 (evening): Crumbly Cheddar focus; loop near home; `c89ae79db` INSTALLED (verified live), Keep Right + Parked Car Room + exit settle ON
 
 Frankie gave up on Chronos / Kronos: **tune around Crumbly Cheddar** (CLAUDE.md, memory). He drove a loop of unmarked two-way
 residential streets near home (Hawk Hollow, Gatewood, Village, Sparrow, Wildberry, Fairfax, Stockton, Winston): routes
@@ -43,6 +43,9 @@ by hand** = reference), `0000019b` (Kronos, drive home before the laps). All on 
   settle (`FM_JunctionTurnExit`), Junction Turn adjustment rate-limited. Open-loop replays + closed-loop sims in the commit message;
   scripts in `~/fm-scratch/dec18-junction/` (loop_lateral.py, kr_replay.py, bend_compare.py, parked_bm.py, jitter*.py).
   Unknown: what Rivian's object "lateral" points at (centre vs near side; OBJ_HALF = 1.0 m assumed): calibrate on passes by hand.
+- **Dec 18 ~15:10 CST installed `c89ae79db` over home Wi-Fi at his request; `FM_KeepRight`, `FM_ParkedCarRoom`,
+  `FM_JunctionTurnExit` ON.** Live: model Crumbly Cheddar (CCM), Junction Turn on, Turn Follow Off, Turn Boost 100, Queue Guard
+  off, **Blendful off, AP Lane Centering on** (his switch; Keep Right stays out where real lane lines exist).
 
 ## Dec 18 (current state, morning): comma on `fm-ap/w-junction` `bdf22efd9` (worktree `~/fm-ap-w-junction`), installed by Frankie
 
