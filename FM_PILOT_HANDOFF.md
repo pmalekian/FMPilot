@@ -61,6 +61,11 @@ Geometry Log; needs `FM_TurnPlan` on). fm_turnd fills `fmTurnPlan.junction` (new
   route left it 1.6 km ahead ("Exit 45C Belmont", 77.4 km remaining; 340 navd points > 150 m off Rivian's). Suspect a via
   snapping to the parallel express / local lanes. Downtown before that Rivian itself sent new routes every ~10 s
   (50.9-63.2 km) while GPS was poor. Analyse from this drive's rlogs (navRoute, navInstruction, NavDestination).
+  **Fix `582aba7b9` (same branch, pushed):** navd's `detour_vias()` drops vias where Mapbox's route goes > 100 m off
+  Rivian's (+-500 m) and asks again (3 requests max). **Hot-patched on the comma while driving at his request** (navd.py +
+  route_vias.py copied, originals in `/data/fm/navd-backup/`, navd restarted by toggling NavigationEnabled 0 -> 1); the
+  comma's tree is dirty until he installs `582aba7b9`. Right after: navd route = Rivian's (53.4 km both, 2 of 207 points
+  > 150 m off). Frankie turned off the phone app's "follow" (only fm_rivian_navd writes NavDestination now).
 - **Minimal Cam lane strip (`64ac9046a`):** when navd's banner has no lanes, it draws the lanes from
   `fmTurnPlan.junction` (Mapbox intersection lanes or OSM turn:lanes) for the route's next maneuver (distance within 50 m,
   same side, log < 1.5 s old). Needs Turn Plan + Junction Geometry Log on; banner lanes still win. UI subscribes fmTurnPlan.
