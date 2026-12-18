@@ -48,9 +48,11 @@ balanced overall behavior.
 - **Angle first.** The truck steers on angle (~78 % of lateral time); torque is only the hand-over / fallback path.
   Tune and analyse the angle path (curvature -> angle command -> EPS) first. Angle tuners from other forks
   (StarPilot, AviatorPilot) are directly relevant.
-- **Tune around Chronos; never suggest swapping models.** When a turn problem traces to the model's line or timing,
-  propose FM-side fixes (settings, Turn Assist features, gates, new features). Lineage: Chronos = comma's Cheddar
-  (CHD) vision frozen; Smoked/Crumbly Cheddar = CHD vision retrained (say it that way, not "CHD-based").
+- **Tune around Crumbly Cheddar (Frankie, Dec 18: he gave up on Chronos and the Kronos variants); never suggest
+  swapping models.** When a turn problem traces to the model's line or timing, propose FM-side fixes (settings, turn
+  features, gates, new features). Read the active model per segment anyway (he tries others on the side, e.g. OPM16D).
+  Lineage: Chronos = comma's Cheddar (CHD) vision frozen; Smoked/Crumbly Cheddar = CHD vision retrained (say it that
+  way, not "CHD-based").
 - **Lane centering is Blendful** (`openpilot/sunnypilot/modeld_v2/blendful.py`), not StarPilot's. "Centering
   strength" ports don't apply.
 - **Map project** (`fm-sync/map-lanes`): intersection/suburban turns only. Landing rules: left turn -> nearest lane
