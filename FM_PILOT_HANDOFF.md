@@ -66,6 +66,15 @@ Geometry Log; needs `FM_TurnPlan` on). fm_turnd fills `fmTurnPlan.junction` (new
   route_vias.py copied, originals in `/data/fm/navd-backup/`, navd restarted by toggling NavigationEnabled 0 -> 1); the
   comma's tree is dirty until he installs `582aba7b9`. Right after: navd route = Rivian's (53.4 km both, 2 of 207 points
   > 150 m off). Frankie turned off the phone app's "follow" (only fm_rivian_navd writes NavDestination now).
+- **Dec 18 morning drive `00000194--2e378d1009` (ALKTB, b9781980b): "doesn't want to start turns".** Per turn (settings
+  read per frame): Turn Boost kept 0 % on all turns but one (10 %), Crawl Hold on but never holding. Causes, from logs:
+  (1) **Tracker** (FM_TurnFollowPlan 3) clamps the request to 0.9-1.0x the plan's curve 0.5 s ahead; on ALKTB the plan
+  stays straight while the action climbs to +0.05 for ~2 s at right-turn starts, then jumps to 0.11-0.15 (2x the
+  action): late start, then pulled tight (route +158 s, +242 s); (2) Turn Boost 0 % removes the turn head (up to 0.065
+  1/m) on top; (3) +137/+139 s: Queue Guard held a right turn ~1.5 s (rule 3, a stationary radar object 18 m ahead for
+  ~1 s), Keep Straight capped it at 0.0100. Tracker was tuned on Chronos 1.1 / Smoked; not valid for ALKTB.
+  **Dec 18 ~10:30 at his request: FM_TurnFollowPlan 0 (Off), FM_TurnBoostScale 100** (clean model baseline for turns;
+  No Swing-Out and Queue Guard unchanged). Next: compare turn starts / tightness vs 00000194; per-model follower profiles.
 - **Dec 18 ~02:40: comma INSTALLED `b9781980b`** (junction log wrote numpy bools on divided roads: 5483 frames of drive
   00000193 lost every field after outDivided, incl. the path; fixed + test). Settings and ALKTB unchanged.
 - **Junction Geometry evaluation, drive `00000193--a5905bb4e2` (77 segs, ALKTB, 64ac9046a; scratchpad
