@@ -43,8 +43,8 @@ to collect turn data without it, Rivian Nav on).
   useless (corr 0.03); check settings **per turn** (he changes Turn Boost, Crawl Hold, etc. mid-drive).
 - **Open:** first drive data on bdf22efd9 + Queue Guard off (check swing-out, tightness, a_lat, Junction Turn states per
   turn); swings that begin before the blinker (No Swing-Out acts from the turn desire on); per-model follower profile.
-  Scratch scripts for these evals: `junction_eval.py`, `turn_settings.py`, `replay19a.py`, `jt_check.py` (session
-  scratchpad, not kept; easy to rebuild from the notes below).
+  Analysis scripts for these evals (junction eval, per-turn settings, Tracker check, Junction Turn / No Swing-Out
+  replays, bookmark timelines, launch jerk, Crawl Hold sim): `~/fm-scratch/dec18-junction/` (local, README lists them).
 
 ## Dec 17-18: Junction Geometry log and the turn work (details, newest bullets first). Started as branch `fm-ap/w-junction` `64ac9046a`.
 
