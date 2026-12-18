@@ -66,6 +66,13 @@ Geometry Log; needs `FM_TurnPlan` on). fm_turnd fills `fmTurnPlan.junction` (new
   route_vias.py copied, originals in `/data/fm/navd-backup/`, navd restarted by toggling NavigationEnabled 0 -> 1); the
   comma's tree is dirty until he installs `582aba7b9`. Right after: navd route = Rivian's (53.4 km both, 2 of 207 points
   > 150 m off). Frankie turned off the phone app's "follow" (only fm_rivian_navd writes NavDestination now).
+- **Left jerk when pulling away from a stop (Dec 18 drive `00000193--a5905bb4e2`, ALKTB):** the model's own
+  `action.desiredCurvature` swings left for ~1.5 s at 0.3-2 m/s at every launch (seg 25 +14.8 s: +87 deg wheel; seg 26
+  +29.1 s: +31; seg 31 +52.3 s: +98 before a right turn); controls pass it through (cmd = model). Amplified by modeld's
+  `action / max(1.0, v)^2` floor (FM keeps 1.0; upstream 2.5). His `FM_AngleCrawlHold` = 0. Open-loop sim of CrawlHold
+  (hold speed 3.0) on those launches: +87 -> +6, +31 -> +5, +98 -> +43 deg; it lags real crawl-speed turns (max
+  59-72 deg of wheel in those segments). Script: scratchpad `crawl_sim.py`. Next: a launch-only settle (ramp by distance
+  travelled since standstill, not damping toward the blinker side) if Crawl Hold isn't enough.
 - **Minimal Cam lane strip (`64ac9046a`):** when navd's banner has no lanes, it draws the lanes from
   `fmTurnPlan.junction` (Mapbox intersection lanes or OSM turn:lanes) for the route's next maneuver (distance within 50 m,
   same side, log < 1.5 s old). Needs Turn Plan + Junction Geometry Log on; banner lanes still win. UI subscribes fmTurnPlan.
