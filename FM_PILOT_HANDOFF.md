@@ -66,6 +66,14 @@ Geometry Log; needs `FM_TurnPlan` on). fm_turnd fills `fmTurnPlan.junction` (new
   route_vias.py copied, originals in `/data/fm/navd-backup/`, navd restarted by toggling NavigationEnabled 0 -> 1); the
   comma's tree is dirty until he installs `582aba7b9`. Right after: navd route = Rivian's (53.4 km both, 2 of 207 points
   > 150 m off). Frankie turned off the phone app's "follow" (only fm_rivian_navd writes NavDestination now).
+- **Dec 18 afternoon drive `0000019a--c1dd64bb0c` (2 bookmarks) -> `bdf22efd9` pushed, NOT installed** (also has `4ce13cf2e`
+  queue-hold yield): --1 left: swing began ~1 s before the blinker (No Swing-Out base learned it), Queue Guard hold
+  (17:45:03, before he turned it off at 17:46:24) dropped the desire with the blinker on, guard lifted, 75 deg swing;
+  Junction Turn armed (R 7.3 m) but aborted at 8 deg wrong-way (same on the right turn before). --6 left from a stop:
+  Junction Turn held R 9.3 m while speeding up to 21 mph (4-8 m/s^2 asked). Fixes: JT lateral-accel cap 2.5 m/s^2,
+  speed-sized ramp, swing-out no longer aborts (30 deg), start from the most-swung heading; No Swing-Out base frozen
+  while JT armed, guard kept through a dropped desire while the blinker stays on. Replay: 76 -> 35 deg; a_lat <= 2.5.
+  Still open: swings that start before the blinker (No Swing-Out acts from the turn desire on).
 - **Junction Turn `77a5e8c4a` (fm-ap/w-junction) INSTALLED Dec 18 ~11:40 over comma prime (parked, he was away); `FM_JunctionTurn` turned ON at his request. **Fix `4ce13cf2e` pushed, NOT installed: Junction Turn yields to a Queue Guard hold** (it ran after Keep Straight and could raise a held turn). **At his request while driving: FM_TurnFollowPlan 0 (Off), FM_TurnQueueGuard 0 (no holds, so no Junction Turn / hold conflict until 4ce13cf2e is installed; Keep Straight stays 1 but only acts in holds)**. Recommended Turn Follow Off (FM Pilot's band around the lagging plan can block starts like the Tracker; Junction Turn now covers under-turn):** raises the request
   toward a junction turn to the geometric curve kappa(psi turned) = (1/R) min(1, psi/psi_c, (psi_total-psi)/psi_c) from
   fmTurnPlan.junction (R, 0.9 x turn angle), by integrated yaw (no GPS); never lowers / away / above 1/R; survives the
