@@ -129,6 +129,40 @@ class RivianRoute:
     return self.vias_from(s), s
 
 
+DETOUR_M = 100.0       # Mapbox's route this far off Rivian's: it has left it
+DETOUR_PAD_M = 500.0   # vias this close (along Rivian's route) to where it left / came back are dropped
+DETOUR_TRIES = 3       # requests per route at most
+
+
+def detour_vias(route: "RivianRoute", steps: list, vias: list) -> list:
+  """The vias to keep after Mapbox's answer: a via snapped to a parallel road (an expressway's express / local lanes,
+  a frontage road) makes Mapbox leave Rivian's route to reach it and come back (Dec 18, the Kennedy: an exit at
+  Belmont, 77 km vs Rivian's 63). Where Mapbox's route is over DETOUR_M off Rivian's, the vias from DETOUR_PAD_M
+  before it leaves to DETOUR_PAD_M after it is back are dropped. Returns vias unchanged when it never leaves."""
+  if not vias:
+    return vias
+  last_s = vias[-1][0] + 200.0
+  coords = [c for st in steps for c in (st.get('geometry') or {}).get('coordinates') or []]
+  runs, start, prev_good = [], None, None
+  for lon, lat in coords[::2]:
+    s, off = route.progress((lon, lat))
+    if s > last_s:
+      break
+    if off > DETOUR_M:
+      if start is None:
+        start = prev_good if prev_good is not None else s
+    else:
+      if start is not None:
+        runs.append((start, s))
+        start = None
+      prev_good = s
+  if start is not None:
+    runs.append((start, last_s))
+  if not runs:
+    return vias
+  return [v for v in vias if not any(a - DETOUR_PAD_M <= v[0] <= b + DETOUR_PAD_M for a, b in runs)]
+
+
 def mapbox_query(start, start_bearing, vias, destination) -> tuple[str, dict]:
   """Coordinates path and the extra query parameters for a Mapbox request through silent vias."""
   coords = [start] + [(lon, lat) for _, lon, lat, _ in vias] + [destination]

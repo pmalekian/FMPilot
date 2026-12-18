@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 
 from openpilot.selfdrive.navigation.navd import RouteEngine
-from openpilot.selfdrive.navigation.route_vias import (AHEAD_M, MAX_VIAS, OFF_ROUTE_M, REFRESH_M, WINDOW_M, RivianRoute,
+from openpilot.selfdrive.navigation.route_vias import (AHEAD_M, MAX_VIAS, OFF_ROUTE_M, REFRESH_M, WINDOW_M, RivianRoute, detour_vias,
                                                        decode_polyline, mapbox_query)
 
 M = 1 / 111195.0  # degrees per meter at the equator (Mapbox's Earth radius)
@@ -259,3 +259,47 @@ class TestNavCoexistence(unittest.TestCase):
 
 if __name__ == '__main__':
   unittest.main()
+
+
+class TestDetourVias(unittest.TestCase):
+  """A via snapped to a parallel road (express lanes) sends Mapbox off Rivian's route and back (Dec 18, the Kennedy)."""
+
+  def setUp(self):
+    # Rivian: straight east 20 km, a point every 100 m
+    self.route = RivianRoute(encode_polyline([(x * 100 * M, 0.0) for x in range(201)]))
+    self.vias = [(float(s), s * M, 0.0, 90.0) for s in range(1000, 20000, 1000)]
+
+  def steps(self, detour_from=None, detour_to=None, off_m=400):
+    pts = []
+    for x in range(0, 20001, 50):
+      y = off_m if detour_from is not None and detour_from <= x <= detour_to else 0
+      pts.append([x * M, y * M])
+    return [{'geometry': {'coordinates': pts}}]
+
+  def test_on_route_keeps_every_via(self):
+    self.assertIs(detour_vias(self.route, self.steps(), self.vias), self.vias)
+
+  def test_detour_drops_the_vias_around_it(self):
+    kept = detour_vias(self.route, self.steps(5000, 6000), self.vias)
+    dropped = sorted({v[0] for v in self.vias} - {v[0] for v in kept})
+    self.assertEqual(dropped, [5000.0, 6000.0])     # 4.95-6.05 km off -> vias within 500 m of 4.95..6.05 km
+    self.assertEqual(len(kept), len(self.vias) - 2)
+
+  def test_small_offsets_are_not_a_detour(self):
+    self.assertIs(detour_vias(self.route, self.steps(5000, 6000, off_m=40), self.vias), self.vias)
+
+
+class TestNavdDropsDetourVias(TestNavdFollowsPlannedRoute):
+  def test_retries_without_the_detour_via(self):
+    # Rivian's staircase: east 1 km, north 1 km... Mapbox first goes 400 m off it, then (asked again) follows it
+    good = [{'geometry': {'coordinates': [[x * M, 0] for x in range(0, 1001, 50)] + [[1000 * M, y * M] for y in range(50, 1001, 50)]},
+             'distance': 2000, 'duration': 120, 'bannerInstructions': []}]
+    bad = [{'geometry': {'coordinates': [[x * M, (400 if 300 <= x <= 700 else 0) * M] for x in range(0, 1001, 50)] +
+                         [[1000 * M, y * M] for y in range(50, 1001, 50)]}, 'distance': 2800, 'duration': 160, 'bannerInstructions': []}]
+    with patch('requests.get', side_effect=[mapbox_response(bad), mapbox_response(good)]) as get:
+      self.engine.recompute_route(gps_ok=True)
+    self.assertEqual(get.call_count, 2)
+    n1 = get.call_args_list[0].args[0].count(';')
+    n2 = get.call_args_list[1].args[0].count(';')
+    self.assertLess(n2, n1)                                  # fewer vias the second time
+    self.assertIs(self.engine.route, good)

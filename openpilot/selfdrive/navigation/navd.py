@@ -11,7 +11,7 @@ from openpilot.common.realtime import Ratekeeper
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation.helpers import latest_gps_source
 from openpilot.selfdrive.navigation.route import along_path, local_meters
-from openpilot.selfdrive.navigation.route_vias import REFRESH_M, RivianRoute, mapbox_query
+from openpilot.selfdrive.navigation.route_vias import DETOUR_TRIES, REFRESH_M, RivianRoute, detour_vias, mapbox_query
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_junction import maneuvers_from_steps
 
 REROUTE_DISTANCE = 25
@@ -184,13 +184,24 @@ class RouteEngine:
     if self.rivian_route is not None and self.via_failed != self.nav_route_text:
       vias, progress = self.rivian_route.vias_ahead(self.last_position)
       self.via_progress = progress if vias else None
-    if vias:
+    for attempt in range(DETOUR_TRIES):
+      if not vias:
+        break
       via_path, extra = mapbox_query(self.last_position, self.last_bearing, vias, destination)
       try:
         resp = requests.get(self.mapbox_host + '/directions/v5/mapbox/driving-traffic/' + via_path, params={**params, **extra}, timeout=10)
         r = resp.json() if resp.status_code == 200 else {}
         if r.get('routes') and len(r['routes'][0]['legs']) == 1:
-          self.set_route(r['routes'][0]['legs'][0]['steps'])
+          steps = r['routes'][0]['legs'][0]['steps']
+          # FM: a via snapped to a parallel road sends Mapbox off Rivian's route and back: drop it and ask again
+          kept = detour_vias(self.rivian_route, steps, vias) if attempt < DETOUR_TRIES - 1 else vias
+          if kept is not vias and len(kept) < len(vias):
+            cloudlog.warning(f"navd: route left the planned route; dropping {len(vias) - len(kept)} of {len(vias)} vias")
+            vias = kept
+            if vias:
+              continue
+            break  # no vias left: plain routing below
+          self.set_route(steps)
           cloudlog.warning(f"navd: route through {len(vias)} vias of the planned route")
           return
         cloudlog.event("navd: via route refused; plain routing", status_code=resp.status_code, text=resp.text[:300], error=True)
@@ -198,6 +209,7 @@ class RouteEngine:
           self.via_failed = self.nav_route_text  # Mapbox won't take this request: don't ask again for this route
       except (requests.exceptions.RequestException, ValueError):
         cloudlog.exception("navd: via route failed; plain routing")
+      break
 
     try:
       resp = requests.get(url, params=params, timeout=10)
