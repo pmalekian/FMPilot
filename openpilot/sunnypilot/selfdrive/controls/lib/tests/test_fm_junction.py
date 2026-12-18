@@ -364,3 +364,40 @@ def test_mapd_tile_areas_still_load_without_the_extra_tags():
   g = graph([([(0, 0), (100, 0), (200, 0)], 2, False, "Main", 0.0), ([(100, 0), (100, 80)], 0, False, "East", 0.0)])
   info = g.junction_info(*ll(100, 0), 0.0, 90.0)
   assert info is not None and not info["full"] and info["approach"]["turn_lanes"] == "" and not info["restricted"]
+
+
+def test_fm_turnd_fills_a_divided_road_without_numpy_types():
+  """Dec 18 drive: on divided roads fm_turnd raised at outDivided (a numpy bool) and lost the rest of the message."""
+  from openpilot.sunnypilot.selfdrive.fm_turnd import JunctionLog
+
+  class P:
+    def get_bool(self, k):
+      return True
+
+    def get(self, k):
+      return FJ.maneuvers_from_steps(mapbox_steps()) if k == "FM_NavManeuvers" else None
+
+  import time
+
+  class SM(dict):
+    def __init__(self):
+      super().__init__()
+      nav = messaging.new_message('navInstruction')
+      nav.navInstruction.distanceRemaining = 450.0
+      dm = messaging.new_message('deviceMotion')
+      self['navInstruction'], self['deviceMotion'] = nav.navInstruction, dm.deviceMotion
+      self['fmCarState'] = None
+      self.seen = {'navInstruction': True, 'deviceMotion': True, 'fmCarState': False}
+      self.valid = {'navInstruction': True, 'deviceMotion': True, 'fmCarState': False}
+      self.recv_time = {'navInstruction': time.monotonic()}
+
+  # Main north meets a divided road at 300 m: eastbound carriageway (our right turn) at 300 m, westbound at 316 m
+  g = graph([([(0, 0), (150, 0), (300, 0), (316, 0), (450, 0)], 4, False, "Main", 20.1),
+             ([(300, -200), (300, 0), (300, 200)], 2, True, "Divided EB", 20.1),
+             ([(316, 200), (316, 0), (316, -200)], 2, True, "Divided WB", 20.1)])
+  jl = JunctionLog(P())
+  jl.refresh()
+  msg = messaging.new_message('fmTurnPlan')
+  jl.update(SM(), g, None, 0, *ll(50, 0), 0.0, 10.0, 0.2, msg.fmTurnPlan)
+  jo = msg.fmTurnPlan.junction
+  assert jo.valid and jo.outDivided and jo.outMedian > 0 and jo.pathValid and jo.osmMatched

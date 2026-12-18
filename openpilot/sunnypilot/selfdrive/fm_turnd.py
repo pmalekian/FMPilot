@@ -111,6 +111,22 @@ def car_geometry(params: Params) -> tuple[float, float]:
   return FJ.DEFAULT_WHEELBASE, FJ.DEFAULT_STEER_RATIO
 
 
+class _Plain:
+  """writes into a capnp builder, turning numpy scalars into plain Python values (capnp rejects numpy types:
+  Dec 18 drive, 5483 frames lost at outDivided on divided roads)"""
+
+  def __init__(self, builder):
+    object.__setattr__(self, "_b", builder)
+
+  def __setattr__(self, name, value):
+    if hasattr(value, "item") and not isinstance(value, (str, bytes)):
+      value = value.item()
+    setattr(self._b, name, value)
+
+  def __getattr__(self, name):
+    return getattr(self._b, name)
+
+
 class JunctionLog:
   """FM Junction Geometry (FM_TurnJunction): fills fmTurnPlan.junction. Logging only."""
 
@@ -151,7 +167,7 @@ class JunctionLog:
     if sm.seen['deviceMotion'] and dm.angularVelocityDevice.valid:
       yaw = float(dm.angularVelocityDevice.z)  # rad/s, + right (checked against GPS course on a Dec 16 drive)
     psi, y_e, k_geo = self.track.update(lat, lon, yaw, v, dt)
-    jo = out.init('junction')
+    jo = _Plain(out.init('junction'))
     jo.valid, jo.source, jo.distance = j.valid, j.source, j.distance
     jo.latitude, jo.longitude = j.lat, j.lon
     jo.bearingIn, jo.bearingOut, jo.turnAngle = j.bearing_in, j.bearing_out, j.turn_angle

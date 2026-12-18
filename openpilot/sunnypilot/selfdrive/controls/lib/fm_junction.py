@@ -586,9 +586,9 @@ def divided(receiving: Road, sep: float | None) -> tuple[Road, float]:
   if sep is None or not receiving.one_way:
     return receiving, 0.0
   n, w = receiving.lanes_our, receiving.width_lane
-  median = min(20.0, max(0.5, sep - n * w))   # centre-to-centre sep minus half of each carriageway (same lane count)
+  median = float(min(20.0, max(0.5, sep - n * w)))   # centre-to-centre sep minus half of each carriageway (same lanes)
   whole = Road(n, 2 * n, False, median, w, receiving.max_speed)
-  return whole, -(median / 2 + n * w / 2)
+  return whole, float(-(median / 2 + n * w / 2))
 
 
 def finish(j: Junction, lanes: list[dict] | None, info: dict | None, class_in: float, class_out: float,

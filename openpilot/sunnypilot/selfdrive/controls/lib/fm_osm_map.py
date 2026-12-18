@@ -410,7 +410,7 @@ class OsmGraph:
       if side * across < 4.0 or abs(across) > 40.0 or abs(along) > 60.0:
         continue
       if best is None or abs(across) < best:
-        best = abs(across)
+        best = float(abs(across))
     return best
 
   def junction_info(self, lat: float, lon: float, bearing_in: float, bearing_out: float,
