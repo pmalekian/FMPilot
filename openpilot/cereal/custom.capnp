@@ -471,6 +471,16 @@ struct CarControlSP @0xa5cd762cd951a455 {
   fmTurnStartCut @6 :Float32;  # FM Pilot No Swing-Out at the Start of a Turn: 1/m taken off the request, positive right
   fmSoftStopFb @7 :FmSoftStopFb;  # FM Pilot Soft Final Stop feedback candidate (fm_soft_stop_fb.py), logged every frame
   laneGuard @8 :LaneGuardState;  # FM Pilot: EVPilot's Lane Guard (its @5 is AdventurePilot's laneCentering here)
+  fmJunctionTurn @9 :FmJunctionTurn;  # FM Pilot Junction Turn (FM_JunctionTurn, fm_junction_turn.py)
+
+  struct FmJunctionTurn {
+    state @0 :UInt8;       # 0 off, 1 armed (junction ahead), 2 active (turning), 3 done for this junction
+    added @1 :Float32;     # 1/m added to the request, positive right
+    target @2 :Float32;    # 1/m the geometric profile asks for now, positive right
+    psi @3 :Float32;       # deg turned toward the turn (since arming)
+    psiTotal @4 :Float32;  # deg the profile turns through
+    radius @5 :Float32;    # m, the junction's path radius
+  }
 
   # FM Pilot Soft Final Stop feedback candidate: shadow by default (it only logs what it would send); it is what is sent
   # only with the hidden FM_SoftFinalStopFeedback param (no Sunnylink entry until longitudinal-active logs check it)

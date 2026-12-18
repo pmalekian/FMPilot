@@ -1,0 +1,166 @@
+"""FM Pilot Junction Turn (FM_JunctionTurn, off by default): steer a junction turn at least as tight as its geometry.
+
+Dec 18 (00000196 --13 / --15, Alpha large Kronos, Turn Follow off): the model's request peaked at ~0.045 1/m (R ~22 m)
+in right turns that needed ~0.11 (R ~9 m; Frankie finished them by hand). The Junction Geometry log had predicted R 9.0 m
+for the --13 corner (driven: 8.4 m), and the turn desire dropped halfway through it (blinker cancel), switching the
+model's turn head off. So the curve the turn needs is known from the map; the model's request isn't reliable for it.
+
+How it works (math, Junction Geometry's fmTurnPlan.junction for the radius R, the turn angle D and the turn speed):
+  - Armed when the junction's path is valid, the junction is within ARM_DIST and the truck is under MAX_SPEED. It
+    latches R, D, the side and the clothoid angle psi_c = Lc / (2 R) (Lc: the steering-rate clothoid fm_junction uses).
+  - Starts when the turn starts: the heading has turned START_DEG toward the turn since arming, or the request toward
+    the turn reaches START_SHARE / R. GPS isn't used from here on: the profile runs on heading turned (integrated yaw
+    rate, deviceMotion), which is exact to a degree or two, where GPS position is off by 3-5 m (Dec 18 eval: a GPS
+    heading-to-go law had no correlation with the driven curve).
+  - Profile by heading turned psi (deg), over psi_total = SHRINK x |D| (a little short of the map's angle, so an
+    overestimated angle can't overturn; the model finishes the last part):
+        kappa_ff(psi) = (1/R) x min(1, psi / psi_c, (psi_total - psi) / psi_c), floored at 0
+  - The request toward the turn is raised to kappa_ff when it is below it; it is never lowered, never pushed away from
+    the turn, and never raised above 1/R. It survives the turn desire and the blinker going off (it runs on the map and
+    the heading), and ends when psi reaches psi_total, after MAX_DIST of travel, over MAX_SPEED, or if the heading turns
+    the other way (not this turn). In and out over FADE_TIME.
+Logged in carControlSP.fmJunctionTurn (state, what it added, the target, heading turned, psi_total, R).
+
+FM Pilot original (Dec 18, 2026).
+"""
+import math
+
+from openpilot.common.realtime import DT_CTRL
+from openpilot.sunnypilot.selfdrive.controls.lib import fm_junction as FJ
+
+PARAM = "FM_JunctionTurn"
+ARM_DIST = 45.0       # m to the junction node
+MAX_SPEED = 12.0      # m/s (~27 mph)
+START_DEG = 4.0       # deg of heading turned toward the turn since arming
+START_SHARE = 0.3     # or the request toward the turn reaching this share of 1/R
+START_MIN_SPEED = 1.0  # m/s: no start below this (at a crawl the model's request is not a turn: Dec 18 --15, 0.2 1/m
+                       # while waiting at the stop)
+SHRINK = 0.9          # psi_total = SHRINK x |turn angle|
+MIN_PSI_C = 8.0       # deg, the clothoid angle at least (a gentle ramp in and out)
+MAX_DIST = 80.0       # m travelled after the start, at most
+DIST_MARGIN = 15.0    # m: active for the turn's own length (arc + both clothoids) plus this, so a map angle a little too
+                      # large can't keep nudging after the road has straightened
+ARM_TIMEOUT = 12.0    # s armed without starting: let go
+WRONG_WAY_DEG = 8.0   # heading turned this far the other way: not this turn
+FADE_TIME = 0.3       # s
+JUNCTION_MAX_AGE = 1.0  # s
+PARAMS_PERIOD_FRAMES = 50
+
+OFF, ARMED, ACTIVE, DONE = 0, 1, 2, 3
+
+
+def clothoid_angle_deg(radius: float, v_turn: float, wheelbase: float, steer_ratio: float) -> float:
+  """psi_c (deg): the heading turned over half the steering-rate clothoid into an arc of this radius"""
+  dk_ds = FJ.STEER_RATE / (steer_ratio * wheelbase * max(v_turn, 1.0))
+  lc = (1.0 / radius) / dk_ds
+  return max(math.degrees(lc / (2.0 * radius)), MIN_PSI_C)
+
+
+def profile(psi: float, psi_total: float, psi_c: float, radius: float) -> float:
+  """kappa_ff (1/m, toward the turn) at psi deg turned"""
+  if radius <= 0 or psi_total <= 0:
+    return 0.0
+  psi_c = min(psi_c, psi_total / 2.0)
+  share = min(1.0, max(psi, 0.0) / psi_c, max(psi_total - psi, 0.0) / psi_c)
+  return max(share, 0.0) / radius
+
+
+class FmJunctionTurn:
+  def __init__(self, params=None, wheelbase: float = FJ.DEFAULT_WHEELBASE, steer_ratio: float = FJ.DEFAULT_STEER_RATIO):
+    if params is None:
+      from openpilot.common.params import Params
+      params = Params()
+    self.params = params
+    self.wheelbase, self.steer_ratio = wheelbase, steer_ratio
+    self.enabled = False
+    self.frame = 0
+    self._reset()
+    self.read_params()
+
+  def read_params(self) -> None:
+    self.enabled = self.params.get_bool(PARAM)
+
+  def _reset(self) -> None:
+    self.state = OFF
+    self.side = 0
+    self.radius = 0.0
+    self.psi_total = 0.0
+    self.psi_c = 0.0
+    self.psi = 0.0         # deg turned toward the turn since arming (then since the start)
+    self.dist = 0.0
+    self.max_dist = MAX_DIST
+    self.timer = 0.0
+    self.weight = 0.0
+    self.target = 0.0      # logged: kappa_ff this frame (1/m, positive right)
+    self.added = 0.0       # logged: what was added to the request (1/m, positive right)
+    self.key = None        # the junction latched (lat, lon rounded): one turn per junction
+
+  def update(self, desired_curvature: float, junction, junction_age: float, yaw_rate: float | None, v_ego: float,
+             lat_active: bool, dt: float = DT_CTRL) -> float:
+    """desired_curvature: the request (1/m, positive right); junction: fmTurnPlan.junction or None; junction_age: s since
+    it was received; yaw_rate: rad/s, positive right (deviceMotion), or None."""
+    self.frame += 1
+    if self.frame % PARAMS_PERIOD_FRAMES == 0:
+      self.read_params()
+    self.added, self.target = 0.0, 0.0
+    if not self.enabled or not lat_active:
+      self._reset()
+      return desired_curvature
+    turned = math.degrees(yaw_rate) * dt if yaw_rate is not None and math.isfinite(yaw_rate) else 0.0
+
+    if self.state in (OFF, DONE):
+      j_ok = junction is not None and junction_age < JUNCTION_MAX_AGE and junction.valid and junction.pathValid
+      key = (round(junction.latitude, 4), round(junction.longitude, 4)) if j_ok else None
+      if self.state == DONE and key == self.key:
+        return desired_curvature  # this junction's turn is done
+      side = FJ.side_of(junction.turnAngle) if j_ok else 0
+      if j_ok and side != 0 and 0.0 < junction.distance < ARM_DIST and v_ego < MAX_SPEED and junction.pathRadius > 0:
+        self._reset()
+        self.state, self.side, self.key = ARMED, side, key
+        self.radius = float(junction.pathRadius)
+        self.psi_total = SHRINK * abs(float(junction.turnAngle))
+        self.psi_c = clothoid_angle_deg(self.radius, float(junction.vTurn), self.wheelbase, self.steer_ratio)
+        arc = self.radius * math.radians(max(self.psi_total - 2.0 * self.psi_c, 0.0))
+        clothoids = 2.0 * 2.0 * self.radius * math.radians(self.psi_c)   # Lc = 2 R psi_c, one in and one out
+        self.max_dist = min(MAX_DIST, arc + clothoids + DIST_MARGIN)
+      else:
+        if self.state == DONE and key is not None and key != self.key:
+          self._reset()
+        return desired_curvature
+
+    self.psi += self.side * turned
+    toward = self.side * desired_curvature
+    if self.state == ARMED:
+      self.timer += dt
+      if v_ego < START_MIN_SPEED:
+        self.psi = 0.0  # stopped at the corner: heading turned counts from moving off
+        self.timer = 0.0
+      if self.psi <= -WRONG_WAY_DEG or self.timer > ARM_TIMEOUT or v_ego > MAX_SPEED:
+        self._finish()
+        return desired_curvature
+      if v_ego > START_MIN_SPEED and (self.psi >= START_DEG or toward >= START_SHARE / self.radius):
+        self.state = ACTIVE
+        self.dist = 0.0
+      else:
+        return desired_curvature
+
+    # ACTIVE
+    self.dist += max(v_ego, 0.0) * dt
+    ending = self.psi >= self.psi_total or self.dist > self.max_dist or v_ego > MAX_SPEED or self.psi <= -WRONG_WAY_DEG
+    self.weight = max(self.weight - dt / FADE_TIME, 0.0) if ending else min(self.weight + dt / FADE_TIME, 1.0)
+    if ending and self.weight <= 0.0:
+      self._finish()
+      return desired_curvature
+    k_ff = profile(self.psi, self.psi_total, self.psi_c, self.radius)
+    self.target = self.side * k_ff
+    goal = self.weight * k_ff
+    if toward >= goal:
+      return desired_curvature
+    new = toward + (min(goal, 1.0 / self.radius) - toward)
+    self.added = self.side * (new - toward)
+    return self.side * new
+
+  def _finish(self) -> None:
+    key = self.key
+    self._reset()
+    self.state, self.key = DONE, key

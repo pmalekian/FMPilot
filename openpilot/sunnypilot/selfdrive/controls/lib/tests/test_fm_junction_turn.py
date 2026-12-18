@@ -1,0 +1,100 @@
+"""FM Pilot Junction Turn (fm_junction_turn): the geometric profile by heading turned, raising only, surviving the turn
+desire dropping, and ending on heading. Closed loop on a kinematic truck: the truck follows the output curvature."""
+import math
+from types import SimpleNamespace
+
+from openpilot.common.realtime import DT_CTRL
+from openpilot.sunnypilot.selfdrive.controls.lib import fm_junction_turn as JT
+
+
+class P:
+  def __init__(self, on=True):
+    self.on = on
+
+  def get_bool(self, k):
+    return self.on if k == JT.PARAM else False
+
+
+def junction(dist=30.0, R=9.0, angle=90.0, valid=True, lat=41.9):
+  return SimpleNamespace(valid=valid, pathValid=valid, distance=dist, pathRadius=R, turnAngle=angle, vTurn=4.6,
+                         latitude=lat, longitude=-88.2)
+
+
+def test_profile_shape():
+  assert JT.profile(0.0, 81.0, 15.0, 9.0) == 0.0
+  assert abs(JT.profile(7.5, 81.0, 15.0, 9.0) - 0.5 / 9.0) < 1e-9
+  assert abs(JT.profile(40.0, 81.0, 15.0, 9.0) - 1 / 9.0) < 1e-9
+  assert abs(JT.profile(73.5, 81.0, 15.0, 9.0) - 0.5 / 9.0) < 1e-9
+  assert JT.profile(90.0, 81.0, 15.0, 9.0) == 0.0
+  assert 8.0 <= JT.clothoid_angle_deg(9.0, 4.6, 3.08, 15.2) < 40.0
+
+
+def test_off_by_default_inert():
+  jt = JT.FmJunctionTurn(P(False))
+  for _ in range(200):
+    assert jt.update(0.02, junction(), 0.1, 0.2, 4.6, True) == 0.02
+  assert jt.state == JT.OFF
+
+
+def drive(model_request, R=9.0, angle=90.0, v=4.6, steps=2000):
+  """the truck follows the output curvature; returns (heading turned, peak output, outputs)"""
+  jt = JT.FmJunctionTurn(P(True))
+  heading, dist, outs = 0.0, 30.0, []
+  for i in range(steps):
+    dist -= v * DT_CTRL
+    req = model_request(heading, i)
+    out = jt.update(req, junction(max(dist, -50.0), R, angle), 0.1, None if i == 0 else outs[-1] * v, v, True)
+    outs.append(out)
+    heading += math.degrees(out * v * DT_CTRL)
+    if jt.state == JT.DONE:
+      break
+  return heading, max(outs), outs, jt
+
+
+def test_loose_model_is_raised_to_the_corner_and_the_turn_finishes():
+  # the model asks 0.045 once it starts turning and drops to 0.023 halfway (the desire dropping): Dec 18 --13
+  def req(heading, i):
+    if i < 200:
+      return 0.0
+    return 0.045 if heading < 45 else 0.023
+  # the model has to start the turn: give it a small start
+  heading, peak, _, jt = drive(lambda h, i: 0.0 if i < 100 else req(h, i) + (0.02 if h < 4.5 else 0.0))
+  assert abs(peak - 1 / 9.0) < 1e-6                 # raised to the corner, never above 1/R
+  assert 75.0 < heading < 95.0                      # the turn is made (ends at 0.9 x 90 deg, then the model)
+  assert jt.state == JT.DONE
+
+
+def test_never_lowers_or_pushes_away():
+  jt = JT.FmJunctionTurn(P(True))
+  jt.update(0.0, junction(30.0), 0.1, 0.0, 4.6, True)
+  assert jt.state == JT.ARMED
+  assert jt.update(0.2, junction(29.0), 0.1, 0.0, 4.6, True) == 0.2      # a tighter request: untouched (starts it)
+  out = jt.update(0.2, junction(28.0), 0.1, 0.5, 4.6, True)
+  assert out == 0.2
+  # a left turn is never pushed right, a request further left is untouched
+  jt = JT.FmJunctionTurn(P(True))
+  jt.update(0.0, junction(30.0, angle=-90.0), 0.1, 0.0, 4.6, True)
+  for _ in range(100):
+    out = jt.update(-0.05, junction(25.0, angle=-90.0), 0.1, -0.2, 4.6, True)
+    assert out <= -0.05 + 1e-12
+
+
+def test_wrong_way_and_speed_let_go():
+  jt = JT.FmJunctionTurn(P(True))
+  jt.update(0.0, junction(30.0), 0.1, 0.0, 4.6, True)
+  for _ in range(200):
+    jt.update(-0.02, junction(25.0), 0.1, -0.3, 4.6, True)   # turning left at a right-turn junction
+  assert jt.state == JT.DONE
+  jt = JT.FmJunctionTurn(P(True))
+  jt.update(0.0, junction(30.0), 0.1, 0.0, 14.0, True)       # too fast: never arms
+  assert jt.state == JT.OFF
+
+
+def test_one_turn_per_junction_and_a_stale_log_does_not_arm():
+  jt = JT.FmJunctionTurn(P(True))
+  jt.update(0.0, junction(30.0), 5.0, 0.0, 4.6, True)        # 5 s old
+  assert jt.state == JT.OFF
+  _, _, _, jt = drive(lambda h, i: 0.0 if i < 100 else (0.03 if h < 5 else 0.0))
+  assert jt.state == JT.DONE
+  for _ in range(50):
+    assert jt.update(0.0, junction(10.0), 0.1, 0.0, 4.6, True) == 0.0   # the same junction: not again

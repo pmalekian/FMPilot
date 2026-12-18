@@ -837,6 +837,24 @@
                   ]
                 },
                 {
+                  "key": "FM_JunctionTurn",
+                  "widget": "toggle",
+                  "title": "Turn Plan: Junction Turn (steer the turn to its geometry)",
+                  "description": "At a junction turn on your route (or the one your blinker picks), steers at least as tight as the turn's own geometry from the map - its radius from the road widths, lanes and corner - shaped by how far the truck has already turned, so it keeps turning even when the blinker cancels halfway. It only ever adds steering toward the turn, never more than the corner's radius, and never steers away; the model still starts the turn and straightens out. Under 27 mph. Needs the Junction Geometry Log on.",
+                  "enablement": [
+                    {
+                      "type": "param",
+                      "key": "FM_TurnPlan",
+                      "equals": true
+                    },
+                    {
+                      "type": "param",
+                      "key": "FM_TurnJunction",
+                      "equals": true
+                    }
+                  ]
+                },
+                {
                   "key": "FM_TurnJunction",
                   "widget": "toggle",
                   "title": "Turn Plan: Junction Geometry Log",

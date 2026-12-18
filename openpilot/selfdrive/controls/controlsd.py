@@ -32,6 +32,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.fm_follow_plan import (FmFollow
 from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_gain import LaneTurnGain, plan_curvature
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_queue_straight import FmQueueStraight
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn_start import FmTurnStart
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_junction_turn import FmJunctionTurn
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_low_speed_steering import SMOOTH_PARAM, read_toggle, smooth_scale_from_model
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_soft_stop_fb import PARAM as FM_SOFT_FB_PARAM, BrakeFeedback, Lead
 from openpilot.sunnypilot.modeld_v2.fm_lane_borrow import borrowed_model_v2
@@ -59,7 +60,8 @@ class Controls(ControlsExt):
 
     self.sm = messaging.SubMaster(['lateralDelay', 'vehicleParameters', 'lateralTorqueParameters', 'modelV2', 'selfdriveState',
                                    'extrinsicsCalibration', 'deviceMotion', 'longitudinalPlan', 'lateralManeuverPlan', 'carState', 'carOutput',
-                                   'driverMonitoringState', 'onroadEvents', 'driverAssistance', 'modelDataV2SP', 'fmCarState'] + self.sm_services_ext,
+                                   'driverMonitoringState', 'onroadEvents', 'driverAssistance', 'modelDataV2SP', 'fmCarState',
+                                   'fmTurnPlan'] + self.sm_services_ext,
                                   poll='selfdriveState')
     self.pm = messaging.PubMaster(['carControl', 'controlsState'] + self.pm_services_ext)
 
@@ -72,6 +74,7 @@ class Controls(ControlsExt):
     self.turn_follow_mode = read_turn_follow_mode(self.params)
     self.fm_queue_straight = FmQueueStraight(self.params)  # Keep Steering Straight During a Hold (Queue Guard)
     self.fm_turn_start = FmTurnStart(self.params)  # No Swing-Out at the Start of a Turn
+    self.fm_junction_turn = FmJunctionTurn(self.params, self.CP.wheelbase, self.CP.steerRatio)  # Junction Turn
     # FM Pilot Slow-Speed Steering Smoothing (live in modeld): its share until modeld reports one (modelDataV2SP)
     self.fm_lat_smooth_start = 1.0 if read_toggle(self.params, SMOOTH_PARAM) else 0.0
     # EVPilot's Lane Guard (LaneGuardEnabled, off by default) + FM Pilot's Watch the Side Sensors (Rivian)
@@ -259,6 +262,15 @@ class Controls(ControlsExt):
                                                       model_v2.meta.laneChangeState != LaneChangeState.off,
                                                       CS.steeringAngleDeg,
                                                       blinker=(1 if CS.rightBlinker else 0) - (1 if CS.leftBlinker else 0))
+    # FM Pilot Junction Turn (FM_JunctionTurn, off by default): the request toward a junction turn raised to the turn's
+    # geometric curve (Junction Geometry's radius, shaped by heading turned), never lowered (fm_junction_turn.py)
+    jt_seen = bool(self.sm.seen['fmTurnPlan'])
+    dm = self.sm['deviceMotion']
+    new_desired_curvature = self.fm_junction_turn.update(
+      new_desired_curvature, self.sm['fmTurnPlan'].junction if jt_seen else None,
+      time.monotonic() - self.sm.recv_time['fmTurnPlan'] if jt_seen else math.inf,
+      float(dm.angularVelocityDevice.z) if self.sm.seen['deviceMotion'] and dm.angularVelocityDevice.valid else None,
+      CS.vEgo, CC.latActive and not self.sm.valid['lateralManeuverPlan'])
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
     # FM Pilot: the crawl smoothing's delay compensation at the share modeld used this frame (FM_AngleLowSpeedSmoothing is
     # live; fm_low_speed_steering.py), the setting read at start until modeld has reported it
@@ -371,6 +383,9 @@ class Controls(ControlsExt):
     CC_SP = super().state_control_ext(sm)
     fill_lane_guard_state(CC_SP.laneGuard, self.lane_guard_enabled, self.lane_guard.status)  # EVPilot's Lane Guard
     CC_SP.fmTurnStartCut = float(self.fm_turn_start.cut)  # FM Pilot No Swing-Out at the Start of a Turn (0 when off)
+    jt = CC_SP.init('fmJunctionTurn')  # FM Pilot Junction Turn
+    jt.state, jt.added, jt.target = int(self.fm_junction_turn.state), float(self.fm_junction_turn.added), float(self.fm_junction_turn.target)
+    jt.psi, jt.psiTotal, jt.radius = float(self.fm_junction_turn.psi), float(self.fm_junction_turn.psi_total), float(self.fm_junction_turn.radius)
     self.LoC.fm_soft_fb.fill(CC_SP.fmSoftStopFb, self.LoC.fm_soft_fb_active)  # FM Pilot Soft Final Stop feedback candidate
     return CC_SP
 
