@@ -66,6 +66,12 @@ Geometry Log; needs `FM_TurnPlan` on). fm_turnd fills `fmTurnPlan.junction` (new
   route_vias.py copied, originals in `/data/fm/navd-backup/`, navd restarted by toggling NavigationEnabled 0 -> 1); the
   comma's tree is dirty until he installs `582aba7b9`. Right after: navd route = Rivian's (53.4 km both, 2 of 207 points
   > 150 m off). Frankie turned off the phone app's "follow" (only fm_rivian_navd writes NavDestination now).
+- **Dec 18 ~01:45: comma INSTALLED `fm-ap/w-junction` `b1f3de8f8`** (parked, home Wi-Fi; clean tree, ALKTB survived,
+  Crawl Hold + No Swing-Out on). Adds the navd detour fix (`582aba7b9`) and the **No Swing-Out fix** (`b1f3de8f8`): its
+  10 m window ended before turn-in (window now 80 m, ends at 30 deg of wheel into the turn) and its base learned the
+  swing between blinker and turn desire (base now only with no blinker). Replay of every turn desire on drive
+  `00000193` (10 Hz qlogs, scratchpad `swing_all.py`): swing-out --72 R 57 -> 16 deg, --73 L 81 -> 16, --74 R 34 -> 8,
+  --74 L 21 -> 15, --14 R 28 -> 16; the rest unchanged (< 11 deg). Not verified: a drive on it.
 - **Left jerk when pulling away from a stop (Dec 18 drive `00000193--a5905bb4e2`, ALKTB):** the model's own
   `action.desiredCurvature` swings left for ~1.5 s at 0.3-2 m/s at every launch (seg 25 +14.8 s: +87 deg wheel; seg 26
   +29.1 s: +31; seg 31 +52.3 s: +98 before a right turn); controls pass it through (cmd = model). Amplified by modeld's
