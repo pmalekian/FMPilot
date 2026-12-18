@@ -24,7 +24,7 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
-## Dec 17 (night): Junction Geometry log, branch `fm-ap/w-junction` `8d6d45310` (= fm-ap-dev-src `943ce630a` + 1; comma is on `6a26bbe27`, so no AGNOS flash), NOT installed.
+## Dec 17 (night): Junction Geometry log, branch `fm-ap/w-junction` `64ac9046a` (= fm-ap-dev-src `65daa316e` Minimal Cam + 3; comma is on `6a26bbe27`, so no AGNOS flash), NOT installed.
 
 Frankie's direction (Dec 17, standing): design from logs + math + code again; replays are smoke tests, not pass/fail gates.
 Phase 1 of the nav plan: **logging only, `FM_TurnJunction` off by default** (Sunnylink: Steering > Turn Plan > Junction
@@ -52,6 +52,9 @@ Geometry Log; needs `FM_TurnPlan` on). fm_turnd fills `fmTurnPlan.junction` (new
   ~/fm-osm/out/fm_osm/*.npz comma:/data/media/0/osm/fm_osm/`. OSM turn:lanes pick the approach lane where Mapbox has none
   (`laneSource`). Coverage on Dec 16 junction approaches: secondary 7/9, tertiary 3/6, residential 0/7 have turn:lanes.
   Other session's note (Dec 17): Mapbox had lane data only on a few highway parts of his suburban routes.
+- **Minimal Cam lane strip (`64ac9046a`):** when navd's banner has no lanes, it draws the lanes from
+  `fmTurnPlan.junction` (Mapbox intersection lanes or OSM turn:lanes) for the route's next maneuver (distance within 50 m,
+  same side, log < 1.5 s old). Needs Turn Plan + Junction Geometry Log on; banner lanes still win. UI subscribes fmTurnPlan.
 - Next: Frankie installs, turns on Turn Plan + Junction Geometry Log, drives a navigated route; then calibrate A_LAT /
   gates from logged R vs measured, and build phase 2 (pre-turn lane change from `laneTarget`/`inTargetLane`; heading-to-go
   blended with the plan on the angle path).
