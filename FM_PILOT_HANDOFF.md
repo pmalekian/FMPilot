@@ -66,6 +66,13 @@ Geometry Log; needs `FM_TurnPlan` on). fm_turnd fills `fmTurnPlan.junction` (new
   route_vias.py copied, originals in `/data/fm/navd-backup/`, navd restarted by toggling NavigationEnabled 0 -> 1); the
   comma's tree is dirty until he installs `582aba7b9`. Right after: navd route = Rivian's (53.4 km both, 2 of 207 points
   > 150 m off). Frankie turned off the phone app's "follow" (only fm_rivian_navd writes NavDestination now).
+- **Junction Turn `77a5e8c4a` (fm-ap/w-junction, pushed, NOT installed; `FM_JunctionTurn` off by default):** raises the request
+  toward a junction turn to the geometric curve kappa(psi turned) = (1/R) min(1, psi/psi_c, (psi_total-psi)/psi_c) from
+  fmTurnPlan.junction (R, 0.9 x turn angle), by integrated yaw (no GPS); never lowers / away / above 1/R; survives the
+  desire dropping. Open loop on 00000196 --13/--15: 0.047 -> 0.111 and 0.038 -> 0.084 1/m. Tests: 6 new (closed loop on a
+  kinematic truck) + controls suites; pre-existing PC failures: test_model_controls_speed (7), test_latcontrol_torque_ext
+  (8), test_latcontrol (5), all failing without the change too; the full selfdrive/controls/tests run hung (0 % CPU) when
+  run together, fine one file at a time. Install when parked, then: Turn Plan + Junction Geometry Log + Junction Turn on.
 - **Dec 18 morning drive `00000194--2e378d1009` (ALKTB, b9781980b): "doesn't want to start turns".** Per turn (settings
   read per frame): Turn Boost kept 0 % on all turns but one (10 %), Crawl Hold on but never holding. Causes, from logs:
   (1) **Tracker** (FM_TurnFollowPlan 3) clamps the request to 0.9-1.0x the plan's curve 0.5 s ahead; on ALKTB the plan
