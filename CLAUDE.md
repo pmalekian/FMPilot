@@ -7,10 +7,19 @@ claude.ai "FM Pilot" Project, which local sessions can't see. Standing rules liv
 
 ## Start here
 
-1. **Branch:** work on the branch Frankie names. Otherwise `git fetch`, read the newest dated `## <date>` section near
-   the top of `FM_PILOT_HANDOFF.md` (newest first; the "short" intro above it is old) and use the branch it says is
-   installed on the comma. State the branch and commit you start from.
-   - As of Dec 18, 2026 he drives `fm-ap/w-junction` (worktree `~/fm-ap-w-junction`) = `fm-ap-dev-src` (FM Pilot on
+1. **Branch: check what the comma runs, every session, before anything else.** Don't trust the handoff, this file or
+   memory for which branch / commit is installed: they go stale. Frankie installs right away.
+   - **Comma reachable** (try in order: `ssh comma` (home Wi-Fi), `ssh comma-ts` (Tailscale), `ssh comma-prime` (comma
+     prime relay, works on LTE / his hotspot)): the live checkout is the truth:
+     `ssh <host> 'git -C /data/openpilot rev-parse --abbrev-ref HEAD; git -C /data/openpilot log --oneline -1; cat /data/params/d/UpdaterTargetBranch'`.
+   - **Unreachable:** assume the most recently pushed driving branch on GitHub is installed:
+     `git fetch -q origin && git for-each-ref --sort=-committerdate refs/remotes/origin --count=6 --format='%(committerdate:iso) %(refname:short)' | grep -v -E 'origin/(fm-dev-sync-a|fm-models|HEAD)$' | head -1`
+     (`fm-dev-sync-a` holds only these docs and `fm-models` the model list: never driving branches).
+   - Work on that branch (or the one Frankie names) and say which branch + commit you start from and how you know (live
+     or newest-pushed). If the handoff disagrees, the live / newest-pushed answer wins: fix the handoff.
+   - In the handoff, write "pushed (assume installed)" for anything pushed to a driving branch, not "NOT installed";
+     only a live check can say otherwise.
+   - Hint only (the check above decides): as of Dec 18, 2026 he drives `fm-ap/w-junction` (worktree `~/fm-ap-w-junction`) = `fm-ap-dev-src` (FM Pilot on
      AdventurePilot, AGNOS 20.8-sunnypilot.1) + the nav / Junction Geometry / Junction Turn work. Earlier lines below
      (EVP, fm-dev-sync-a) are history; the handoff's top section has the installed commit and settings.
    - `fm-evp-dev` (worktree `~/fm-evp`) = EVPilot `dev` (evpilotgo/openpilot, remote `evp`) + red-panda harness
