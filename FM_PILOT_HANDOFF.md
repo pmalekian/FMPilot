@@ -24,7 +24,16 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
-## Dec 19 ~17:19 CST: `fm-ap/w-lateral` `c0d5543df` INSTALLED (verified live): camerad at FIFO 54
+## Dec 19 ~17:29 CST: `fm-ap/w-lateral` `26b85db9e` INSTALLED (verified live): Rivian controlsd on core 7
+
+camerad FIFO 54 (c0d5543df) did NOT help: drive 000001af (8 segs) still had one stall (--0 +36.8 s, camera 0 first).
+Reverted (2d91e070e). Decisive data (`camsync_old.py`): Crumbly drives with controlsd on core 4 (Nov 30 - Dec 9, ~3.6 h)
+had 0 stalls; since 8dcc602ff (Dec 16, controlsd on core 6) every Crumbly drive has 1. Core 6 = isolcpus, camera IRQs
+(ife, cpas-cdm), per-CPU crm_workq work in SCHED_OTHER kworker/6:*H that FIFO tasks preempt. Fix `26b85db9e`: Rivian
+controlsd on core 7 (modeld FIFO 54 + dmonitoringmodeld FIFO 5, ~16-30 % busy). Verify on the next drive (onroad
+only): controlsd affinity 7, carControl ~100 Hz, driverStateV2 rate unchanged, 0 camera resyncs.
+
+## Dec 19 ~17:19 CST: `fm-ap/w-lateral` `c0d5543df` installed then reverted: camerad at FIFO 54
 
 Model Lagging root cause (drive 000001ae --4 +33.6 s repeated it on 269277b84): the ISP bubble ("camera 1 IFE sync
 failed after 60 ms" is the kernel signalling an error, not camerad's 100 ms timeout) comes from camerad, non-RT on core
