@@ -202,7 +202,7 @@ def test_modeld_and_controlsd_wiring():
   assert modeld.index("fm_base_lat_delay = lat_delay") < add
   shift = modeld.index("fm_base_lat_delay + frame_delay + action_delay)")
   call = modeld.index("action = model.get_action_from_model(")
-  assert shift < call < modeld.index("fm_lat_delay.correction),")
+  assert shift < call < modeld.index("fm_lat_delay.correction")
   controlsd = (REPO / "openpilot/selfdrive/controls/controlsd.py").read_text()
   base = controlsd.index('lat_delay = self.sm["lateralDelay"].lateralDelay + get_lat_smooth_seconds(')
   add = controlsd.index("if fm_lat_delay_extra := fm_lat_delay_extra_from_model(self.sm['modelDataV2SP'], self.sm.seen['modelDataV2SP']):")

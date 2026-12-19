@@ -410,6 +410,16 @@ sections:
     max: 30
     step: 1
     unit: x 10 ms
+  - key: FM_LowSpeedGeometry
+    widget: toggle
+    title: Low-Speed Geometry (Follow the Planned Path Under 11 mph)
+    description: (FM Pilot, idea from StarPilot's creep turn) At a crawl the model's steering output is unreliable - it is
+      a sideways acceleration divided by speed squared, so tiny numbers become big wheel angles (the left jerk when
+      pulling away, over-turning at walking speed). With this on, under 7 mph the truck steers along the model's own
+      planned path instead (aiming at the point 3 m ahead on it), blending back to the model's output between 7 and
+      11 mph. A straight path keeps the wheel straight by itself, so while this is on it replaces Crawl Hold While the
+      Path Is Straight. Off by default; with it off your drives still record what it would have asked. Changes apply
+      while driving, easing in over about a second.
 - id: queue_guard
   title: Queue Guard
   description: ''

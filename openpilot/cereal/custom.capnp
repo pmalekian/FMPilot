@@ -696,6 +696,15 @@ struct ModelDataV2SP @0xa1680744031fdb2d {
   fmLatDelayExtra @33 :Float32;        # s, the extra in it (the slider, eased in); 0 = off
   fmLatDelayShift @34 :Float32;        # 1/m positive right, the plan shift added to the model's curvature this frame:
                                        # kappa_plan(t_a + extra) - kappa_plan(t_a), within +-0.05; 0 = off
+  # FM Pilot Low-Speed Geometry (FM_LowSpeedGeometry, fm_low_speed_geometry.py); computed and logged with it off too
+  fmGeoOn @35 :Bool;                   # the setting
+  fmGeoWeight @36 :Float32;            # 0-1, share of the pursuit curvature in this frame's request (0 when off, and
+                                       # from 5 m/s)
+  fmGeoCurvature @37 :Float32;         # 1/m positive right, pure pursuit on the plan's positions (the camera ahead of
+                                       # the rear axle taken into account), fresh or held
+  fmGeoHeld @38 :Bool;                 # not computed this frame (under 0.3 m/s, or the plan stops short of the
+                                       # look-ahead): the last value is held
+  fmGeoAction @39 :Float32;            # 1/m, the model's curvature before the blend (after the plan shift)
   struct BorrowTrial {
     valid @0 :Bool;          # trial ran this frame
     side @1 :Int8;           # -1 left, 1 right

@@ -40,6 +40,7 @@ from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
 from openpilot.selfdrive.controls.lib.drive_helpers import get_accel_from_plan, smooth_value
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_low_speed_steering import FmLowSpeedSteering
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_lat_delay import FmLatDelayExtra, wrap_curvature_hook
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_low_speed_geometry import FmLowSpeedGeometry
 from openpilot.selfdrive.modeld.modeld import ChestnutGpuState
 
 from openpilot.sunnypilot.modeld_v2.fill_model_msg import fill_model_msg, fill_pose_msg, PublishState, get_curvature_from_output
@@ -431,6 +432,10 @@ def main(demo=False):
   # FM Pilot Extra Lateral Delay (FM_LatDelayExtra, 0 = off by default; read once a second, a change eases in): added to
   # the lateral delay the model is given, and the model's plan read that much further ahead, below (fm_lat_delay.py)
   fm_lat_delay = FmLatDelayExtra(params)
+  # FM Pilot Low-Speed Geometry (FM_LowSpeedGeometry, off by default; read once a second, eases in): under 5 m/s the
+  # request follows the model's planned path (pure pursuit) instead of its curvature output, and replaces the crawl hold
+  # (fm_low_speed_geometry.py). Off, it only logs what it would ask.
+  fm_geo = FmLowSpeedGeometry(params)
   turn_boost = TurnBoost()  # FM Pilot Turn Boost (FM_TurnBoostScale; 100 % = unchanged)
   turn_boost_target = scale_from_param(params.get(FM_TURN_BOOST_PARAM, return_default=True))
   fm_turn_clear_on = False  # FM Pilot Forget a Cancelled Turn (fm_turn_clear.py)
@@ -489,6 +494,8 @@ def main(demo=False):
     if sm.frame % 20 == 0:
       turn_boost_target = scale_from_param(params.get(FM_TURN_BOOST_PARAM, return_default=True))
     low_speed.update()
+    fm_geo.update()
+    low_speed.geometry_on = fm_geo.on
     lat_smooth_seconds = model.LAT_SMOOTH_SECONDS
     generation = getattr(model, 'generation', None)
     if generation is not None and generation >= 10:
@@ -603,11 +610,16 @@ def main(demo=False):
                         fm_plan[:, Plan.ORIENTATION_RATE][:, 2] if fm_plan is not None else None,
                         fm_plan[:, Plan.VELOCITY][:, 0] if fm_plan is not None else None,
                         fm_base_lat_delay + frame_delay + action_delay)
+      # FM Pilot Low-Speed Geometry: pure pursuit on the plan's positions, blended in under 5 m/s through the same hook
+      # (after the plan shift, ahead of Blendful and the low-speed smoothing). Off: adds exactly 0.0.
+      fm_geo.plan(fm_plan[:, Plan.POSITION][:, 0] if fm_plan is not None else None,
+                  fm_plan[:, Plan.POSITION][:, 1] if fm_plan is not None else None,
+                  v_ego, sm['carControl'].latActive, sm['controlsState'].curvature)
       action = model.get_action_from_model(model_output, prev_action, lat_action_t, long_action_t, v_ego,
                                            wrap_curvature_hook(
                                              partial(blend_pair, blendful, blendful_alt, blend_input, alt_input, model_output,
                                                      v_ego, blendful_active, blendful_enabled),
-                                             fm_lat_delay.correction),
+                                             fm_lat_delay.correction, fm_geo.correction),
                                            lat_smooth_seconds=lat_smooth_seconds)
       # Blendful has finished its correction. Log the comparison before DH advances to the next frame.
       if borrow_trial is not None:
@@ -677,10 +689,13 @@ def main(demo=False):
       mdv2sp_send.modelDataV2SP.fmBorrowOn = fm_borrow_on
       mdv2sp_send.modelDataV2SP.fmBorrowScaleSamples = FM_BORROW.ratio.n
       mdv2sp_send.modelDataV2SP.fmTurnBoost = turn_boost.curvature  # FM Pilot Turn Boost, for controlsd and logs
+      if fm_geo.weight > 0.0:  # FM Pilot Low-Speed Geometry: only the model's share of the request carries the boost
+        mdv2sp_send.modelDataV2SP.fmTurnBoost = turn_boost.curvature * (1.0 - fm_geo.weight)
       mdv2sp_send.modelDataV2SP.fmTurnBoostScale = turn_boost.scale
       mdv2sp_send.modelDataV2SP.fmTurnBoostAvailable = turn_boost.available
       low_speed.fill(mdv2sp_send.modelDataV2SP)  # FM Pilot: crawl smoothing share + crawl hold state, for controlsd and logs
       fm_lat_delay.fill(mdv2sp_send.modelDataV2SP, lat_delay)  # the lateral delay the model was given, for controlsd and logs
+      fm_geo.fill(mdv2sp_send.modelDataV2SP)  # FM Pilot Low-Speed Geometry: the pursuit curvature and its share
       drivingdata_send.drivingModelData.meta.laneChangeState = DH.lane_change_state
       drivingdata_send.drivingModelData.meta.laneChangeDirection = DH.lane_change_direction
 

@@ -61,6 +61,9 @@ class FmLowSpeedSteering:
     self.frame = 0
     self.held = False  # the crawl hold replaced the request this frame, fully (holding) or partly (crossfading out)
     self.smooth_on = self.hold_on = True
+    # FM Pilot Low-Speed Geometry (FM_LowSpeedGeometry, off by default; set by modeld_v2 each frame): while it is on it
+    # replaces the crawl hold, so no hold starts and one in progress fades out as when the setting is turned off
+    self.geometry_on = False
     self.read_params()
     self.smooth_scale = 1.0 if self.smooth_on else 0.0  # the drive starts with the stored setting, no ramp
 
@@ -82,7 +85,7 @@ class FmLowSpeedSteering:
 
   def crawl(self, curvature: float, prev_curvature: float, v_ego: float, plan_x, plan_y, lat_active: bool) -> float:
     out = self.crawl_hold.update(curvature, prev_curvature, v_ego, plan_x, plan_y, self.hold_speed, lat_active,
-                                 enabled=self.hold_on)
+                                 enabled=self.hold_on and not self.geometry_on)
     # weight: 1 while holding, falling to 0 over the crossfade out; anything above 0 means the hold is in the output
     self.held = self.crawl_hold.weight > 0.0
     return out
@@ -91,7 +94,7 @@ class FmLowSpeedSteering:
   def crawl_state(self) -> int:
     if self.held:
       return CRAWL_HOLDING if self.crawl_hold.holding else CRAWL_RELEASING
-    if not self.hold_on or self.hold_speed <= 0.0:
+    if not self.hold_on or self.geometry_on or self.hold_speed <= 0.0:
       return CRAWL_OFF
     return CRAWL_ON
 
