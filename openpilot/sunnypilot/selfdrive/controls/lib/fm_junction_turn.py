@@ -19,7 +19,8 @@ How it works (math, Junction Geometry's fmTurnPlan.junction for the radius R, th
     the turn, and never raised above 1/R. It survives the turn desire and the blinker going off (it runs on the map and
     the heading), and ends when psi reaches psi_total, after MAX_DIST of travel, over MAX_SPEED, or if the heading turns
     the other way (not this turn). In and out over FADE_TIME.
-Logged in carControlSP.fmJunctionTurn (state, what it added, the target, heading turned, psi_total, R).
+    The profile is capped at a lateral acceleration, kappa_ff <= A / v^2: A = 2.5 m/s^2, or FM_JunctionTurnAlat.
+Logged in carControlSP.fmJunctionTurn (state, what it added, the target, heading turned, psi_total, R, the cap A).
 
 FM Pilot original (Dec 18, 2026).
 """
@@ -45,6 +46,12 @@ WRONG_WAY_DEG = 30.0  # heading turned this far the other way: not this turn (a 
                       # Dec 18 0000019a --1, two turns lost at the old 8 deg)
 A_LAT_CAP = 2.5       # m/s^2: the profile never asks more than this at the current speed (Dec 18 --6: R 9.3 m at
                       # 14-21 mph, 4-8 m/s^2, "cut in sharp and quickly"; his own turns run ~2.4 at the corner)
+# The cap as a setting (FM_JunctionTurnAlat, tenths of a m/s^2, 20-36, default 25 = A_LAT_CAP = unchanged). Dec 18 hand
+# lap 0000019e, 11 junction corners: he turns at a near-constant peak of 3.25 m/s^2 (2.9-3.8), so at his speeds the 2.5
+# cap holds Junction Turn below his radius (the 0.109-0.116 plateau in tight rights). clip_curvature (3.0 m/s^2 + roll,
+# controlsd, after this) and the panda's limit are untouched: above 30 the request is still clipped there.
+PARAM_A_LAT = "FM_JunctionTurnAlat"
+A_LAT_MIN_STEPS, A_LAT_MAX_STEPS, A_LAT_DEFAULT_STEPS = 20, 36, 25
 FADE_TIME = 0.3       # s
 JUNCTION_MAX_AGE = 1.0  # s
 # Smoothing: what Junction Turn adds (or, at the exit, takes off) is rate-limited to a normal steering-wheel rate and
@@ -75,6 +82,15 @@ def adj_rate(v_ego: float, steer_ratio: float = FJ.DEFAULT_STEER_RATIO, wheelbas
   return math.radians(deg) / (steer_ratio * wheelbase)
 
 
+def a_lat_cap_from_param(value) -> float:
+  """FM_JunctionTurnAlat (steps of 0.1 m/s^2) -> m/s^2 within 2.0-3.6; unset or unreadable -> A_LAT_CAP (2.5)."""
+  try:
+    steps = int(value)
+  except (TypeError, ValueError):
+    return A_LAT_CAP
+  return min(max(steps, A_LAT_MIN_STEPS), A_LAT_MAX_STEPS) / 10.0
+
+
 def clothoid_angle_deg(radius: float, v_turn: float, wheelbase: float, steer_ratio: float) -> float:
   """psi_c (deg): the heading turned over half the steering-rate clothoid into an arc of this radius"""
   dk_ds = FJ.STEER_RATE / (steer_ratio * wheelbase * max(v_turn, 1.0))
@@ -101,6 +117,7 @@ class FmJunctionTurn:
     self.enabled = False
     self.exit_on = False
     self.strength = 1.0
+    self.a_lat_cap = A_LAT_CAP
     self.frame = 0
     self.adj = 0.0         # the smoothed adjustment applied (1/m, positive right); eases out on its own, never reset mid-way
     self._reset()
@@ -113,6 +130,10 @@ class FmJunctionTurn:
       self.strength = min(max(float(self.params.get(PARAM_STRENGTH, return_default=True) or 0) / 100.0, 0.0), 1.0)
     except Exception:  # no such key / a params stub without get: full strength
       self.strength = 1.0
+    try:
+      self.a_lat_cap = a_lat_cap_from_param(self.params.get(PARAM_A_LAT, return_default=True))
+    except Exception:  # likewise: the cap as it was
+      self.a_lat_cap = A_LAT_CAP
 
   def _reset(self) -> None:
     self.state = OFF
@@ -227,7 +248,7 @@ class FmJunctionTurn:
         self.state, self.side, self.key, self.exit_dist = EXIT, side, key, 0.0
       return desired_curvature
     k_ff = profile(self.psi, self.psi_total, self.psi_c, self.radius)
-    k_ff = min(k_ff, A_LAT_CAP / max(v_ego, 1.0) ** 2)
+    k_ff = min(k_ff, self.a_lat_cap / max(v_ego, 1.0) ** 2)
     self.target = self.side * k_ff
     goal = self.weight * k_ff
     if toward >= goal:

@@ -567,6 +567,21 @@ sections:
       enablement:
       - {type: param, key: FM_TurnPlan, equals: true}
       - {type: param, key: FM_JunctionTurn, equals: true}
+    - key: FM_JunctionTurnAlat
+      widget: option
+      title: 'Junction Turn: Cornering Limit'
+      description: The most sideways acceleration Junction Turn will steer for, in tenths of a m/s2 (25 = 2.5 m/s2, the
+        default and what it has used so far). The tighter the corner and the faster the truck, the more it takes - at
+        2.5 Junction Turn stops short of the corner's curve above about 10 mph on a tight right. Your own corners by
+        hand peak around 3.2 (2.9-3.8), so 30-32 lets it hold your line at your speeds. Above 30 the rest of openpilot
+        still caps steering at 3.0 m/s2, so higher values add little for now. Changes apply while driving.
+      min: 20
+      max: 36
+      step: 1
+      unit: x 0.1 m/s²
+      enablement:
+      - {type: param, key: FM_TurnPlan, equals: true}
+      - {type: param, key: FM_JunctionTurn, equals: true}
     - key: FM_JunctionTurnExit
       widget: toggle
       title: 'Junction Turn: Settle After the Turn'

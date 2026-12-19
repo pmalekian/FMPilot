@@ -409,6 +409,7 @@ class Controls(ControlsExt):
     jt = CC_SP.init('fmJunctionTurn')  # FM Pilot Junction Turn
     jt.state, jt.added, jt.target = int(self.fm_junction_turn.state), float(self.fm_junction_turn.added), float(self.fm_junction_turn.target)
     jt.psi, jt.psiTotal, jt.radius = float(self.fm_junction_turn.psi), float(self.fm_junction_turn.psi_total), float(self.fm_junction_turn.radius)
+    jt.aLatCap = float(self.fm_junction_turn.a_lat_cap)
     kr = CC_SP.init('fmKeepRight')  # FM Pilot Keep Right / Parked Car Room
     k = self.fm_keep_right
     kr.active, kr.reason, kr.width, kr.dNow, kr.dTarget = bool(k.active), int(k.reason), float(k.width), float(k.d_now), float(k.d_star)

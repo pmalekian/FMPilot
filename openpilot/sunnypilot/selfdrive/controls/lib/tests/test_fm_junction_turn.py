@@ -3,6 +3,7 @@ desire dropping, and ending on heading. Closed loop on a kinematic truck: the tr
 import math
 
 import numpy as np
+import pytest
 from types import SimpleNamespace
 
 from openpilot.common.realtime import DT_CTRL
@@ -193,3 +194,100 @@ def test_strength_scales_what_is_added():
     return max(jt.update(0.02, junction(20.0, R=9.0), 0.1, 0.45, 4.6, True) - 0.02 for _ in range(400))
   full, half, none = peak_added(100), peak_added(50), peak_added(0)
   assert none == 0.0 and abs(half - full / 2) < 0.004 and full > 0.05
+
+
+# --- FM_JunctionTurnAlat: the lateral acceleration cap as a setting (default 25 = 2.5 m/s^2 = unchanged) ---
+
+class PA(P):
+  """params with the cap's slider (and the strength slider at its default)"""
+  def __init__(self, a_lat=None, on=True):
+    super().__init__(on)
+    self.a_lat = a_lat
+    self.reads = 0
+
+  def get(self, k, return_default=False):
+    if k == JT.PARAM_A_LAT:
+      self.reads += 1
+      return self.a_lat
+    return 100 if k == JT.PARAM_STRENGTH else None
+
+
+def test_a_lat_param_to_cap():
+  assert JT.a_lat_cap_from_param(25) == JT.A_LAT_CAP == 2.5  # the default is today's constant, exactly
+  assert JT.a_lat_cap_from_param(20) == 2.0 and JT.a_lat_cap_from_param(36) == 3.6
+  assert JT.a_lat_cap_from_param(32) == pytest.approx(3.2)
+  assert JT.a_lat_cap_from_param(5) == 2.0 and JT.a_lat_cap_from_param(99) == 3.6  # clamped to the slider's range
+  for bad in (None, "garbage", b""):
+    assert JT.a_lat_cap_from_param(bad) == 2.5
+  assert JT.FmJunctionTurn(P(True)).a_lat_cap == 2.5       # a params reader without the key: as before
+  assert JT.FmJunctionTurn(PA(None)).a_lat_cap == 2.5
+  assert JT.FmJunctionTurn(PA(32)).a_lat_cap == pytest.approx(3.2)
+
+
+def plateau(params, v, R=9.0, steps=600):
+  """mid-turn at speed v with a model asking little: the most Junction Turn's profile asks (toward the turn)"""
+  jt = JT.FmJunctionTurn(params)
+  jt.update(0.0, junction(30.0, R=R), 0.1, 0.0, v, True)
+  targets = []
+  for _ in range(steps):
+    out = jt.update(0.02, junction(20.0, R=R), 0.1, 0.02 * v, v, True)   # the truck barely turning: stays mid-profile
+    targets.append(jt.target)
+    assert out <= max(jt.a_lat_cap / v ** 2, 0.02) + 1e-9             # the output never exceeds the cap either
+  return max(targets), jt
+
+
+@pytest.mark.parametrize("steps", [20, 25, 28, 30, 32, 36])
+@pytest.mark.parametrize("v", [5.0, 6.0, 7.0, 9.0])
+def test_profile_is_capped_at_a_over_v_squared(steps, v):
+  a = steps / 10.0
+  top, jt = plateau(PA(steps), v)
+  assert jt.a_lat_cap == pytest.approx(a)
+  expected = min(1.0 / 9.0, a / v ** 2)   # the corner's own curve (R 9 m), or the cap where it binds
+  assert top == pytest.approx(expected, rel=1e-9)
+  assert top * v ** 2 <= a + 1e-9         # never more lateral acceleration than the setting
+
+
+def test_a_higher_cap_holds_his_radius_at_his_speed():
+  # his corners: ~3.25 m/s^2 at 12-16 mph. R 9 m at 5.4 m/s needs 3.24: 2.5 stops at 0.086 (R 11.7 m), 3.3 reaches 1/9
+  low, _ = plateau(PA(25), 5.4)
+  high, _ = plateau(PA(33), 5.4)
+  assert low == pytest.approx(2.5 / 5.4 ** 2) and low < 1.0 / 9.0
+  assert high == pytest.approx(1.0 / 9.0)
+
+
+def test_default_cap_drives_exactly_as_before():
+  def outs(params):
+    jt = JT.FmJunctionTurn(params)
+    jt.update(0.0, junction(30.0, R=9.3), 0.1, 0.0, 7.0, True)
+    return [jt.update(0.03 + 0.01 * math.sin(i / 30.0), junction(20.0, R=9.3), 0.1, 0.25, 7.0, True) for i in range(400)]
+  before = outs(P(True))  # no slider at all: the constant
+  assert outs(PA(25)) == before and outs(PA(None)) == before
+  assert outs(PA(32)) != before
+
+
+def test_cap_is_read_with_the_other_params_while_driving():
+  params = PA(25)
+  jt = JT.FmJunctionTurn(params)
+  start = params.reads
+  for _ in range(4 * JT.PARAMS_PERIOD_FRAMES):
+    jt.update(0.0, None, math.inf, 0.0, 5.0, True)
+  assert params.reads - start == 4
+  params.a_lat = 30
+  for _ in range(JT.PARAMS_PERIOD_FRAMES):
+    jt.update(0.0, None, math.inf, 0.0, 5.0, True)
+  assert jt.a_lat_cap == 3.0
+
+
+def test_cap_setting_wiring():
+  from pathlib import Path
+  from openpilot.cereal import custom
+  repo = Path(__file__).resolve().parents[6]
+  keys = (repo / "openpilot/common/params_keys.h").read_text()
+  assert '{"FM_JunctionTurnAlat", {PERSISTENT | BACKUP, INT, "25"}}' in keys  # the default is today's 2.5
+  src = (repo / "openpilot/sunnypilot/selfdrive/controls/lib/fm_junction_turn.py").read_text()
+  assert "k_ff = min(k_ff, self.a_lat_cap / max(v_ego, 1.0) ** 2)" in src
+  controlsd = (repo / "openpilot/selfdrive/controls/controlsd.py").read_text()
+  assert "jt.aLatCap = float(self.fm_junction_turn.a_lat_cap)" in controlsd
+  # clip_curvature still follows Junction Turn, untouched
+  assert controlsd.index("self.fm_junction_turn.update(") < controlsd.index("clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)")
+  assert custom.CarControlSP.FmJunctionTurn.schema.fields['aLatCap'].proto.ordinal.explicit == 6

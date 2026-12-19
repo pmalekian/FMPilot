@@ -316,6 +316,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_JunctionTurn", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"FM_JunctionTurnExit", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"FM_JunctionTurnStrength", {PERSISTENT | BACKUP, INT, "100"}},  // FM Pilot Junction Turn: % of the gap to the corner's curve it closes  // FM Pilot Junction Turn: hold back the steer-back after a turn
+    {"FM_JunctionTurnAlat", {PERSISTENT | BACKUP, INT, "25"}},  // FM Pilot Junction Turn: lateral accel cap, x 0.1 m/s^2 (20-36; 25 = 2.5 = unchanged)
     {"FM_KeepRight", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Keep Right on unmarked two-way streets
     {"FM_ParkedCarRoom", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Parked Car Room (needs Keep Right)  // FM Pilot Junction Turn: junction turns at least as tight as their geometry
     {"FM_TurnJunction", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Junction Geometry: fm_turnd logs fmTurnPlan.junction (needs FM_TurnPlan)
