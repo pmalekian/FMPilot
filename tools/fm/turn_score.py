@@ -50,6 +50,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from latency import BANDS, DT, band_name, find_segments, zoh
 
 PSI = (10, 20, 30, 45, 60, 75)
+LAG_S = 0.3   # s, plant lag used to compare requests with the reference's achieved curvature (--lag)
 PARK_ADDR = {0x639: ("FDS", "FDC", "FDM"), 0x638: ("FPM", "FPC", "FPS")}
 PARK_ORDER = ("FDS", "FDC", "FDM", "FPM", "FPC", "FPS")  # fmCarState.parkSensors[0:6]
 PARK_BUS = 5
@@ -350,6 +351,7 @@ def score_turn(S, info, psi, a, b, sg, eps, streets, next_a=None):
     "jitter": band_std(S['ang'][w0:w1 + 1]), "wrate": float(np.abs(S['rate'][sl]).max()), "wheel": float(np.abs(S['ang'][sl]).max()),
     "k_ach": heading_index(ptow, sg * S['km'][sl]), "k_act": heading_index(ptow, sg * S['ka'][sl]),
     "k_cmd": heading_index(ptow, sg * S['kc'][sl]),
+    "k_ach_lag": heading_index(ptow, sg * lagged(S['km'], sl, LAG_S)),
     "overshoot": overshoot, "overshoot_flag": bool(overshoot > 0.01),
     "lat": float(np.mean(S['lat'][sl] > 0.5)), "prs": float(np.mean(S['prs'][sl] > 0.5)), "tq_max": float(np.abs(S['tq'][sl]).max()),
     "tq_int": tq_int, "intervention": iv,
@@ -390,12 +392,23 @@ def match_ref(x, ref_turns):
   return best
 
 
+def lagged(x, sl, lag_s):
+  """x over slice sl, read lag_s later (padded with nan past the end): what a request at each instant produces once the
+  plant has responded (command -> yaw curvature measures 0.26-0.28 s on the R1S)."""
+  n = int(round(lag_s / DT))
+  out = np.full(sl.stop - sl.start, np.nan)
+  src = x[sl.start + n:min(sl.stop + n, len(x))]
+  out[:len(src)] = src
+  return out
+
+
 def ratios(x, r):
   div = lambda p, q: p / q if (np.isfinite(p) and np.isfinite(q) and abs(q) > 1e-6) else math.nan  # noqa: E731
   return {"v_apex": div(x['v_apex'], r['v_apex']), "alat": div(x['alat'], r['alat']), "R": div(x['R'], r['R']),
           "ach": [div(p, q) for p, q in zip(x['k_ach'], r['k_ach'], strict=True)],
-          "act": [div(p, q) for p, q in zip(x['k_act'], r['k_ach'], strict=True)],
-          "cmd": [div(p, q) for p, q in zip(x['k_cmd'], r['k_ach'], strict=True)]}
+          # requests (model, command) against what he achieved LAG_S later at the same heading
+          "act": [div(p, q) for p, q in zip(x['k_act'], r.get('k_ach_lag', r['k_ach']), strict=True)],
+          "cmd": [div(p, q) for p, q in zip(x['k_cmd'], r.get('k_ach_lag', r['k_ach']), strict=True)]}
 
 
 # --- report ---------------------------------------------------------------------------------------------------------
@@ -421,7 +434,8 @@ def print_route(info, scored, summary, ref_name=None, out=sys.stdout):
   pr("  ultrasonic decode (src 5, 0x638/0x639 bytes 2/4/6) vs fmCarState.parkSensorsRaw: "
      + (f"{pc[0] * 100:.1f} % of {pc[1]} in-range samples within 1 cm" if pc else "no fmCarState ultrasonics to check against"))
   if ref_name:
-    pr(f"  reference: {ref_name} (ratios = this / reference; his achieved curvature is the base for ach / act / cmd)")
+    pr(f"  reference: {ref_name} (ratios = this / reference; achieved vs his achieved at the same heading; "
+       + f"model / command vs his achieved {LAG_S:.2f} s later)")
   pr(f"  {summary['turns']} turns >= 40 deg; k@psi in 1e-3/m at {', '.join(map(str, PSI))} deg of heading, toward the turn")
   for i, x in enumerate(scored, 1):
     pr()
@@ -463,7 +477,10 @@ def main(argv=None):
   ap.add_argument("--osm", default=os.path.expanduser("~/fm-osm/root"))
   ap.add_argument("--json", help="write the scorecard to this file")
   ap.add_argument("--min-deg", type=float, default=40.0)
+  ap.add_argument("--lag", type=float, default=0.3, help="plant lag (s) for request-vs-reference ratios (default 0.3)")
   a = ap.parse_args(argv)
+  global LAG_S
+  LAG_S = a.lag
   streets = Streets(a.osm)
   info, scored, summary = score_route(a.route, a.logs, streets, a.min_deg)
   ref_name = None
