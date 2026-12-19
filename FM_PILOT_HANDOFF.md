@@ -24,6 +24,17 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 19 ~17:19 CST: `fm-ap/w-lateral` `c0d5543df` INSTALLED (verified live): camerad at FIFO 54
+
+Model Lagging root cause (drive 000001ae --4 +33.6 s repeated it on 269277b84): the ISP bubble ("camera 1 IFE sync
+failed after 60 ms" is the kernel signalling an error, not camerad's 100 ms timeout) comes from camerad, non-RT on core
+6 by upstream design (isolcpus), being preempted by plannerd / radard (FIFO 51) and, on Rivian, controlsd (FIFO 53,
+8dcc602ff Dec 16). Camera IRQs (ife, cpas-cdm) are on core 6 too; core 6 averages 46-64 % busy. Not temperature (Alpha
+Kronos drives ran as hot, 0 resyncs); all resyncs on Crumbly drives (phase of the 20 Hz bursts vs the frame, likely).
+Fix `c0d5543df`: camerad SCHED_FIFO 54 (above all three; realtime.py notes camerad = 54 from before isolcpus); verified
+on the comma (chrt: SCHED_FIFO 54). Crumbly + lateral settings intact. Next: confirm 0 resyncs over the next drives
+(`~/fm-scratch/dec18-lateral/temp_vs_sync.py <routes>`) and that controlsd still holds 100 Hz.
+
 ## Dec 19 afternoon: Model Lagging / Low Communication on drive `000001ac` (be453ab38) - diagnosed; comm fix pushed
 
 - **Low Communication = manager freeze, fixed (`efb7b85e7` + `269277b84`; INSTALLED Dec 19 ~17:03 CST over comma prime, verified live,
