@@ -602,14 +602,15 @@ def main(demo=False):
                                              partial(borrow_suppressed, sm['carState'], DH),
                                              blendful_enabled or lane_centering_enabled, fm_borrow_on)
       # FM Pilot Extra Lateral Delay: the plan shift, kappa_plan(t_a + extra) - kappa_plan(t_a) with t_a the action time
-      # without the extra (Crumbly Cheddar ignores action_t). It rides get_action_from_model's curvature hook ahead of
+      # without the extra (Crumbly Cheddar ignores action_t), only in turns (x w_turn: the plan bends within 2 s, under
+      # 10-14 m/s; on straights the steering is already on time). It rides get_action_from_model's curvature hook ahead of
       # Blendful, so it lands on the curvature the model produced, before the low-speed smoothing. 0 (off): the hook is
       # Blendful's alone, as before.
       fm_plan = model_output['plan'][0] if 'plan' in model_output else None
       fm_lat_delay.plan(model.constants.T_IDXS,
                         fm_plan[:, Plan.ORIENTATION_RATE][:, 2] if fm_plan is not None else None,
                         fm_plan[:, Plan.VELOCITY][:, 0] if fm_plan is not None else None,
-                        fm_base_lat_delay + frame_delay + action_delay)
+                        fm_base_lat_delay + frame_delay + action_delay, v_ego)
       # FM Pilot Low-Speed Geometry: pure pursuit on the plan's positions, blended in under 5 m/s through the same hook
       # (after the plan shift, ahead of Blendful and the low-speed smoothing). Off: adds exactly 0.0.
       fm_geo.plan(fm_plan[:, Plan.POSITION][:, 0] if fm_plan is not None else None,

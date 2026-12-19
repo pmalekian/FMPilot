@@ -717,6 +717,8 @@ struct ModelDataV2SP @0xa1680744031fdb2d {
   fmGeoHeld @38 :Bool;                 # not computed this frame (under 0.3 m/s, or the plan stops short of the
                                        # look-ahead): the last value is held
   fmGeoAction @39 :Float32;            # 1/m, the model's curvature before the blend (after the plan shift)
+  fmLatDelayTurnWeight @40 :Float32;   # 0-1, FM_LatDelayExtra: w_turn, the share of the plan shift in use (already in
+                                       # fmLatDelayShift): 1 in a slow turn, 0 on straights and from 14 m/s; filtered
   struct BorrowTrial {
     valid @0 :Bool;          # trial ran this frame
     side @1 :Int8;           # -1 left, 1 right
