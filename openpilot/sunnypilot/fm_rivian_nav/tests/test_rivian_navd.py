@@ -260,3 +260,26 @@ def test_every_param_the_process_touches_is_registered():
   used = set(re.findall(r'params\.(?:get|get_bool|put|put_bool|remove)\(\s*"([A-Za-z0-9_]+)"', source))
   assert used, "no param calls found: the pattern no longer matches the code"
   assert used <= registered, f"not registered: {sorted(used - registered)}"
+
+
+
+def test_socket_close_does_not_wait_for_rivian(monkeypatch):
+  """on a stop signal the close handshake must not hold the process (the manager waits on it)"""
+  import pytest
+  from openpilot.sunnypilot.fm_rivian_nav import rivian_navd as RN
+  calls = {}
+
+  class FakeWS:
+    def send(self, *_a): pass
+    def settimeout(self, *_a): pass
+    def recv(self): raise KeyboardInterrupt   # SIGINT from the manager while waiting on Rivian
+    def ping(self): pass
+    def close(self, *a, **kw): calls['close'] = kw
+
+  class P:
+    def get_bool(self, _k): return True
+
+  monkeypatch.setattr(RN, "create_connection", lambda *a, **kw: FakeWS())
+  with pytest.raises(KeyboardInterrupt):
+    RN.run_socket({"user": "u", "vehicle": "v"}, object(), P(), lambda: False)
+  assert calls['close'].get('timeout') == 0.2

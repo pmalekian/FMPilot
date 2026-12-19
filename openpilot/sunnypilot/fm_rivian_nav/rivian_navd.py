@@ -185,7 +185,12 @@ def run_socket(session: dict, nav: RivianNav, params, should_stop) -> None:
       elif t == "complete":
         raise ConnectionError("Rivian ended the subscription")
   finally:
-    ws.close()
+    # don't wait for Rivian's half of the close handshake (websocket-client waits up to 3 s by default): on a stop
+    # signal the manager is waiting for us (Dec 19, 000001ac --4: 3 s here froze the manager loop -> commIssue)
+    try:
+      ws.close(timeout=0.2)
+    except Exception:
+      pass
 
 
 def raise_error(errs) -> None:
