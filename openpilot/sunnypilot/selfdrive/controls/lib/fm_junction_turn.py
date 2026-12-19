@@ -13,14 +13,17 @@ How it works (math, Junction Geometry's fmTurnPlan.junction for the radius R, th
     rate, deviceMotion), which is exact to a degree or two, where GPS position is off by 3-5 m (Dec 18 eval: a GPS
     heading-to-go law had no correlation with the driven curve).
   - Profile by heading turned psi (deg), over psi_total = SHRINK x |D| (a little short of the map's angle, so an
-    overestimated angle can't overturn; the model finishes the last part):
+    overestimated angle can't overturn; the model finishes the last part). Two calibration settings, read with the
+    others and latched when a junction arms: R = the map's radius x FM_JunctionTurnRadiusScale (100 %), and
+    FM_JunctionTurnEnd (90 %) in place of SHRINK:
         kappa_ff(psi) = (1/R) x min(1, psi / psi_c, (psi_total - psi) / psi_c), floored at 0
   - The request toward the turn is raised to kappa_ff when it is below it; it is never lowered, never pushed away from
     the turn, and never raised above 1/R. It survives the turn desire and the blinker going off (it runs on the map and
     the heading), and ends when psi reaches psi_total, after MAX_DIST of travel, over MAX_SPEED, or if the heading turns
     the other way (not this turn). In and out over FADE_TIME.
     The profile is capped at a lateral acceleration, kappa_ff <= A / v^2: A = 2.5 m/s^2, or FM_JunctionTurnAlat.
-Logged in carControlSP.fmJunctionTurn (state, what it added, the target, heading turned, psi_total, R, the cap A).
+Logged in carControlSP.fmJunctionTurn (state, what it added, the target, heading turned, psi_total, the R in use, the
+cap A, the radius scale and the end share).
 
 FM Pilot original (Dec 18, 2026).
 """
@@ -52,6 +55,14 @@ A_LAT_CAP = 2.5       # m/s^2: the profile never asks more than this at the curr
 # controlsd, after this) and the panda's limit are untouched: above 30 the request is still clipped there.
 PARAM_A_LAT = "FM_JunctionTurnAlat"
 A_LAT_MIN_STEPS, A_LAT_MAX_STEPS, A_LAT_DEFAULT_STEPS = 20, 36, 25
+# Two calibration settings, defaults = the behaviour so far. Open loop on 37 openpilot passes of 11 loop corners against
+# the hand lap's curvature (Dec 18, ~/fm-scratch/dec18-lateral/jt_rscale2.py): his driven radius is 1.35x the map's
+# (median); radius 130 % with the end at 80 % cuts the rmse 22.7 -> 19.1e-3 1/m and removes the +6..+15e-3 over-ask
+# mid-turn.
+PARAM_RADIUS_SCALE = "FM_JunctionTurnRadiusScale"  # %, 100-160 (default 100): the profile's R = the map's pathRadius x this
+RADIUS_SCALE_MIN, RADIUS_SCALE_MAX, RADIUS_SCALE_DEFAULT = 100, 160, 100
+PARAM_END = "FM_JunctionTurnEnd"                   # %, 70-100 (default 90 = SHRINK): psi_total = this x |turn angle|
+END_MIN, END_MAX, END_DEFAULT = 70, 100, 90
 FADE_TIME = 0.3       # s
 JUNCTION_MAX_AGE = 1.0  # s
 # Smoothing: what Junction Turn adds (or, at the exit, takes off) is rate-limited to a normal steering-wheel rate and
@@ -91,6 +102,15 @@ def a_lat_cap_from_param(value) -> float:
   return min(max(steps, A_LAT_MIN_STEPS), A_LAT_MAX_STEPS) / 10.0
 
 
+def share_from_percent(value, lo: int, hi: int, default: int) -> float:
+  """an INT percent setting -> a factor, clamped to lo..hi %; unset or unreadable -> default %"""
+  try:
+    percent = int(value)
+  except (TypeError, ValueError):
+    percent = default
+  return min(max(percent, lo), hi) / 100.0
+
+
 def clothoid_angle_deg(radius: float, v_turn: float, wheelbase: float, steer_ratio: float) -> float:
   """psi_c (deg): the heading turned over half the steering-rate clothoid into an arc of this radius"""
   dk_ds = FJ.STEER_RATE / (steer_ratio * wheelbase * max(v_turn, 1.0))
@@ -118,6 +138,8 @@ class FmJunctionTurn:
     self.exit_on = False
     self.strength = 1.0
     self.a_lat_cap = A_LAT_CAP
+    self.radius_scale = 1.0   # the profile's R over the map's (latched with R when a junction arms)
+    self.end_share = SHRINK   # psi_total over the map's turn angle (likewise)
     self.frame = 0
     self.adj = 0.0         # the smoothed adjustment applied (1/m, positive right); eases out on its own, never reset mid-way
     self._reset()
@@ -134,6 +156,15 @@ class FmJunctionTurn:
       self.a_lat_cap = a_lat_cap_from_param(self.params.get(PARAM_A_LAT, return_default=True))
     except Exception:  # likewise: the cap as it was
       self.a_lat_cap = A_LAT_CAP
+    try:
+      self.radius_scale = share_from_percent(self.params.get(PARAM_RADIUS_SCALE, return_default=True),
+                                             RADIUS_SCALE_MIN, RADIUS_SCALE_MAX, RADIUS_SCALE_DEFAULT)
+    except Exception:  # the map's radius
+      self.radius_scale = 1.0
+    try:
+      self.end_share = share_from_percent(self.params.get(PARAM_END, return_default=True), END_MIN, END_MAX, END_DEFAULT)
+    except Exception:  # SHRINK
+      self.end_share = SHRINK
 
   def _reset(self) -> None:
     self.state = OFF
@@ -200,8 +231,8 @@ class FmJunctionTurn:
       if j_ok and side != 0 and 0.0 < junction.distance < ARM_DIST and v_ego < MAX_SPEED and junction.pathRadius > 0:
         self._reset()
         self.state, self.side, self.key = ARMED, side, key
-        self.radius = float(junction.pathRadius)
-        self.psi_total = SHRINK * abs(float(junction.turnAngle))
+        self.radius = float(junction.pathRadius) * self.radius_scale   # x 1.0 by default: the map's radius
+        self.psi_total = self.end_share * abs(float(junction.turnAngle))  # 0.9 (SHRINK) by default
         self.psi_c = clothoid_angle_deg(self.radius, float(junction.vTurn), self.wheelbase, self.steer_ratio)
         arc = self.radius * math.radians(max(self.psi_total - 2.0 * self.psi_c, 0.0))
         clothoids = 2.0 * 2.0 * self.radius * math.radians(self.psi_c)   # Lc = 2 R psi_c, one in and one out

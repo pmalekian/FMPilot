@@ -425,6 +425,7 @@ class Controls(ControlsExt):
     jt.state, jt.added, jt.target = int(self.fm_junction_turn.state), float(self.fm_junction_turn.added), float(self.fm_junction_turn.target)
     jt.psi, jt.psiTotal, jt.radius = float(self.fm_junction_turn.psi), float(self.fm_junction_turn.psi_total), float(self.fm_junction_turn.radius)
     jt.aLatCap = float(self.fm_junction_turn.a_lat_cap)
+    jt.radiusScale, jt.endShare = float(self.fm_junction_turn.radius_scale), float(self.fm_junction_turn.end_share)
     self.fm_lat_predictive.fill(CC_SP.init('fmLatPredictive'))  # FM Pilot Predictive Steering Request
     kr = CC_SP.init('fmKeepRight')  # FM Pilot Keep Right / Parked Car Room
     k = self.fm_keep_right

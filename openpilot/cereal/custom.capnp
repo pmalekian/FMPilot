@@ -504,8 +504,10 @@ struct CarControlSP @0xa5cd762cd951a455 {
     target @2 :Float32;    # 1/m the geometric profile asks for now, positive right
     psi @3 :Float32;       # deg turned toward the turn (since arming)
     psiTotal @4 :Float32;  # deg the profile turns through
-    radius @5 :Float32;    # m, the junction's path radius
+    radius @5 :Float32;    # m, the junction's path radius x radiusScale: the R the profile uses
     aLatCap @6 :Float32;   # m/s^2, the lateral acceleration the profile is capped at (FM_JunctionTurnAlat; 2.5 default)
+    radiusScale @7 :Float32;  # the profile's R over the map's (FM_JunctionTurnRadiusScale / 100; 1.0 default), as set now
+    endShare @8 :Float32;     # psiTotal over the map's turn angle (FM_JunctionTurnEnd / 100; 0.9 default), as set now
   }
 
   # FM Pilot Soft Final Stop feedback candidate: shadow by default (it only logs what it would send); it is what is sent

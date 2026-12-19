@@ -1,6 +1,7 @@
 """FM Pilot Junction Turn (fm_junction_turn): the geometric profile by heading turned, raising only, surviving the turn
 desire dropping, and ending on heading. Closed loop on a kinematic truck: the truck follows the output curvature."""
 import math
+from itertools import pairwise
 
 import numpy as np
 import pytest
@@ -291,3 +292,139 @@ def test_cap_setting_wiring():
   # clip_curvature still follows Junction Turn, untouched
   assert controlsd.index("self.fm_junction_turn.update(") < controlsd.index("clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)")
   assert custom.CarControlSP.FmJunctionTurn.schema.fields['aLatCap'].proto.ordinal.explicit == 6
+
+
+# --- FM_JunctionTurnRadiusScale / FM_JunctionTurnEnd: calibration, defaults = the map's radius and SHRINK ---
+
+class PC(P):
+  """params with the two calibration settings (the other sliders at their defaults)"""
+  def __init__(self, radius_scale=None, end=None, on=True):
+    super().__init__(on)
+    self.values = {JT.PARAM_RADIUS_SCALE: radius_scale, JT.PARAM_END: end, JT.PARAM_STRENGTH: 100, JT.PARAM_A_LAT: 25}
+    self.reads = 0
+
+  def get(self, k, return_default=False):
+    self.reads += k == JT.PARAM_RADIUS_SCALE
+    return self.values.get(k)
+
+
+def test_calibration_params_to_factors():
+  assert JT.share_from_percent(100, 100, 160, 100) == 1.0 and JT.share_from_percent(130, 100, 160, 100) == 1.3
+  assert JT.share_from_percent(90, 70, 100, 90) == JT.SHRINK == 0.9   # the default end is today's SHRINK, exactly
+  assert JT.share_from_percent(80, 70, 100, 90) == 0.8
+  assert JT.share_from_percent(50, 100, 160, 100) == 1.0 and JT.share_from_percent(400, 100, 160, 100) == 1.6   # clamped
+  assert JT.share_from_percent(10, 70, 100, 90) == 0.7 and JT.share_from_percent(150, 70, 100, 90) == 1.0
+  for bad in (None, "garbage", b""):
+    assert JT.share_from_percent(bad, 100, 160, 100) == 1.0 and JT.share_from_percent(bad, 70, 100, 90) == 0.9
+  jt = JT.FmJunctionTurn(P(True))                       # a params reader without the keys: as before
+  assert (jt.radius_scale, jt.end_share) == (1.0, JT.SHRINK)
+  jt = JT.FmJunctionTurn(PC())
+  assert (jt.radius_scale, jt.end_share) == (1.0, JT.SHRINK)
+  jt = JT.FmJunctionTurn(PC(130, 80))
+  assert (jt.radius_scale, jt.end_share) == (1.3, 0.8)
+
+
+def test_calibration_defaults_drive_exactly_as_before():
+  def _drive_with(params):
+    """closed loop, as drive(): the model asks 0.045 into the turn and drops to 0.023 halfway"""
+    jt = JT.FmJunctionTurn(params)
+    heading, dist, o = 0.0, 30.0, []
+    for i in range(2000):
+      dist -= 4.6 * DT_CTRL
+      req = 0.0 if i < 200 else (0.045 if heading < 45 else 0.023)
+      out = jt.update(req, junction(max(dist, -50.0), 9.3, 85.0), 0.1, None if i == 0 else o[-1] * 4.6, 4.6, True)
+      o.append(out)
+      heading += math.degrees(out * 4.6 * DT_CTRL)
+      if jt.state == JT.DONE:
+        break
+    return o
+  before = _drive_with(P(True))                         # no settings at all: the constants
+  assert _drive_with(PC()) == before and _drive_with(PC(100, 90)) == before   # the same floats
+  assert _drive_with(PC(130, 90)) != before and _drive_with(PC(100, 80)) != before
+
+
+@pytest.mark.parametrize("scale", [100, 115, 130, 160])
+def test_radius_scale_sets_the_profiles_radius(scale):
+  jt = JT.FmJunctionTurn(PC(scale))
+  jt.update(0.0, junction(30.0, R=9.0), 0.1, 0.0, 4.0, True)
+  assert jt.state == JT.ARMED and jt.radius == pytest.approx(9.0 * scale / 100.0)
+  assert jt.psi_total == pytest.approx(0.9 * 90.0)      # the end is not touched by it
+  targets = []
+  for _ in range(600):                                  # mid-turn at 4 m/s (the 2.5 cap is 0.156: not binding)
+    out = jt.update(0.02, junction(20.0, R=9.0), 0.1, 0.08, 4.0, True)
+    targets.append(jt.target)
+    assert out <= 100.0 / (9.0 * scale) + 1e-9          # never above 1 / (R x scale)
+  assert max(targets) == pytest.approx(100.0 / (9.0 * scale), rel=1e-9)   # the plateau is the scaled corner's curve
+
+
+def test_radius_scale_leaves_the_cap_alone():
+  # R 9 m x 1.3 = 11.7 m -> 0.0855; at 7 m/s the 2.5 cap (0.051) still binds, unchanged
+  jt = JT.FmJunctionTurn(PC(130))
+  jt.update(0.0, junction(30.0, R=9.0), 0.1, 0.0, 7.0, True)
+  targets = []
+  for _ in range(400):
+    jt.update(0.02, junction(20.0, R=9.0), 0.1, 0.14, 7.0, True)
+    targets.append(jt.target)
+  assert jt.a_lat_cap == 2.5 and max(targets) == pytest.approx(2.5 / 49.0)
+
+
+def through_a_turn(params, angle=90.0, yaw_rate=0.4, v=4.6):
+  """the truck turning steadily through a junction with a model asking little: (the heading turned, since Junction Turn
+  started, at which its profile last asked for anything; the frame it was done; psi_total)"""
+  jt = JT.FmJunctionTurn(params)
+  jt.update(0.0, junction(30.0, R=9.0, angle=angle), 0.1, 0.0, v, True)
+  psi_total, last_psi = jt.psi_total, 0.0
+  for i in range(3000):
+    jt.update(0.02, junction(20.0, R=9.0, angle=angle), 0.1, yaw_rate, v, True)
+    if jt.state == JT.ACTIVE and jt.target != 0.0:
+      last_psi = jt.psi
+    if jt.state == JT.DONE:
+      return last_psi, i, psi_total
+  raise AssertionError("the turn never finished")
+
+
+@pytest.mark.parametrize("end", [70, 80, 90, 100])
+@pytest.mark.parametrize("angle", [90.0, 60.0])
+def test_turn_end_share_sets_where_the_added_steering_finishes(end, angle):
+  last_psi, _, psi_total = through_a_turn(PC(100, end), angle)
+  assert psi_total == pytest.approx(end / 100.0 * angle)
+  step = math.degrees(0.4) * DT_CTRL                    # deg of heading per controlsd frame
+  assert psi_total - 2 * step <= last_psi < psi_total   # the profile asks right up to end x the corner's angle, not past
+
+
+def test_a_shorter_end_finishes_earlier():
+  done = [through_a_turn(PC(100, end))[1] for end in (70, 80, 90, 100)]
+  assert done == sorted(done) and len(set(done)) == 4
+  # 10 % of a 90 degree corner at 22.9 deg/s: ~0.39 s apart
+  assert all(b - a == pytest.approx(9.0 / math.degrees(0.4) / DT_CTRL, abs=2) for a, b in pairwise(done))
+
+
+def test_calibration_is_read_with_the_other_params_and_latched_per_junction():
+  params = PC(100, 90)
+  jt = JT.FmJunctionTurn(params)
+  start = params.reads
+  for _ in range(4 * JT.PARAMS_PERIOD_FRAMES):
+    jt.update(0.0, None, math.inf, 0.0, 5.0, True)
+  assert params.reads - start == 4
+  jt.update(0.0, junction(30.0, R=9.0), 0.1, 0.0, 4.6, True)   # armed at the map's radius
+  params.values.update({JT.PARAM_RADIUS_SCALE: 130, JT.PARAM_END: 80})
+  for _ in range(JT.PARAMS_PERIOD_FRAMES):
+    jt.update(0.0, junction(28.0, R=9.0), 0.1, 0.0, 4.6, True)
+  assert (jt.radius_scale, jt.end_share) == (1.3, 0.8)
+  assert jt.radius == 9.0 and jt.psi_total == pytest.approx(81.0)   # this junction keeps what it armed with
+  jt2 = JT.FmJunctionTurn(params)                                  # the next one uses the new values
+  jt2.update(0.0, junction(30.0, R=9.0, lat=42.5), 0.1, 0.0, 4.6, True)
+  assert jt2.radius == pytest.approx(11.7) and jt2.psi_total == pytest.approx(72.0)
+
+
+def test_calibration_wiring():
+  from pathlib import Path
+  from openpilot.cereal import custom
+  repo = Path(__file__).resolve().parents[6]
+  keys = (repo / "openpilot/common/params_keys.h").read_text()
+  assert '{"FM_JunctionTurnRadiusScale", {PERSISTENT | BACKUP, INT, "100"}}' in keys   # defaults = unchanged
+  assert '{"FM_JunctionTurnEnd", {PERSISTENT | BACKUP, INT, "90"}}' in keys
+  controlsd = (repo / "openpilot/selfdrive/controls/controlsd.py").read_text()
+  assert "jt.radiusScale, jt.endShare = float(self.fm_junction_turn.radius_scale), float(self.fm_junction_turn.end_share)" in controlsd
+  fields = custom.CarControlSP.FmJunctionTurn.schema.fields
+  assert fields['radiusScale'].proto.ordinal.explicit == 7 and fields['endShare'].proto.ordinal.explicit == 8

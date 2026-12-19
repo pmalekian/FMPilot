@@ -906,6 +906,50 @@
                   ]
                 },
                 {
+                  "key": "FM_JunctionTurnRadiusScale",
+                  "widget": "option",
+                  "title": "Junction Turn: Corner Radius",
+                  "description": "Scales the map's corner radius, in percent. 100 = the map's own radius (the default). The map's corners come out tighter than you drive them - yours are about 1.35 times wider - so at 100 Junction Turn asks for a little too much steering mid-turn. 130 % matched Frankie's hand-driven corners. Applies from the next junction; can be changed while driving.",
+                  "min": 100,
+                  "max": 160,
+                  "step": 5,
+                  "unit": "%",
+                  "enablement": [
+                    {
+                      "type": "param",
+                      "key": "FM_TurnPlan",
+                      "equals": true
+                    },
+                    {
+                      "type": "param",
+                      "key": "FM_JunctionTurn",
+                      "equals": true
+                    }
+                  ]
+                },
+                {
+                  "key": "FM_JunctionTurnEnd",
+                  "widget": "option",
+                  "title": "Junction Turn: Turn End",
+                  "description": "Where the added steering finishes, as a share of the corner's angle, in percent. 90 = the default (a 90 degree corner is helped through 81 degrees, and the model finishes the rest). 80 % matched his corners. Lower if it keeps turning a little too long, higher if it lets go too early. Applies from the next junction; can be changed while driving.",
+                  "min": 70,
+                  "max": 100,
+                  "step": 5,
+                  "unit": "%",
+                  "enablement": [
+                    {
+                      "type": "param",
+                      "key": "FM_TurnPlan",
+                      "equals": true
+                    },
+                    {
+                      "type": "param",
+                      "key": "FM_JunctionTurn",
+                      "equals": true
+                    }
+                  ]
+                },
+                {
                   "key": "FM_JunctionTurnAlat",
                   "widget": "option",
                   "title": "Junction Turn: Cornering Limit",
