@@ -24,6 +24,21 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 18 (night): new lateral plan for Crumbly Cheddar (`~/fm-train/LATERAL_PLAN.md`, local; read it first for lateral work)
+
+Comma verified live on `fm-ap/w-junction` `8bf4fe245`. Plan tracks: M measure (turn scorecard, latency card, the loop as
+a course), A plumbing (true lateral delay, plan-predictive 100 Hz sampling, geometric low-speed mode, Crumbly layer
+profile), B Junction Path (one fused reference: map geometry weighted against the model by its plan std and exit
+visibility, replacing Junction Turn / No Swing-Out / exit settle when on), C learned junction head on frozen Crumbly
+(only if a probe passes), S unused sensors. Findings (drives 000001a8, 0000019c; scripts `~/fm-scratch/dec18-lateral/`):
+- EPS tracks the applied angle in 50 ms, 0.8 deg rms; commanded curvature -> yaw/v gain 0.98-0.99: the actuator and VM
+  are not the problem. The angle path is pure feedforward (ext_controller).
+- **Timing:** LagdToggle is off, so modeld uses LagdValueCache 0.2 s (lagd estimates 0.214). Model action -> achieved
+  curvature measures 0.31-0.47 s (median ~0.38, pure-delay fit) + ~0.05 s frame age vs action_t 0.275 s: ~0.15 s late.
+- Wheel jitter (1.5-8 Hz) under openpilot equals the model action's own: it comes from the 20 Hz output, not controls.
+- Crumbly runs 27.7 ms median (p99 30): ~20 ms headroom on the comma.
+- Stock ACM still sends 0x110/0x120 on bus 2 but idle (EAC 0, torque 0): no OEM teacher.
+
 ## Dec 18 (evening): Crumbly Cheddar focus; loop near home; `c89ae79db` INSTALLED (verified live), Keep Right + Parked Car Room + exit settle ON
 
 Frankie gave up on Chronos / Kronos: **tune around Crumbly Cheddar** (CLAUDE.md, memory). He drove a loop of unmarked two-way
