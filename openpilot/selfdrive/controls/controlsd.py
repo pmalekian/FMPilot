@@ -35,6 +35,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn_start import FmTurnStar
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_junction_turn import FmJunctionTurn
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_keep_right import FmKeepRight
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_low_speed_steering import SMOOTH_PARAM, read_toggle, smooth_scale_from_model
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_lat_delay import extra_from_model as fm_lat_delay_extra_from_model
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_soft_stop_fb import PARAM as FM_SOFT_FB_PARAM, BrakeFeedback, Lead
 from openpilot.sunnypilot.modeld_v2.fm_lane_borrow import borrowed_model_v2
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_lane_guard_ultrasonic import PARAM as FM_LG_US_PARAM, UltrasonicObjects
@@ -294,6 +295,10 @@ class Controls(ControlsExt):
     # live; fm_low_speed_steering.py), the setting read at start until modeld has reported it
     smooth_scale = smooth_scale_from_model(self.sm['modelDataV2SP'], self.sm.seen['modelDataV2SP'], self.fm_lat_smooth_start)
     lat_delay = self.sm["lateralDelay"].lateralDelay + get_lat_smooth_seconds(CS.vEgo, self.CP.lateralSmoothSeconds * smooth_scale)
+    # FM Pilot Extra Lateral Delay (FM_LatDelayExtra, 0 = off by default): the extra modeld gave the model this frame, so
+    # both use the same delay (fm_lat_delay.py); 0 leaves lat_delay untouched
+    if fm_lat_delay_extra := fm_lat_delay_extra_from_model(self.sm['modelDataV2SP'], self.sm.seen['modelDataV2SP']):
+      lat_delay += fm_lat_delay_extra
 
     actuators.curvature = self.desired_curvature
     steer, lateral_output, lac_log = self.LaC.update(CC.latActive, CS, self.VM, lp,

@@ -407,6 +407,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_AngleHandBack", {PERSISTENT | BACKUP, INT, "0"}},  // FM Pilot hand-back torque -> angle: 0 AdventurePilot, 1 EVPilot; polled once a second
     {"FM_AngleLowSpeedSmoothing", {PERSISTENT | BACKUP, BOOL, "1"}},  // FM Pilot: AP's 0.4 s crawl smoothing (CP.lateralSmoothSeconds); modeld, live
     {"FM_AngleCrawlHold", {PERSISTENT | BACKUP, BOOL, "1"}},  // FM Pilot: AP's crawl hold while the plan is straight (CP.lateralCrawlHoldSpeed); modeld, live
+    {"FM_LatDelayExtra", {PERSISTENT | BACKUP, INT, "0"}},  // FM Pilot Extra Lateral Delay: x 10 ms added to the delay the model is given (0-30; 0 = off); modeld, live
     {"FM_TorqueAssistYield", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot "Let Me Tighten Slow Turns" (EVPilot's torque yield)
     {"FM_AngleCurbGuard", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Curb Guard (front ultrasonics, angle, red panda)
     {"FM_AngleCurbGuardRear", {PERSISTENT | BACKUP, BOOL, "0"}},  // FM Pilot Curb Guard: also the inside rear ultrasonics

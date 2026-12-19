@@ -39,6 +39,7 @@ from openpilot.common.transformations.model import get_warp_matrix
 from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
 from openpilot.selfdrive.controls.lib.drive_helpers import get_accel_from_plan, smooth_value
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_low_speed_steering import FmLowSpeedSteering
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_lat_delay import FmLatDelayExtra, wrap_curvature_hook
 from openpilot.selfdrive.modeld.modeld import ChestnutGpuState
 
 from openpilot.sunnypilot.modeld_v2.fill_model_msg import fill_model_msg, fill_pose_msg, PublishState, get_curvature_from_output
@@ -427,6 +428,9 @@ def main(demo=False):
   # the car's crawl smoothing (CP.lateralSmoothSeconds) and crawl hold (CP.lateralCrawlHoldSpeed), with FM Pilot's live
   # settings FM_AngleLowSpeedSmoothing / FM_AngleCrawlHold (read once a second; changes ease in, fm_low_speed_steering.py)
   low_speed = FmLowSpeedSteering(CP, params)
+  # FM Pilot Extra Lateral Delay (FM_LatDelayExtra, 0 = off by default; read once a second, a change eases in): added to
+  # the lateral delay the model is given, and the model's plan read that much further ahead, below (fm_lat_delay.py)
+  fm_lat_delay = FmLatDelayExtra(params)
   turn_boost = TurnBoost()  # FM Pilot Turn Boost (FM_TurnBoostScale; 100 % = unchanged)
   turn_boost_target = scale_from_param(params.get(FM_TURN_BOOST_PARAM, return_default=True))
   fm_turn_clear_on = False  # FM Pilot Forget a Cancelled Turn (fm_turn_clear.py)
@@ -490,6 +494,9 @@ def main(demo=False):
     if generation is not None and generation >= 10:
       lat_smooth_seconds = max(lat_smooth_seconds, low_speed.lat_smooth_seconds(v_ego))
     lat_delay = model.lat_delay + lat_smooth_seconds
+    fm_base_lat_delay = lat_delay
+    if fm_lat_delay_extra := fm_lat_delay.update():  # FM Pilot Extra Lateral Delay; 0 (off) leaves lat_delay untouched
+      lat_delay += fm_lat_delay_extra
     if sm.updated["extrinsicsCalibration"] and sm.seen['narrowRoadCameraState'] and sm.seen['deviceState']:
       device_from_calib_euler = np.array(sm["extrinsicsCalibration"].rpyCalib, dtype=np.float32)
       dc = DEVICE_CAMERAS[(str(sm['deviceState'].deviceType), str(sm['narrowRoadCameraState'].sensor))]
@@ -587,9 +594,20 @@ def main(demo=False):
       blend_input, alt_input = borrow_inputs(FM_BORROW, model_output, sm['fmCarState'], fm_fresh, v_ego,
                                              partial(borrow_suppressed, sm['carState'], DH),
                                              blendful_enabled or lane_centering_enabled, fm_borrow_on)
+      # FM Pilot Extra Lateral Delay: the plan shift, kappa_plan(t_a + extra) - kappa_plan(t_a) with t_a the action time
+      # without the extra (Crumbly Cheddar ignores action_t). It rides get_action_from_model's curvature hook ahead of
+      # Blendful, so it lands on the curvature the model produced, before the low-speed smoothing. 0 (off): the hook is
+      # Blendful's alone, as before.
+      fm_plan = model_output['plan'][0] if 'plan' in model_output else None
+      fm_lat_delay.plan(model.constants.T_IDXS,
+                        fm_plan[:, Plan.ORIENTATION_RATE][:, 2] if fm_plan is not None else None,
+                        fm_plan[:, Plan.VELOCITY][:, 0] if fm_plan is not None else None,
+                        fm_base_lat_delay + frame_delay + action_delay)
       action = model.get_action_from_model(model_output, prev_action, lat_action_t, long_action_t, v_ego,
-                                           partial(blend_pair, blendful, blendful_alt, blend_input, alt_input, model_output,
-                                                   v_ego, blendful_active, blendful_enabled),
+                                           wrap_curvature_hook(
+                                             partial(blend_pair, blendful, blendful_alt, blend_input, alt_input, model_output,
+                                                     v_ego, blendful_active, blendful_enabled),
+                                             fm_lat_delay.correction),
                                            lat_smooth_seconds=lat_smooth_seconds)
       # Blendful has finished its correction. Log the comparison before DH advances to the next frame.
       if borrow_trial is not None:
@@ -662,6 +680,7 @@ def main(demo=False):
       mdv2sp_send.modelDataV2SP.fmTurnBoostScale = turn_boost.scale
       mdv2sp_send.modelDataV2SP.fmTurnBoostAvailable = turn_boost.available
       low_speed.fill(mdv2sp_send.modelDataV2SP)  # FM Pilot: crawl smoothing share + crawl hold state, for controlsd and logs
+      fm_lat_delay.fill(mdv2sp_send.modelDataV2SP, lat_delay)  # the lateral delay the model was given, for controlsd and logs
       drivingdata_send.drivingModelData.meta.laneChangeState = DH.lane_change_state
       drivingdata_send.drivingModelData.meta.laneChangeDirection = DH.lane_change_direction
 

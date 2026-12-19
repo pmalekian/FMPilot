@@ -690,6 +690,12 @@ struct ModelDataV2SP @0xa1680744031fdb2d {
   # Log-only full-width lane comparison. Existing fmBorrow* fields keep their original meaning.
   fmBorrowTrial @30 :BorrowTrial;
   fmBorrowScaleSamples @31 :UInt32;    # original Borrow width learner
+  # FM Pilot Extra Lateral Delay (FM_LatDelayExtra, fm_lat_delay.py)
+  fmLatDelay @32 :Float32;             # s, the lateral delay modeld gave the model this frame (lagd or its cached value +
+                                       # crawl smoothing + the extra); action_t = this + 0.075. 0 = not reported
+  fmLatDelayExtra @33 :Float32;        # s, the extra in it (the slider, eased in); 0 = off
+  fmLatDelayShift @34 :Float32;        # 1/m positive right, the plan shift added to the model's curvature this frame:
+                                       # kappa_plan(t_a + extra) - kappa_plan(t_a), within +-0.05; 0 = off
   struct BorrowTrial {
     valid @0 :Bool;          # trial ran this frame
     side @1 :Int8;           # -1 left, 1 right
