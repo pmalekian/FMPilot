@@ -473,6 +473,17 @@ struct CarControlSP @0xa5cd762cd951a455 {
   laneGuard @8 :LaneGuardState;  # FM Pilot: EVPilot's Lane Guard (its @5 is AdventurePilot's laneCentering here)
   fmJunctionTurn @9 :FmJunctionTurn;  # FM Pilot Junction Turn (FM_JunctionTurn, fm_junction_turn.py)
   fmKeepRight @10 :FmKeepRight;  # FM Pilot Keep Right / Parked Car Room (fm_keep_right.py)
+  fmLatPredictive @11 :FmLatPredictive;  # FM Pilot Predictive Steering Request (FM_LatPredictive, fm_lat_predictive.py)
+
+  # computed and logged with the setting off too (what it would send); curvatures 1/m, positive right
+  struct FmLatPredictive {
+    on @0 :Bool;           # FM_LatPredictive
+    action @1 :Float32;    # modelV2.action.desiredCurvature as controlsd read it this frame
+    filtered @2 :Float32;  # kappa_f: the action filtered against the plan's forecast at the last model frame
+    slope @3 :Float32;     # 1/m per s, the plan's curvature rate at the action's horizon (limited)
+    tau @4 :Float32;       # s since that model frame arrived, 0-0.06
+    request @5 :Float32;   # kappa_f + slope x tau: sent on in place of the action when on
+  }
 
   struct FmKeepRight {
     active @0 :Bool;

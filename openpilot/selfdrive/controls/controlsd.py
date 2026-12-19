@@ -35,7 +35,9 @@ from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn_start import FmTurnStar
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_junction_turn import FmJunctionTurn
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_keep_right import FmKeepRight
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_low_speed_steering import SMOOTH_PARAM, read_toggle, smooth_scale_from_model
-from openpilot.sunnypilot.selfdrive.controls.lib.fm_lat_delay import extra_from_model as fm_lat_delay_extra_from_model
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_lat_delay import ACTION_T_OFFSET as FM_ACTION_T_OFFSET, \
+  extra_from_model as fm_lat_delay_extra_from_model, model_lat_delay as fm_model_lat_delay
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_lat_predictive import FmLatPredictive, slope_from_model as fm_plan_slope
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_soft_stop_fb import PARAM as FM_SOFT_FB_PARAM, BrakeFeedback, Lead
 from openpilot.sunnypilot.modeld_v2.fm_lane_borrow import borrowed_model_v2
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_lane_guard_ultrasonic import PARAM as FM_LG_US_PARAM, UltrasonicObjects
@@ -78,6 +80,7 @@ class Controls(ControlsExt):
     self.fm_turn_start = FmTurnStart(self.params)  # No Swing-Out at the Start of a Turn
     self.fm_junction_turn = FmJunctionTurn(self.params, self.CP.wheelbase, self.CP.steerRatio)  # Junction Turn
     self.fm_keep_right = FmKeepRight(self.params)  # Keep Right / Parked Car Room
+    self.fm_lat_predictive = FmLatPredictive(self.params)  # Predictive Steering Request (off by default)
     # FM Pilot Slow-Speed Steering Smoothing (live in modeld): its share until modeld reports one (modelDataV2SP)
     self.fm_lat_smooth_start = 1.0 if read_toggle(self.params, SMOOTH_PARAM) else 0.0
     # EVPilot's Lane Guard (LaneGuardEnabled, off by default) + FM Pilot's Watch the Side Sensors (Rivian)
@@ -206,6 +209,18 @@ class Controls(ControlsExt):
       # EVPilot's has blended out, and EVPilot's (below) until FM Pilot's / Tracker is at zero
       fm_allowed = self.turn_follow_mode in (TURN_FOLLOW_FM, TURN_FOLLOW_TRACKER) and self.lane_turn_gain.blend <= 0.0
       model_request = model_v2.action.desiredCurvature  # (FM's Smooth the Turn Request, not ported, filtered it here)
+      # FM Pilot Predictive Steering Request (FM_LatPredictive, off by default): between model frames (20 Hz) the request
+      # advances along the model's own curvature forecast, and each new action is filtered against it, instead of a
+      # 50 ms staircase (fm_lat_predictive.py). Everything below still applies to it. Off: model_request is untouched.
+      fm_new_model = bool(self.sm.updated['modelV2'])
+      fm_slope = None
+      if fm_new_model:  # the plan's curvature rate at the action's horizon (the lateral delay modeld gave the model)
+        fm_action_t = fm_model_lat_delay(self.sm['modelDataV2SP'], self.sm.seen['modelDataV2SP'],
+                                         self.sm["lateralDelay"].lateralDelay) + FM_ACTION_T_OFFSET
+        fm_slope = fm_plan_slope(model_v2, fm_action_t)
+      model_request = self.fm_lat_predictive.update(model_request, fm_new_model,
+                                                    time.monotonic() - self.sm.recv_time['modelV2'], fm_slope,
+                                                    CS.vEgo, CC.latActive)
       model_curvature = self.fm_follow_plan.update(model_request, turn_sign, CS.vEgo, CC.latActive,
                                                    model_v2.meta.laneChangeState != LaneChangeState.off, model_v2, lead,
                                                    CS.steeringAngleDeg, allowed=fm_allowed)
@@ -410,6 +425,7 @@ class Controls(ControlsExt):
     jt.state, jt.added, jt.target = int(self.fm_junction_turn.state), float(self.fm_junction_turn.added), float(self.fm_junction_turn.target)
     jt.psi, jt.psiTotal, jt.radius = float(self.fm_junction_turn.psi), float(self.fm_junction_turn.psi_total), float(self.fm_junction_turn.radius)
     jt.aLatCap = float(self.fm_junction_turn.a_lat_cap)
+    self.fm_lat_predictive.fill(CC_SP.init('fmLatPredictive'))  # FM Pilot Predictive Steering Request
     kr = CC_SP.init('fmKeepRight')  # FM Pilot Keep Right / Parked Car Room
     k = self.fm_keep_right
     kr.active, kr.reason, kr.width, kr.dNow, kr.dTarget = bool(k.active), int(k.reason), float(k.width), float(k.d_now), float(k.d_star)
