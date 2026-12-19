@@ -109,3 +109,11 @@ def test_ratios_and_match():
   assert rr["act"][:5] == pytest.approx([0.5] * 5)
   assert math.isnan(rr["act"][5])
   assert ts.match_ref(base, [far, left]) is None
+
+
+def test_lagged_reads_later_samples_and_pads():
+  x = np.arange(100, dtype=float)
+  out = ts.lagged(x, slice(10, 20), 0.3)   # 30 samples at 10 ms
+  assert np.allclose(out, np.arange(40, 50))
+  tail = ts.lagged(x, slice(90, 100), 0.05)
+  assert np.allclose(tail[:5], [95, 96, 97, 98, 99]) and np.isnan(tail[5:]).all()
