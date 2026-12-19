@@ -87,6 +87,28 @@ truck is compared with the wheel only above 3 m/s. Nothing in the signals says w
 simply wrong for the road stays "uncertain" unless you corrected it. Tests:
 `python -m pytest tools/fm/tests/test_steer_report.py`.
 
+## latency.py: latency card (how late each stage answers)
+
+First-order-plus-dead-time fits of each stage of the angle path, by speed band (0-3, 3-6, 6-10, 10-16, 16-25, 25+ m/s)
+and context (turns: blinker or |command| > 0.02 1/m, +-2 s; straight: the rest):
+
+```bash
+python tools/fm/latency.py 0000019c 000001a8 000001aa 000001ab --json latency.json   # each route, then all pooled
+python tools/fm/latency.py 000001a8 --yaw gyro                                       # raw gyro yaw instead of deviceMotion
+```
+
+Stages: model action (`modelV2.action.desiredCurvature`, held) -> command (`carControl.actuators.curvature`) -> applied
+angle (`carOutput.actuatorsOutput.steeringAngleDeg`, input through the plain VM `wheel = -15.2 * atan(3.08 k)`) -> wheel
+(`carState.steeringAngleDeg`); command -> achieved curvature (deviceMotion yaw / v); model action -> achieved. Samples:
+openpilot on angle (latActive, |torqueOutputCan| < 1) for the last 1 s, no driver (steeringPressed false, |torque| < 0.6)
+for the last 0.3 s. Dead time by grid (0-600 ms), tau by least squares, gain and bias linear; each fit drops its worst
+2 % of samples by residual (rate limits are nonlinear). Each cell: effective delay = dead + tau, then gain, R^2,
+seconds and an L1 pure delay as a cross-check (it follows the bulk of the samples; a FOPDT delay far above it means
+large transients set it). The header says what lat delay the model was given (LagdToggle / LagdValueCache, lateralDelay)
+and the action time modeld derives, the frame age at publish, and how far deviceMotion's yaw lags the raw gyro (~45 ms
+on the comma 4; subtract it from the "-> achieved" stages, or use `--yaw gyro`). Tests:
+`python -m pytest tools/fm/tests/test_latency.py`.
+
 ## osm_extract.py: the FM OSM file (PC)
 
 Builds the comma's road map from a full OSM extract with the tags mapd's tiles drop (turn:lanes, lanes:forward/backward,
