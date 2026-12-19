@@ -117,3 +117,19 @@ def test_lagged_reads_later_samples_and_pads():
   assert np.allclose(out, np.arange(40, 50))
   tail = ts.lagged(x, slice(90, 100), 0.05)
   assert np.allclose(tail[:5], [95, 96, 97, 98, 99]) and np.isnan(tail[5:]).all()
+
+
+def test_features_label_defaults_and_changes():
+  f = dict(ts.FEATURE_DEFAULTS)
+  assert ts.features_label(f) == "defaults"
+  f.update(radius_scale=1.3, turn_end=0.8, delay_extra=0.1, slow_by_shape=1.0)
+  assert ts.features_label(f) == "radius 130%, end 80%, delay +100ms, slow-by-shape"
+
+
+def test_turn_features_window():
+  n = 100
+  S = {'f_' + k: np.full(n, v) for k, v in ts.FEATURE_DEFAULTS.items()}
+  S['f_radius_scale'][50:] = 1.3
+  S['f_predictive'][60] = 1.0
+  f = ts.turn_features(S, 40, 99)
+  assert f['radius_scale'] == 1.3 and f['predictive'] == 1.0 and f['turn_end'] == 0.9

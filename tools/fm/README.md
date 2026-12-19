@@ -142,3 +142,8 @@ for that area (fm_osm_map.OsmMap). Needs pyosmium (`~/fm-osm/venv`):
     ssh comma 'mkdir -p /data/media/0/osm/fm_osm' && scp -O ~/fm-osm/out/fm_osm/*.npz comma:/data/media/0/osm/fm_osm/
 
 Illinois (Geofabrik, Dec 11): 304 areas, 76 MB, ~3 min, 2 GB RAM. Map data (c) OpenStreetMap contributors, ODbL.
+
+`turn_score.py` also reads the `fm-ap/w-lateral` settings in force at each turn from the log (Corner Radius, Turn End, cornering
+limit, Extra Lateral Delay, Predictive, Low-Speed Geometry, Turn Slow by Corner Shape) and ends with a **by settings** table
+(turns, interventions per turn, torque integral, model / command vs the reference): use it to compare laps when the
+settings were changed in Sunnylink mid-drive.

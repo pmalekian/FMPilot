@@ -50,6 +50,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from latency import BANDS, DT, band_name, find_segments, zoh
 
 PSI = (10, 20, 30, 45, 60, 75)
+FEATURE_DEFAULTS = {"radius_scale": 1.0, "turn_end": 0.9, "alat_cap": 2.5, "predictive": 0.0, "delay_extra": 0.0,
+                    "low_speed_geo": 0.0, "slow_by_shape": 0.0}
+FEATURES = ("radius_scale", "turn_end", "alat_cap", "predictive", "delay_extra", "low_speed_geo", "slow_by_shape")
 LAG_S = 0.3   # s, plant lag used to compare requests with the reference's achieved curvature (--lag)
 PARK_ADDR = {0x639: ("FDS", "FDC", "FDM"), 0x638: ("FPM", "FPC", "FPS")}
 PARK_ORDER = ("FDS", "FDC", "FDM", "FPM", "FPC", "FPS")  # fmCarState.parkSensors[0:6]
@@ -152,6 +155,7 @@ def read_route(route, logs):
   from openpilot.tools.lib.logreader import LogReader
   name, segs = find_segments(route, logs)
   cs, cc, md, dm, gps, jt, jx, fm, park = [], [], [], [], [], [], [], [], {k: [] for k in PARK_ORDER}
+  feat = {k: [] for k in FEATURES}  # fm-ap/w-lateral settings as logged (older builds / schemas: absent -> defaults)
   fm_ps = []
   info = {"route": name, "segments": [s for s, _ in segs], "model": None, "commit": None, "settings": {}}
   for seg, path in segs:
@@ -184,9 +188,21 @@ def read_route(route, logs):
         elif w == 'carControlSP':
           j = m.carControlSP.fmJunctionTurn
           jt.append((t, j.state, j.added, j.radius))
+          feat['radius_scale'].append((t, getattr(j, 'radiusScale', 0.0) or 1.0))
+          feat['turn_end'].append((t, getattr(j, 'endShare', 0.0) or 0.9))
+          feat['alat_cap'].append((t, getattr(j, 'aLatCap', 0.0) or 2.5))
+          lp = getattr(m.carControlSP, 'fmLatPredictive', None)
+          feat['predictive'].append((t, float(bool(getattr(lp, 'on', False)))))
+        elif w == 'modelDataV2SP':
+          d = m.modelDataV2SP
+          feat['delay_extra'].append((t, float(getattr(d, 'fmLatDelayExtra', 0.0))))
+          feat['low_speed_geo'].append((t, float(bool(getattr(d, 'fmGeoOn', False)))))
         elif w == 'fmTurnPlan':
-          j = m.fmTurnPlan.junction
+          tp = m.fmTurnPlan
+          j = tp.junction
           jx.append((t, j.pathRadius if (j.valid and j.pathValid) else math.nan))
+          sg_ = float(getattr(tp, 'slowTargetGeometry', 0.0))
+          feat['slow_by_shape'].append((t, float(sg_ > 0 and tp.slowTarget > 0 and abs(tp.slowTarget - sg_) < 0.01)))
         elif w == 'fmCarState':
           f = m.fmCarState
           both = f.rivianLanesFresh and f.rivianLeftSeen and f.rivianRightSeen
@@ -238,6 +254,10 @@ def read_route(route, logs):
   S['jt_state'] = np.nan_to_num(zoh(jt[:, 0], jt[:, 1], t))
   S['jt_add'] = np.nan_to_num(zoh(jt[:, 0], jt[:, 2], t))
   S['jt_R'] = np.nan_to_num(zoh(jt[:, 0], jt[:, 3], t))
+  for k in FEATURES:
+    fa = arr(feat[k], 2)
+    v_ = zoh(fa[:, 0], fa[:, 1], t) if len(fa) else np.full(len(t), FEATURE_DEFAULTS[k])
+    S['f_' + k] = np.where(np.isfinite(v_), v_, FEATURE_DEFAULTS[k])
   S['jx_R'] = zoh(jx[:, 0], jx[:, 1], t)
   S['rl'], S['rr'] = zoh(fm[:, 0], fm[:, 1], t), zoh(fm[:, 0], fm[:, 2], t)
   for k in PARK_ORDER:
@@ -358,6 +378,7 @@ def score_turn(S, info, psi, a, b, sg, eps, streets, next_a=None):
     "jt_state": jt_state, "jt_seq": jt_seq, "reverse": bool(np.mean(S['rev'][sl]) > 0.2),
     "jt_R": float(np.median(jr)) if len(jr) else math.nan, "jx_R": float(np.median(jx)) if len(jx) else math.nan,
     "curb": curb, "land_comma": comma, "land_rivian": rivian, "land_edge": edge,
+    "features": turn_features(S, pre, b),
   }
 
 
@@ -390,6 +411,33 @@ def match_ref(x, ref_turns):
     if d < MATCH_M and (best is None or d < best[0]):
       best = (d, r)
   return best
+
+
+def turn_features(S, a, b):
+  """the fm-ap/w-lateral settings in force for a turn (from 3 s before it to its end): sliders as their median, switches
+  on if on at any point; values as logged, so a mid-drive Sunnylink change is attributed to the right turns"""
+  out = {}
+  for k in FEATURES:
+    x = S['f_' + k][a:b + 1]
+    out[k] = float(np.max(x)) if k in ("predictive", "low_speed_geo", "slow_by_shape") else float(np.round(np.median(x), 3))
+  return out
+
+
+def features_label(f):
+  """compact, only what differs from the defaults ('defaults' when nothing does)"""
+  parts = []
+  if abs(f['radius_scale'] - 1.0) > 1e-3:
+    parts.append(f"radius {f['radius_scale'] * 100:.0f}%")
+  if abs(f['turn_end'] - 0.9) > 1e-3:
+    parts.append(f"end {f['turn_end'] * 100:.0f}%")
+  if abs(f['alat_cap'] - 2.5) > 1e-3:
+    parts.append(f"alat {f['alat_cap']:.1f}")
+  if f['delay_extra'] > 1e-4:
+    parts.append(f"delay +{f['delay_extra'] * 1000:.0f}ms")
+  for k, lab in (("predictive", "predictive"), ("low_speed_geo", "lowspeed-geo"), ("slow_by_shape", "slow-by-shape")):
+    if f[k] > 0.5:
+      parts.append(lab)
+  return ", ".join(parts) or "defaults"
 
 
 def lagged(x, sl, lag_s):
@@ -443,7 +491,8 @@ def print_route(info, scored, summary, ref_name=None, out=sys.stdout):
        + f"{x['from'][:22]} -> {x['to'][:22]}  |  v in/apex/min "
        + f"{x['v_in'] * 2.237:4.1f}/{x['v_apex'] * 2.237:4.1f}/{x['v_min'] * 2.237:4.1f} mph  a_lat {x['alat']:.2f}  R {x['R']:5.1f} m  "
        + f"jerk95 {x['jerk95']:.1f}  jitter {fnum(x['jitter'])} deg  wheel {x['wheel']:.0f} rate {x['wrate']:.0f}")
-    pr(f"     k@psi  achieved {f1000(x['k_ach'])} | model {f1000(x['k_act'])} | command {f1000(x['k_cmd'])}")
+    pr(f"     k@psi  achieved {f1000(x['k_ach'])} | model {f1000(x['k_act'])} | command {f1000(x['k_cmd'])}"
+       + f"  | settings: {features_label(x['features'])}")
     iv = x['intervention']
     ivs = (f"INTERVENTION {iv['dir']} ({'tighter' if iv['dir'] == 'toward' else 'wider'}) {iv['dur']:.1f} s tq {iv['torque']:+.1f} at +{iv['seg_t']:.1f}s"
            if iv else "no intervention")
@@ -467,6 +516,23 @@ def print_route(info, scored, summary, ref_name=None, out=sys.stdout):
      + f"intervention ({s['op_turns_with_intervention'] / s['op_turns'] if s['op_turns'] else math.nan:.2f} per turn)")
   pr(f"  {s['interventions_total']} press episodes in {s['active_min']:.1f} min of openpilot steering; per active minute by speed band (m/s):")
   pr("    " + "  ".join(f"{b}: {d['interventions']}/{d['active_min']:.1f} min = {fnum(d['per_min'])}" for b, d in s['bands'].items()))
+  groups = {}
+  for x in scored:
+    if x['lat'] > 0.5 and not x['reverse']:
+      groups.setdefault(features_label(x['features']), []).append(x)
+  if groups:
+    pr("  by settings (openpilot-steered turns; lap A/B): settings | turns | interventions per turn | median torque integral"
+       + (" | median model/ref, cmd/ref over the turn" if ref_name else ""))
+    for lab, xs in groups.items():
+      ivr = sum(1 for x in xs if x['intervention']) / len(xs)
+      tqi = float(np.median([x['tq_int'] for x in xs]))
+      extra = ""
+      if ref_name:
+        def med_ratio(key, xs=xs):
+          vals = [np.nanmean(x['ref'][key]) for x in xs if x.get('ref') and np.isfinite(np.nanmean(x['ref'][key]))]
+          return fnum(float(np.median(vals))) if vals else "-"
+        extra = f" | {med_ratio('act')}, {med_ratio('cmd')}"
+      pr(f"    {lab:40s} | {len(xs):3d} | {ivr:.2f} | {tqi:.1f}{extra}")
 
 
 def main(argv=None):
