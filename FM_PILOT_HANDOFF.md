@@ -43,6 +43,11 @@ by hand** = reference), `0000019b` (Kronos, drive home before the laps). All on 
   settle (`FM_JunctionTurnExit`), Junction Turn adjustment rate-limited. Open-loop replays + closed-loop sims in the commit message;
   scripts in `~/fm-scratch/dec18-junction/` (loop_lateral.py, kr_replay.py, bend_compare.py, parked_bm.py, jitter*.py).
   Unknown: what Rivian's object "lateral" points at (centre vs near side; OBJ_HALF = 1.0 m assumed): calibrate on passes by hand.
+- **`8bf4fe245` pushed (assume installed):** Junction Turn's added steering builds up at 20 + 25 v deg/s of wheel (gentler
+  pulling away; Hawk Hollow right replay 0.081 -> 0.067 at the takeover, same peak later) + `FM_JunctionTurnStrength` slider
+  (0-100 %, default 100). The Fairfax/Sparrow "bends" are real 90 deg corners (OSM legs straight); by hand R ~13 m at 14-15 mph
+  vs map 7-8 m (residential lefts: map radius ~1.5x too small; JT's a_lat cap holds R >= 16 m at 14 mph). Lane-position maps
+  (private pages) parked: Frankie says they're not accurate yet.
 - **Dec 18 evening drive `000001a8--71897f52e2` (c89ae79db, Crumbly, Keep Right / Parked Car Room / exit settle / JT on,
   Blendful off + AP Lane Centering on):** 9 interventions, mostly in turns with Junction Turn active. Map radius vs driven:
   rights 8.8/9.1, 9.3/9.8, 9.2/7.5 (he tightened), 9.0/8.9 (last turn onto Hawk Hollow, "really nice", hands 4 %); Gatewood ->
