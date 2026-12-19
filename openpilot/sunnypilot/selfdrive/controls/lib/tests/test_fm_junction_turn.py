@@ -98,7 +98,7 @@ def test_one_turn_per_junction_and_a_stale_log_does_not_arm():
   assert jt.state == JT.OFF
   _, _, _, jt = drive(lambda h, i: 0.0 if i < 100 else (0.03 if h < 5 else 0.0))
   assert jt.state == JT.DONE
-  for _ in range(100):                                       # the last adjustment eases out
+  for _ in range(250):                                       # the last adjustment eases out (rate-limited)
     jt.update(0.0, junction(10.0), 0.1, 0.0, 4.6, True)
   for _ in range(50):
     assert abs(jt.update(0.0, junction(10.0), 0.1, 0.0, 4.6, True)) < 1e-6   # the same junction: not again
@@ -165,3 +165,31 @@ def test_exit_settle_holds_back_the_steer_back():
   for _ in range(150):
     out = jt.update(0.025, junction(-10.0, R=9.0, angle=-62.0), 0.1, 0.0, 4.6, True)
   assert abs(out - JT.EXIT_MARGIN) < 0.002                    # held near the margin, not 0.025
+
+
+def test_slower_build_up_at_low_speed():
+  """pulling away slowly the added steering may grow only at the low-speed wheel rate (Dec 18 Hawk Hollow right)"""
+  jt = JT.FmJunctionTurn(P(True))
+  jt.update(0.0, junction(30.0, R=8.8), 0.1, 0.0, 1.6, True)
+  outs = [jt.update(0.02, junction(20.0, R=8.8), 0.1, 0.25, 1.6, True) for _ in range(300)]
+  assert np.abs(np.diff(outs)).max() <= JT.adj_rate(1.6) * DT_CTRL + 1e-9
+  assert JT.adj_rate(1.6) < JT.adj_rate(6.0) <= JT.ADJ_RATE + 1e-12
+
+
+def test_strength_scales_what_is_added():
+  class PS:
+    def __init__(self, pct):
+      self.pct = pct
+
+    def get_bool(self, k):
+      return k == JT.PARAM
+
+    def get(self, k, return_default=False):
+      return self.pct if k == JT.PARAM_STRENGTH else None
+
+  def peak_added(pct):
+    jt = JT.FmJunctionTurn(PS(pct))
+    jt.update(0.0, junction(30.0, R=9.0), 0.1, 0.0, 4.6, True)
+    return max(jt.update(0.02, junction(20.0, R=9.0), 0.1, 0.45, 4.6, True) - 0.02 for _ in range(400))
+  full, half, none = peak_added(100), peak_added(50), peak_added(0)
+  assert none == 0.0 and abs(half - full / 2) < 0.004 and full > 0.05

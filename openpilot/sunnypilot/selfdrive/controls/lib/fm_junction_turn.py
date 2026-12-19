@@ -52,6 +52,11 @@ JUNCTION_MAX_AGE = 1.0  # s
 # request was smooth while it added; the jitter Frankie felt isn't attributed to it yet.)
 ADJ_TAU = 0.05        # s (the profile is feed-forward now; this only rounds the corners)
 ADJ_RATE = math.radians(250.0) / (FJ.DEFAULT_STEER_RATIO * FJ.DEFAULT_WHEELBASE)  # 1/m per s (250 deg/s of wheel)
+# The build-up is slower the slower the truck goes (Dec 18 evening 000001a8 --4 +42: pulling away from a near-stop the model
+# eased off and Junction Turn raised the request 0.03 -> 0.085 in 0.5 s, ~280 deg/s of wheel; Frankie pulled it wider).
+# Wheel rate allowed for what Junction Turn adds: 20 + 25 v deg/s, between 60 and 250 (3.6 m/s: ~110 deg/s; 7 m/s: ~195).
+ADJ_RATE_BASE, ADJ_RATE_PER_MS, ADJ_RATE_MIN, ADJ_RATE_MAX = 20.0, 25.0, 60.0, 250.0
+PARAM_STRENGTH = "FM_JunctionTurnStrength"   # % of the gap to the corner's curve Junction Turn closes (100 = all of it)
 # Exit settle (FM_JunctionTurnExit, off by default): Dec 18 Gatewood -> Winston left turn, every Crumbly / Kronos pass
 # with hands off: once lined up with Winston the model kept steering right (+0.021..+0.028 1/m) for ~20 m where Frankie
 # drove straight (<= +0.012). After a turn that ended on heading, steering away from the turn is held to EXIT_MARGIN
@@ -62,6 +67,12 @@ EXIT_DIST = 25.0      # m
 PARAMS_PERIOD_FRAMES = 50
 
 OFF, ARMED, ACTIVE, DONE, EXIT = 0, 1, 2, 3, 4
+
+
+def adj_rate(v_ego: float, steer_ratio: float = FJ.DEFAULT_STEER_RATIO, wheelbase: float = FJ.DEFAULT_WHEELBASE) -> float:
+  """1/m per s Junction Turn's adjustment may change at this speed (a wheel-rate limit that grows with speed)"""
+  deg = min(max(ADJ_RATE_BASE + ADJ_RATE_PER_MS * max(v_ego, 0.0), ADJ_RATE_MIN), ADJ_RATE_MAX)
+  return math.radians(deg) / (steer_ratio * wheelbase)
 
 
 def clothoid_angle_deg(radius: float, v_turn: float, wheelbase: float, steer_ratio: float) -> float:
@@ -89,6 +100,7 @@ class FmJunctionTurn:
     self.wheelbase, self.steer_ratio = wheelbase, steer_ratio
     self.enabled = False
     self.exit_on = False
+    self.strength = 1.0
     self.frame = 0
     self.adj = 0.0         # the smoothed adjustment applied (1/m, positive right); eases out on its own, never reset mid-way
     self._reset()
@@ -97,6 +109,10 @@ class FmJunctionTurn:
   def read_params(self) -> None:
     self.enabled = self.params.get_bool(PARAM)
     self.exit_on = self.params.get_bool(PARAM_EXIT)
+    try:
+      self.strength = min(max(float(self.params.get(PARAM_STRENGTH, return_default=True) or 0) / 100.0, 0.0), 1.0)
+    except Exception:  # no such key / a params stub without get: full strength
+      self.strength = 1.0
 
   def _reset(self) -> None:
     self.state = OFF
@@ -130,8 +146,11 @@ class FmJunctionTurn:
       return desired_curvature
     raw = self._update(desired_curvature, junction, junction_age, yaw_rate, v_ego, dt, queue_hold)
     goal = raw - desired_curvature
+    if self.state != EXIT:          # the strength slider scales what is added toward the turn (not the exit settle)
+      goal *= self.strength
     step = (goal - self.adj) * min(dt / ADJ_TAU, 1.0)
-    self.adj += min(max(step, -ADJ_RATE * dt), ADJ_RATE * dt)
+    rate = adj_rate(v_ego, self.steer_ratio, self.wheelbase)
+    self.adj += min(max(step, -rate * dt), rate * dt)
     if abs(self.adj) < 1e-6 and goal == 0.0:
       self.adj = 0.0
     self.added = self.adj

@@ -526,6 +526,19 @@ sections:
       enablement:
       - {type: param, key: FM_TurnPlan, equals: true}
       - {type: param, key: FM_TurnJunction, equals: true}
+    - key: FM_JunctionTurnStrength
+      widget: option
+      title: 'Junction Turn: Strength'
+      description: How much of the gap between the model's steering and the corner's own curve Junction Turn closes, in
+        percent. 100 = all of it (the default); lower if turns feel forced or too tight, 0 = it adds nothing. Changes
+        apply while driving.
+      min: 0
+      max: 100
+      step: 10
+      unit: '%'
+      enablement:
+      - {type: param, key: FM_TurnPlan, equals: true}
+      - {type: param, key: FM_JunctionTurn, equals: true}
     - key: FM_JunctionTurnExit
       widget: toggle
       title: 'Junction Turn: Settle After the Turn'
