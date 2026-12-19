@@ -97,6 +97,13 @@ Rivian R1S Launch Edition (Gen 1) with a comma 4 on the torque harness. Every FM
 | Junction Turn (steer a junction turn to its geometry) | `FM_JunctionTurn` (Steering > Turn Plan; needs Junction Geometry Log) | Off | FM |
 | Junction Turn: Settle After the Turn | `FM_JunctionTurnExit` (Steering > Turn Plan) | Off | FM |
 | Junction Turn: Strength | `FM_JunctionTurnStrength` (Steering > Turn Plan; 0-100 %) | 100 % | FM |
+| Extra Lateral Delay: lead the request by reading the model's plan further ahead in turns (Crumbly ignores action_t) | `FM_LatDelayExtra` (`fm-ap/w-lateral`; 0-300 ms) | 0 | FM |
+| Low-Speed Geometry: pure pursuit on the model's plan below 5 m/s (replaces Crawl Hold while on) | `FM_LowSpeedGeometry` (`fm-ap/w-lateral`) | Off | FM (idea: StarPilot creep-turn plan-circle fit) |
+| Junction Turn: Cornering Limit | `FM_JunctionTurnAlat` (`fm-ap/w-lateral`; 2.0-3.6 m/s^2) | 2.5 | FM |
+| Junction Turn: Corner Radius (scales the map's corner radius) | `FM_JunctionTurnRadiusScale` (`fm-ap/w-lateral`; 100-160 %) | 100 % | FM |
+| Junction Turn: Turn End (where the added steering finishes, share of the corner's angle) | `FM_JunctionTurnEnd` (`fm-ap/w-lateral`; 70-100 %) | 90 % | FM |
+| Turn Slow by Corner Shape (slow to the speed Junction Turn can steer the corner at: sqrt(A x R x scale), only lowers) | `FM_TurnPlanSlowGeometry` (`fm-ap/w-lateral`; needs Junction Geometry Log + Turn Slow) | Off | FM |
+| Predictive Steering Request: follow the plan's curvature between model frames | `FM_LatPredictive` (`fm-ap/w-lateral`) | Off | FM |
 | Keep Right on Unmarked Streets | `FM_KeepRight` (Steering > Turn Plan) | Off | FM |
 | Keep Right: Room for Parked Cars | `FM_ParkedCarRoom` (Steering > Turn Plan; needs Keep Right) | Off | FM |
 | Blendful minimum speed | `FM_BlendfulMinSpeed` (Models): 0.7-11 mph | 11 mph (AP) | FM |
@@ -247,6 +254,9 @@ Sunnylink Developer page: Tailscale Remote SSH (`FM_Tailscale`) and, while it's 
   code, Gerrylum's Lane Guard) supplied the EVPilot options listed in that branch's table, each credited in its commit and
   source file. sunnypilot PR #2144 (discountchubbs) supplied the speed limit + radar model input. openpilot #39549 and
   #39534 are ported as on the EVPilot line. The maneuver tests are openpilot's (comma.ai).
+- **Low-Speed Geometry** (`fm-ap/w-lateral`, Dec 18, 2026): the idea of fitting a circle to the model's plan at crawl
+  speed comes from StarPilot's creep-turn correction (firestar5683/StarPilot `eac2a780b`, kappa = 2y/d^2); FM's form
+  adds the camera-to-rear-axle offset (k = 2y / (x^2 + y^2 + 2ax)).
 - **Turn Plan** (`fm-sync/evp-turn-plan`, Dec 12, 2026): `fm_osm_offline.capnp` is pfeiferj's mapd offline tile
   schema (openpilot-mapd v1.12.0, MIT, Copyright 2023 Jacob Pfeifer), read from the tiles sunnypilot's mapd downloads.
   The nav maneuver -> turn mapping in `fm_turn_plan.py` follows lukasloetkolben's `rivian-nav-intent` `nav_intent.py`

@@ -24,6 +24,24 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 19 (overnight, Frankie asleep with a standing go-ahead): `fm-ap/w-lateral` built, pushed, NOT installed
+
+Comma still on `fm-ap/w-junction` `8bf4fe245` (nothing on the comma was touched). Plan state: `~/fm-train/LATERAL_PLAN.md`
+section 0; proposed loop test: section 5. Branch `fm-ap/w-lateral` (worktree `~/fm-ap-w-lateral`) = 8bf4fe245 + 8 commits,
+every setting off / unchanged by default (independent review: default path bit-identical; its 6 findings fixed in d5b483e46):
+`FM_LatDelayExtra` (cc221310d, 27d8bcc31: leads turns by reading the plan further ahead, since Crumbly ignores action_t),
+`FM_LowSpeedGeometry` (8c7a01ee8), `FM_JunctionTurnAlat` (37cb75388), `FM_LatPredictive` (9e8fc1ded),
+`FM_JunctionTurnRadiusScale` + `FM_JunctionTurnEnd` (631217d44), `FM_TurnPlanSlowGeometry` (aa915b7cd), review fixes
+(d5b483e46). Tools on `fm-tools/lateral-meas`: `tools/fm/latency.py`, `tools/fm/turn_score.py --ref 0000019e --lag 0.3`.
+- Turns run ~0.5 s late at 6-10 m/s (action -> command ~0.25 s + command -> applied ~0.23 s, rate limits); straights on time.
+- Lag-aligned on the loop: Crumbly 0.87-1.0x his curvature on clean passes, 0.36-0.66x at the failing corners
+  (Fairfax -> Gatewood left, Gatewood -> Fairfax right, Wildberry -> Fairfax right). 44/67 openpilot turns had input.
+- Junction Turn over-asks mid-turn (map R 1.35x small); open-loop fit: Corner Radius 130 % + Turn End 80 % -> rmse 22.7 -> 19.1e-3.
+- Fairfax -> Gatewood left: Turn Slow aimed 13.6 mph, arrived 15-18 (his 12.1) -> Turn Slow by Corner Shape.
+- C0 probe (`~/fm-train/c0_probe/`): no-go for a learned head on frozen Crumbly; its plan beats its action open loop.
+- Corner Memory parked (corrected passes deviate more than the model). Lane scale 0.84x is lateral metres only.
+- FM Bench: Crumbly replays fixed for models without a light input (`~/fmbench` 32ef0cd).
+
 ## Dec 18 (night): new lateral plan for Crumbly Cheddar (`~/fm-train/LATERAL_PLAN.md`, local; read it first for lateral work)
 
 Comma verified live on `fm-ap/w-junction` `8bf4fe245`. Plan tracks: M measure (turn scorecard, latency card, the loop as
