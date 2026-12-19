@@ -61,6 +61,7 @@ class ManagerProcess(ABC):
   enabled = True
   name = ""
   shutting_down = False
+  shutdown_start = 0.0  # FM Pilot: monotonic time the stop signal went out (non-blocking stop escalates to SIGKILL after it)
 
   @abstractmethod
   def start(self) -> None:
@@ -77,9 +78,18 @@ class ManagerProcess(ABC):
           sig = signal.SIGINT
         self.signal(sig)
         self.shutting_down = True
+        self.shutdown_start = time.monotonic()
 
-        if not block:
-          return None
+      if not block:
+        # FM Pilot: a non-blocking stop never waits. It used to return only on the first call; the manager calls
+        # ensure_running every loop, so the next call for a process still shutting down fell through to
+        # join_process(5) and froze the manager loop (Dec 19, 000001ac --4 +53.4 s: fm_rivian_navd took 3 s to exit,
+        # managerState stopped, selfdrived raised commIssue). A process that ignores the signal for 5 s gets SIGKILL,
+        # still without waiting; a later call reaps it once its exit code is in.
+        if retry and time.monotonic() - self.shutdown_start > 5.0:
+          cloudlog.info(f"killing {self.name} with SIGKILL (non-blocking)")
+          self.signal(signal.SIGKILL)
+        return None
 
       join_process(self.proc, 5)
 
