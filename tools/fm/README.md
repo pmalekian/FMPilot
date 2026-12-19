@@ -109,6 +109,28 @@ and the action time modeld derives, the frame age at publish, and how far device
 on the comma 4; subtract it from the "-> achieved" stages, or use `--yaw gyro`). Tests:
 `python -m pytest tools/fm/tests/test_latency.py`.
 
+## turn_score.py: turn scorecard
+
+Every turn of >= 40 deg (integrated deviceMotion yaw), how it was driven and who drove it; with `--ref` each turn is
+matched to the same corner of a reference drive (his hand lap) and ratios are printed:
+
+```bash
+python tools/fm/turn_score.py 000001a8 --ref 0000019e --json 1a8.json
+python tools/fm/turn_score.py 0000019e                    # the reference itself
+```
+
+Per turn: segment and time, streets before -> after (FM OSM file, `--osm ~/fm-osm/root`), entry / apex / min speed,
+peak lateral accel and the radius there, lateral jerk p95, wheel jitter (1.5-8 Hz band std), peak wheel rate,
+curvature at 10/20/30/45/60/75 deg of heading (achieved, model request, command; toward the turn), exit overshoot
+(opposite curvature within 30 m after, before the next turn; flagged past 0.01 1/m), who steered (latActive /
+steeringPressed shares, max |torque|, torque integral), intervention (press episode from 3 s before to 1 s after) and its
+direction (torque toward the turn = tighter), Junction Turn states and radius, Junction Geometry's path radius, inside
+front ultrasonics (rights FPS/FPC, lefts FDS/FDC; decoded from bus 5 0x638/0x639 bytes 2/4/6 and checked against
+fmCarState in the header), landing 5 m after the exit (comma lane lines, Rivian lanes, comma right road edge). Turns
+mostly in reverse are marked and left out of the counts. Per drive: interventions per openpilot turn and per minute of
+openpilot steering by speed band. Ref matching: same direction, GPS mid-turn within 35 m. Tests:
+`python -m pytest tools/fm/tests/test_turn_score.py`.
+
 ## osm_extract.py: the FM OSM file (PC)
 
 Builds the comma's road map from a full OSM extract with the tags mapd's tiles drop (turn:lanes, lanes:forward/backward,
