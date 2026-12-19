@@ -24,7 +24,17 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
-## Dec 19 (overnight, Frankie asleep with a standing go-ahead): `fm-ap/w-lateral` built, pushed, NOT installed
+## Dec 19 ~14:41 CST: `fm-ap/w-lateral` `be453ab38` INSTALLED (verified live, at his request), new settings ON
+
+Installed over home Wi-Fi while parked; Crumbly Cheddar survived the reboot. Set at his request: Corner Radius 140 %
+(`FM_JunctionTurnRadiusScale`), Turn End 80 % (`FM_JunctionTurnEnd`), Cornering Limit 3.2 (`FM_JunctionTurnAlat` 32), Max
+Sideways Acceleration 3.3 (`FM_MaxLateralAccel` 33), Extra Lateral Delay 100 ms (`FM_LatDelayExtra` 10), Turn Slow by
+Corner Shape on. Left off: Predictive Steering Request, Low-Speed Geometry. Everything else as before (Junction Turn,
+Keep Right, Parked Car Room, exit settle on; AP Lane Centering; Queue Guard off). Next: score his drive with
+`tools/fm/turn_score.py <route> --ref 0000019e--fbfa8ebb72` against the Dec 18 baseline drives.
+(Note: `pkill -SIGHUP -f system.updated.updated` inside a one-line ssh command also kills that ssh shell; it still worked.)
+
+## Dec 19 (overnight, Frankie asleep with a standing go-ahead): `fm-ap/w-lateral` built, pushed
 
 Comma still on `fm-ap/w-junction` `8bf4fe245` (nothing on the comma was touched). Plan state: `~/fm-train/LATERAL_PLAN.md`
 section 0; proposed loop test: section 5. Branch `fm-ap/w-lateral` (worktree `~/fm-ap-w-lateral`) = 8bf4fe245 + 8 commits,
