@@ -38,6 +38,11 @@ visibility, replacing Junction Turn / No Swing-Out / exit settle when on), C lea
 - Wheel jitter (1.5-8 Hz) under openpilot equals the model action's own: it comes from the 20 Hz output, not controls.
 - Crumbly runs 27.7 ms median (p99 30): ~20 ms headroom on the comma.
 - Stock ACM still sends 0x110/0x120 on bus 2 but idle (EAC 0, torque 0): no OEM teacher.
+- **Hand lap `0000019e` = the reference** (Frankie: his other manual stretches are mostly corrections). 11 junction corners
+  vs 40 openpilot passes (019c/1a8/1aa/1ab; `~/fm-scratch/dec18-lateral/corners.py`): he turns at a near-constant 3.25 m/s^2
+  peak (12-16 mph apex), so R ~ v^2/3.25; Junction Geometry R is 1.35x too small. Junction Turn caps 2.5 m/s^2, clip_curvature
+  3.0. Crumbly's request on clean passes: 0.89x his curvature at 20-45 deg of heading, 0.72x at 60-75 deg (unwinds early).
+  26/40 passes had driver input. Final left off Hawk Hollow: the model asks to go right.
 
 ## Dec 18 (evening): Crumbly Cheddar focus; loop near home; `c89ae79db` INSTALLED (verified live), Keep Right + Parked Car Room + exit settle ON
 
