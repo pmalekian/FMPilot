@@ -43,6 +43,14 @@ by hand** = reference), `0000019b` (Kronos, drive home before the laps). All on 
   settle (`FM_JunctionTurnExit`), Junction Turn adjustment rate-limited. Open-loop replays + closed-loop sims in the commit message;
   scripts in `~/fm-scratch/dec18-junction/` (loop_lateral.py, kr_replay.py, bend_compare.py, parked_bm.py, jitter*.py).
   Unknown: what Rivian's object "lateral" points at (centre vs near side; OBJ_HALF = 1.0 m assumed): calibrate on passes by hand.
+- **Dec 18 evening drive `000001a8--71897f52e2` (c89ae79db, Crumbly, Keep Right / Parked Car Room / exit settle / JT on,
+  Blendful off + AP Lane Centering on):** 9 interventions, mostly in turns with Junction Turn active. Map radius vs driven:
+  rights 8.8/9.1, 9.3/9.8, 9.2/7.5 (he tightened), 9.0/8.9 (last turn onto Hawk Hollow, "really nice", hands 4 %); Gatewood ->
+  Winston left 13.5/13.3 (hands 5 %). Fairfax / Sparrow "lefts" at 14-18 mph are road bends: map R 6.6-8.2 vs driven 16-68 m
+  (JT added <= 0.017, speed-capped). Hawk Hollow right after a near-stop (seg 4 +42): model dipped to 0.017-0.025 while JT
+  ramped the request 0.03 -> 0.085 in 0.5 s; he pulled it wider. **modeldLagging soft-disable at seg 7 +28.9 s = both road
+  cameras stalled 282 ms** (modelV2, cameraOdometry, deviceMotion all gap; locationd error too); model exec normal; one core 98 %
+  then; no per-process CPU change. Keep Right active 27 % (one intervention while on). Script: drive_review.py.
 - **Dec 18 ~15:10 CST installed `c89ae79db` over home Wi-Fi at his request; `FM_KeepRight`, `FM_ParkedCarRoom`,
   `FM_JunctionTurnExit` ON.** Live: model Crumbly Cheddar (CCM), Junction Turn on, Turn Follow Off, Turn Boost 100, Queue Guard
   off, **Blendful off, AP Lane Centering on** (his switch; Keep Right stays out where real lane lines exist).
