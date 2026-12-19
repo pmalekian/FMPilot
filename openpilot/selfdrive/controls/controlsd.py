@@ -464,8 +464,14 @@ class Controls(ControlsExt):
 # 54-63 Hz instead of 100 (Dec 16, 2026 logs; 57-74 Hz on Dec 3-4), so the steering request moved in uneven steps. Core 6
 # carries only plannerd / radard (FIFO 51) and camerad (~20 %). Same priority; card and selfdrived stay on core 4; other
 # brands are unchanged.
+# Dec 19, 2026: moved from core 6 to core 7. Core 6 (isolcpus) also takes the camera IRQs, and the camera request
+# manager's per-CPU work runs there in SCHED_OTHER kworkers (kworker/6:*H) that every FIFO task on the core preempts.
+# With controlsd there (FIFO 53, 100 Hz) Crumbly drives got one ISP bubble per drive ("camera N IFE sync failed after
+# 60 ms" -> both road cameras requeued, ~270 ms without frames -> ~9 s of modeldLagging): 0000019c, 000001a8, 000001ac,
+# 000001ae, 000001af. Crumbly drives with controlsd on core 4 (Nov 30 - Dec 9, ~3.6 h) had none. Core 7 (isolcpus,
+# modeld FIFO 54 + dmonitoringmodeld FIFO 5, ~16-30 % busy) has no camera work; modeld keeps priority over controlsd.
 CONTROLS_CORE = 4
-RIVIAN_CONTROLS_CORE = 6
+RIVIAN_CONTROLS_CORE = 7
 
 
 def controls_core(brand: str) -> int:
