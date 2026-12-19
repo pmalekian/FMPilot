@@ -79,6 +79,10 @@ def _find_driving_pkl(bundle):
   return None
 
 
+TRUE_SPEED_ACTION_KEY = 'action_true_speed'  # output_slices marker: the model's lateral action is curvature * v^2 with the true speed
+LEGACY_ACTION_CURVATURE_MIN_SPEED = 1.0  # models without the marker: AdventurePilot holds the floor at 1.0 (590ee556f; sunnypilot uses 2.5)
+
+
 class FrameMeta:
   frame_id: int = 0
   timestamp_sof: int = 0
@@ -131,6 +135,8 @@ class ModelState(ModelStateBase):
     self.numpy_inputs = self.adapter.numpy_inputs
     self._policy_keys = self.adapter._policy_keys
     self._has_on_policy = self.adapter._has_on_policy
+    trained_on_true_speed = any(TRUE_SPEED_ACTION_KEY in slices for slices in (self.vision_output_slices, self.policy_output_slices or {}))
+    self.action_curvature_min_speed = self.MIN_LAT_CONTROL_SPEED if trained_on_true_speed else LEGACY_ACTION_CURVATURE_MIN_SPEED
     self._desire_key = self.adapter._desire_key
     self._road_key = self.adapter._road_key
     self._wide_key = self.adapter._wide_key
@@ -251,7 +257,7 @@ class ModelState(ModelStateBase):
       desired_curvature = get_curvature_from_output(model_output, curvature_plan, v_ego, lat_action_t, self.mlsim)
     else:
       desired_accel = model_output['action'][0, 1]
-      desired_curvature = model_output['action'][0, 0] / (max(1.0, v_ego))**2
+      desired_curvature = model_output['action'][0, 0] / (max(self.action_curvature_min_speed, v_ego))**2
     if blendful is not None:
       desired_curvature += blendful(desired_curvature)
 
