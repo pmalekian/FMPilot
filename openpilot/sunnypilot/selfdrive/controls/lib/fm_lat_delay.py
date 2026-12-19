@@ -16,8 +16,9 @@ What it does, with extra = FM_LatDelayExtra x 10 ms:
          request = action + clip(kappa_plan(t_a + extra) - kappa_plan(t_a), +-SHIFT_MAX)
      On a plan whose curvature ramps linearly in time this is exactly the action `extra` seconds later. It is added where
      modeld_v2 produces the curvature, before Blendful and the low-speed smoothing, so everything downstream (controlsd's
-     chain, FM_LatPredictive) sees it as the model's request. A model that does follow action_t gets both (twice the
-     lead): the slider is tuned per model by driving.
+     chain, FM_LatPredictive) sees it as the model's request. A model with an action head that does follow action_t
+     gets both (twice the lead): the slider is tuned per model by driving. A model without an action head gets no
+     shift: modeld reads its curvature from the plan at the action time, which already carries the extra.
      Only in turns: the shift is multiplied by w_turn. Measured Dec 18 (tools/fm/latency.py): on straights the model's
      action reaches the truck's yaw in 0.13-0.16 s, at or under what the model is told, so a lead there would over-lead
      and invite weave; in 6-10 m/s turns it takes ~0.5 s (the rate / jerk limits). So
@@ -145,9 +146,11 @@ class FmLatDelayExtra:
     self.shift = 0.0
     return self.extra
 
-  def plan(self, t_idxs, yaw_rate, vel_x, action_t: float, v_ego: float) -> None:
+  def plan(self, t_idxs, yaw_rate, vel_x, action_t: float, v_ego: float, from_action: bool = True) -> None:
     """This frame's plan (yaw_rate / vel_x None without one); action_t: the model's lateral action time WITHOUT the
-    extra. Sets w_turn and the plan shift (w_turn x the plan's change over `extra`); exactly 0.0 when the extra is 0."""
+    extra. Sets w_turn and the plan shift (w_turn x the plan's change over `extra`); exactly 0.0 when the extra is 0.
+    from_action False: the model has no action head, so modeld read its curvature from the plan at the action time,
+    the extra already in it: no shift on top (it would lead twice)."""
     self.shift = 0.0
     try:
       target = 0.0
@@ -156,7 +159,7 @@ class FmLatDelayExtra:
       self.w_turn += self.turn_alpha * (target - self.w_turn)
       if abs(target - self.w_turn) < TURN_SNAP:
         self.w_turn = target
-      if self.extra > 0.0 and self.w_turn > 0.0:
+      if self.extra > 0.0 and self.w_turn > 0.0 and from_action:
         self.shift = self.w_turn * plan_shift(t_idxs, yaw_rate, vel_x, action_t, self.extra)
     except Exception:  # a plan that can't be read: no shift, and the weight starts over
       self.shift = 0.0

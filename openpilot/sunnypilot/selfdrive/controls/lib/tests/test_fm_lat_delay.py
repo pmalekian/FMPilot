@@ -291,6 +291,26 @@ def test_the_turn_weight_cannot_step():
   assert np.abs(np.diff(ws)).max() < 0.02 and ws[0] == 1.0 and ws[-1] < 0.1
 
 
+def test_a_model_without_an_action_head_gets_no_plan_shift():
+  # modeld reads such a model's curvature from its plan at lat_action_t, which already includes the extra
+  # (get_curvature_from_output): the shift on top would lead twice
+  yaw_rate, vx = turn_plan(6.0, 9.0, start=0.0)
+  d = in_a_turn(FmLatDelayExtra(FakeParams(15)))
+  d.update()
+  d.plan(T_IDXS, yaw_rate, vx, T_A, 6.0, from_action=False)
+  assert d.shift == 0.0 and d.correction(0.02) == 0.0 and d.w_turn == 1.0   # (the turn weight is still tracked)
+  d.plan(T_IDXS, yaw_rate, vx, T_A, 6.0, from_action=True)
+  assert d.shift == plan_shift(T_IDXS, yaw_rate, vx, T_A, 0.15) != 0.0
+  d.plan(T_IDXS, yaw_rate, vx, T_A, 6.0)                                    # the default: an action head
+  assert d.shift != 0.0
+  # and the plan path's own lead is the whole extra: the curvature read at t_a + extra
+  plan_read = lambda t: plan_curvature_at(t, T_IDXS, yaw_rate, vx)  # noqa: E731
+  assert plan_read(T_A + 0.15) - plan_read(T_A) == pytest.approx(plan_shift(T_IDXS, yaw_rate, vx, T_A, 0.15))
+  modeld = (REPO / "openpilot/sunnypilot/modeld_v2/modeld.py").read_text()
+  assert "from_action='action' in model_output)" in modeld
+  assert "if 'action' not in model_output:" in modeld       # the branch that reads the plan at lat_action_t
+
+
 def test_the_curvature_hook_is_blendfuls_alone_when_off():
   calls = []
 
@@ -346,7 +366,7 @@ def test_modeld_and_controlsd_wiring():
   assert "fm_lat_delay.fill(mdv2sp_send.modelDataV2SP, lat_delay)" in modeld
   # the plan shift: from the action time without the extra, set before the action is produced, riding the curvature hook
   assert modeld.index("fm_base_lat_delay = lat_delay") < add
-  shift = modeld.index("fm_base_lat_delay + frame_delay + action_delay, v_ego)")
+  shift = modeld.index("fm_base_lat_delay + frame_delay + action_delay, v_ego,")
   call = modeld.index("action = model.get_action_from_model(")
   assert shift < call < modeld.index("fm_lat_delay.correction")
   controlsd = (REPO / "openpilot/selfdrive/controls/controlsd.py").read_text()

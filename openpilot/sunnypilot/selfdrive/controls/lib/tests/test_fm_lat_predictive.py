@@ -31,13 +31,13 @@ class FakeParams:
     return self.on
 
 
-def run(lp, actions, slopes, v=3.0, lat_active=True):
+def run(lp, actions, slopes, v=3.0, lat_active=True, smooth_share=0.0):
   """controlsd at 100 Hz, modelV2 at 20 Hz: actions[n], slopes[n] arrive at t = n x 50 ms and are held for 5 frames.
   Returns [(t, raw action, request)] for every controlsd frame."""
   out = []
   for n, (a, s) in enumerate(zip(actions, slopes, strict=True)):
     for j in range(STEPS):
-      req = lp.update(a, j == 0, j * DT_CTRL, s if j == 0 else None, v, lat_active)
+      req = lp.update(a, j == 0, s if j == 0 else None, v, lat_active, smooth_share)
       out.append((n * DT_MDL + j * DT_CTRL, a, req))
   return out
 
@@ -146,14 +146,62 @@ def test_white_noise_on_the_action_is_reduced():
 
 def test_tau_is_clamped():
   lp = LP.FmLatPredictive(FakeParams(True))
-  lp.update(0.01, True, 0.0, 0.1, 3.0, True)
-  assert lp.update(0.01, False, 0.03, None, 3.0, True) == pytest.approx(0.01 + 0.1 * 0.03)
-  # the model stalls: the request stops advancing at TAU_MAX
-  for tau in (0.06, 0.07, 0.2, 5.0, math.inf):
-    assert lp.update(0.01, False, tau, None, 3.0, True) == pytest.approx(0.01 + 0.1 * LP.TAU_MAX)
-  for tau in (-0.01, -5.0, float('nan')):
-    assert lp.update(0.01, False, tau, None, 3.0, True) == 0.01
-  assert LP.TAU_MAX == 0.06
+  assert lp.update(0.01, True, 0.1, 3.0, True) == 0.01 and lp.tau == 0.0
+  # tau is controlsd frames since the modelV2 arrived x 10 ms (counted, not wall time: the same in a replay)
+  for n in range(1, 6):
+    assert lp.update(0.01, False, None, 3.0, True) == pytest.approx(0.01 + 0.1 * n * DT_CTRL)
+    assert lp.tau == pytest.approx(n * DT_CTRL)
+  # the model stalls: the request stops advancing at TAU_MAX, however long
+  for _ in range(5000):
+    out = lp.update(0.01, False, None, 3.0, True)
+  assert out == pytest.approx(0.01 + 0.1 * LP.TAU_MAX) and lp.tau == LP.TAU_MAX == 0.06
+  # the next model frame starts it again
+  lp.update(0.01, True, 0.1, 3.0, True)
+  assert lp.tau == 0.0
+  # before any modelV2 has arrived: held at TAU_MAX, with no rate to apply
+  lp = LP.FmLatPredictive(FakeParams(True))
+  assert lp.update(0.02, False, None, 3.0, True) == 0.02 and lp.tau == LP.TAU_MAX
+
+
+def test_tau_does_not_read_the_clock():
+  src = (REPO / "openpilot/sunnypilot/selfdrive/controls/lib/fm_lat_predictive.py").read_text()
+  assert "import time" not in src and "monotonic" not in src
+  controlsd = (REPO / "openpilot/selfdrive/controls/controlsd.py").read_text()
+  call = controlsd[controlsd.index("model_request = self.fm_lat_predictive.update("):]
+  assert "monotonic" not in call[:call.index("model_curvature = self.fm_follow_plan.update(")]
+
+
+def test_stopped_with_a_turning_plan_the_request_is_the_action():
+  # stopped at a junction, openpilot still steering (steerAtStandstill): modeld holds its request while the plan keeps
+  # saying "about to turn". The request must be the action, not parked off it.
+  lp = LP.FmLatPredictive(FakeParams(True))
+  run(lp, [0.01] * 20, [0.1] * 20, v=4.0)                         # rolling up to the line
+  out = run(lp, [0.01] * 200, [0.1] * 200, v=0.0)                 # 10 s stopped, the plan's rate at 0.1 1/m per s
+  assert all(req == 0.01 for _, _, req in out)
+  assert lp.kf == 0.01 and lp.slope == 0.0
+  out = run(lp, [0.01] * 40, [0.15] * 40, v=0.29)                 # creeping under 0.3 m/s: the same
+  assert all(req == 0.01 for _, _, req in out)
+  # what it did before this fix (v >= 0.3, no smoothing share): parked (1 - K) / K x s x DT_MDL off, plus a sawtooth
+  lp2 = LP.FmLatPredictive(FakeParams(True))
+  out = run(lp2, [0.01] * 200, [0.15] * 200, v=0.31)
+  assert max(req - 0.01 for _, _, req in out) == pytest.approx(0.15 * ((1 - LP.K) / LP.K * DT_MDL + 0.04), rel=1e-6)
+  # moving off: starts fresh on the action
+  out = run(lp, [0.012], [0.05], v=2.5)
+  assert out[0][2] == 0.012 and lp.slope == 0.05
+
+
+def test_at_a_crawl_the_rate_is_scaled_by_the_unsmoothed_share():
+  for share, kept in ((1.0, 0.0), (0.0, 1.0), (0.25, 0.75), (5.0, 0.0), (-1.0, 1.0), (float('nan'), 0.0)):
+    lp = LP.FmLatPredictive(FakeParams(True))
+    run(lp, [0.0, 0.0], [0.1, 0.1], v=1.5, smooth_share=share)
+    assert lp.slope == pytest.approx(0.1 * kept)                  # under 2 m/s: only the share modeld doesn't smooth
+    lp = LP.FmLatPredictive(FakeParams(True))
+    run(lp, [0.0, 0.0], [0.1, 0.1], v=2.0, smooth_share=share)
+    assert lp.slope == 0.1                                        # from 2 m/s: the plan's rate
+  # with Slow-Speed Steering Smoothing on (share 1) a steady action under 2 m/s is returned as it is, whatever the plan
+  lp = LP.FmLatPredictive(FakeParams(True))
+  out = run(lp, [0.03] * 100, [0.15] * 100, v=1.0, smooth_share=1.0)
+  assert all(req == 0.03 for _, _, req in out)
 
 
 def test_the_slope_in_use_is_limited_and_the_request_stays_near_the_action():
@@ -174,18 +222,18 @@ def test_the_slope_in_use_is_limited_and_the_request_stays_near_the_action():
 
 def test_the_slope_is_read_only_on_a_new_model_frame():
   lp = LP.FmLatPredictive(FakeParams(True))
-  lp.update(0.0, True, 0.0, 0.05, 3.0, True)
-  lp.update(0.0, False, 0.01, -0.1, 3.0, True)            # not a new frame: ignored
+  lp.update(0.0, True, 0.05, 3.0, True)
+  lp.update(0.0, False, -0.1, 3.0, True)                  # not a new frame: ignored
   assert lp.slope == 0.05
 
 
 def test_not_steering_resets_and_engaging_starts_from_the_action():
   lp = LP.FmLatPredictive(FakeParams(True))
   run(lp, [0.03] * 10, [0.1] * 10)
-  assert lp.update(0.07, False, 0.02, None, 3.0, False) == 0.07 and lp.kf == 0.07 and lp.slope == 0.0 and not lp.primed
+  assert lp.update(0.07, False, None, 3.0, False) == 0.07 and lp.kf == 0.07 and lp.slope == 0.0 and not lp.primed
   # engaged between model frames: starts on the action, no rate until the next frame
-  assert lp.update(0.07, False, 0.03, None, 3.0, True) == 0.07 and lp.primed
-  assert lp.update(0.08, True, 0.0, 0.1, 3.0, True) == pytest.approx(0.07 + LP.K * 0.01)
+  assert lp.update(0.07, False, None, 3.0, True) == 0.07 and lp.primed
+  assert lp.update(0.08, True, 0.1, 3.0, True) == pytest.approx(0.07 + LP.K * 0.01)
 
 
 def test_off_returns_the_action_itself_and_still_logs():
@@ -195,7 +243,7 @@ def test_off_returns_the_action_itself_and_still_logs():
   for _ in range(200):
     a = float(0.03 * rng.standard_normal())
     for j in range(STEPS):
-      out = lp.update(a, j == 0, j * DT_CTRL, 0.05, 3.0, True)
+      out = lp.update(a, j == 0, 0.05, 3.0, True)
       assert out is a                                      # the same float: bit-identical
   lp.fill(msg)
   assert msg.on is False and msg.action == a
@@ -205,10 +253,10 @@ def test_off_returns_the_action_itself_and_still_logs():
 
 def test_errors_in_the_filter_never_escape():
   lp = LP.FmLatPredictive(FakeParams(True))
-  assert lp.update(0.02, True, 0.0, "not a number", 3.0, True) == 0.02          # a slope that can't be used
+  assert lp.update(0.02, True, "not a number", 3.0, True) == 0.02               # a slope that can't be used
   nan = float('nan')
-  assert math.isnan(lp.update(nan, True, 0.0, 0.05, 3.0, True))                  # a NaN action passes as it does today
-  assert lp.update(0.02, True, 0.0, 0.05, 3.0, True) == 0.02 and math.isfinite(lp.kf)   # and the filter recovers
+  assert math.isnan(lp.update(nan, True, 0.05, 3.0, True))                       # a NaN action passes as it does today
+  assert lp.update(0.02, True, 0.05, 3.0, True) == 0.02 and math.isfinite(lp.kf)        # and the filter recovers
 
   class Broken:
     def get_bool(self, key):
@@ -221,18 +269,22 @@ def test_setting_is_read_once_a_second():
   lp = LP.FmLatPredictive(params)
   start = params.reads
   for _ in range(5 * LP.PARAMS_PERIOD_FRAMES):
-    lp.update(0.0, False, 0.0, None, 3.0, True)
+    lp.update(0.0, False, None, 3.0, True)
   assert params.reads - start == 5
   params.on = True
   for _ in range(LP.PARAMS_PERIOD_FRAMES):
-    lp.update(0.0, False, 0.0, None, 3.0, True)
+    lp.update(0.0, False, None, 3.0, True)
   assert lp.enabled
 
 
 def test_wiring_params_and_log_fields():
   controlsd = (REPO / "openpilot/selfdrive/controls/controlsd.py").read_text()
   raw = controlsd.index("model_request = model_v2.action.desiredCurvature")
-  pred = controlsd.index("model_request = self.fm_lat_predictive.update(model_request, fm_new_model,")
+  pred = controlsd.index("model_request = self.fm_lat_predictive.update(\n        model_request, fm_new_model, fm_slope, CS.vEgo, CC.latActive,")
+  # a lateral maneuver (no model request in use): the filter starts over when the model is back
+  maneuver = controlsd.index("if self.sm.valid['lateralManeuverPlan']:")
+  reset = controlsd.index("self.fm_lat_predictive.reset(float(model_v2.action.desiredCurvature))")
+  assert maneuver < reset < raw
   chain = controlsd.index("model_curvature = self.fm_follow_plan.update(model_request,")
   clip = controlsd.index("clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)")
   assert raw < pred < chain < clip   # in place of the raw action, ahead of every FM layer and clip_curvature

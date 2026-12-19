@@ -405,7 +405,9 @@ sections:
       (15 = 0.15 s) - to the delay the model is given, and, because Crumbly Cheddar ignores that number, also by reading
       the model's own planned path that much further ahead - so the steering starts earlier. Reading the path ahead
       only happens in turns (the path bends within 2 seconds, under about 22 mph, fading out by 31 mph). On straights
-      the steering is already on time, so nothing is added there. 0 = unchanged (the default). Try 10-18; too much can
+      the steering is already on time, so no lead is added there. The delay number itself is still raised everywhere
+      (for models that use it, and for the torque fallback's timing, which is not limited to turns). 0 = unchanged
+      (the default). Try 10-18; too much can
       make it turn in early - go back down if it does. Changes apply while driving, easing in over about a second.
     min: 0
     max: 30
@@ -417,7 +419,8 @@ sections:
     description: (FM Pilot, idea from StarPilot's creep turn) At a crawl the model's steering output is unreliable - it is
       a sideways acceleration divided by speed squared, so tiny numbers become big wheel angles (the left jerk when
       pulling away, over-turning at walking speed). With this on, under 7 mph the truck steers along the model's own
-      planned path instead (aiming at the point 3 m ahead on it), blending back to the model's output between 7 and
+      planned path instead (aiming at a point on it 3 m ahead, or 1.2 seconds of travel when that is further), blending
+      back to the model's output between 7 and
       11 mph. A straight path keeps the wheel straight by itself, so while this is on it replaces Crawl Hold While the
       Path Is Straight. Off by default; with it off your drives still record what it would have asked. Changes apply
       while driving, easing in over about a second.

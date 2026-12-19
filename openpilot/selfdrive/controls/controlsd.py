@@ -197,6 +197,7 @@ class Controls(ControlsExt):
     turn_sign = 0
     if self.sm.valid['lateralManeuverPlan']:
       new_desired_curvature = self.sm['lateralManeuverPlan'].desiredCurvature if CC.latActive else self.curvature
+      self.fm_lat_predictive.reset(float(model_v2.action.desiredCurvature))  # not in use here: fresh when the model is back
     else:
       # FM Pilot Follow the Plan in Turns (Turn Follow = FM Pilot, FM_TurnFollowPlan 1, off by default): the model's request
       # kept near its own plan's curve 1 s ahead during a blinker turn under 20 mph. Tracker (FM_TurnFollowPlan 3, off by
@@ -218,9 +219,11 @@ class Controls(ControlsExt):
         fm_action_t = fm_model_lat_delay(self.sm['modelDataV2SP'], self.sm.seen['modelDataV2SP'],
                                          self.sm["lateralDelay"].lateralDelay) + FM_ACTION_T_OFFSET
         fm_slope = fm_plan_slope(model_v2, fm_action_t)
-      model_request = self.fm_lat_predictive.update(model_request, fm_new_model,
-                                                    time.monotonic() - self.sm.recv_time['modelV2'], fm_slope,
-                                                    CS.vEgo, CC.latActive)
+      # (time since the modelV2 is counted in controlsd frames, so a replay gives the same request; at a crawl the plan's
+      # rate is scaled by the share of modeld's low-speed smoothing not in use, and dropped when stopped)
+      model_request = self.fm_lat_predictive.update(
+        model_request, fm_new_model, fm_slope, CS.vEgo, CC.latActive,
+        smooth_scale_from_model(self.sm['modelDataV2SP'], self.sm.seen['modelDataV2SP'], self.fm_lat_smooth_start))
       model_curvature = self.fm_follow_plan.update(model_request, turn_sign, CS.vEgo, CC.latActive,
                                                    model_v2.meta.laneChangeState != LaneChangeState.off, model_v2, lead,
                                                    CS.steeringAngleDeg, allowed=fm_allowed)

@@ -60,6 +60,8 @@ A_LAT_MIN_STEPS, A_LAT_MAX_STEPS, A_LAT_DEFAULT_STEPS = 20, 36, 25
 # (median); radius 130 % with the end at 80 % cuts the rmse 22.7 -> 19.1e-3 1/m and removes the +6..+15e-3 over-ask
 # mid-turn.
 PARAM_RADIUS_SCALE = "FM_JunctionTurnRadiusScale"  # %, 100-160 (default 100): the profile's R = the map's pathRadius x this
+# (only the profile: 1/R and the clothoid angle. When the turn starts, START_SHARE / R, and how far it may run stay on
+# the map's own radius, as the fit evaluated it.)
 RADIUS_SCALE_MIN, RADIUS_SCALE_MAX, RADIUS_SCALE_DEFAULT = 100, 160, 100
 PARAM_END = "FM_JunctionTurnEnd"                   # %, 70-100 (default 90 = SHRINK): psi_total = this x |turn angle|
 END_MIN, END_MAX, END_DEFAULT = 70, 100, 90
@@ -169,7 +171,8 @@ class FmJunctionTurn:
   def _reset(self) -> None:
     self.state = OFF
     self.side = 0
-    self.radius = 0.0
+    self.radius = 0.0      # the profile's radius: the map's x FM_JunctionTurnRadiusScale
+    self.radius_map = 0.0  # the map's own radius: when the turn starts and how far it may run stay on this
     self.psi_total = 0.0
     self.psi_c = 0.0
     self.psi = 0.0         # deg turned toward the turn since arming (then since the start)
@@ -231,11 +234,14 @@ class FmJunctionTurn:
       if j_ok and side != 0 and 0.0 < junction.distance < ARM_DIST and v_ego < MAX_SPEED and junction.pathRadius > 0:
         self._reset()
         self.state, self.side, self.key = ARMED, side, key
-        self.radius = float(junction.pathRadius) * self.radius_scale   # x 1.0 by default: the map's radius
+        self.radius_map = float(junction.pathRadius)
+        self.radius = self.radius_map * self.radius_scale   # x 1.0 by default: the map's radius
         self.psi_total = self.end_share * abs(float(junction.turnAngle))  # 0.9 (SHRINK) by default
         self.psi_c = clothoid_angle_deg(self.radius, float(junction.vTurn), self.wheelbase, self.steer_ratio)
-        arc = self.radius * math.radians(max(self.psi_total - 2.0 * self.psi_c, 0.0))
-        clothoids = 2.0 * 2.0 * self.radius * math.radians(self.psi_c)   # Lc = 2 R psi_c, one in and one out
+        # how far it may run: from the map's own radius, whatever the scale (the timing as it was)
+        psi_c_map = clothoid_angle_deg(self.radius_map, float(junction.vTurn), self.wheelbase, self.steer_ratio)
+        arc = self.radius_map * math.radians(max(self.psi_total - 2.0 * psi_c_map, 0.0))
+        clothoids = 2.0 * 2.0 * self.radius_map * math.radians(psi_c_map)   # Lc = 2 R psi_c, one in and one out
         self.max_dist = min(MAX_DIST, arc + clothoids + DIST_MARGIN)
       else:
         if self.state == DONE and key is not None and key != self.key:
@@ -256,7 +262,8 @@ class FmJunctionTurn:
         self._finish()
         return desired_curvature
       self.psi_min = min(self.psi_min, self.psi)
-      if v_ego > START_MIN_SPEED and (self.psi - self.psi_min >= START_DEG or toward >= START_SHARE / self.radius):
+      # (the start share is of the map's own curve: the radius scale only shapes the profile, not when it starts)
+      if v_ego > START_MIN_SPEED and (self.psi - self.psi_min >= START_DEG or toward >= START_SHARE / self.radius_map):
         self.state = ACTIVE
         self.dist = 0.0
         # the ramp in sized to the speed the truck turns at, not only the predicted one: faster = a longer clothoid

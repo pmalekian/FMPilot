@@ -428,3 +428,44 @@ def test_calibration_wiring():
   assert "jt.radiusScale, jt.endShare = float(self.fm_junction_turn.radius_scale), float(self.fm_junction_turn.end_share)" in controlsd
   fields = custom.CarControlSP.FmJunctionTurn.schema.fields
   assert fields['radiusScale'].proto.ordinal.explicit == 7 and fields['endShare'].proto.ordinal.explicit == 8
+
+
+# --- review fix: the radius scale shapes the profile only; when the turn starts and how far it runs stay on the map's R
+
+def start_frame(params, ramp=0.0002, yaw_rate=0.0, R=9.0):
+  """the controlsd frame Junction Turn goes ACTIVE at, with the request toward the turn ramping up (no heading turned
+  unless yaw_rate is given), and the request at that moment"""
+  jt = JT.FmJunctionTurn(params)
+  jt.update(0.0, junction(30.0, R=R), 0.1, 0.0, 4.6, True)
+  for i in range(2000):
+    req = ramp * i
+    jt.update(req, junction(25.0, R=R), 0.1, yaw_rate, 4.6, True)
+    if jt.state == JT.ACTIVE:
+      return i, req, jt
+  raise AssertionError("never started")
+
+
+@pytest.mark.parametrize("scale", [100, 115, 130, 160])
+def test_radius_scale_does_not_move_the_start_or_the_run_length(scale):
+  base_i, base_req, base = start_frame(PC(100))
+  i, req, jt = start_frame(PC(scale))
+  assert (i, req) == (base_i, base_req)                          # the same frame, the same request
+  assert base_req == pytest.approx(JT.START_SHARE / 9.0, abs=0.0002)   # START_SHARE of the MAP's curve (R 9 m)
+  assert jt.radius_map == 9.0 and jt.radius == pytest.approx(9.0 * scale / 100.0)
+  assert jt.max_dist == base.max_dist                             # how far it may run: the map's radius too
+  # by heading (START_DEG) the start never depended on the radius: still the same frame
+  assert start_frame(PC(scale), ramp=0.0, yaw_rate=0.2)[0] == start_frame(PC(100), ramp=0.0, yaw_rate=0.2)[0]
+  # the profile itself does use the scaled radius
+  targets = []
+  for _ in range(600):
+    jt.update(0.02, junction(20.0, R=9.0), 0.1, 0.08, 4.0, True)
+    targets.append(jt.target)
+  assert max(targets) == pytest.approx(100.0 / (9.0 * scale), rel=1e-9)
+
+
+def test_start_uses_the_map_radius_in_the_source():
+  from pathlib import Path
+  src = (Path(__file__).resolve().parents[6] / "openpilot/sunnypilot/selfdrive/controls/lib/fm_junction_turn.py").read_text()
+  assert "toward >= START_SHARE / self.radius_map" in src
+  assert "arc = self.radius_map * math.radians(max(self.psi_total - 2.0 * psi_c_map, 0.0))" in src
+  assert "k_ff = profile(self.psi, self.psi_total, self.psi_c, self.radius)" in src   # the profile: the scaled radius

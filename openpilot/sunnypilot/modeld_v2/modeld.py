@@ -610,7 +610,8 @@ def main(demo=False):
       fm_lat_delay.plan(model.constants.T_IDXS,
                         fm_plan[:, Plan.ORIENTATION_RATE][:, 2] if fm_plan is not None else None,
                         fm_plan[:, Plan.VELOCITY][:, 0] if fm_plan is not None else None,
-                        fm_base_lat_delay + frame_delay + action_delay, v_ego)
+                        fm_base_lat_delay + frame_delay + action_delay, v_ego,
+                        from_action='action' in model_output)  # a plan-read curvature already carries the extra
       # FM Pilot Low-Speed Geometry: pure pursuit on the plan's positions, blended in under 5 m/s through the same hook
       # (after the plan shift, ahead of Blendful and the low-speed smoothing). Off: adds exactly 0.0.
       fm_geo.plan(fm_plan[:, Plan.POSITION][:, 0] if fm_plan is not None else None,
