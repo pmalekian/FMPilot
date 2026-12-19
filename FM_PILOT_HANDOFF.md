@@ -33,7 +33,7 @@ every setting off / unchanged by default (independent review: default path bit-i
 `FM_LowSpeedGeometry` (8c7a01ee8), `FM_JunctionTurnAlat` (37cb75388), `FM_LatPredictive` (9e8fc1ded),
 `FM_JunctionTurnRadiusScale` + `FM_JunctionTurnEnd` (631217d44), `FM_TurnPlanSlowGeometry` (aa915b7cd), review fixes
 (d5b483e46); tools cherry-picked on top (`tools/fm/latency.py`, `tools/fm/turn_score.py --ref 0000019e`, which reads each turn's
-settings and tables results by settings): **tip `7ce6cdcc6`, pushed (assume NOT installed until a live check)**.
+settings and tables results by settings): **tip `7ce6cdcc6`, pushed (assume installed; the live check decides — at 01:00 Dec 19 the comma was still on 8bf4fe245)**.
 - Turns run ~0.5 s late at 6-10 m/s (action -> command ~0.25 s + command -> applied ~0.23 s, rate limits); straights on time.
 - Lag-aligned on the loop: Crumbly 0.87-1.0x his curvature on clean passes, 0.36-0.66x at the failing corners
   (Fairfax -> Gatewood left, Gatewood -> Fairfax right, Wildberry -> Fairfax right). 44/67 openpilot turns had input.
