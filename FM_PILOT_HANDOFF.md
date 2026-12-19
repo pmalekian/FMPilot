@@ -24,6 +24,22 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 19 afternoon: Model Lagging / Low Communication on drive `000001ac` (be453ab38) - diagnosed; comm fix pushed
+
+- **Low Communication = manager freeze, fixed (`efb7b85e7` + `269277b84`, pushed, NOT installed):** Sunnylink turned
+  Navigation + Follow Rivian Navigation off at --4 +53.1 s; fm_rivian_navd took 3 s to exit (websocket close handshake
+  over LTE) and the manager's non-blocking stop blocked on its second call (join_process 5 s) -> managerState gap ->
+  commIssue. Fix: non-blocking stop never waits (SIGKILL after 5 s, still non-blocking); navd closes with timeout 0.2.
+- **Model Lagging = camera ISP stall, not our code:** --4 +19.8 s camerad "camera 1 IFE sync failed after 60.04ms" ->
+  clear + requeue both road cameras (~270 ms without frames). Model exec normal, CPU per process = old build. comma's
+  rule frameDropPerc > 1 (upstream #38127) with a 10 s filter turns 5 dropped frames into ~9 s of modeldLagging.
+  Camera resyncs: 0 in 35 drives up to Dec 18 morning (Alpha Kronos, incl. 77 min of 00000193), then 2 (0000019c), 2
+  (000001a8), 1 burst (000001ac) - all Crumbly drives, but confounded with time; camera processing time is the same on
+  both models (wide p50 ~23 ms, max 47-58 ms); display rotator kernel errors (~20/s) are on every drive (noise); FM has
+  upstream's camerad fixes (#39378 FSIN, #39376). Open: cause of the IFE stall; mitigation options need his OK
+  (shorter frame-drop memory = loosening comma's safety alert). Scripts: `~/fm-scratch/dec18-lateral/lag_diag.py`,
+  `camsync_scan.py`, `rotator_scan.py`.
+
 ## Dec 19 ~14:41 CST: `fm-ap/w-lateral` `be453ab38` INSTALLED (verified live, at his request), new settings ON
 
 Installed over home Wi-Fi while parked; Crumbly Cheddar survived the reboot. Set at his request: Corner Radius 140 %
