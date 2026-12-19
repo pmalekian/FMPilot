@@ -100,6 +100,7 @@ Rivian R1S Launch Edition (Gen 1) with a comma 4 on the torque harness. Every FM
 | Extra Lateral Delay: lead the request by reading the model's plan further ahead in turns (Crumbly ignores action_t) | `FM_LatDelayExtra` (`fm-ap/w-lateral`; 0-300 ms) | 0 | FM |
 | Low-Speed Geometry: pure pursuit on the model's plan below 5 m/s (replaces Crawl Hold while on) | `FM_LowSpeedGeometry` (`fm-ap/w-lateral`) | Off | FM (idea: StarPilot creep-turn plan-circle fit) |
 | Junction Turn: Cornering Limit | `FM_JunctionTurnAlat` (`fm-ap/w-lateral`; 2.0-3.6 m/s^2) | 2.5 | FM |
+| Max Sideways Acceleration (all steering; clip_curvature's cap; panda's 3.59 unchanged) | `FM_MaxLateralAccel` (`fm-ap/w-lateral`; 3.0-3.6 m/s^2) | 3.0 (openpilot's) | FM |
 | Junction Turn: Corner Radius (scales the map's corner radius) | `FM_JunctionTurnRadiusScale` (`fm-ap/w-lateral`; 100-160 %) | 100 % | FM |
 | Junction Turn: Turn End (where the added steering finishes, share of the corner's angle) | `FM_JunctionTurnEnd` (`fm-ap/w-lateral`; 70-100 %) | 90 % | FM |
 | Turn Slow by Corner Shape (slow to the speed Junction Turn can steer the corner at: sqrt(A x R x scale), only lowers) | `FM_TurnPlanSlowGeometry` (`fm-ap/w-lateral`; needs Junction Geometry Log + Turn Slow) | Off | FM |
