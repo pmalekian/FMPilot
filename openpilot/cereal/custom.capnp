@@ -474,6 +474,7 @@ struct CarControlSP @0xa5cd762cd951a455 {
   fmJunctionTurn @9 :FmJunctionTurn;  # FM Pilot Junction Turn (FM_JunctionTurn, fm_junction_turn.py)
   fmKeepRight @10 :FmKeepRight;  # FM Pilot Keep Right / Parked Car Room (fm_keep_right.py)
   fmLatPredictive @11 :FmLatPredictive;  # FM Pilot Predictive Steering Request (FM_LatPredictive, fm_lat_predictive.py)
+  fmMaxLateralAccel @12 :Float32;  # m/s^2, clip_curvature's lateral cap in force (FM_MaxLateralAccel; 3.0 = openpilot's)
 
   # computed and logged with the setting off too (what it would send); curvatures 1/m, positive right
   struct FmLatPredictive {

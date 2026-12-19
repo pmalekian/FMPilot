@@ -290,7 +290,7 @@ def test_cap_setting_wiring():
   controlsd = (repo / "openpilot/selfdrive/controls/controlsd.py").read_text()
   assert "jt.aLatCap = float(self.fm_junction_turn.a_lat_cap)" in controlsd
   # clip_curvature still follows Junction Turn, untouched
-  assert controlsd.index("self.fm_junction_turn.update(") < controlsd.index("clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)")
+  assert controlsd.index("self.fm_junction_turn.update(") < controlsd.index("clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll")
   assert custom.CarControlSP.FmJunctionTurn.schema.fields['aLatCap'].proto.ordinal.explicit == 6
 
 

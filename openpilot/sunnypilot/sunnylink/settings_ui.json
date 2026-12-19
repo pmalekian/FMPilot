@@ -976,7 +976,7 @@
                   "key": "FM_JunctionTurnAlat",
                   "widget": "option",
                   "title": "Junction Turn: Cornering Limit",
-                  "description": "The most sideways acceleration Junction Turn will steer for, in tenths of a m/s2 (25 = 2.5 m/s2, the default and what it has used so far). The tighter the corner and the faster the truck, the more it takes - at 2.5 Junction Turn stops short of the corner's curve above about 10 mph on a tight right. Your own corners by hand peak around 3.2 (2.9-3.8), so 30-32 lets it hold your line at your speeds. Above 30 the rest of openpilot still caps steering at 3.0 m/s2, so higher values add little for now. Changes apply while driving.",
+                  "description": "The most sideways acceleration Junction Turn will steer for, in tenths of a m/s2 (25 = 2.5 m/s2, the default and what it has used so far). The tighter the corner and the faster the truck, the more it takes - at 2.5 Junction Turn stops short of the corner's curve above about 10 mph on a tight right. Your own corners by hand peak around 3.2 (2.9-3.8), so 30-32 lets it hold your line at your speeds. Above the Max Sideways Acceleration setting (3.0 unless you raise it) the rest of openpilot still caps steering, so raise both together. Changes apply while driving.",
                   "min": 20,
                   "max": 36,
                   "step": 1,
@@ -993,6 +993,16 @@
                       "equals": true
                     }
                   ]
+                },
+                {
+                  "key": "FM_MaxLateralAccel",
+                  "widget": "option",
+                  "title": "Max Sideways Acceleration (all steering)",
+                  "description": "The most sideways acceleration openpilot will steer for, in tenths of a m/s2 (30 = 3.0 m/s2, openpilot's own limit and the default). Your corners by hand peak around 3.25 (2.9-3.8); 32-33 gives openpilot that headroom. The panda's safety check (3.59 m/s2) is unchanged. Changes apply while driving.",
+                  "min": 30,
+                  "max": 36,
+                  "step": 1,
+                  "unit": "x 0.1 m/s\u00b2"
                 },
                 {
                   "key": "FM_JunctionTurnExit",

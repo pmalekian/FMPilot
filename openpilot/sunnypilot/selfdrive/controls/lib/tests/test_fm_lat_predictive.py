@@ -286,7 +286,7 @@ def test_wiring_params_and_log_fields():
   reset = controlsd.index("self.fm_lat_predictive.reset(float(model_v2.action.desiredCurvature))")
   assert maneuver < reset < raw
   chain = controlsd.index("model_curvature = self.fm_follow_plan.update(model_request,")
-  clip = controlsd.index("clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)")
+  clip = controlsd.index("clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll")
   assert raw < pred < chain < clip   # in place of the raw action, ahead of every FM layer and clip_curvature
   assert "self.fm_lat_predictive.fill(CC_SP.init('fmLatPredictive'))" in controlsd
   keys = (REPO / "openpilot/common/params_keys.h").read_text()

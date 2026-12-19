@@ -13,7 +13,8 @@ from openpilot.common.swaglog import cloudlog
 
 from opendbc.car.car_helpers import interfaces
 from opendbc.car.vehicle_model import VehicleModel
-from openpilot.selfdrive.controls.lib.drive_helpers import clip_curvature
+from openpilot.selfdrive.controls.lib.drive_helpers import clip_curvature, max_lat_accel_from_param, FM_MAX_LAT_ACCEL_PARAM
+from openpilot.selfdrive.controls.lib.drive_helpers import MAX_LATERAL_ACCEL_NO_ROLL
 from openpilot.selfdrive.controls.lib.lane_guard import STOCK, TUNES, LaneGuard, fill_lane_guard_state
 from openpilot.selfdrive.controls.lib.latcontrol import LatControl
 from openpilot.selfdrive.controls.lib.latcontrol_pid import LatControlPID
@@ -81,6 +82,7 @@ class Controls(ControlsExt):
     self.fm_junction_turn = FmJunctionTurn(self.params, self.CP.wheelbase, self.CP.steerRatio)  # Junction Turn
     self.fm_keep_right = FmKeepRight(self.params)  # Keep Right / Parked Car Room
     self.fm_lat_predictive = FmLatPredictive(self.params)  # Predictive Steering Request (off by default)
+    self.fm_max_lat_accel = MAX_LATERAL_ACCEL_NO_ROLL  # FM_MaxLateralAccel, read once a second (_fm_update_params)
     # FM Pilot Slow-Speed Steering Smoothing (live in modeld): its share until modeld reports one (modelDataV2SP)
     self.fm_lat_smooth_start = 1.0 if read_toggle(self.params, SMOOTH_PARAM) else 0.0
     # EVPilot's Lane Guard (LaneGuardEnabled, off by default) + FM Pilot's Watch the Side Sensors (Rivian)
@@ -115,6 +117,8 @@ class Controls(ControlsExt):
       self.calibrated_pose = self.pose_calibrator.build_calibrated_pose(device_motion)
 
   def _fm_update_params(self) -> None:
+    # FM Pilot Max Sideways Acceleration (FM_MaxLateralAccel; 3.0 = openpilot's, unchanged): clip_curvature's lateral cap
+    self.fm_max_lat_accel = max_lat_accel_from_param(self.params.get(FM_MAX_LAT_ACCEL_PARAM, return_default=True))
     # FM Pilot longitudinal options in longcontrol.py, Rivian only, off by default
     if self.CP.brand == 'rivian':
       self.LoC.soft_stop = self.params.get_bool("FM_SoftFinalStop")  # Soft Final Stop
@@ -308,7 +312,8 @@ class Controls(ControlsExt):
       float(dm.angularVelocityDevice.z) if self.sm.seen['deviceMotion'] and dm.angularVelocityDevice.valid else None,
       CS.vEgo, CC.latActive and not self.sm.valid['lateralManeuverPlan'],
       queue_hold=bool(md_sp_ok and (self.sm['modelDataV2SP'].fmQueueHold or self.sm['modelDataV2SP'].fmQueueStraight != 0)))
-    self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
+    self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll,
+                                                               self.fm_max_lat_accel)
     # FM Pilot: the crawl smoothing's delay compensation at the share modeld used this frame (FM_AngleLowSpeedSmoothing is
     # live; fm_low_speed_steering.py), the setting read at start until modeld has reported it
     smooth_scale = smooth_scale_from_model(self.sm['modelDataV2SP'], self.sm.seen['modelDataV2SP'], self.fm_lat_smooth_start)
@@ -430,6 +435,7 @@ class Controls(ControlsExt):
     jt.aLatCap = float(self.fm_junction_turn.a_lat_cap)
     jt.radiusScale, jt.endShare = float(self.fm_junction_turn.radius_scale), float(self.fm_junction_turn.end_share)
     self.fm_lat_predictive.fill(CC_SP.init('fmLatPredictive'))  # FM Pilot Predictive Steering Request
+    CC_SP.fmMaxLateralAccel = float(self.fm_max_lat_accel)  # FM Pilot Max Sideways Acceleration in force (3.0 = openpilot's)
     kr = CC_SP.init('fmKeepRight')  # FM Pilot Keep Right / Parked Car Room
     k = self.fm_keep_right
     kr.active, kr.reason, kr.width, kr.dNow, kr.dTarget = bool(k.active), int(k.reason), float(k.width), float(k.d_now), float(k.d_star)

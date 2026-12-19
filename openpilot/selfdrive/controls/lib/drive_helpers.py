@@ -11,6 +11,22 @@ MIN_STABLE_DELAY = 0.3
 # EU guidelines
 MAX_LATERAL_JERK = 5.0  # m/s^3
 MAX_LATERAL_ACCEL_NO_ROLL = 3.0  # m/s^2
+# FM Pilot Max Sideways Acceleration (FM_MaxLateralAccel, x 0.1 m/s^2, 30-36; 30 = openpilot's 3.0 = unchanged). Frankie
+# (Dec 19, 2026) asked for headroom to 3.25: his hand-driven corners peak at a median 3.25 m/s^2 (2.9-3.8). The panda's
+# own check stays at 3.59 m/s^2 (at the slowest recent speed less 1 m/s) and the car port's limiter mirrors it.
+FM_MAX_LAT_ACCEL_PARAM = "FM_MaxLateralAccel"
+FM_MAX_LAT_ACCEL_MIN, FM_MAX_LAT_ACCEL_MAX = 3.0, 3.6
+
+
+def max_lat_accel_from_param(raw) -> float:
+  """FM_MaxLateralAccel (tenths of a m/s^2) -> m/s^2 within 3.0-3.6; anything unreadable is openpilot's 3.0"""
+  try:
+    val = float(raw) / 10.0
+  except (TypeError, ValueError):
+    return MAX_LATERAL_ACCEL_NO_ROLL
+  if val != val:  # NaN
+    return MAX_LATERAL_ACCEL_NO_ROLL
+  return min(max(val, FM_MAX_LAT_ACCEL_MIN), FM_MAX_LAT_ACCEL_MAX)
 
 
 def should_stop(v_ego: float, a_target: float) -> bool:
@@ -24,7 +40,7 @@ def smooth_value(val, prev_val, tau, dt=DT_MDL):
   alpha = 1 - np.exp(-dt/tau) if tau > 0 else 1
   return alpha * val + (1 - alpha) * prev_val
 
-def clip_curvature(v_ego, prev_curvature, new_curvature, roll) -> tuple[float, bool]:
+def clip_curvature(v_ego, prev_curvature, new_curvature, roll, max_lat_accel_no_roll=MAX_LATERAL_ACCEL_NO_ROLL) -> tuple[float, bool]:
   # This function respects ISO lateral jerk and acceleration limits + a max curvature
   v_ego = max(v_ego, MIN_SPEED)
   max_curvature_rate = MAX_LATERAL_JERK / (v_ego ** 2)  # inexact calculation, check https://github.com/commaai/openpilot/pull/24755
@@ -33,8 +49,8 @@ def clip_curvature(v_ego, prev_curvature, new_curvature, roll) -> tuple[float, b
                           prev_curvature + max_curvature_rate * DT_CTRL)
 
   roll_compensation = roll * ACCELERATION_DUE_TO_GRAVITY
-  max_lat_accel = MAX_LATERAL_ACCEL_NO_ROLL + roll_compensation
-  min_lat_accel = -MAX_LATERAL_ACCEL_NO_ROLL + roll_compensation
+  max_lat_accel = max_lat_accel_no_roll + roll_compensation
+  min_lat_accel = -max_lat_accel_no_roll + roll_compensation
   new_curvature, limited_accel = clamp(new_curvature, min_lat_accel / v_ego ** 2, max_lat_accel / v_ego ** 2)
 
   new_curvature, limited_max_curv = clamp(new_curvature, -MAX_CURVATURE, MAX_CURVATURE)
