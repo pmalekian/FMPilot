@@ -51,8 +51,9 @@ from latency import BANDS, DT, band_name, find_segments, zoh
 
 PSI = (10, 20, 30, 45, 60, 75)
 FEATURE_DEFAULTS = {"radius_scale": 1.0, "turn_end": 0.9, "alat_cap": 2.5, "predictive": 0.0, "delay_extra": 0.0,
-                    "low_speed_geo": 0.0, "slow_by_shape": 0.0}
-FEATURES = ("radius_scale", "turn_end", "alat_cap", "predictive", "delay_extra", "low_speed_geo", "slow_by_shape")
+                    "low_speed_geo": 0.0, "slow_by_shape": 0.0, "max_lat_accel": 3.0}
+FEATURES = ("radius_scale", "turn_end", "alat_cap", "predictive", "delay_extra", "low_speed_geo", "slow_by_shape",
+            "max_lat_accel")
 LAG_S = 0.3   # s, plant lag used to compare requests with the reference's achieved curvature (--lag)
 PARK_ADDR = {0x639: ("FDS", "FDC", "FDM"), 0x638: ("FPM", "FPC", "FPS")}
 PARK_ORDER = ("FDS", "FDC", "FDM", "FPM", "FPC", "FPS")  # fmCarState.parkSensors[0:6]
@@ -193,6 +194,7 @@ def read_route(route, logs):
           feat['alat_cap'].append((t, getattr(j, 'aLatCap', 0.0) or 2.5))
           lp = getattr(m.carControlSP, 'fmLatPredictive', None)
           feat['predictive'].append((t, float(bool(getattr(lp, 'on', False)))))
+          feat['max_lat_accel'].append((t, float(getattr(m.carControlSP, 'fmMaxLateralAccel', 0.0)) or 3.0))
         elif w == 'modelDataV2SP':
           d = m.modelDataV2SP
           feat['delay_extra'].append((t, float(getattr(d, 'fmLatDelayExtra', 0.0))))
@@ -432,6 +434,8 @@ def features_label(f):
     parts.append(f"end {f['turn_end'] * 100:.0f}%")
   if abs(f['alat_cap'] - 2.5) > 1e-3:
     parts.append(f"alat {f['alat_cap']:.1f}")
+  if abs(f.get('max_lat_accel', 3.0) - 3.0) > 1e-3:
+    parts.append(f"max {f['max_lat_accel']:.1f}")
   if f['delay_extra'] > 1e-4:
     parts.append(f"delay +{f['delay_extra'] * 1000:.0f}ms")
   for k, lab in (("predictive", "predictive"), ("low_speed_geo", "lowspeed-geo"), ("slow_by_shape", "slow-by-shape")):
