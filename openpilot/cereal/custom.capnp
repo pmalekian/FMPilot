@@ -785,6 +785,9 @@ struct FmTurnPlan @0xc2243c65e0340384 {
   navAngle @23 :Float32;        # deg of the OSM road at the route's next turn, + right (0: not matched)
   navSlight @24 :Bool;          # the route calls its next turn slight
   junction @25 :FmJunction;     # FM Junction Geometry (FM_TurnJunction): the next junction + its geometric path
+  slowTargetGeometry @26 :Float32;  # m/s, Turn Slow by Corner Shape (FM_TurnPlanSlowGeometry): the speed Junction Turn can
+                                    # steer the slow turn's corner at, max(4, sqrt(A x R x scale)); 0: no junction for
+                                    # this turn. Logged with the setting off too; slowTarget @19 is the target in use
 
   enum Kind {
     none @0;

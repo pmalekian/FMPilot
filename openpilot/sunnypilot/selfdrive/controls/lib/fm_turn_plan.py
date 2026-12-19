@@ -202,6 +202,42 @@ def turn_speed(angle: float, side: str) -> float:
   return V_TURN_LEFT if side == "left" else V_TURN_RIGHT
 
 
+# Turn Slow by Corner Shape (FM_TurnPlanSlowGeometry, off by default). Dec 18, the Fairfax -> Gatewood left (0000019c
+# --4, --9): Turn Slow aimed for V_TURN_LEFT (6.1 m/s, 13.6 mph) and the truck arrived at 15-18 mph; his hand apex there
+# was 12.1 mph and the junction's own vTurn 10.1 mph. At that speed Junction Turn's lateral-acceleration cap
+# (kappa <= A / v^2) held it to what the model asked, and he took over on all 3 passes. Junction Turn can steer a corner
+# of radius R x scale only up to v = sqrt(A x R x scale), so that is the speed to arrive at:
+#     v_turn = min(turn_speed(angle, side), max(GEO_V_MIN, sqrt(A x R x scale)))
+# A = FM_JunctionTurnAlat / 10, scale = FM_JunctionTurnRadiusScale / 100, R = fmTurnPlan.junction.pathRadius, when the
+# junction (Junction Geometry Log) is valid with a path, on the slow turn's side and within GEO_MATCH_DIST of the slow
+# turn's distance. It only ever lowers the target. fm_turnd computes it (logged with the setting off too:
+# fmTurnPlan.slowTargetGeometry) and plannerd's Turn Slow takes it from there. FM Pilot original (Dec 18, 2026).
+GEO_PARAM = "FM_TurnPlanSlowGeometry"
+GEO_MATCH_DIST = 25.0            # m: the junction and the slow turn are the same corner when their distances agree this well
+GEO_V_MIN = 4.0                  # m/s (9 mph): never slower than this for a corner's shape
+
+
+def geometry_turn_speed(junction_ok: bool, junction_side: int, junction_distance: float, path_radius: float,
+                        t_side: str, t_distance: float, a_lat: float, radius_scale: float) -> float:
+  """m/s Junction Turn can steer this corner at, or 0.0 when the junction isn't the slow turn's (or isn't usable).
+  junction_ok: junction.valid and junction.pathValid; junction_side: +1 right, -1 left (fm_junction.side_of);
+  t_side / t_distance: the turn Turn Slow slows for ("left" / "right", m)."""
+  if not junction_ok or not t_side or junction_side != (-1 if t_side == "left" else 1):
+    return 0.0
+  values = (junction_distance, path_radius, t_distance, a_lat, radius_scale)
+  if not all(math.isfinite(x) for x in values) or path_radius <= 0.0 or a_lat <= 0.0 or radius_scale <= 0.0:
+    return 0.0
+  if abs(junction_distance - t_distance) >= GEO_MATCH_DIST:
+    return 0.0
+  return max(GEO_V_MIN, math.sqrt(a_lat * path_radius * radius_scale))
+
+
+def slow_target(angle: float, side: str, geo_v_turn: float | None) -> float:
+  """the turn speed Turn Slow aims for: the constant for the turn, lowered (never raised) by the corner's shape"""
+  v = turn_speed(angle, side)
+  return min(v, geo_v_turn) if geo_v_turn is not None and geo_v_turn > 0.0 else v
+
+
 def nav_turn_angle(nav_side: str, nav_angle: float, nav_slight: bool) -> float:
   if nav_angle:
     return nav_angle
@@ -258,6 +294,7 @@ class TurnSlow:
   def reset(self, side: str = ""):
     self.side, self.cancelled, self.active, self.near = side, False, False, False
     self.v_turn, self.a_cap, self.t_near, self.last_d = 0.0, 0.0, 0.0, -1.0
+    self.v_geo: float | None = None  # Turn Slow by Corner Shape: this turn's geometric turn speed (None: off / none yet)
 
   def _release(self, dt: float) -> float | None:
     if not self.active:
@@ -271,9 +308,11 @@ class TurnSlow:
   def update(self, plan_kind: str, plan_side: str, plan_distance: float, plan_angle: float, side: str, v_ego: float,
              a_prev: float, gas_pressed: bool, long_active: bool, dt: float, plan_source: str = "osm",
              lane_change: bool = False, nav_side: str = "", nav_distance: float = -1.0, nav_angle: float = 0.0,
-             nav_slight: bool = False, require_blinker: bool = True) -> float | None:
+             nav_slight: bool = False, require_blinker: bool = True, geo_v_turn: float | None = None) -> float | None:
     """side: blinker side; nav_*: the route's next turn (fmTurnPlan navSide / navDistance), or none;
-    require_blinker: FM_TurnPlanSlowBlinker"""
+    require_blinker: FM_TurnPlanSlowBlinker; geo_v_turn (FM_TurnPlanSlowGeometry): None = off (nothing changes), else
+    the corner's geometric turn speed this frame, m/s (geometry_turn_speed; 0 = none this frame: the turn's last one is
+    kept, so a frame without the junction doesn't bounce the target)"""
     if require_blinker != self.require_blinker:
       active, cap = self.active, self.a_cap
       self.reset()                           # the setting flipped: start over (a cap still on continues from where it
@@ -293,6 +332,10 @@ class TurnSlow:
       self.active, self.a_cap = active, cap  # a cap still on is ramped off, never dropped in one step
     if t_side and not held_near:
       self.last_d = dist
+    if geo_v_turn is None:
+      self.v_geo = None
+    elif geo_v_turn > 0.0 and t_side and not held_near:
+      self.v_geo = geo_v_turn
     if gas_pressed and (t_side or self.active):
       if require_blinker and not self.near:
         return self._release(dt)    # Require the Blinker: paused while the pedal is down; the normal onset picks it up
@@ -308,7 +351,7 @@ class TurnSlow:
       t_side, dist = self.side, 0.0
     if not t_side:
       return self._release(dt)
-    self.v_turn = turn_speed(angle, t_side) if not held_near else self.v_turn
+    self.v_turn = slow_target(angle, t_side, self.v_geo) if not held_near else self.v_turn
     max_dist = NAV_SLOW_MAX_DIST if route else SLOW_MAX_DIST
     max_v = NAV_MAX_SPEED if source in ("nav", "navOsm") else OSM_ONLY_MAX_SPEED  # same trust as the turn desire
     if SLOW_AIM_BEFORE <= dist <= max_dist and not self.near and (self.active or v_ego <= max_v):
@@ -343,14 +386,15 @@ def read_require_blinker(params) -> bool:
 
 
 class TurnSlowPlanner:
-  """plannerd side of the slowdown: reads FM_TurnPlanSlow, FM_TurnPlanSlowBlinker (both once a second) and fmTurnPlan,
-  returns an acceleration cap or None"""
+  """plannerd side of the slowdown: reads FM_TurnPlanSlow, FM_TurnPlanSlowBlinker, FM_TurnPlanSlowGeometry (once a
+  second) and fmTurnPlan, returns an acceleration cap or None"""
 
   def __init__(self, dt: float):
     self.dt = dt
     self.slow = TurnSlow()
     self.enabled = False
     self.require_blinker = True
+    self.geometry = False  # FM_TurnPlanSlowGeometry
     self.frame = 0
     self.params = None
     self.cap: float | None = None
@@ -363,6 +407,7 @@ class TurnSlowPlanner:
         self.params = Params()
       self.enabled = self.params.get_bool(SLOW_PARAM)
       self.require_blinker = read_require_blinker(self.params)
+      self.geometry = self.params.get_bool(GEO_PARAM)
     self.frame += 1
     self.cap = None
     if not self.enabled:   # reads nothing from sm while off
@@ -372,6 +417,7 @@ class TurnSlowPlanner:
     side = blinker_side(CS.leftBlinker, CS.rightBlinker)
     kind, plan_side, dist, angle, source = "", "", -1.0, 0.0, ""
     nav_side, nav_dist, nav_angle, nav_slight = "", -1.0, 0.0, False
+    geo = 0.0 if self.geometry else None  # Turn Slow by Corner Shape: the corner's turn speed from fm_turnd (None: off)
     if sm.seen['fmTurnPlan'] and sm.alive['fmTurnPlan']:
       age = time.monotonic() - sm.recv_time['fmTurnPlan']
       tp = sm['fmTurnPlan']
@@ -384,11 +430,13 @@ class TurnSlowPlanner:
           nav_side = "left" if tp.navSide < 0 else ("right" if tp.navSide > 0 else "")
           nav_dist = max(float(tp.navDistance) - CS.vEgo * max(age, 0.0), 0.0)
           nav_angle, nav_slight = float(tp.navAngle), bool(tp.navSlight)
+        if self.geometry:
+          geo = float(tp.slowTargetGeometry)
     gas = CS.gasPressed or sm['carControl'].cruiseControl.override
     # a lane change under way, or a nudge toward the blinker (moving into the turn lane): the slowdown pauses
     nudge = CS.steeringPressed and ((CS.steeringTorque > 0 and side == "left") or (CS.steeringTorque < 0 and side == "right"))
     lane_change = nudge or sm['modelV2'].meta.laneChangeState != 0
     self.cap = self.slow.update(kind, plan_side, dist, angle, side, CS.vEgo, a_prev, gas, sm['carControl'].longActive,
                                 self.dt, source, lane_change, nav_side, nav_dist, nav_angle, nav_slight,
-                                self.require_blinker)
+                                self.require_blinker, geo)
     return self.cap

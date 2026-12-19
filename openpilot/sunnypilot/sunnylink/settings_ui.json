@@ -866,6 +866,29 @@
                   ]
                 },
                 {
+                  "key": "FM_TurnPlanSlowGeometry",
+                  "widget": "toggle",
+                  "title": "Turn Slow by Corner Shape",
+                  "description": "Slow to the speed Junction Turn can steer this corner at (needs Junction Geometry Log). Slow Down for the Turn normally aims for one speed per kind of turn (13.6 mph for a left). A tight corner needs less - above a certain speed Junction Turn runs into its cornering limit and can't hold the corner's curve. With this on, when the map has the shape of the corner you are slowing for, the target is lowered to the speed that limit allows for that corner's radius (from the Junction Turn Cornering Limit and Corner Radius settings), never under 9 mph and never above the normal turn speed. Off by default; with it off your drives still record the speed it would have aimed for.",
+                  "enablement": [
+                    {
+                      "type": "param",
+                      "key": "FM_TurnPlan",
+                      "equals": true
+                    },
+                    {
+                      "type": "param",
+                      "key": "FM_TurnPlanSlow",
+                      "equals": true
+                    },
+                    {
+                      "type": "param",
+                      "key": "FM_TurnJunction",
+                      "equals": true
+                    }
+                  ]
+                },
+                {
                   "key": "FM_JunctionTurn",
                   "widget": "toggle",
                   "title": "Turn Plan: Junction Turn (steer the turn to its geometry)",

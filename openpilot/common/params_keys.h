@@ -313,6 +313,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_TurnPlanDesire", {PERSISTENT | BACKUP, BOOL, "0"}},  // Turn Plan: turn desire above 20 mph, timed to the turn
     {"FM_TurnPlanSlow", {PERSISTENT | BACKUP, BOOL, "0"}},  // Turn Slow: slow to turn speed before the route's next turn
     {"FM_TurnPlanSlowBlinker", {PERSISTENT | BACKUP, BOOL, "1"}},  // Turn Slow: on = needs the blinker too (gas pauses); off = route only (gas cancels)
+    {"FM_TurnPlanSlowGeometry", {PERSISTENT | BACKUP, BOOL, "0"}},  // Turn Slow by Corner Shape: slow to the speed Junction Turn can steer the corner at
     {"FM_JunctionTurn", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"FM_JunctionTurnExit", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"FM_JunctionTurnStrength", {PERSISTENT | BACKUP, INT, "100"}},  // FM Pilot Junction Turn: % of the gap to the corner's curve it closes  // FM Pilot Junction Turn: hold back the steer-back after a turn

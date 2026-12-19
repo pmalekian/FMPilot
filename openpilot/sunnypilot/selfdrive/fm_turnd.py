@@ -22,6 +22,7 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import Ratekeeper
 from openpilot.common.swaglog import cloudlog
 from openpilot.sunnypilot.selfdrive.controls.lib import fm_junction as FJ
+from openpilot.sunnypilot.selfdrive.controls.lib import fm_junction_turn as JT
 from openpilot.sunnypilot.selfdrive.controls.lib import fm_turn_plan as TP
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_osm_map import OsmMap
 
@@ -29,6 +30,7 @@ RATE = 5.0
 GPS_MAX_AGE = 2.0
 NAV_MAX_AGE = 3.0
 HEADING_BACK_M = 15.0
+JUNCTION_MAX_AGE = 1.0  # s: the last loop's junction (Turn Slow by Corner Shape)
 KIND = {TP.NONE: "none", TP.TURN: "turn", TP.LANE_CHANGE: "laneChange", TP.UNKNOWN: "unknown"}
 SIDE = {"left": -1, "right": 1, "": 0}
 
@@ -97,6 +99,42 @@ def nav_from(sm, v_ego: float) -> dict | None:
     return None
   return {"distance": max(0.0, float(n.maneuverDistance) - v_ego * age),  # moved on by what was driven since
           "type": str(n.maneuverType), "modifier": str(n.maneuverModifier)}
+
+
+class SlowGeometry:
+  """Turn Slow by Corner Shape (FM_TurnPlanSlowGeometry, off by default; fm_turn_plan.geometry_turn_speed): the turn
+  speed Junction Turn can steer the next junction at, from the junction this daemon described on its last loop (it is
+  worked out after the slowdown each loop) and Junction Turn's two settings. Computed with the setting off too."""
+
+  def __init__(self, params):
+    self.params = params
+    self.on = False
+    self.a_lat, self.radius_scale = JT.A_LAT_CAP, 1.0
+    self.junction: tuple[bool, int, float, float, float] | None = None  # (usable, side, distance m, radius m, time s)
+
+  def refresh(self) -> None:  # once a second
+    try:
+      self.on = bool(self.params.get_bool(TP.GEO_PARAM))
+      self.a_lat = JT.a_lat_cap_from_param(self.params.get(JT.PARAM_A_LAT, return_default=True))
+      self.radius_scale = JT.share_from_percent(self.params.get(JT.PARAM_RADIUS_SCALE, return_default=True),
+                                                JT.RADIUS_SCALE_MIN, JT.RADIUS_SCALE_MAX, JT.RADIUS_SCALE_DEFAULT)
+    except Exception:
+      self.on, self.a_lat, self.radius_scale = False, JT.A_LAT_CAP, 1.0
+
+  def remember(self, junction, now: float) -> None:
+    """this loop's fmTurnPlan.junction (None: not described), for the next loop"""
+    self.junction = None
+    if junction is not None:
+      self.junction = (bool(junction.valid and junction.pathValid), FJ.side_of(junction.turnAngle),
+                       float(junction.distance), float(junction.pathRadius), now)
+
+  def target(self, t_side: str, t_distance: float, v_ego: float, now: float) -> float:
+    """m/s for the turn Turn Slow slows for, or 0.0: no usable junction for it"""
+    if self.junction is None or not 0.0 <= now - self.junction[4] < JUNCTION_MAX_AGE:
+      return 0.0
+    ok, j_side, j_dist, radius, t = self.junction
+    j_dist -= max(v_ego, 0.0) * (now - t)  # moved on by what was driven since
+    return TP.geometry_turn_speed(ok, j_side, j_dist, radius, t_side, t_distance, self.a_lat, self.radius_scale)
 
 
 def car_geometry(params: Params) -> tuple[float, float]:
@@ -220,6 +258,7 @@ def main():
   gate, slow = TP.DesireGate(), TP.TurnSlow()
   params = Params()
   jlog = JunctionLog(params)
+  slow_geo = SlowGeometry(params)  # Turn Slow by Corner Shape (FM_TurnPlanSlowGeometry, off by default)
   require_blinker, frame = True, 0
   rk = Ratekeeper(RATE, print_delay_threshold=None)
   dt = 1.0 / RATE
@@ -228,6 +267,7 @@ def main():
     if frame % int(RATE) == 0:  # the shadow follows Turn Slow's mode (FM_TurnPlanSlowBlinker), read once a second
       require_blinker = TP.read_require_blinker(params)
       jlog.refresh()
+      slow_geo.refresh()
     frame += 1
     msg = messaging.new_message('fmTurnPlan', valid=True)
     tp = msg.fmTurnPlan
@@ -275,21 +315,29 @@ def main():
       tp.navSlight = plan.nav_slight
       on, blk = gate.update(plan.kind, side, plan.distance, plan.source, side, cs.vEgo, dt, False)
       tp.desireShadow, tp.laneChangeBlockShadow = on, blk
+      t_side, t_dist, t_angle, _, _ = TP.pick_slow_turn(require_blinker)(plan.kind, side, plan.distance, plan.angle,
+                                                                         plan.source, side, plan.nav_side, plan.nav_distance,
+                                                                         plan.nav_angle, plan.nav_slight)
+      # Turn Slow by Corner Shape: the speed Junction Turn can steer this corner at (0: no junction for this turn). Logged
+      # with the setting off too; the slowdown (here in shadow, and plannerd's from this message) uses it only when on.
+      geo = slow_geo.target(t_side, t_dist, cs.vEgo, now) if t_side else 0.0
+      tp.slowTargetGeometry = geo
       cap = slow.update(plan.kind, side, plan.distance, plan.angle, side, cs.vEgo, cs.aEgo, cs.gasPressed,
                         sm['carControl'].longActive, dt, plan.source, False, plan.nav_side, plan.nav_distance,
-                        plan.nav_angle, plan.nav_slight, require_blinker)
-      t_side, _, t_angle, _, _ = TP.pick_slow_turn(require_blinker)(plan.kind, side, plan.distance, plan.angle,
-                                                                    plan.source, side, plan.nav_side, plan.nav_distance,
-                                                                    plan.nav_angle, plan.nav_slight)
-      tp.slowTarget = TP.turn_speed(t_angle, t_side) if t_side else 0.0
+                        plan.nav_angle, plan.nav_slight, require_blinker, geo if slow_geo.on else None)
+      tp.slowTarget = TP.slow_target(t_angle, t_side, slow.v_geo) if t_side else 0.0  # the target actually used
       tp.slowCapShadow = cap if cap is not None else 0.0
+      described = False
       if jlog.enabled:
         try:
           jlog.update(sm, osm.graph, look, SIDE[side], lat, lon, h, cs.vEgo, dt, tp)
+          described = True
         except Exception:
           cloudlog.exception("fm_turnd: junction failed")
+      slow_geo.remember(tp.junction if described else None, now)
     else:
       tp.kind = "none"
+      slow_geo.remember(None, now)
     pm.send('fmTurnPlan', msg)
     rk.keep_time()
 
