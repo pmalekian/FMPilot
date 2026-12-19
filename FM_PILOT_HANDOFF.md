@@ -26,7 +26,8 @@ The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36
 
 ## Dec 19 afternoon: Model Lagging / Low Communication on drive `000001ac` (be453ab38) - diagnosed; comm fix pushed
 
-- **Low Communication = manager freeze, fixed (`efb7b85e7` + `269277b84`, pushed, NOT installed):** Sunnylink turned
+- **Low Communication = manager freeze, fixed (`efb7b85e7` + `269277b84`; INSTALLED Dec 19 ~17:03 CST over comma prime, verified live,
+  Crumbly + lateral settings intact; Navigation and Follow Rivian Navigation are off as he left them):** Sunnylink turned
   Navigation + Follow Rivian Navigation off at --4 +53.1 s; fm_rivian_navd took 3 s to exit (websocket close handshake
   over LTE) and the manager's non-blocking stop blocked on its second call (join_process 5 s) -> managerState gap ->
   commIssue. Fix: non-blocking stop never waits (SIGKILL after 5 s, still non-blocking); navd closes with timeout 0.2.
