@@ -41,7 +41,8 @@ visibility, replacing Junction Turn / No Swing-Out / exit settle when on), C lea
 - **Hand lap `0000019e` = the reference** (Frankie: his other manual stretches are mostly corrections). 11 junction corners
   vs 40 openpilot passes (019c/1a8/1aa/1ab; `~/fm-scratch/dec18-lateral/corners.py`): he turns at a near-constant 3.25 m/s^2
   peak (12-16 mph apex), so R ~ v^2/3.25; Junction Geometry R is 1.35x too small. Junction Turn caps 2.5 m/s^2, clip_curvature
-  3.0. Crumbly's request on clean passes: 0.89x his curvature at 20-45 deg of heading, 0.72x at 60-75 deg (unwinds early).
+  3.0. Crumbly's request on clean passes vs what he achieved 0.3 s later: 0.86x at 20-45 deg of heading, 0.93x at 60-75 deg;
+  rights unwind early (0.52-0.78x on 3 of 4), lefts don't (corners_v2.py; a same-instant comparison had said 0.72x).
   26/40 passes had driver input. Final left off Hawk Hollow: the model asks to go right.
 
 ## Dec 18 (evening): Crumbly Cheddar focus; loop near home; `c89ae79db` INSTALLED (verified live), Keep Right + Parked Car Room + exit settle ON
