@@ -49,7 +49,8 @@ def _drive(mode, name="cruise_aggressive_boost"):
 
 def test_modes_order_the_acceleration_off_below_op_boost_below_set_speed():
   """Model asks +0.4 well below the set speed on Aggressive: Off sends the model's +0.4, OP Boost adds the personality boost,
-  EP: Set Speed adds Set Speed Assist on top (towards the cruise ramp, capped at +0.7 on Aggressive)."""
+  EP: Set Speed adds Set Speed Assist on top (towards the cruise ramp, topping up to +0.7 above the model on Aggressive,
+  the personality boost included)."""
   off, op, ep = (np.array(_drive(m)["aTarget"][:60]) for m in (ACCEL_OFF, ACCEL_OP_BOOST, ACCEL_EP_SET_SPEED))
   late = slice(40, 60)  # after the boosts have ramped in
   assert np.allclose(off[late], 0.4, atol=0.02)

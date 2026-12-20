@@ -159,8 +159,11 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
         # set speed, and a scrub under it would first slow the truck by the boost (the assist follows the request it gets)
         self.speed_boost.reset()
     fm_curve = self.fm_curve_boost  # in Off and AP Curve Speed Control both offsets are openpilot's curve_offset
+    boosted = 0.  # what the personality boost added, which Set Speed Assist counts toward its cap (EVPilot cf14dea03)
     if self.accel_mode != ACCEL_OFF:
+      a_model = output_a_target_e2e
       output_a_target_e2e = self.accel_boost.update(sm, output_a_target_e2e, fm_curve.boost_curve_offset, fm_curve.gate_floor)
+      boosted = output_a_target_e2e - a_model
     # Model: Speed Boost only (the fraction is 0 with every other choice, where this returns the request untouched; one
     # left mid-boost for Off or OP: Boost scrubs out as AdventurePilot's does when set to Off: it can only lower the
     # request while it does)
@@ -168,7 +171,8 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     self.speed_boost.set_speed_window(*self.fm_modes.speed_boost_window)
     output_a_target_e2e = self._apply_speed_boost(sm, output_a_target_e2e, fm_curve.boost_curve_offset, v_cruise)
     if self.accel_mode == ACCEL_EP_SET_SPEED:
-      output_a_target_e2e = self.set_speed_assist.update(sm, output_a_target_e2e, self.a_cruise, fm_curve.assist_curve_offset)
+      output_a_target_e2e = self.set_speed_assist.update(sm, output_a_target_e2e, self.a_cruise, fm_curve.assist_curve_offset,
+                                                         boosted=boosted)
     return output_a_target_e2e
 
   def _apply_speed_boost(self, sm, a_e2e: float, curve_offset: float, v_cruise: float) -> float:
