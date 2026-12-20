@@ -24,6 +24,19 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 20 ~14:12 CST: `fm-ap/w-lateral` `69df8f73b` INSTALLED over comma prime (verified live): Junction Turn hand-back
+
+Drives 000001b2 / 000001b3 / 000001b4 (9c5a4a9ae, Strength 70 at start, now 50; qlogs only, the prime link ran ~0.23 MB/s;
+`~/fm-scratch/dec18-lateral/qturns.py`): 37 openpilot turns, input on 33; rights 11 of 14 tightened (0 widened); lefts 16
+of 23 tightened, 6 widened (Lefts 170 % + Strength 70 under-asked). His words: "starts the turn wide, then ramps up and
+tightens too quickly mid turn". Logs: from a stop the model's request collapses at roll-off (North York -> West 3rd: 0.046
+at standstill, ~0 at 2-5 m/s) and Junction Turn builds slowly at walking pace -> wide start; late in the turn Junction
+Turn kept adding toward the map's corner while the model straightened (Cottage Hill -> Adelaide: +0.025..0.035 at 70-80
+deg; West Park -> Maple: map ~117 deg vs ~85 driven, +0.035..0.045 past the corner) -> squeeze, he pulled wider.
+Built `69df8f73b`: FM_JunctionTurnHandBack / Width (fade the addition from 45 to 70 deg; 0 = off). Set: Hand Back 45,
+Width 25, Strength 100, Corner Radius (rights) 110 %, Lefts 170 % (others unchanged). Open: the wide start from a stop
+(model collapse at roll-off + slow low-speed build-up). Next: score his next drive (lefts / rights, early vs late part).
+
 ## Dec 19 ~22:39 CST: `fm-ap/w-lateral` `9c5a4a9ae` INSTALLED (verified live): settle fix + Corner Radius for Lefts
 
 Drives 000001b0 / 000001b1 (c00312ce3; `turn_score_*.txt`): 0 camera stalls in 32 min and no lag / comm alerts (the core-7

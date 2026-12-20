@@ -103,6 +103,7 @@ Rivian R1S Launch Edition (Gen 1) with a comma 4 on the torque harness. Every FM
 | Max Sideways Acceleration (all steering; clip_curvature's cap; panda's 3.59 unchanged) | `FM_MaxLateralAccel` (`fm-ap/w-lateral`; 3.0-3.6 m/s^2) | 3.0 (openpilot's) | FM |
 | Junction Turn: Corner Radius (scales the map's corner radius) | `FM_JunctionTurnRadiusScale` (`fm-ap/w-lateral`; 100-160 %) | 100 % | FM |
 | Junction Turn: Corner Radius for Lefts (lefts' own radius; 0 = same as Corner Radius) | `FM_JunctionTurnRadiusScaleLeft` (`fm-ap/w-lateral`; 0 or 100-200 %) | 0 | FM |
+| Junction Turn: Hand Back to the Model; Hand Back Width (fade the added steering out late in the turn) | `FM_JunctionTurnHandBack`, `FM_JunctionTurnHandBackWidth` (`fm-ap/w-lateral`; 0 off or 20-90 deg; 10-60 deg) | 0 (off); 25 | FM |
 | Junction Turn: Turn End (where the added steering finishes, share of the corner's angle) | `FM_JunctionTurnEnd` (`fm-ap/w-lateral`; 70-100 %) | 90 % | FM |
 | Turn Slow by Corner Shape (slow to the speed Junction Turn can steer the corner at: sqrt(A x R x scale), only lowers) | `FM_TurnPlanSlowGeometry` (`fm-ap/w-lateral`; needs Junction Geometry Log + Turn Slow) | Off | FM |
 | Predictive Steering Request: follow the plan's curvature between model frames | `FM_LatPredictive` (`fm-ap/w-lateral`) | Off | FM |
