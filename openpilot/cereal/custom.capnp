@@ -510,6 +510,8 @@ struct CarControlSP @0xa5cd762cd951a455 {
     radiusScale @7 :Float32;  # the profile's R over the map's (FM_JunctionTurnRadiusScale / 100; 1.0 default), as set now
     endShare @8 :Float32;     # psiTotal over the map's turn angle (FM_JunctionTurnEnd / 100; 0.9 default), as set now
     handBack @9 :Float32;     # share of the addition kept this frame (FM_JunctionTurnHandBack fade; 1 = all, off = 1)
+    turnInDistance @10 :Float32;  # m to Junction Turn's own turn-in point (negative past it; 0 when no turn / no path)
+    entryByDistance @11 :Bool;    # Start the Turn at the Corner (FM_JunctionTurnBlinkerStart) is setting the request now
   }
 
   # FM Pilot Soft Final Stop feedback candidate: shadow by default (it only logs what it would send); it is what is sent

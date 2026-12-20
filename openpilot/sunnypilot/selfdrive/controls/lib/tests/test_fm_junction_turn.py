@@ -691,3 +691,98 @@ def test_handback_does_not_come_back_when_steering_out_of_the_turn():
     jt.update(-0.01, junction(10.0, R=9.0, angle=90.0), 0.1, -0.2, 4.6, True)
     assert jt.handback <= w65 + 1e-9
   assert jt.psi < 60.0 and jt.psi_peak >= 65.0
+
+
+# Start the Turn at the Corner (FM_JunctionTurnBlinkerStart) ---------------------------------------------------------------
+
+class PBs(P):
+  def __init__(self, on=True):
+    super().__init__(True)
+    self.bs = on
+
+  def get_bool(self, k):
+    return k == JT.PARAM or (k == JT.PARAM_BLINKER_START and self.bs)
+
+
+def junction_ti(dist, turn_in_x=-12.0, R=9.0, angle=90.0, cls="residential"):
+  j = junction(dist, R, angle)
+  j.turnInX, j.osmClassOut = turn_in_x, cls
+  return j
+
+
+def test_entry_curvature_and_turn_in_math():
+  assert JT.entry_curvature(-1.0, 9.0, 15.0) == 0.0
+  lc = 2 * 9.0 * math.radians(15.0)
+  assert abs(JT.entry_curvature(lc / 2, 9.0, 15.0) - 0.5 / 9.0) < 1e-9
+  assert abs(JT.entry_curvature(3 * lc, 9.0, 15.0) - 1 / 9.0) < 1e-9
+  assert JT.turn_in_x(junction_ti(30.0, -12.5)) == -12.5
+  assert JT.turn_in_x(junction(30.0)) is None                     # no path data: no corner start
+  assert JT.turn_in_x(junction_ti(30.0, -12.5, R=0.0)) is None
+
+
+def corner_drive(params, blinker=1, cls="residential", model=0.0, v=4.6, steps=2500, angle=90.0):
+  """the truck follows the output; the model asks `model` throughout (it never starts the turn on its own)"""
+  jt = JT.FmJunctionTurn(params)
+  dist, heading, out, log = 30.0, 0.0, model, []
+  side = 1 if angle > 0 else -1
+  for _ in range(steps):
+    out = jt.update(model, junction_ti(max(dist, 0.0), cls=cls, angle=angle), 0.05, out * v, v, True, blinker=blinker)
+    heading += side * math.degrees(out * v * DT_CTRL)
+    log.append((dist, out, jt.state, jt.entry_by_distance, jt.d_in))
+    dist -= v * DT_CTRL
+    if jt.state in (JT.DONE, JT.EXIT):
+      break
+  return heading, log, jt
+
+
+def test_corner_start_is_off_by_default():
+  heading, log, jt = corner_drive(PBs(False))
+  assert abs(heading) < 1.0 and all(o == 0.0 for _, o, *_ in log) and jt.state != JT.ACTIVE
+
+
+def test_corner_start_turns_at_the_turn_in_point_when_the_model_does_not():
+  heading, log, _ = corner_drive(PBs(True))
+  first = next(d for d, o, *_ in log if abs(o) > 1e-4)
+  assert 11.0 <= first <= 12.1                                     # starts at the turn-in point (12 m before the node)
+  assert all(o >= 0.0 for _, o, *_ in log)                         # toward the turn only
+  assert 75.0 <= heading <= 95.0                                   # and carries the turn through (psi_total 81 + smoothing)
+  assert any(e for *_, e, _ in log)                                # the distance entry set the request
+  assert max(o for _, o, *_ in log) <= 2.5 / 4.6 ** 2 + 1e-6       # within the cornering limit
+
+
+def test_corner_start_left_turn():
+  heading, log, _ = corner_drive(PBs(True), blinker=-1, angle=-90.0)
+  assert all(o <= 0.0 for _, o, *_ in log) and 75.0 <= heading <= 95.0
+
+
+@pytest.mark.parametrize("blinker,cls", [(0, "residential"), (-1, "residential"), (1, "service")])
+def test_corner_start_needs_the_blinker_that_way_and_not_a_service_road(blinker, cls):
+  heading, log, _ = corner_drive(PBs(True), blinker=blinker, cls=cls)
+  assert abs(heading) < 1.0 and all(o == 0.0 for _, o, *_ in log)
+
+
+def test_corner_start_never_lowers_a_model_already_turning():
+  _, log, _ = corner_drive(PBs(True), model=0.2, steps=300)
+  assert all(o >= 0.2 - 1e-9 for _, o, *_ in log)
+
+
+def test_turn_in_distance_is_dead_reckoned_near_the_node():
+  jt = JT.FmJunctionTurn(PBs(True))
+  jt.update(0.0, junction_ti(30.0), 0.0, 0.0, 4.6, True, blinker=0)
+  assert jt.state == JT.ARMED and abs(jt.d_in - 18.0) < 1e-6
+  jt.update(0.0, junction_ti(20.0), 0.2, 0.0, 4.6, True, blinker=0)
+  assert abs(jt.d_in - (20.0 - 4.6 * 0.2 - 12.0)) < 1e-6           # from the junction's distance (its age counted)
+  d = jt.d_in
+  for _ in range(10):                                              # nearer than TRUST_DIST: the log reads 0, not used
+    jt.update(0.0, junction_ti(0.0), 0.0, 0.0, 4.6, True, blinker=0)
+  assert abs(jt.d_in - (d - 10 * 4.6 * DT_CTRL)) < 1e-6
+
+
+def test_corner_start_wiring():
+  root = JT.__file__.split("openpilot/sunnypilot/")[0]
+  keys = open(root + "openpilot/common/params_keys.h").read()
+  assert '{"FM_JunctionTurnBlinkerStart", {PERSISTENT | BACKUP, BOOL, "0"}}' in keys    # off by default
+  yaml = open(root + "openpilot/sunnypilot/sunnylink/settings_ui_src/pages/steering.yaml").read()
+  assert "key: FM_JunctionTurnBlinkerStart" in yaml
+  ctl = open(root + "openpilot/selfdrive/controls/controlsd.py").read()
+  assert "jt.turnInDistance = " in ctl and "jt.entryByDistance = bool(self.fm_junction_turn.entry_by_distance)" in ctl

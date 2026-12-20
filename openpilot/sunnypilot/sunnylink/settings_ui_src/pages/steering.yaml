@@ -697,6 +697,15 @@ sections:
       enablement:
       - {type: param, key: FM_TurnPlan, equals: true}
       - {type: param, key: FM_JunctionTurn, equals: true}
+    - key: FM_JunctionTurnBlinkerStart
+      widget: toggle
+      title: 'Junction Turn: Start the Turn at the Corner'
+      description: With the blinker on toward a mapped corner, starts steering into the turn at the corner's turn-in point
+        even when the model hasn't begun the turn (it sometimes doesn't, or swings the other way first). Needs the blinker;
+        not into driveways or parking aisles. Steering against it hands the turn back to you.
+      enablement:
+      - {type: param, key: FM_TurnPlan, equals: true}
+      - {type: param, key: FM_JunctionTurn, equals: true}
     - key: FM_KeepRight
       widget: toggle
       title: 'Turn Plan: Keep Right on Unmarked Streets'

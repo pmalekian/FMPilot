@@ -119,6 +119,21 @@ PARAMS_PERIOD_FRAMES = 50
 #   junction, the exit settle too; what it added then eases out at ADJ_RATE_MAX (250 deg/s of wheel, the car port's own
 #   angle rate limit) whatever the speed (the 20 + 25 v build-up rate would take ~1.6 s at walking pace).
 # - The hand-back fades by the most heading turned so far: steering back out of the turn doesn't bring the help back.
+# Start the Turn at the Corner (FM_JunctionTurnBlinkerStart, off by default). Dec 20 000001b5 --24 +53 (right onto
+# Gatewood) and --25 +17 (left onto Winston): with the blinker on, the model never started either turn (it asked ~0, then
+# swung the other way); Junction Turn armed but its profile is indexed by heading turned, so it asks nothing until the
+# truck turns. With this on and the blinker showing the junction's side, the entry is also laid out by distance: from
+# the turn-in point the request is at least the clothoid kappa(s) = min(s / Lc, 1) / R (s: m past the turn-in point,
+# Lc = 2 R psi_c, the same clothoid the heading profile uses), until the heading profile takes over (psi >= psi_c).
+# The turn-in point is the map path's own (Junction Geometry's turnInX: the arc of the map's radius tangent to both
+# lanes, less half its clothoid), not moved by Corner Radius: at 170 % for lefts a scaled arc would start 13-38 m before
+# the node on 000001b5's lefts and cut the corner. On 000001b5's 8 junction turns the map's turn-in sat 9-23 m before
+# the node, after where the truck began turning (> 0.02 1/m) in 5; before it on the two turns the model missed and on
+# one left the model began 3 m later (--14, 9.3 vs 6.3 m; distances at 5 Hz, a few m of GPS lag). Measured from the junction's distance while
+# it is more than TRUST_DIST out (past the node it reads 0), dead-reckoned from speed after that. Not on a service road
+# (driveways, alleys, parking aisles) and not without the blinker.
+PARAM_BLINKER_START = "FM_JunctionTurnBlinkerStart"
+TRUST_DIST = 5.0      # m
 LATE_WINDOW = 4.0     # s
 LATE_DEG = 15.0       # deg toward the turn over LATE_WINDOW
 LATE_K = 0.02         # 1/m toward the turn now (R 50 m)
@@ -167,6 +182,22 @@ def profile(psi: float, psi_total: float, psi_c: float, radius: float) -> float:
   return max(share, 0.0) / radius
 
 
+def turn_in_x(junction) -> float | None:
+  """junction frame x (m, negative = before the node) where the map path's entry clothoid starts (turnInX), or None"""
+  x = getattr(junction, "turnInX", None)
+  if x is None or not math.isfinite(float(x)) or float(getattr(junction, "pathRadius", 0.0) or 0.0) <= 0.0:
+    return None
+  return float(x)
+
+
+def entry_curvature(s: float, radius: float, psi_c: float) -> float:
+  """kappa (1/m) s m past the turn-in point on the entry clothoid of length Lc = 2 R psi_c into radius R"""
+  if s <= 0.0 or radius <= 0.0:
+    return 0.0
+  lc = max(2.0 * radius * math.radians(psi_c), 0.1)
+  return min(s / lc, 1.0) / radius
+
+
 class FmJunctionTurn:
   def __init__(self, params=None, wheelbase: float = FJ.DEFAULT_WHEELBASE, steer_ratio: float = FJ.DEFAULT_STEER_RATIO):
     if params is None:
@@ -190,12 +221,15 @@ class FmJunctionTurn:
     self.yaw_hist: deque[float] = deque(maxlen=max(round(LATE_WINDOW / DT_CTRL), 1))  # deg turned per frame, + right
     self.yaw_sum = 0.0     # deg turned over the window, + right
     self.fast_out = False  # the driver took over: the adjustment eases out at ADJ_RATE_MAX
+    self.blinker_start = False  # FM_JunctionTurnBlinkerStart
+    self.entry_by_distance = False  # logged: the distance clothoid is setting the request this frame
     self._reset()
     self.read_params()
 
   def read_params(self) -> None:
     self.enabled = self.params.get_bool(PARAM)
     self.exit_on = self.params.get_bool(PARAM_EXIT)
+    self.blinker_start = self.params.get_bool(PARAM_BLINKER_START)
     try:
       self.strength = min(max(float(self.params.get(PARAM_STRENGTH, return_default=True) or 0) / 100.0, 0.0), 1.0)
     except Exception:  # no such key / a params stub without get: full strength
@@ -239,6 +273,9 @@ class FmJunctionTurn:
     self.psi_min = 0.0     # deg, the most the heading went the other way while armed (a swing-out)
     self.psi_peak = 0.0    # deg, the most turned since the start (the hand-back fades by this)
     self.against_t = 0.0   # s the driver has steered against the turn
+    self.x_in = None       # m, junction frame x of Junction Turn's own turn-in point (None: the map gave no path)
+    self.d_in = math.inf   # m to that turn-in point (negative past it)
+    self.service = False   # the road turned onto is a service road
     self.dist = 0.0
     self.max_dist = MAX_DIST
     self.timer = 0.0
@@ -264,6 +301,7 @@ class FmJunctionTurn:
     if self.frame % PARAMS_PERIOD_FRAMES == 0:
       self.read_params()
     self.added, self.target, self.handback = 0.0, 0.0, 1.0
+    self.entry_by_distance = False
     if not self.enabled:
       self._reset()
       self.adj = 0.0
@@ -348,12 +386,18 @@ class FmJunctionTurn:
         arc = self.radius_map * math.radians(max(self.psi_total - 2.0 * psi_c_map, 0.0))
         clothoids = 2.0 * 2.0 * self.radius_map * math.radians(psi_c_map)   # Lc = 2 R psi_c, one in and one out
         self.max_dist = min(MAX_DIST, arc + clothoids + DIST_MARGIN)
+        self.x_in = turn_in_x(junction)
+        self.d_in = float(junction.distance) - max(v_ego, 0.0) * junction_age + self.x_in if self.x_in is not None \
+          else math.inf
+        self.service = str(getattr(junction, "osmClassOut", "") or "") == "service"
       else:
         if self.state == DONE and key is not None and key != self.key:
           self._reset()
         return desired_curvature
 
     self.psi += self.side * turned
+    self._track_turn_in(junction, junction_age, v_ego, dt)
+    by_distance = self.blinker_start and blinker == self.side and self.x_in is not None and not self.service
     toward = self.side * desired_curvature
     if queue_hold:  # waiting behind a car: the turn is Queue Guard's to hold (heading still counts)
       self.weight = 0.0
@@ -368,7 +412,8 @@ class FmJunctionTurn:
         return desired_curvature
       self.psi_min = min(self.psi_min, self.psi)
       # (the start share is of the map's own curve: the radius scale only shapes the profile, not when it starts)
-      if v_ego > START_MIN_SPEED and (self.psi - self.psi_min >= START_DEG or toward >= START_SHARE / self.radius_map):
+      if v_ego > START_MIN_SPEED and (self.psi - self.psi_min >= START_DEG or toward >= START_SHARE / self.radius_map or
+                                      (by_distance and self.d_in <= 0.0)):
         self.state = ACTIVE
         self.dist = 0.0
         # the ramp in sized to the speed the truck turns at, not only the predicted one: faster = a longer clothoid
@@ -392,6 +437,10 @@ class FmJunctionTurn:
         self.state, self.side, self.key, self.exit_dist = EXIT, side, key, 0.0
       return desired_curvature
     k_ff = profile(self.psi, self.psi_total, self.psi_c, self.radius)
+    if by_distance and self.psi < self.psi_c and not ending:   # the entry, laid out by distance past the turn-in point
+      k_dist = entry_curvature(-self.d_in, self.radius, self.psi_c)
+      if k_dist > k_ff:
+        k_ff, self.entry_by_distance = k_dist, True
     k_ff = min(k_ff, self.a_lat_cap / max(v_ego, 1.0) ** 2)
     self.target = self.side * k_ff
     goal = self.weight * k_ff
@@ -401,6 +450,17 @@ class FmJunctionTurn:
       return desired_curvature
     new = toward + (min(goal, 1.0 / self.radius) - toward) * self.handback
     return self.side * new
+
+  def _track_turn_in(self, junction, junction_age: float, v_ego: float, dt: float) -> None:
+    """m to the turn-in point: from this junction's distance while it is more than TRUST_DIST out, else dead-reckoned"""
+    if self.x_in is None:
+      return
+    fresh = junction is not None and junction_age < JUNCTION_MAX_AGE and junction.valid and junction.pathValid and \
+      (round(junction.latitude, 4), round(junction.longitude, 4)) == self.key and junction.distance > TRUST_DIST
+    if fresh:
+      self.d_in = float(junction.distance) - max(v_ego, 0.0) * junction_age + self.x_in
+    else:
+      self.d_in -= max(v_ego, 0.0) * dt
 
   def _junction_ahead(self, junction, junction_age: float, side: int, v_ego: float) -> bool:
     """a junction that would arm now, turning to this side, and not the one just finished"""
