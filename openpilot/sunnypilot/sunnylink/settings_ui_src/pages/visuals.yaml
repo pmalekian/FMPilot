@@ -33,6 +33,21 @@ sections:
       label: 'On'
     - value: 2
       label: Test Mode
+  - key: FM_UiFps
+    widget: multiple_button
+    title: Screen Frame Rate
+    description: '(FM Pilot) How often the comma redraws its screen. The screen is the busiest thing the comma runs (about
+      61 % of a CPU core at 60 frames a second); 30 roughly halves that and frees CPU for the driving processes, 20 is
+      what comma uses on the comma 3X. Display only: nothing here changes how the truck drives. Applies after a reboot.'
+    options:
+    - value: 0
+      label: Default
+    - value: 60
+      label: '60'
+    - value: 30
+      label: '30'
+    - value: 20
+      label: '20'
   - key: FM_LaneLinesUI
     widget: multiple_button
     title: Lane Lines (Rivian Camera)

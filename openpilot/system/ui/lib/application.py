@@ -26,6 +26,23 @@ if TYPE_CHECKING:
   from openpilot.system.ui.widgets import Widget
 
 _DEFAULT_FPS = int(os.getenv("FPS", {'tizi': 20}.get(HARDWARE.get_device_type(), 60)))
+
+
+def _fm_ui_fps(default: int) -> int:
+  """FM Pilot Screen Frame Rate (FM_UiFps: 0 = the device default, else 20 / 30 / 60), read once when the UI starts.
+  The UI is the busiest process on the comma 4 (~61 % of a core at 60 fps on Dec 19 drives, its core ~77 % busy).
+  The FPS environment variable still wins."""
+  if os.getenv("FPS") is not None:
+    return default
+  try:
+    from openpilot.common.params import Params
+    val = int(Params().get("FM_UiFps", return_default=True) or 0)
+  except Exception:
+    return default
+  return val if val in (20, 30, 60) else default
+
+
+_DEFAULT_FPS = _fm_ui_fps(_DEFAULT_FPS)
 MOUSE_THREAD_RATE = 140  # touch controller runs at 140Hz
 MAX_TOUCH_SLOTS = 2
 TOUCH_HISTORY_TIMEOUT = 3.0  # Seconds before touch points fade out

@@ -289,6 +289,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
 
     {"BlindSpot", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"FM_ParkSensorsUI", {PERSISTENT | BACKUP, INT, "0"}},  // FM Pilot Park Sensors: 0 Off, 1 On (icon), 2 Test Mode (raw numbers)
+    {"FM_UiFps", {PERSISTENT | BACKUP, INT, "0"}},  // FM Pilot Screen Frame Rate: 0 device default (comma 4: 60), 20, 30, 60; read at UI start
     {"FM_LaneLinesUI", {PERSISTENT | BACKUP, INT, "0"}},  // FM Pilot lane lines on screen: 0 Stock, 1 Rivian when used, 2 both always
 
     // sunnypilot model params
