@@ -24,6 +24,24 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 20 evening: drive `000001b5` reviewed (on `69df8f73b`, Crumbly, verified live); `fm-ap/w-lateral` `1451c7e81` pushed (assume installed)
+
+Frankie: "much better, except the end". 11 openpilot turns >= 40 deg; segments 0-23 needed input only on --2 (17 mph left,
+slight) and --9 (27 mph right, above Junction Turn's range). The end (--24/--25, home off the route): **(1)** --24 +53 right
+onto Gatewood ~10 s after the left onto Fairfax: the model didn't start it (request ~0 with the blinker on until he
+steered), and Junction Geometry was stuck on the route's next turn (a left 336 m ahead) while Turn Plan already said
+"turn right, osm, 30 m"; the junction came 9 m out with the truck ~35 deg into the turn. **(2)** Joined mid-turn, Junction
+Turn took the turn for half done and kept adding right (+15..+24e-3) for 3.6 s while he steered left to straighten
+(--24 +57.2..--25 +0.8); the hand-back rose 0.20 -> 0.46 as his steering lowered the heading count. **(3)** --25 +17 left
+onto Winston: the model swung right (+10..+16e-3, held to 3e-3 by No Swing-Out) and never started the left; Junction
+Turn armed but waits for the model or the heading to start. **(4)** --25 +50: a left into an unmapped driveway (no junction).
+Fixes (`df6757a87`, `1451c7e81`): the junction follows the blinker when Turn Plan does; a junction learned mid-turn
+(>= 15 deg in 4 s and still >= 0.02 1/m) is skipped; steering against the turn for 0.2 s ends it (exit settle too), eased
+out at 250 deg/s; the hand-back fades by the peak heading. Open loop on the logged inputs (`~/fm-scratch/dec20-lateral/`):
+stays out with the old feed; with the new feed arms 29 m out and lets go 0.2 s after he steers left. 174 targeted tests
+pass, ruff clean. **Open:** turns the model never starts ((1), (3)): a "start the turn at the corner" option (blinker +
+junction turn-in distance, off by default) is the next proposal; not built.
+
 ## Dec 20: `fm-dev-sync-agnos` `057b38d45`, pushed (assume installed once Frankie switches): the Nov 30 torque branch on today's AGNOS
 
 Frankie wants to re-drive the old torque experience on his loop for comparison, with a clean install (no dual-boot, no
