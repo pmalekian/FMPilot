@@ -595,3 +595,99 @@ def test_handback_params_clamped():
   assert jt.handback_start == JT.HANDBACK_MIN and jt.handback_width == JT.HANDBACK_WIDTH_MAX
   jt = JT.FmJunctionTurn(PHb(200, 1))
   assert jt.handback_start == JT.HANDBACK_MAX and jt.handback_width == JT.HANDBACK_WIDTH_MIN
+
+
+# Dec 20 000001b5 --24 +53..+60.8: a junction learned mid-turn, and the driver steering against the turn ------------------
+
+def _turning(jt, yaw=0.4, v=4.6, steps=200, req=0.06):
+  """the truck already turning right (yaw rad/s) with no junction yet"""
+  for _ in range(steps):
+    jt.update(req, None, math.inf, yaw, v, True)
+
+
+def test_a_junction_learned_mid_turn_is_skipped():
+  jt = JT.FmJunctionTurn(PHb(45, 25))
+  _turning(jt)                                        # 2 s at 0.4 rad/s: ~46 deg into a right already
+  for _ in range(200):
+    out = jt.update(0.06, junction(9.0, R=9.0, angle=100.0), 0.1, 0.4, 4.6, True)
+    assert out == 0.06                                # nothing added
+  assert jt.state == JT.DONE
+
+
+def test_a_junction_after_an_earlier_turn_still_arms():
+  jt = JT.FmJunctionTurn(PHb(45, 25))
+  _turning(jt, steps=150)                             # a right that ended ...
+  _turning(jt, yaw=0.0, steps=50, req=0.0)            # ... 0.5 s ago: the window still holds it, the truck is straight now
+  assert jt.yaw_sum >= JT.LATE_DEG
+  jt.update(0.0, junction(30.0, R=9.0, angle=90.0), 0.1, 0.0, 4.6, True)
+  assert jt.state == JT.ARMED
+
+
+def test_a_curve_the_other_way_does_not_skip():
+  jt = JT.FmJunctionTurn(PHb(45, 25))
+  _turning(jt, yaw=-0.4, req=-0.06)                   # turning left
+  jt.update(-0.06, junction(9.0, R=9.0, angle=100.0), 0.1, -0.4, 4.6, True)
+  assert jt.state == JT.ARMED
+
+
+def _active_right(params=None):
+  jt = JT.FmJunctionTurn(params or PHb(45, 25))
+  jt.update(0.0, junction(30.0, R=9.0, angle=90.0), 0.1, 0.0, 4.6, True)
+  for _ in range(150):
+    jt.update(0.03, junction(10.0, R=9.0, angle=90.0), 0.1, 0.4, 4.6, True)
+  assert jt.state == JT.ACTIVE and jt.added > 0.01
+  return jt
+
+
+def test_steering_against_the_turn_ends_it():
+  jt = _active_right()
+  steps = 0
+  while jt.state == JT.ACTIVE:                        # he steers left (torque + left) on a right turn
+    jt.update(0.03, junction(10.0, R=9.0, angle=90.0), 0.1, 0.4, 4.6, True, steering_pressed=True, steering_torque=1.5)
+    steps += 1
+  assert jt.state == JT.DONE and abs(steps * DT_CTRL - JT.OVERRIDE_TIME) < 0.02
+  added, t_out = jt.adj, 0
+  while abs(jt.adj) > 1e-3:
+    out = jt.update(0.03, junction(10.0, R=9.0, angle=90.0), 0.1, 0.4, 4.6, True)
+    t_out += 1
+  # eased out at 250 deg/s of wheel (not the walking-pace build-up rate), and this junction does not come back
+  wheel_deg = math.degrees(added * JT.FJ.DEFAULT_STEER_RATIO * JT.FJ.DEFAULT_WHEELBASE)
+  assert t_out * DT_CTRL <= wheel_deg / JT.ADJ_RATE_MAX + 0.1
+  for _ in range(100):
+    out = jt.update(0.03, junction(10.0, R=9.0, angle=90.0), 0.1, 0.4, 4.6, True)
+  assert abs(out - 0.03) < 1e-4 and jt.state == JT.DONE and not jt.fast_out
+
+
+def test_steering_with_the_turn_or_a_short_bump_does_not_end_it():
+  jt = _active_right()
+  for _ in range(60):                                 # pushing tighter: still his and Junction Turn's together
+    jt.update(0.03, junction(10.0, R=9.0, angle=90.0), 0.1, 0.4, 4.6, True, steering_pressed=True, steering_torque=-1.5)
+  assert jt.state == JT.ACTIVE
+  for _ in range(3):
+    for _ in range(10):                               # 0.1 s bumps against it
+      jt.update(0.03, junction(10.0, R=9.0, angle=90.0), 0.1, 0.4, 4.6, True, steering_pressed=True, steering_torque=1.5)
+    jt.update(0.03, junction(10.0, R=9.0, angle=90.0), 0.1, 0.4, 4.6, True)
+  assert jt.state == JT.ACTIVE
+
+
+def test_steering_against_ends_the_exit_settle():
+  jt = JT.FmJunctionTurn(PEx())
+  _into_exit_after_left(jt)
+  for _ in range(30):                                 # after the left he steers right (torque - = right): against the left
+    out = jt.update(0.025, None, math.inf, 0.0, 4.6, True, steering_pressed=True, steering_torque=-1.5)
+  assert jt.state == JT.DONE
+  for _ in range(100):
+    out = jt.update(0.025, None, math.inf, 0.0, 4.6, True)
+  assert abs(out - 0.025) < 1e-4                      # no longer held at the margin
+
+
+def test_handback_does_not_come_back_when_steering_out_of_the_turn():
+  jt = JT.FmJunctionTurn(PHb(45, 25))
+  jt.update(0.0, junction(30.0, R=9.0, angle=90.0), 0.1, 0.0, 4.6, True)
+  while jt.psi < 65.0:
+    jt.update(0.03, junction(10.0, R=9.0, angle=90.0), 0.1, 0.4, 4.6, True)
+  w65 = jt.handback
+  for _ in range(100):                                # steering back out: heading turned falls to ~55 deg
+    jt.update(-0.01, junction(10.0, R=9.0, angle=90.0), 0.1, -0.2, 4.6, True)
+    assert jt.handback <= w65 + 1e-9
+  assert jt.psi < 60.0 and jt.psi_peak >= 65.0

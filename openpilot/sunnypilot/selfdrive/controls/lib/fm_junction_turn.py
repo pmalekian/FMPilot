@@ -28,6 +28,7 @@ cap A, the radius scale and the end share).
 FM Pilot original (Dec 18, 2026).
 """
 import math
+from collections import deque
 
 from openpilot.common.realtime import DT_CTRL
 from openpilot.sunnypilot.selfdrive.controls.lib import fm_junction as FJ
@@ -109,6 +110,19 @@ PARAM_EXIT = "FM_JunctionTurnExit"
 EXIT_MARGIN = 0.008   # 1/m away from the turn still allowed (R 125 m)
 EXIT_DIST = 25.0      # m
 PARAMS_PERIOD_FRAMES = 50
+# Dec 20 000001b5 --24 +53..+60.8 (Fairfax -> Gatewood right, off the route): the junction came when the truck was
+# already ~35 deg into the turn; counted from there, Junction Turn took the turn for half done and kept adding right
+# (+0.015..+0.024 1/m) for 3.6 s after he had lined up and was steering left to straighten.
+# - A junction that arms while the truck is already turning that way (>= LATE_DEG over the last LATE_WINDOW s and
+#   still at >= LATE_K) was learned mid-turn: it is skipped (where the turn started is not known to the profile).
+# - The driver steering against the turn (steeringPressed, torque away from it) for OVERRIDE_TIME ends it for this
+#   junction, the exit settle too; what it added then eases out at ADJ_RATE_MAX (250 deg/s of wheel, the car port's own
+#   angle rate limit) whatever the speed (the 20 + 25 v build-up rate would take ~1.6 s at walking pace).
+# - The hand-back fades by the most heading turned so far: steering back out of the turn doesn't bring the help back.
+LATE_WINDOW = 4.0     # s
+LATE_DEG = 15.0       # deg toward the turn over LATE_WINDOW
+LATE_K = 0.02         # 1/m toward the turn now (R 50 m)
+OVERRIDE_TIME = 0.2   # s
 
 OFF, ARMED, ACTIVE, DONE, EXIT = 0, 1, 2, 3, 4
 
@@ -173,6 +187,9 @@ class FmJunctionTurn:
     self.end_share = SHRINK   # psi_total over the map's turn angle (likewise)
     self.frame = 0
     self.adj = 0.0         # the smoothed adjustment applied (1/m, positive right); eases out on its own, never reset mid-way
+    self.yaw_hist: deque[float] = deque(maxlen=max(round(LATE_WINDOW / DT_CTRL), 1))  # deg turned per frame, + right
+    self.yaw_sum = 0.0     # deg turned over the window, + right
+    self.fast_out = False  # the driver took over: the adjustment eases out at ADJ_RATE_MAX
     self._reset()
     self.read_params()
 
@@ -220,6 +237,8 @@ class FmJunctionTurn:
     self.psi_c = 0.0
     self.psi = 0.0         # deg turned toward the turn since arming (then since the start)
     self.psi_min = 0.0     # deg, the most the heading went the other way while armed (a swing-out)
+    self.psi_peak = 0.0    # deg, the most turned since the start (the hand-back fades by this)
+    self.against_t = 0.0   # s the driver has steered against the turn
     self.dist = 0.0
     self.max_dist = MAX_DIST
     self.timer = 0.0
@@ -234,35 +253,62 @@ class FmJunctionTurn:
     return self.radius_scale_left if side < 0 and self.radius_scale_left is not None else self.radius_scale
 
   def update(self, desired_curvature: float, junction, junction_age: float, yaw_rate: float | None, v_ego: float,
-             lat_active: bool, dt: float = DT_CTRL, queue_hold: bool = False, blinker: int = 0) -> float:
+             lat_active: bool, dt: float = DT_CTRL, queue_hold: bool = False, blinker: int = 0,
+             steering_pressed: bool = False, steering_torque: float = 0.0) -> float:
     """desired_curvature: the request (1/m, positive right); junction: fmTurnPlan.junction or None; junction_age: s since
     it was received; yaw_rate: rad/s, positive right (deviceMotion), or None; queue_hold: Queue Guard is holding a turn
     (modelDataV2SP.fmQueueHold / fmQueueStraight): nothing is added and nothing starts while it holds; blinker: +1 right,
-    -1 left, 0 off (the exit settle lets go when it shows the other way)."""
+    -1 left, 0 off (the exit settle lets go when it shows the other way); steering_pressed / steering_torque (+ left):
+    the driver steering against the turn ends it."""
     self.frame += 1
     if self.frame % PARAMS_PERIOD_FRAMES == 0:
       self.read_params()
     self.added, self.target, self.handback = 0.0, 0.0, 1.0
-    if not self.enabled or not lat_active:
+    if not self.enabled:
       self._reset()
       self.adj = 0.0
       return desired_curvature
-    raw = self._update(desired_curvature, junction, junction_age, yaw_rate, v_ego, dt, queue_hold, blinker)
+    yaw_ok = yaw_rate is not None and math.isfinite(yaw_rate)
+    turned = math.degrees(yaw_rate) * dt if yaw_ok else 0.0
+    if len(self.yaw_hist) == self.yaw_hist.maxlen:
+      self.yaw_sum -= self.yaw_hist[0]
+    self.yaw_hist.append(turned)
+    self.yaw_sum += turned
+    if not lat_active:
+      self._reset()
+      self.adj = 0.0
+      return desired_curvature
+    k_now = yaw_rate / max(v_ego, 1.0) if yaw_ok else 0.0
+    raw = self._update(desired_curvature, junction, junction_age, yaw_rate, v_ego, dt, queue_hold, blinker,
+                       steering_pressed, steering_torque, k_now)
     self.radius_scale_in_use = self.scale_for(self.side) if self.state in (ARMED, ACTIVE) else self.radius_scale
     goal = raw - desired_curvature
     if self.state != EXIT:          # the strength slider scales what is added toward the turn (not the exit settle)
       goal *= self.strength
     step = (goal - self.adj) * min(dt / ADJ_TAU, 1.0)
     rate = adj_rate(v_ego, self.steer_ratio, self.wheelbase)
+    if self.fast_out:
+      rate = math.radians(ADJ_RATE_MAX) / (self.steer_ratio * self.wheelbase) if goal == 0.0 else rate
+      self.fast_out = goal == 0.0
     self.adj += min(max(step, -rate * dt), rate * dt)
     if abs(self.adj) < 1e-6 and goal == 0.0:
       self.adj = 0.0
+      self.fast_out = False
     self.added = self.adj
     return desired_curvature + self.adj
 
-  def _update(self, desired_curvature, junction, junction_age, yaw_rate, v_ego, dt, queue_hold, blinker=0) -> float:
+  def _update(self, desired_curvature, junction, junction_age, yaw_rate, v_ego, dt, queue_hold, blinker=0,
+              steering_pressed=False, steering_torque=0.0, k_now=0.0) -> float:
     """the unsmoothed request: what the profile / the exit settle would make of it this frame"""
     turned = math.degrees(yaw_rate) * dt if yaw_rate is not None and math.isfinite(yaw_rate) else 0.0
+
+    # the driver steering against the turn (torque + left, side + right): his, for the rest of this junction
+    against = steering_pressed and self.side != 0 and self.side * steering_torque > 0.0
+    self.against_t = self.against_t + dt if against else 0.0
+    if self.state in (ARMED, ACTIVE, EXIT) and self.against_t >= OVERRIDE_TIME:
+      self._finish()
+      self.fast_out = True
+      return desired_curvature
 
     if self.state == EXIT:
       self.exit_dist += max(v_ego, 0.0) * dt
@@ -287,6 +333,10 @@ class FmJunctionTurn:
         return desired_curvature  # this junction's turn is done
       side = FJ.side_of(junction.turnAngle) if j_ok else 0
       if j_ok and side != 0 and 0.0 < junction.distance < ARM_DIST and v_ego < MAX_SPEED and junction.pathRadius > 0:
+        if side * self.yaw_sum >= LATE_DEG and side * k_now >= LATE_K:   # learned mid-turn: not this feature's turn
+          self._reset()
+          self.state, self.key = DONE, key
+          return desired_curvature
         self._reset()
         self.state, self.side, self.key = ARMED, side, key
         self.radius_map = float(junction.pathRadius)
@@ -326,6 +376,7 @@ class FmJunctionTurn:
         # a swing-out the other way before the turn: the turn needs that much more, counted from here
         self.psi_total += max(-self.psi, 0.0)
         self.psi = 0.0
+        self.psi_peak = 0.0
       else:
         return desired_curvature
 
@@ -344,7 +395,8 @@ class FmJunctionTurn:
     k_ff = min(k_ff, self.a_lat_cap / max(v_ego, 1.0) ** 2)
     self.target = self.side * k_ff
     goal = self.weight * k_ff
-    self.handback = handback_weight(self.psi, self.handback_start, self.handback_width)
+    self.psi_peak = max(self.psi_peak, self.psi)
+    self.handback = handback_weight(self.psi_peak, self.handback_start, self.handback_width)
     if toward >= goal:
       return desired_curvature
     new = toward + (min(goal, 1.0 / self.radius) - toward) * self.handback

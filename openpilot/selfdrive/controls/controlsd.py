@@ -312,7 +312,8 @@ class Controls(ControlsExt):
       float(dm.angularVelocityDevice.z) if self.sm.seen['deviceMotion'] and dm.angularVelocityDevice.valid else None,
       CS.vEgo, CC.latActive and not self.sm.valid['lateralManeuverPlan'],
       queue_hold=bool(md_sp_ok and (self.sm['modelDataV2SP'].fmQueueHold or self.sm['modelDataV2SP'].fmQueueStraight != 0)),
-      blinker=int(CS.rightBlinker) - int(CS.leftBlinker))
+      blinker=int(CS.rightBlinker) - int(CS.leftBlinker),
+      steering_pressed=bool(CS.steeringPressed), steering_torque=float(CS.steeringTorque))
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll,
                                                                self.fm_max_lat_accel)
     # FM Pilot: the crawl smoothing's delay compensation at the share modeld used this frame (FM_AngleLowSpeedSmoothing is
