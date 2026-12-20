@@ -120,8 +120,10 @@ def handle_long_poll(ws: WebSocket, exit_event: threading.Event | None) -> None:
         cloudlog.debug("sunnylinkd.handle_long_poll: DISALLOW_LOG_UPLOAD, setting comma_prime_cellular_end_event")
         comma_prime_cellular_end_event.set()
       elif metered and int(prime_type) > 2:
-        cloudlog.debug(f"sunnylinkd.handle_long_poll: PrimeType({prime_type}) > 2 and networkMetered({metered})")
-        comma_prime_cellular_end_event.set()
+        # FM Pilot: only on the change (this loop runs at 10 Hz; on a metered hotspot it logged the same line 10x a second)
+        if not comma_prime_cellular_end_event.is_set():
+          cloudlog.debug(f"sunnylinkd.handle_long_poll: PrimeType({prime_type}) > 2 and networkMetered({metered})")
+          comma_prime_cellular_end_event.set()
       elif comma_prime_cellular_end_event.is_set() and not DISALLOW_LOG_UPLOAD.is_set():
         cloudlog.debug(
           f"sunnylinkd.handle_long_poll: comma_prime_cellular_end_event is set and not PrimeType({prime_type}) > 2 or not networkMetered({metered})")
