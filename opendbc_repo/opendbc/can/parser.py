@@ -120,6 +120,7 @@ class CANParser:
   def __init__(self, dbc_name: str, messages: Sequence[tuple[str | int, float]], bus: int):
     self.dbc_name: str = dbc_name
     self.bus: int = bus
+    self._vl_all_dirty: set[int] = set()  # FM Pilot: addresses whose vl_all lists the last update() may have filled
     self.dbc = DBC(dbc_name)
 
     self.vl: dict[int | str, dict[str, float]] = VLDict(self)
@@ -218,7 +219,9 @@ class CANParser:
     if strings and not isinstance(strings[0], list | tuple):
       strings = [strings]
 
-    for addr in self.addresses:
+    # FM Pilot: clear only what the last update filled (vl_all of every other address is already empty); same result,
+    # without walking every signal of every message 100 times a second
+    for addr in self._vl_all_dirty:
       for k in self.vl_all[addr]:
         self.vl_all[addr][k].clear()
 
@@ -251,6 +254,7 @@ class CANParser:
 
       self._last_update_nanos = t
 
+    self._vl_all_dirty = updated_addrs
     return updated_addrs
 
 

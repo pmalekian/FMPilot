@@ -293,9 +293,21 @@ class CarInterfaceBase(ABC, CarInterfaceBaseSP):
                       if (m := CanData(addr, bytes(dat), src - 192)) in self.last_sends]
 
     # parse can
+    # FM Pilot: split the frames by bus once and give each parser only its bus (each CANParser used to walk every frame
+    # of every bus and skip the others; on the Rivian that's 10 parsers x all buses, 100 times a second). Packet times
+    # are kept, and a bus with no frames in a packet still gets that packet (empty), so bus timeouts are unchanged.
+    buses = {cp.bus for cp in self.can_parsers.values() if cp is not None}
+    per_bus: dict[int, list] = {bus: [] for bus in buses}
+    for t, frames in can_packets:
+      split: dict[int, list] = {}
+      for frame in frames:
+        if frame[2] in per_bus:
+          split.setdefault(frame[2], []).append(frame)
+      for bus, packets in per_bus.items():
+        packets.append((t, split.get(bus, [])))
     for cp in self.can_parsers.values():
       if cp is not None:
-        cp.update(can_packets)
+        cp.update(per_bus[cp.bus])
 
     # get CarState
     ret, ret_sp = self.CS.update(self.can_parsers)
