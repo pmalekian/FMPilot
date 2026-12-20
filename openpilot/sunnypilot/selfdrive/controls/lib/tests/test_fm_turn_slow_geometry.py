@@ -252,7 +252,7 @@ def test_wiring_params_and_log_field():
   target = turnd.index("geo = slow_geo.target(t_side, t_dist, cs.vEgo, now) if t_side else 0.0")
   slow = turnd.index("plan.nav_angle, plan.nav_slight, require_blinker, geo if slow_geo.on else None)")
   used = turnd.index("tp.slowTarget = TP.slow_target(t_angle, t_side, slow.v_geo) if t_side else 0.0")
-  junction_log = turnd.index("jlog.update(sm, osm.graph, look, SIDE[side], lat, lon, h, cs.vEgo, dt, tp)")
+  junction_log = turnd.index("jlog.update(sm, osm.graph, look, SIDE[side], lat, lon, h, cs.vEgo, dt, tp,")
   remember = turnd.index("slow_geo.remember(tp.junction if described else None, now)")
   assert pick < target < slow < used < junction_log < remember   # last loop's junction feeds this loop's slowdown
   assert "tp.slowTargetGeometry = geo" in turnd and "slow_geo.refresh()" in turnd

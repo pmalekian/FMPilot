@@ -184,14 +184,20 @@ class JunctionLog:
         self.data = None
 
   def update(self, sm, graph, look, side: int, lat: float, lon: float, heading: float | None, v: float,
-             dt: float, out) -> None:
+             dt: float, out, blinker_osm: bool = False) -> None:
+    """blinker_osm: Turn Plan made the blinker an OSM turn (the route's next turn is the other way or beyond 200 m):
+    the blinker wins here too, so the junction is OSM's road on the blinker side, not the route's next turn (Dec 20
+    000001b5 --24 +51: off the route, right blinker for Gatewood, Turn Plan said "turn right, osm, 30 m" while the
+    junction stayed on the route's left 336 m ahead; it came 9 m out, the truck already ~35 deg into the turn)"""
     j = FJ.Junction()
     rl = FJ.rivian_lanes(sm['fmCarState'] if sm.seen['fmCarState'] and sm.valid['fmCarState'] else None)
     nav = None
     if sm.seen['navInstruction'] and sm.valid['navInstruction'] and \
        time.monotonic() - sm.recv_time['navInstruction'] < NAV_MAX_AGE:
       nav = FJ.next_maneuver(self.data, float(sm['navInstruction'].distanceRemaining))
-    if nav is not None:
+    if blinker_osm and look is not None and side != 0:
+      j = FJ.describe_osm(look, side, graph.junction_info, self.wheelbase, self.steer_ratio, rl.width)
+    elif nav is not None:
       idx, dist = nav
       m = self.data["m"][idx]
       dist = max(0.0, dist - v * (time.monotonic() - sm.recv_time['navInstruction']))
@@ -330,7 +336,8 @@ def main():
       described = False
       if jlog.enabled:
         try:
-          jlog.update(sm, osm.graph, look, SIDE[side], lat, lon, h, cs.vEgo, dt, tp)
+          jlog.update(sm, osm.graph, look, SIDE[side], lat, lon, h, cs.vEgo, dt, tp,
+                      blinker_osm=plan.kind == TP.TURN and plan.source == "osm")
           described = True
         except Exception:
           cloudlog.exception("fm_turnd: junction failed")

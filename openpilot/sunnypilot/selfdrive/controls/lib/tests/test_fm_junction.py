@@ -254,6 +254,17 @@ def test_fm_turnd_fills_the_log():
   assert 200 < jo.distance < 260 and jo.turnInDistance < jo.distance and jo.lanesValid == 0b1100
   assert abs(jo.laneWidthMeasured - 3.3) < 1e-4 and jo.egoFromRight == 1 and jo.inTargetLane == 0  # move right first
 
+  # the blinker wins (Dec 20, off the route): when Turn Plan made the blinker an OSM turn, the junction is OSM's road on
+  # the blinker side, not the route's next turn; otherwise the route's, as before
+  look = g.look_ahead(*ll(250, 0), heading=0.0)
+  for blinker_osm, source in ((True, "osm"), (False, "navOsm")):
+    msg = messaging.new_message('fmTurnPlan')
+    jl.update(SM(), g, look, 1, *ll(250, 0), 0.0, 10.0, 0.2, msg.fmTurnPlan, blinker_osm=blinker_osm)
+    jo = msg.fmTurnPlan.junction
+    assert jo.valid and jo.source == source, (blinker_osm, jo.source)
+    if blinker_osm:
+      assert abs(jo.distance - 50) < 2 and jo.turnAngle > 0 and jo.pathValid
+
 
 def test_rivian_lanes():
   fc = messaging.new_message('fmCarState').fmCarState
