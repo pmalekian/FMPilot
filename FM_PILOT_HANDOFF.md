@@ -24,6 +24,18 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 19 ~21:18 CST: settings at his request: Soft Final Stop feedback ACTIVE, Screen Frame Rate 30, Rivian lane lines off
+
+Evaluation first (`~/fm-scratch/dec18-lateral/softstop_eval.py`, 62 drives Dec 15-19): only 14 openpilot-long stops to
+standstill (he mostly drives MADS with his own speed). Today's Soft Final Stop engaged in 7 (the other 7: plan braking
+harder, stock ramp by design); final jerk p95 median 2.0 vs 3.3 m/s^3 stock, friction landing ~0.2 s after standstill
+instead of at it, roll -0.03..-0.04 m/s either way, hold 0.54 vs 0.47 s. The shadow feedback candidate eased in the same
+7 stops and its command at the stop was within 0.04 m/s^2 of Soft's (floor -0.05 vs -0.02); its extra exits never fired
+(one early exit: stalled). He chose to try it: `FM_SoftFinalStopFeedback` = 1 (hidden param; longcontrol then sends the
+candidate in the stopping state; FM_SoftFinalStop stays 1). Also `FM_UiFps` = 30 and `FM_LaneLinesUI` = 0 (Stock); comma
+rebooted so the UI reads 30 fps. Keep fmCarState at 100 Hz (the active candidate reads 0x152 at 100 Hz). Next: check his
+long-active stops (state / reason / jerk / roll) with softstop_eval.py.
+
 ## Dec 19 ~21:00 CST: `fm-ap/w-lateral` `c00312ce3` INSTALLED (verified live): CPU review + savings
 
 CPU review (procLog over drive 000001af; `~/fm-scratch/dec18-lateral/cpu_profile.py`, `card_profile.py`): total ~385 % of
