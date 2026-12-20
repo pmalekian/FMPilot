@@ -28,6 +28,13 @@ Rivian R1S Launch Edition (Gen 1) with a comma 4 on the torque harness. Every FM
   Log; Radar Badge. FM's own copies of the v25 model list ports, Blendful's base file, Predictive Boost and gerrylum's
   off-tracking are replaced by the upstream ones already in the base.
 
+## Branch `fm-dev-sync-agnos` (Dec 20, 2026)
+
+`fm-dev-sync` `d61fc0a54` unchanged, on AGNOS 20.8-sunnypilot.1 (openpilot's AGNOS 20.7 and 20.8 commits, sunnypilot
+#2177 by sunnyhaibin), so it installs on a comma already running that OS without flashing it. Adds
+`tools/fm/fmds_settings_restore.py`, which puts back Frankie's Dec 1 fm-dev-sync settings (torque controller v0, no
+Jetlink). Install string `pmalekian/fm-dev-sync-agnos`. The angle harness's red panda is left unused (stock signals).
+
 ## Branch `fm-dev-sync-a` (angle harness)
 
 - **What it is.** `fm-dev-sync` for the dual-intercept angle harness, the way AdventurePilot keeps `dev-a` next to `dev`:

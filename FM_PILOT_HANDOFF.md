@@ -24,6 +24,21 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 20: `fm-dev-sync-agnos` `057b38d45`, pushed (assume installed once Frankie switches): the Nov 30 torque branch on today's AGNOS
+
+Frankie wants to re-drive the old torque experience on his loop for comparison, with a clean install (no dual-boot, no
+profile toggle). `fm-dev-sync` `d61fc0a54` + the AGNOS 20.7 / 20.8 / 20.8-sunnypilot.1 commits (cherry-picked clean; agnos
+and partition manifests identical to fm-ap's, so installing it flashes no OS) + `tools/fm/fmds_settings_restore.py`.
+That script writes the Dec 1 settings (initData of 0000010c, the last fm-dev-sync drive; 179 keys) with TorqueControlTune
+0.0 (v0, his choice; Dec 1 ran v1) and JetlinkLink 0. On Dec 1 the Jetlink big model (Fairy Tale v1.1) steered ~30 % of the
+time; he doesn't want Jetlink, so this is Crumbly-only. Max Torque 580 (FM_CustomMaxTorque, same as W-Lateral now).
+Hardware read from code: fm-dev-sync connects only the internal panda, so the red panda isn't used (silent, relay off,
+stock front-object network); the xnor long box gets the same firmware blob; EPS R1TS_v4.5.1 then and now (fuzzy fingerprint).
+**Unverified:** fm-dev-sync never ran on AGNOS 20.8 or on the dual-intercept harness (closest: fm-dev-sync-a torque drives
+Dec 1-2). The old FM keys are gone from the comma (fm-ap removed them). Research notes: `~/fm-scratch/dec19-ab/PROPOSAL.md`.
+Install: UpdaterTargetBranch `fm-dev-sync-agnos`; after the first boot, offroad:
+`cd /data/openpilot && /usr/local/venv/bin/python tools/fm/fmds_settings_restore.py && sudo reboot`.
+
 ## Dec 20 ~14:12 CST: `fm-ap/w-lateral` `69df8f73b` INSTALLED over comma prime (verified live): Junction Turn hand-back
 
 Drives 000001b2 / 000001b3 / 000001b4 (9c5a4a9ae, Strength 70 at start, now 50; qlogs only, the prime link ran ~0.23 MB/s;
