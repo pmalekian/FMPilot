@@ -24,6 +24,20 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 19 ~22:39 CST: `fm-ap/w-lateral` `9c5a4a9ae` INSTALLED (verified live): settle fix + Corner Radius for Lefts
+
+Drives 000001b0 / 000001b1 (c00312ce3; `turn_score_*.txt`): 0 camera stalls in 32 min and no lag / comm alerts (the core-7
+move looks right), carControl 101-104 Hz, DM 20 Hz; Soft Final Stop feedback active on 2 stops, both eased, jerk 1.6-2.0.
+Turns: 16 of 20 openpilot turns had input. He widened 5 of 6 lefts Junction Turn raised (North Ave -> York, York,
+Army Trail -> Kuhn, Woodhill -> Buckingham, Buckingham -> Mayfair: command up to 0.081 vs model 0.061); he tightened most
+rights, which still let go early (Corner Radius 140 % had put Junction Turn's target under the model's on rights).
+Bug: the exit settle held the right onto Regency at 0.009 (model 0.05, blinker on) after the left onto Buckingham.
+Built `0c9b5afeb` (settle lets go on an opposite blinker or an opposite junction arming; replay of that moment: 0.009 ->
+the model's 0.028 / 0.055) and `9c5a4a9ae` (`FM_JunctionTurnRadiusScaleLeft`, 0 = same). Set at his request: Corner
+Radius 120 % (rights), Lefts 170 %, Turn End 90 %, Cornering Limit 28, Settle After the Turn on; Max Sideways 33, Steer
+Earlier 5 (his), Turn Slow by Shape on, Soft Final Stop feedback on, Screen 30 fps unchanged. Next: score his next drive
+by side (lefts / rights) with turn_score.
+
 ## Dec 19 ~21:18 CST: settings at his request: Soft Final Stop feedback ACTIVE, Screen Frame Rate 30, Rivian lane lines off
 
 Evaluation first (`~/fm-scratch/dec18-lateral/softstop_eval.py`, 62 drives Dec 15-19): only 14 openpilot-long stops to
