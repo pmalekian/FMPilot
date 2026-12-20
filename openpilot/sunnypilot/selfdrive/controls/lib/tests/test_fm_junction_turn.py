@@ -425,7 +425,8 @@ def test_calibration_wiring():
   assert '{"FM_JunctionTurnRadiusScale", {PERSISTENT | BACKUP, INT, "100"}}' in keys   # defaults = unchanged
   assert '{"FM_JunctionTurnEnd", {PERSISTENT | BACKUP, INT, "90"}}' in keys
   controlsd = (repo / "openpilot/selfdrive/controls/controlsd.py").read_text()
-  assert "jt.radiusScale, jt.endShare = float(self.fm_junction_turn.radius_scale), float(self.fm_junction_turn.end_share)" in controlsd
+  assert "jt.radiusScale, jt.endShare = float(self.fm_junction_turn.radius_scale_in_use), float(self.fm_junction_turn.end_share)" in controlsd
+  assert '{"FM_JunctionTurnRadiusScaleLeft", {PERSISTENT | BACKUP, INT, "0"}}' in keys   # 0 = lefts follow Corner Radius
   fields = custom.CarControlSP.FmJunctionTurn.schema.fields
   assert fields['radiusScale'].proto.ordinal.explicit == 7 and fields['endShare'].proto.ordinal.explicit == 8
 
@@ -469,3 +470,76 @@ def test_start_uses_the_map_radius_in_the_source():
   assert "toward >= START_SHARE / self.radius_map" in src
   assert "arc = self.radius_map * math.radians(max(self.psi_total - 2.0 * psi_c_map, 0.0))" in src
   assert "k_ff = profile(self.psi, self.psi_total, self.psi_c, self.radius)" in src   # the profile: the scaled radius
+
+
+# --- Dec 19: the exit settle lets go for the next turn the other way; lefts' own Corner Radius ---
+
+class PEx(P):
+  def __init__(self, left=None, scale=None):
+    super().__init__(True)
+    self.left, self.scale = left, scale
+
+  def get_bool(self, k):
+    return k in (JT.PARAM, JT.PARAM_EXIT)
+
+  def get(self, k, return_default=False):
+    return {JT.PARAM_STRENGTH: 100, JT.PARAM_RADIUS_SCALE_LEFT: self.left, JT.PARAM_RADIUS_SCALE: self.scale}.get(k)
+
+
+def _into_exit_after_left(jt):
+  jt.update(0.0, junction(30.0, R=9.0, angle=-62.0), 0.1, 0.0, 4.6, True)   # a 62 deg left
+  for _ in range(400):
+    if jt.state in (JT.EXIT, JT.DONE):
+      break
+    jt.update(-0.08, junction(10.0, R=9.0, angle=-62.0), 0.1, -0.5, 4.6, True)
+  assert jt.state == JT.EXIT
+
+
+def test_exit_settle_lets_go_for_a_right_blinker():
+  jt = JT.FmJunctionTurn(PEx())
+  _into_exit_after_left(jt)
+  out = 0.0
+  for _ in range(150):   # the next corner is a right: blinker right, the model asks 0.05 right
+    out = jt.update(0.05, None, math.inf, 0.0, 4.6, True, blinker=1)
+  assert jt.state != JT.EXIT and abs(out - 0.05) < 0.002     # not held at the margin any more
+
+
+def test_exit_settle_still_holds_without_the_blinker_or_with_the_same_side():
+  for blinker in (0, -1):
+    jt = JT.FmJunctionTurn(PEx())
+    _into_exit_after_left(jt)
+    out = 0.0
+    for _ in range(150):
+      out = jt.update(0.025, junction(-10.0, R=9.0, angle=-62.0), 0.1, 0.0, 4.6, True, blinker=blinker)
+    assert abs(out - JT.EXIT_MARGIN) < 0.002
+
+
+def test_exit_settle_lets_go_when_a_junction_the_other_way_arms():
+  jt = JT.FmJunctionTurn(PEx())
+  _into_exit_after_left(jt)
+  nxt = junction(25.0, R=9.0, angle=80.0, lat=41.95)        # the next junction, a right, 25 m ahead (route, no blinker)
+  jt.update(0.01, nxt, 0.1, 0.0, 4.6, True)
+  assert jt.state == JT.ARMED and jt.side == 1               # let go of the settle and armed the right in the same frame
+
+
+def test_lefts_use_their_own_radius_rights_the_main_one():
+  jt = JT.FmJunctionTurn(PEx(left=170, scale=120))
+  jt.update(0.0, junction(30.0, R=10.0, angle=-85.0), 0.1, 0.0, 4.6, True)
+  assert abs(jt.radius - 17.0) < 1e-9 and abs(jt.radius_scale_in_use - 1.7) < 1e-9
+  jt2 = JT.FmJunctionTurn(PEx(left=170, scale=120))
+  jt2.update(0.0, junction(30.0, R=10.0, angle=85.0), 0.1, 0.0, 4.6, True)
+  assert abs(jt2.radius - 12.0) < 1e-9 and abs(jt2.radius_scale_in_use - 1.2) < 1e-9
+
+
+def test_left_radius_zero_or_unset_follows_corner_radius():
+  for left in (0, None):
+    jt = JT.FmJunctionTurn(PEx(left=left, scale=130))
+    jt.update(0.0, junction(30.0, R=10.0, angle=-85.0), 0.1, 0.0, 4.6, True)
+    assert abs(jt.radius - 13.0) < 1e-9
+
+
+def test_left_radius_clamped_to_100_200():
+  jt = JT.FmJunctionTurn(PEx(left=50, scale=100))
+  assert abs(jt.radius_scale_left - 1.0) < 1e-9
+  jt = JT.FmJunctionTurn(PEx(left=500, scale=100))
+  assert abs(jt.radius_scale_left - 2.0) < 1e-9

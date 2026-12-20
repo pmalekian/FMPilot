@@ -63,6 +63,11 @@ PARAM_RADIUS_SCALE = "FM_JunctionTurnRadiusScale"  # %, 100-160 (default 100): t
 # (only the profile: 1/R and the clothoid angle. When the turn starts, START_SHARE / R, and how far it may run stay on
 # the map's own radius, as the fit evaluated it.)
 RADIUS_SCALE_MIN, RADIUS_SCALE_MAX, RADIUS_SCALE_DEFAULT = 100, 160, 100
+# Lefts on their own (Dec 19 drives 000001b0 / 000001b1: he widened 5 of 6 lefts Junction Turn raised and tightened most
+# rights; his hand lap 0000019e: lefts ~1.5-1.9x the map's radius, rights ~1.2-1.35x). 0 = the same as Corner Radius (the
+# default, so nothing changes until it is set); else 100-200 %, for left turns only.
+PARAM_RADIUS_SCALE_LEFT = "FM_JunctionTurnRadiusScaleLeft"
+RADIUS_SCALE_LEFT_MAX = 200
 PARAM_END = "FM_JunctionTurnEnd"                   # %, 70-100 (default 90 = SHRINK): psi_total = this x |turn angle|
 END_MIN, END_MAX, END_DEFAULT = 70, 100, 90
 FADE_TIME = 0.3       # s
@@ -141,6 +146,8 @@ class FmJunctionTurn:
     self.strength = 1.0
     self.a_lat_cap = A_LAT_CAP
     self.radius_scale = 1.0   # the profile's R over the map's (latched with R when a junction arms)
+    self.radius_scale_left: float | None = None  # FM_JunctionTurnRadiusScaleLeft for left turns (None = radius_scale)
+    self.radius_scale_in_use = 1.0  # logged: the scale of the turn armed / running (or the right / both one when idle)
     self.end_share = SHRINK   # psi_total over the map's turn angle (likewise)
     self.frame = 0
     self.adj = 0.0         # the smoothed adjustment applied (1/m, positive right); eases out on its own, never reset mid-way
@@ -164,6 +171,12 @@ class FmJunctionTurn:
     except Exception:  # the map's radius
       self.radius_scale = 1.0
     try:
+      left = int(self.params.get(PARAM_RADIUS_SCALE_LEFT, return_default=True) or 0)
+      self.radius_scale_left = None if left <= 0 else share_from_percent(left, RADIUS_SCALE_MIN, RADIUS_SCALE_LEFT_MAX,
+                                                                         RADIUS_SCALE_DEFAULT)
+    except Exception:  # no such key: lefts follow Corner Radius
+      self.radius_scale_left = None
+    try:
       self.end_share = share_from_percent(self.params.get(PARAM_END, return_default=True), END_MIN, END_MAX, END_DEFAULT)
     except Exception:  # SHRINK
       self.end_share = SHRINK
@@ -186,11 +199,16 @@ class FmJunctionTurn:
     self.key = None        # the junction latched (lat, lon rounded): one turn per junction
     self.exit_dist = 0.0
 
+  def scale_for(self, side: int) -> float:
+    """the radius scale for a turn to this side (-1 left): Corner Radius, or the lefts' own when it is set"""
+    return self.radius_scale_left if side < 0 and self.radius_scale_left is not None else self.radius_scale
+
   def update(self, desired_curvature: float, junction, junction_age: float, yaw_rate: float | None, v_ego: float,
-             lat_active: bool, dt: float = DT_CTRL, queue_hold: bool = False) -> float:
+             lat_active: bool, dt: float = DT_CTRL, queue_hold: bool = False, blinker: int = 0) -> float:
     """desired_curvature: the request (1/m, positive right); junction: fmTurnPlan.junction or None; junction_age: s since
     it was received; yaw_rate: rad/s, positive right (deviceMotion), or None; queue_hold: Queue Guard is holding a turn
-    (modelDataV2SP.fmQueueHold / fmQueueStraight): nothing is added and nothing starts while it holds."""
+    (modelDataV2SP.fmQueueHold / fmQueueStraight): nothing is added and nothing starts while it holds; blinker: +1 right,
+    -1 left, 0 off (the exit settle lets go when it shows the other way)."""
     self.frame += 1
     if self.frame % PARAMS_PERIOD_FRAMES == 0:
       self.read_params()
@@ -199,7 +217,8 @@ class FmJunctionTurn:
       self._reset()
       self.adj = 0.0
       return desired_curvature
-    raw = self._update(desired_curvature, junction, junction_age, yaw_rate, v_ego, dt, queue_hold)
+    raw = self._update(desired_curvature, junction, junction_age, yaw_rate, v_ego, dt, queue_hold, blinker)
+    self.radius_scale_in_use = self.scale_for(self.side) if self.state in (ARMED, ACTIVE) else self.radius_scale
     goal = raw - desired_curvature
     if self.state != EXIT:          # the strength slider scales what is added toward the turn (not the exit settle)
       goal *= self.strength
@@ -211,19 +230,25 @@ class FmJunctionTurn:
     self.added = self.adj
     return desired_curvature + self.adj
 
-  def _update(self, desired_curvature, junction, junction_age, yaw_rate, v_ego, dt, queue_hold) -> float:
+  def _update(self, desired_curvature, junction, junction_age, yaw_rate, v_ego, dt, queue_hold, blinker=0) -> float:
     """the unsmoothed request: what the profile / the exit settle would make of it this frame"""
     turned = math.degrees(yaw_rate) * dt if yaw_rate is not None and math.isfinite(yaw_rate) else 0.0
 
     if self.state == EXIT:
       self.exit_dist += max(v_ego, 0.0) * dt
       away = -self.side * desired_curvature
-      if self.exit_dist > EXIT_DIST or v_ego > MAX_SPEED or queue_hold:
+      # the next turn the other way is not "keeping on turning": let go for it (Dec 19, 000001b1 --0 +41..+44.5 s: after
+      # the left onto Buckingham the settle held the right onto Regency at 0.009 while the model asked 0.05, blinker on)
+      next_turn = blinker == -self.side or self._junction_ahead(junction, junction_age, -self.side, v_ego)
+      if self.exit_dist > EXIT_DIST or v_ego > MAX_SPEED or queue_hold or next_turn:
         self._finish()
-        return desired_curvature
-      if away > EXIT_MARGIN:
+        if not next_turn:
+          return desired_curvature
+        # fall through: the next junction may arm in this same frame
+      elif away > EXIT_MARGIN:
         return -self.side * EXIT_MARGIN
-      return desired_curvature
+      else:
+        return desired_curvature
 
     if self.state in (OFF, DONE):
       j_ok = junction is not None and junction_age < JUNCTION_MAX_AGE and junction.valid and junction.pathValid
@@ -235,7 +260,7 @@ class FmJunctionTurn:
         self._reset()
         self.state, self.side, self.key = ARMED, side, key
         self.radius_map = float(junction.pathRadius)
-        self.radius = self.radius_map * self.radius_scale   # x 1.0 by default: the map's radius
+        self.radius = self.radius_map * self.scale_for(side)   # x 1.0 by default: the map's radius
         self.psi_total = self.end_share * abs(float(junction.turnAngle))  # 0.9 (SHRINK) by default
         self.psi_c = clothoid_angle_deg(self.radius, float(junction.vTurn), self.wheelbase, self.steer_ratio)
         # how far it may run: from the map's own radius, whatever the scale (the timing as it was)
@@ -293,6 +318,13 @@ class FmJunctionTurn:
       return desired_curvature
     new = toward + (min(goal, 1.0 / self.radius) - toward)
     return self.side * new
+
+  def _junction_ahead(self, junction, junction_age: float, side: int, v_ego: float) -> bool:
+    """a junction that would arm now, turning to this side, and not the one just finished"""
+    j_ok = junction is not None and junction_age < JUNCTION_MAX_AGE and junction.valid and junction.pathValid
+    if not j_ok or FJ.side_of(junction.turnAngle) != side or not (0.0 < junction.distance < ARM_DIST) or v_ego >= MAX_SPEED:
+      return False
+    return (round(junction.latitude, 4), round(junction.longitude, 4)) != self.key
 
   def _finish(self) -> None:
     key = self.key

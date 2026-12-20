@@ -311,7 +311,8 @@ class Controls(ControlsExt):
       time.monotonic() - self.sm.recv_time['fmTurnPlan'] if jt_seen else math.inf,
       float(dm.angularVelocityDevice.z) if self.sm.seen['deviceMotion'] and dm.angularVelocityDevice.valid else None,
       CS.vEgo, CC.latActive and not self.sm.valid['lateralManeuverPlan'],
-      queue_hold=bool(md_sp_ok and (self.sm['modelDataV2SP'].fmQueueHold or self.sm['modelDataV2SP'].fmQueueStraight != 0)))
+      queue_hold=bool(md_sp_ok and (self.sm['modelDataV2SP'].fmQueueHold or self.sm['modelDataV2SP'].fmQueueStraight != 0)),
+      blinker=int(CS.rightBlinker) - int(CS.leftBlinker))
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll,
                                                                self.fm_max_lat_accel)
     # FM Pilot: the crawl smoothing's delay compensation at the share modeld used this frame (FM_AngleLowSpeedSmoothing is
@@ -433,7 +434,7 @@ class Controls(ControlsExt):
     jt.state, jt.added, jt.target = int(self.fm_junction_turn.state), float(self.fm_junction_turn.added), float(self.fm_junction_turn.target)
     jt.psi, jt.psiTotal, jt.radius = float(self.fm_junction_turn.psi), float(self.fm_junction_turn.psi_total), float(self.fm_junction_turn.radius)
     jt.aLatCap = float(self.fm_junction_turn.a_lat_cap)
-    jt.radiusScale, jt.endShare = float(self.fm_junction_turn.radius_scale), float(self.fm_junction_turn.end_share)
+    jt.radiusScale, jt.endShare = float(self.fm_junction_turn.radius_scale_in_use), float(self.fm_junction_turn.end_share)
     self.fm_lat_predictive.fill(CC_SP.init('fmLatPredictive'))  # FM Pilot Predictive Steering Request
     CC_SP.fmMaxLateralAccel = float(self.fm_max_lat_accel)  # FM Pilot Max Sideways Acceleration in force (3.0 = openpilot's)
     kr = CC_SP.init('fmKeepRight')  # FM Pilot Keep Right / Parked Car Room
