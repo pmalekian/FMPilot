@@ -111,6 +111,7 @@ Jetlink). Install string `pmalekian/fm-dev-sync-agnos`. The angle harness's red 
 | Junction Turn: Corner Radius (scales the map's corner radius) | `FM_JunctionTurnRadiusScale` (`fm-ap/w-lateral`; 100-160 %) | 100 % | FM |
 | Junction Turn: Corner Radius for Lefts (lefts' own radius; 0 = same as Corner Radius) | `FM_JunctionTurnRadiusScaleLeft` (`fm-ap/w-lateral`; 0 or 100-200 %) | 0 | FM |
 | Junction Turn: Hand Back to the Model; Hand Back Width (fade the added steering out late in the turn) | `FM_JunctionTurnHandBack`, `FM_JunctionTurnHandBackWidth` (`fm-ap/w-lateral`; 0 off or 20-90 deg; 10-60 deg) | 0 (off); 25 | FM |
+| Junction Turn: Start the Turn at the Corner (with the blinker toward a mapped corner, starts the entry at the map's turn-in point when the model hasn't; not service roads) | `FM_JunctionTurnBlinkerStart` (`fm-ap/w-lateral`, Steering) | off | FM |
 | Junction Turn: Turn End (where the added steering finishes, share of the corner's angle) | `FM_JunctionTurnEnd` (`fm-ap/w-lateral`; 70-100 %) | 90 % | FM |
 | Turn Slow by Corner Shape (slow to the speed Junction Turn can steer the corner at: sqrt(A x R x scale), only lowers) | `FM_TurnPlanSlowGeometry` (`fm-ap/w-lateral`; needs Junction Geometry Log + Turn Slow) | Off | FM |
 | Predictive Steering Request: follow the plan's curvature between model frames | `FM_LatPredictive` (`fm-ap/w-lateral`) | Off | FM |

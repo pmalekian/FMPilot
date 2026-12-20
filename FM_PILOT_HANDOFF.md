@@ -24,7 +24,21 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
-## Dec 20 evening: drive `000001b5` reviewed (on `69df8f73b`, Crumbly, verified live); `fm-ap/w-lateral` `1451c7e81` pushed (assume installed)
+## Dec 20 evening: `fm-ap/w-lateral` `f8bc84a2c` INSTALLED (verified live, Crumbly, settings unchanged): Start the Turn at the Corner
+
+`FM_JunctionTurnBlinkerStart` (Sunnylink Steering, "Junction Turn: Start the Turn at the Corner", **off**; left off on his
+comma, his choice): with the blinker on the junction's side, Junction Turn's entry is also laid out by distance from the
+map path's turn-in point (`junction.turnInX`), kappa(s) = min(s / Lc, 1) / R, until the heading profile takes over at
+psi_c; raises only, within the cornering limit; hand-back / exit settle / override release apply. Turn-in point is the
+map's, not moved by Corner Radius (a 170 % left arc would start 13-38 m out). Not on service roads. Logged:
+`fmJunctionTurn.turnInDistance`, `entryByDistance`. On 000001b5's 8 junction turns the map's turn-in sat 9-23 m before
+the node, after where the truck began turning in 5 (`~/fm-scratch/dec20-lateral/turnin_check.py`). Answers the open item
+below (turns the model never starts). **Unverified:** not driven; GPS / node error is a few m (the ~0.5 s steering lag
+puts the applied start a few m later than commanded). Also installed: `df6757a87`, `1451c7e81` (below).
+Without a nav destination: Junction Turn and this option work from OSM with the blinker on (the nearest road on that
+side); with no destination and no blinker there is no junction, so nothing acts.
+
+## Dec 20 evening: drive `000001b5` reviewed (on `69df8f73b`, Crumbly, verified live); `fm-ap/w-lateral` `1451c7e81` pushed (installed with f8bc84a2c)
 
 Frankie: "much better, except the end". 11 openpilot turns >= 40 deg; segments 0-23 needed input only on --2 (17 mph left,
 slight) and --9 (27 mph right, above Junction Turn's range). The end (--24/--25, home off the route): **(1)** --24 +53 right
