@@ -119,6 +119,7 @@ Rivian R1S Launch Edition (Gen 1) with a comma 4 on the torque harness. Every FM
 | Soft Final Stop; feedback candidate (logs only) | `FM_SoftFinalStop` (Vehicle > Rivian); hidden `FM_SoftFinalStopFeedback` | Off | FM |
 | Speed limit: Off / Information / Warning / Assist (AP PR #40) / Follow (EVPilot) | `SpeedLimitMode` | Information | sunnypilot; AP; EVPilot |
 | Following Distance Offset stops at -15 % | `SPFollowingTimeOffset` | 0 | AP setting, FM limit |
+| Screen Frame Rate (UI redraw rate; the UI is the busiest process on the comma 4) | `FM_UiFps` (`fm-ap/w-lateral`; Visuals: Default / 60 / 30 / 20, applies after reboot) | Default (comma 4: 60) | FM |
 | Rivian sensor logging (`fmCarState`); Park Sensors icon / Test Mode; Rivian lane lines on screen | `FM_ParkSensorsUI`, `FM_LaneLinesUI` (Visuals) | logging on; Off | FM |
 | Always Show Set Speed (comma 4) | `AlwaysShowSetSpeed` | Off | EVPilot |
 | ACC-off-by-the-truck alert; refused ACC press never turns MADS on; resend of blocked frames; screen process priority | always on | - | EVPilot |

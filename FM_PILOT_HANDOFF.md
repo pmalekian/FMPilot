@@ -24,6 +24,20 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 19 ~21:00 CST: `fm-ap/w-lateral` `c00312ce3` INSTALLED (verified live): CPU review + savings
+
+CPU review (procLog over drive 000001af; `~/fm-scratch/dec18-lateral/cpu_profile.py`, `card_profile.py`): total ~385 % of
+800 (normal); cores 4 (card + selfdrived, 86 %) and 5 (UI, 77 %) near saturation, cores 6-7 light. vs another R1S on
+openpilot 0.11.3 / sunnypilot: card 54.5 % vs 27.5 / 40.5 (FM: 10 CAN parsers incl. bus 4/5/6 + radar, dual-intercept
+angle controller sending ~6 checksummed frames per step twice), UI 61 % vs 45 / 52, controlsd 26 vs 17-20, loggerd 27
+vs 18-29 (~1.1 MB/s: CAN ~530 KB/s with the second panda's buses, carControlSP ~42 and fmCarState ~36 KB/s at 100 Hz).
+Control timing is healthy (card / controlsd 100 Hz, p99 gaps 15-18 ms vs 12-13 stock, ~3 ms card slack). Kernel
+display-rotator error spam (~23/s) also on the openpilot 0.11.3 R1S: comma 4 quirk, left alone. Built: `290cf68ea`
+sunnylinkd metered-state log once (was 10/s on the hotspot); `7c7d9af32` CAN parsers get only their bus + clear only what
+they filled (CarState identical over 3000 replayed steps; card -4 to -5 %); `c00312ce3` Screen Frame Rate setting
+`FM_UiFps` (default unchanged; recommend 30). Not done (risk > gain): fmCarState to 20 Hz (Soft Final Stop and others
+read it every frame).
+
 ## Dec 19 ~17:29 CST: `fm-ap/w-lateral` `26b85db9e` INSTALLED (verified live): Rivian controlsd on core 7
 
 camerad FIFO 54 (c0d5543df) did NOT help: drive 000001af (8 segs) still had one stall (--0 +36.8 s, camera 0 first).
