@@ -973,6 +973,50 @@
                   ]
                 },
                 {
+                  "key": "FM_JunctionTurnHandBack",
+                  "widget": "option",
+                  "title": "Junction Turn: Hand Back to the Model",
+                  "description": "Where Junction Turn starts letting the model finish the turn, in degrees turned. 0 = off (the default - it adds steering to the end of the map's corner). Late in a turn the model can see the new road and straightens, but Junction Turn kept pulling toward the map's corner (sometimes past it), which squeezed the end of the turn. At 45 it helps fully up to 45 degrees, then fades out over the Hand Back Width. Try 45; raise it if turns let go too early, lower it if the end still tightens.",
+                  "min": 0,
+                  "max": 90,
+                  "step": 5,
+                  "unit": "deg",
+                  "enablement": [
+                    {
+                      "type": "param",
+                      "key": "FM_TurnPlan",
+                      "equals": true
+                    },
+                    {
+                      "type": "param",
+                      "key": "FM_JunctionTurn",
+                      "equals": true
+                    }
+                  ]
+                },
+                {
+                  "key": "FM_JunctionTurnHandBackWidth",
+                  "widget": "option",
+                  "title": "Junction Turn: Hand Back Width",
+                  "description": "How many degrees the hand-back takes to fade Junction Turn's steering to nothing (25 = from 45 to 70 degrees with Hand Back at 45). Smaller is a quicker hand-over.",
+                  "min": 10,
+                  "max": 60,
+                  "step": 5,
+                  "unit": "deg",
+                  "enablement": [
+                    {
+                      "type": "param",
+                      "key": "FM_TurnPlan",
+                      "equals": true
+                    },
+                    {
+                      "type": "param",
+                      "key": "FM_JunctionTurn",
+                      "equals": true
+                    }
+                  ]
+                },
+                {
                   "key": "FM_JunctionTurnEnd",
                   "widget": "option",
                   "title": "Junction Turn: Turn End",

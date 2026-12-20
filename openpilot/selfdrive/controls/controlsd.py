@@ -435,6 +435,7 @@ class Controls(ControlsExt):
     jt.psi, jt.psiTotal, jt.radius = float(self.fm_junction_turn.psi), float(self.fm_junction_turn.psi_total), float(self.fm_junction_turn.radius)
     jt.aLatCap = float(self.fm_junction_turn.a_lat_cap)
     jt.radiusScale, jt.endShare = float(self.fm_junction_turn.radius_scale_in_use), float(self.fm_junction_turn.end_share)
+    jt.handBack = float(self.fm_junction_turn.handback)
     self.fm_lat_predictive.fill(CC_SP.init('fmLatPredictive'))  # FM Pilot Predictive Steering Request
     CC_SP.fmMaxLateralAccel = float(self.fm_max_lat_accel)  # FM Pilot Max Sideways Acceleration in force (3.0 = openpilot's)
     kr = CC_SP.init('fmKeepRight')  # FM Pilot Keep Right / Parked Car Room

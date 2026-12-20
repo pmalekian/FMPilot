@@ -68,6 +68,25 @@ RADIUS_SCALE_MIN, RADIUS_SCALE_MAX, RADIUS_SCALE_DEFAULT = 100, 160, 100
 # default, so nothing changes until it is set); else 100-200 %, for left turns only.
 PARAM_RADIUS_SCALE_LEFT = "FM_JunctionTurnRadiusScaleLeft"
 RADIUS_SCALE_LEFT_MAX = 200
+# Hand back to the model (Dec 20, drives 000001b2-000001b4): late in a turn the model has the new road in view and
+# straightens, while the profile kept adding toward the map's corner to its end (Cottage Hill -> Adelaide: model
+# releasing at 70-80 deg while Junction Turn still added 0.025-0.035; West Park -> Maple: the map said ~117 deg, the
+# corner was ~85, and it kept turning past it), and he pulled wider. With FM_JunctionTurnHandBack set, what Junction Turn
+# adds fades from full at that many degrees turned to nothing FM_JunctionTurnHandBackWidth degrees later (the exit enters
+# the model's +-29 deg view at ~46 deg of heading, Dec 13 field-of-view study). 0 = off (the default: unchanged).
+PARAM_HANDBACK = "FM_JunctionTurnHandBack"            # deg turned where the fade starts: 0 off, else 20-90
+PARAM_HANDBACK_WIDTH = "FM_JunctionTurnHandBackWidth"  # deg over which it fades: 10-60 (default 25)
+HANDBACK_MIN, HANDBACK_MAX = 20, 90
+HANDBACK_WIDTH_MIN, HANDBACK_WIDTH_MAX, HANDBACK_WIDTH_DEFAULT = 10, 60, 25
+
+
+def handback_weight(psi: float, start: float, width: float) -> float:
+  """share of Junction Turn's addition kept at psi deg turned: 1 before start, 0 from start + width (start 0: always 1)"""
+  if start <= 0.0:
+    return 1.0
+  return min(max((start + width - psi) / max(width, 1e-3), 0.0), 1.0)
+
+
 PARAM_END = "FM_JunctionTurnEnd"                   # %, 70-100 (default 90 = SHRINK): psi_total = this x |turn angle|
 END_MIN, END_MAX, END_DEFAULT = 70, 100, 90
 FADE_TIME = 0.3       # s
@@ -148,6 +167,9 @@ class FmJunctionTurn:
     self.radius_scale = 1.0   # the profile's R over the map's (latched with R when a junction arms)
     self.radius_scale_left: float | None = None  # FM_JunctionTurnRadiusScaleLeft for left turns (None = radius_scale)
     self.radius_scale_in_use = 1.0  # logged: the scale of the turn armed / running (or the right / both one when idle)
+    self.handback_start = 0.0  # FM_JunctionTurnHandBack, deg (0 = off)
+    self.handback_width = float(HANDBACK_WIDTH_DEFAULT)
+    self.handback = 1.0        # logged: the share of the addition kept this frame
     self.end_share = SHRINK   # psi_total over the map's turn angle (likewise)
     self.frame = 0
     self.adj = 0.0         # the smoothed adjustment applied (1/m, positive right); eases out on its own, never reset mid-way
@@ -170,6 +192,14 @@ class FmJunctionTurn:
                                              RADIUS_SCALE_MIN, RADIUS_SCALE_MAX, RADIUS_SCALE_DEFAULT)
     except Exception:  # the map's radius
       self.radius_scale = 1.0
+    try:
+      start = int(self.params.get(PARAM_HANDBACK, return_default=True) or 0)
+      self.handback_start = 0.0 if start <= 0 else float(min(max(start, HANDBACK_MIN), HANDBACK_MAX))
+      width = self.params.get(PARAM_HANDBACK_WIDTH, return_default=True)
+      width = HANDBACK_WIDTH_DEFAULT if width is None else int(width)
+      self.handback_width = float(min(max(width, HANDBACK_WIDTH_MIN), HANDBACK_WIDTH_MAX))
+    except Exception:  # no such keys: no hand-back
+      self.handback_start, self.handback_width = 0.0, float(HANDBACK_WIDTH_DEFAULT)
     try:
       left = int(self.params.get(PARAM_RADIUS_SCALE_LEFT, return_default=True) or 0)
       self.radius_scale_left = None if left <= 0 else share_from_percent(left, RADIUS_SCALE_MIN, RADIUS_SCALE_LEFT_MAX,
@@ -212,7 +242,7 @@ class FmJunctionTurn:
     self.frame += 1
     if self.frame % PARAMS_PERIOD_FRAMES == 0:
       self.read_params()
-    self.added, self.target = 0.0, 0.0
+    self.added, self.target, self.handback = 0.0, 0.0, 1.0
     if not self.enabled or not lat_active:
       self._reset()
       self.adj = 0.0
@@ -314,9 +344,10 @@ class FmJunctionTurn:
     k_ff = min(k_ff, self.a_lat_cap / max(v_ego, 1.0) ** 2)
     self.target = self.side * k_ff
     goal = self.weight * k_ff
+    self.handback = handback_weight(self.psi, self.handback_start, self.handback_width)
     if toward >= goal:
       return desired_curvature
-    new = toward + (min(goal, 1.0 / self.radius) - toward)
+    new = toward + (min(goal, 1.0 / self.radius) - toward) * self.handback
     return self.side * new
 
   def _junction_ahead(self, junction, junction_age: float, side: int, v_ego: float) -> bool:

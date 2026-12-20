@@ -543,3 +543,55 @@ def test_left_radius_clamped_to_100_200():
   assert abs(jt.radius_scale_left - 1.0) < 1e-9
   jt = JT.FmJunctionTurn(PEx(left=500, scale=100))
   assert abs(jt.radius_scale_left - 2.0) < 1e-9
+
+
+# --- Dec 20: hand back to the model (FM_JunctionTurnHandBack / Width) ---
+
+def test_handback_weight_math():
+  assert JT.handback_weight(80.0, 0.0, 25.0) == 1.0            # off
+  assert JT.handback_weight(40.0, 45.0, 25.0) == 1.0
+  assert abs(JT.handback_weight(57.5, 45.0, 25.0) - 0.5) < 1e-9
+  assert JT.handback_weight(70.0, 45.0, 25.0) == 0.0 and JT.handback_weight(95.0, 45.0, 25.0) == 0.0
+
+
+class PHb(P):
+  def __init__(self, start=None, width=None):
+    super().__init__(True)
+    self.start, self.width = start, width
+
+  def get(self, k, return_default=False):
+    return {JT.PARAM_STRENGTH: 100, JT.PARAM_HANDBACK: self.start, JT.PARAM_HANDBACK_WIDTH: self.width}.get(k)
+
+
+def _run_turn(params, model=0.03, steps=900):
+  jt = JT.FmJunctionTurn(params)
+  jt.update(0.0, junction(30.0, R=9.0, angle=90.0), 0.1, 0.0, 4.6, True)
+  outs = []
+  for _ in range(steps):   # the truck turns right at 0.4 rad/s, the model asks a loose 0.03
+    outs.append((jt.psi, jt.update(model, junction(10.0, R=9.0, angle=90.0), 0.1, 0.4, 4.6, True), jt.handback))
+    if jt.state in (JT.DONE, JT.EXIT):
+      break
+  return outs
+
+
+def test_handback_off_is_unchanged():
+  a = _run_turn(PHb(None))
+  b = _run_turn(PHb(0, 25))
+  assert [o[1] for o in a] == [o[1] for o in b]
+
+
+def test_handback_fades_the_addition_late_in_the_turn():
+  off = {round(p): k for p, k, _ in _run_turn(PHb(0))}
+  on = _run_turn(PHb(45, 25))
+  early = [k for p, k, _ in on if 20 <= p <= 40]
+  late = [(p, k, w) for p, k, w in on if 72 <= p < 80]   # past the fade, before the profile ends (psi_total 81)
+  assert early and all(abs(k - off.get(round(p), k)) < 0.01 for p, k, _ in on if 20 <= p <= 40)   # full help early
+  assert late and all(w == 0.0 for _, _, w in late)
+  assert abs(on[-1][1] - 0.03) < 0.003                       # back to the model's own request by the end (after the smoothing)
+
+
+def test_handback_params_clamped():
+  jt = JT.FmJunctionTurn(PHb(5, 100))
+  assert jt.handback_start == JT.HANDBACK_MIN and jt.handback_width == JT.HANDBACK_WIDTH_MAX
+  jt = JT.FmJunctionTurn(PHb(200, 1))
+  assert jt.handback_start == JT.HANDBACK_MAX and jt.handback_width == JT.HANDBACK_WIDTH_MIN
