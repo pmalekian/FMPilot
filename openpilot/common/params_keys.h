@@ -319,6 +319,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_JunctionTurnExit", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"FM_JunctionTurnStrength", {PERSISTENT | BACKUP, INT, "100"}},  // FM Pilot Junction Turn: % of the gap to the corner's curve it closes  // FM Pilot Junction Turn: hold back the steer-back after a turn
     {"FM_MaxLateralAccel", {PERSISTENT | BACKUP, INT, "30"}},  // FM Pilot Max Sideways Acceleration: clip_curvature cap, x 0.1 m/s^2 (30-36; 30 = openpilot's 3.0)
+    {"FM_JunctionTurnRadiusScaleLeft", {PERSISTENT | BACKUP, INT, "0"}},  // FM Pilot Junction Turn: lefts' radius %, 0 = same as Corner Radius, else 100-200
     {"FM_JunctionTurnAlat", {PERSISTENT | BACKUP, INT, "25"}},  // FM Pilot Junction Turn: lateral accel cap, x 0.1 m/s^2 (20-36; 25 = 2.5 = unchanged)
     {"FM_JunctionTurnRadiusScale", {PERSISTENT | BACKUP, INT, "100"}},  // FM Pilot Junction Turn: the map's corner radius x this % (100-160; 100 = unchanged)
     {"FM_JunctionTurnEnd", {PERSISTENT | BACKUP, INT, "90"}},  // FM Pilot Junction Turn: added steering ends at this % of the corner's angle (70-100; 90 = unchanged)

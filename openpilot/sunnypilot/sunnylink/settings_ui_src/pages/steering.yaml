@@ -599,11 +599,25 @@ sections:
       title: 'Junction Turn: Corner Radius'
       description: Scales the map's corner radius, in percent. 100 = the map's own radius (the default). The map's
         corners come out tighter than you drive them - yours are about 1.35 times wider - so at 100 Junction Turn asks
-        for a little too much steering mid-turn. 130 % matched Frankie's hand-driven corners. Applies from the next
-        junction; can be changed while driving.
+        for a little too much steering mid-turn. 130 % matched Frankie's hand-driven corners. With Corner Radius for
+        Lefts set, this one is for right turns only. Applies from the next junction; can be changed while driving.
       min: 100
       max: 160
       step: 5
+      unit: '%'
+      enablement:
+      - {type: param, key: FM_TurnPlan, equals: true}
+      - {type: param, key: FM_JunctionTurn, equals: true}
+    - key: FM_JunctionTurnRadiusScaleLeft
+      widget: option
+      title: 'Junction Turn: Corner Radius for Lefts'
+      description: Left turns on their own, in percent of the map's radius. 0 = the same as Corner Radius (the default).
+        Your lefts are wider than your rights compared to the map (hand lap - lefts about 1.5-1.9 times the map's
+        radius, rights about 1.2-1.35) and on Dec 19 you widened most lefts Junction Turn raised, so lefts want a bigger
+        number than rights. Start at 170. Applies from the next junction; can be changed while driving.
+      min: 0
+      max: 200
+      step: 10
       unit: '%'
       enablement:
       - {type: param, key: FM_TurnPlan, equals: true}
