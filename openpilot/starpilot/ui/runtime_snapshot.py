@@ -38,6 +38,7 @@ from openpilot.starpilot.controllers.mode_actions import SwitchbackStatusOwner
 from openpilot.starpilot.ui.wheel_feedback import observe_wheel_acceleration
 from openpilot.starpilot.ui.wheel_rotation import observe_wheel_rotation, read_rotation
 from openpilot.starpilot.ui.torque_feedback import observe_torque_feedback
+from openpilot.starpilot.ui.rivian_wheel_tint import RivianWheelTint
 from openpilot.starpilot.ui.live_developer_sidebar import DeveloperMetrics
 
 from openpilot.cereal import log
@@ -366,6 +367,7 @@ class RuntimeSnapshotAdapter:
     self._conditional_perception = ConditionalPerceptionProjector()
     self._last_aol = None
     self._initial_steering = False
+    self._rivian_wheel_tint = RivianWheelTint()
     self._last_cruise = None
     self._stock_resume_drive: tuple[int, int] | None = None
     self._stock_resume_kph: float | None = None
@@ -778,9 +780,10 @@ class RuntimeSnapshotAdapter:
       persona = _personality(log.LongitudinalPersonality.schema.enumerants[str(getattr(display_selfdrive, "personality", None))])
     except (AttributeError, KeyError, TypeError, ValueError):
       persona = _personality(_text(params, "LongitudinalPersonality", "1"))
+    display_output = display_message(sm, "carOutput", now_ns, after_frame=after) if started else None
     torque = observe_torque_feedback(
       display_car, display_control, display_controls,
-      display_message(sm, "carOutput", now_ns, after_frame=after) if started else None,
+      display_output,
       display_message(sm, "vehicleParameters", now_ns, after_frame=after) if started else None, cp,
     )
     legacy_2025_lateral_off = bool(
@@ -1040,6 +1043,7 @@ class RuntimeSnapshotAdapter:
                          torque_is_demand=torque.source == "lateral_acceleration_demand",
                          torque_drive_frame=after if started else None, drive_frame=after if started else None, observed_ns=now_ns,
                          wheel_acceleration=observe_wheel_acceleration(display_car),
+                         wheel_tint=self._rivian_wheel_tint.update(cp, display_lat_active, display_output, now_ns),
                          brake_lights=display_car_valid and getattr(drive_mode_source, 'brakeLights', False) is True,
                          wheel_rotation=observe_wheel_rotation(display_car),
                          aol_latched=aol_latched, aol_armed_at_stop=armed_at_stop,
