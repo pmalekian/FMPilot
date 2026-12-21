@@ -43,6 +43,7 @@ int LIBUSB_CALL libusb_init(libusb_context **context) {
   return 0;
 }
 void LIBUSB_CALL libusb_exit(libusb_context *) { ++exits; }
+int LIBUSB_CALL libusb_reset_device(libusb_device_handle *) { return 0; }
 ssize_t LIBUSB_CALL libusb_get_device_list(libusb_context *, libusb_device ***list) {
   *list = inventory.data();
   return devices.size();
@@ -148,6 +149,10 @@ int main() {
     assert(handle.bulk_read(0x81, data, sizeof(data)) == 3);
     assert(last_timeout == 5 && last_endpoint == 0x81 && data[0] == 0x7b);
     assert(handle.connected && handle.comms_healthy);
+    // FM Pilot: an overflow is one lost read, it doesn't condemn the panda
+    transfer_error = LIBUSB_ERROR_OVERFLOW;
+    assert(handle.bulk_read(0x81, data, sizeof(data)) == 3 && handle.comms_healthy);
+    transfer_error = LIBUSB_ERROR_TIMEOUT;
     assert(handle.bulk_write(3, data, sizeof(data), 5) == LIBUSB_ERROR_TIMEOUT);
     assert(!handle.comms_healthy);
     assert(last_endpoint == 3 && last_timeout == 5);

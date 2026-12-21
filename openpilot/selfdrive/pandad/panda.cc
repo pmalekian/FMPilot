@@ -34,6 +34,12 @@ bool Panda::connected() {
   return handle->connected;
 }
 
+void Panda::mark_lost() {
+  if (lost.exchange(true)) return;
+  handle->connected = false;
+  LOGE("external red panda stopped answering, continuing without it");
+}
+
 bool Panda::comms_healthy() {
   return handle->comms_healthy;
 }

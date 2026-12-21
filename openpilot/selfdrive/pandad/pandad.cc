@@ -56,9 +56,22 @@ void hwmon_thread() {
   }
 }
 
+// FM Pilot: an external red panda next to a comma 3X/4's internal panda (the Rivian dual-intercept harness's, on the
+// front-object network). It must never take the internal panda down with it: see Panda::lost.
+static bool external_red_panda(const std::vector<Panda *> &pandas, const Panda *panda) {
+  using Type = cereal::PandaState::PandaType;
+  return !pandas.empty() && panda != pandas[0] &&
+         (panda->hw_type == Type::RED_PANDA || panda->hw_type == Type::RED_PANDA_V2) &&
+         (pandas[0]->hw_type == Type::TRES || pandas[0]->hw_type == Type::CUATRO);
+}
+
 bool check_all_connected(const std::vector<Panda *> &pandas) {
   for (const auto& panda : pandas) {
     if (!panda->connected()) {
+      if (external_red_panda(pandas, panda)) {
+        panda->mark_lost();
+        continue;
+      }
       do_exit = true;
       return false;
     }
@@ -105,6 +118,7 @@ static bool is_rivian(Params &params) {
 // each panda takes only the frames on its own buses (Panda::pack_can_buffer filters by bus_offset)
 static void send_to_pandas(const std::vector<Panda *> &pandas, const capnp::List<cereal::CanData>::Reader &frames) {
   for (const auto& panda : pandas) {
+    if (panda->lost) continue;
     LOGT("sending sendcan to panda: %s", (panda->hw_serial()).c_str());
     panda->can_send(frames);
     LOGT("sendcan sent to panda: %s", (panda->hw_serial()).c_str());
@@ -237,7 +251,13 @@ void can_recv(std::vector<Panda *> &pandas, PubMaster *pm) {
     bool comms_healthy = true;
     raw_can_data.clear();
     for (const auto& panda : pandas) {
-      comms_healthy &= panda->can_receive(raw_can_data);
+      if (panda->lost) continue;
+      const bool received = panda->can_receive(raw_can_data);
+      if (!external_red_panda(pandas, panda)) {
+        comms_healthy &= received;
+      } else if (!panda->comms_healthy()) {
+        panda->mark_lost();
+      }
     }
 
     MessageBuilder msg;
@@ -323,21 +343,37 @@ std::optional<bool> send_panda_states(PubMaster *pm, const std::vector<Panda *> 
   auto pss = evt.initPandaStates(pandas.size());
 
   for (auto *panda : pandas) {
-    auto health_opt = panda->get_state();
-    if (!health_opt) {
-      return std::nullopt;
-    }
-
-    health_t health = *health_opt;
-
+    const bool external = external_red_panda(pandas, panda);
     std::array<can_health_t, PANDA_CAN_CNT> can_health{};
-    for (uint32_t i = 0; i < PANDA_CAN_CNT; i++) {
-      auto can_health_opt = panda->get_can_state(i);
-      if (!can_health_opt) {
+    std::optional<health_t> health_opt;
+    if (!panda->lost) {
+      health_opt = panda->get_state();
+      for (uint32_t i = 0; health_opt && i < PANDA_CAN_CNT; i++) {
+        auto can_health_opt = panda->get_can_state(i);
+        if (!can_health_opt) {
+          health_opt.reset();
+        } else {
+          can_health[i] = *can_health_opt;
+        }
+      }
+      if (!health_opt && !external) {
         return std::nullopt;
       }
-      can_health[i] = *can_health_opt;
     }
+    if (health_opt) {
+      panda->last_health = *health_opt;
+    } else {
+      // The red panda is gone: report it silent. In stock torque mode that is what CarParams expects of it; in the angle
+      // modes it no longer matches its mirror config, so selfdrived ends the engagement.
+      panda->mark_lost();
+      health_opt = panda->last_health;
+      health_opt->safety_mode_pkt = (uint8_t)cereal::CarParams::SafetyModel::SILENT;
+      health_opt->safety_param_pkt = 0U;
+      health_opt->flags_pkt = 0U;
+      health_opt->faults_pkt = 0U;
+      can_health = {};
+    }
+    health_t health = *health_opt;
 
     if (spoofing_started) {
       health.flags_pkt |= HEALTH_FLAG_IGNITION_LINE;
@@ -350,9 +386,7 @@ std::optional<bool> send_panda_states(PubMaster *pm, const std::vector<Panda *> 
     // FM Pilot (from AdventurePilot b2dc62ddc): an external red panda next to a comma 3X/4's internal panda (the Rivian
     // dual-intercept harness's, on the front-object network) follows the internal panda's ignition: its harness box's
     // ignition pin isn't wired and could read anything
-    if (panda != pandas[0] && (panda->hw_type == cereal::PandaState::PandaType::RED_PANDA ||
-                               panda->hw_type == cereal::PandaState::PandaType::RED_PANDA_V2) &&
-        (pandas[0]->hw_type == cereal::PandaState::PandaType::TRES || pandas[0]->hw_type == cereal::PandaState::PandaType::CUATRO)) {
+    if (external) {
       health.flags_pkt &= ~(HEALTH_FLAG_IGNITION_LINE | HEALTH_FLAG_IGNITION_CAN);
     }
     ignition_local |= (health.flags_pkt & (HEALTH_FLAG_IGNITION_LINE | HEALTH_FLAG_IGNITION_CAN)) != 0U;
@@ -364,6 +398,15 @@ std::optional<bool> send_panda_states(PubMaster *pm, const std::vector<Panda *> 
     auto *panda = pandas[i];
     const auto &health = states[i];
     const auto &can_health = can_states[i];
+
+    if (panda->lost) {
+      auto ps = pss[i];
+      fill_panda_state(ps, panda->hw_type, health);
+      auto cs = std::array{ps.initCanState0(), ps.initCanState1(), ps.initCanState2()};
+      for (uint32_t j = 0; j < PANDA_CAN_CNT; j++) fill_panda_can_state(cs[j], can_health[j]);
+      fill_panda_faults(ps, health.faults_pkt);
+      continue;
+    }
 
     // Make sure CAN buses are live: safety_setter_thread does not work if Panda CAN are silent and there is only one other CAN node
     if (health.safety_mode_pkt == (uint8_t)(cereal::CarParams::SafetyModel::SILENT)) {
@@ -475,7 +518,16 @@ void process_panda_state(std::vector<Panda *> &pandas, PubMaster *pm, bool engag
         comms_healthy &= panda->comms_healthy();
       }
 
-      if (!comms_healthy) {
+      // FM Pilot: the car is off, so reset a red panda that stopped answering and start over with it
+      const bool lost = std::any_of(pandas.begin(), pandas.end(), [](Panda *panda) { return panda->lost.load(); });
+      if (lost) {
+        LOGE("Reconnecting, the external red panda was lost");
+        for (auto *panda : pandas) {
+          if (panda->lost) panda->reset_device();
+        }
+        do_exit = true;
+
+      } else if (!comms_healthy) {
         LOGE("Reconnecting, communication to pandas not healthy");
         do_exit = true;
 
@@ -494,7 +546,7 @@ void process_panda_state(std::vector<Panda *> &pandas, PubMaster *pm, bool engag
     }
 
     for (const auto &panda : pandas) {
-      panda->send_heartbeat(engaged);
+      if (!panda->lost) panda->send_heartbeat(engaged);
     }
   }
 }
@@ -732,6 +784,9 @@ void pandad_run(std::vector<Panda *> &pandas) {
     const double debug_deadline_ms = std::min(debug_started_ms + 2., rk.nextFrameTime() * 1000.);
     for (auto *panda : pandas) {
       if (millis_since_boot() >= debug_deadline_ms) break;
+      // FM Pilot: not from the external red panda. Over USB a read cancelled at this deadline can leave its control
+      // endpoint answering the wrong request from then on.
+      if (external_red_panda(pandas, panda)) continue;
       const std::string log = panda->serial_read(debug_deadline_ms);
       if (!log.empty()) {
         if (log.find("Register 0x") != std::string::npos) {
@@ -795,6 +850,10 @@ void pandad_main_thread(std::vector<std::string> serials) {
 
   if (!do_exit) {
     LOGW("connected to all pandas");
+    for (auto *panda : pandas) {
+      // a red panda that hangs may hold up the shared loop only this long before it is dropped (a normal answer: ~1 ms)
+      if (external_red_panda(pandas, panda)) panda->set_default_timeout(30);
+    }
     pandad_run(pandas);
   }
 

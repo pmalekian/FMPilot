@@ -136,6 +136,11 @@ Panda *PandaSafety::aolOwner() {
   Panda *owner = nullptr;
   for (size_t i = 0; i < pandas_.size(); ++i) {
     auto *panda = pandas_[i];
+    if (panda->lost) {
+      // FM Pilot: a dropped red panda doesn't matter outside the config list (stock torque mode); as a mirror it does
+      if (i >= safety_config_count_) continue;
+      return nullptr;
+    }
     if (!panda->connected() || !panda->comms_healthy()) return nullptr;
     const auto health = panda->get_state();
     if (!health || health->alternative_experience_pkt != alternative_experience_) return nullptr;
