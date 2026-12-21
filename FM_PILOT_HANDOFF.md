@@ -24,6 +24,27 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 20: `fm-ap/clean-fullframe` `bebebe844` = clean AdventurePilot + red-panda harness + sunnypilot full-frame (pushed, not yet installed)
+
+Frankie asked for a clean AP copy to try the full-frame models (Alpha large Kronos v1.2). Worktree `~/fm-ap-clean-ff`.
+- Base: AP `dev-a-src` `5c571d789` (Dec 20). No FM features.
+- Harness E1-E7 (same commits as fm-ap-dev-src; conflicts only in test_rivian.py and carstate.py, both kept both sides).
+  `rivian.h` diff identical to the version Frankie approved Dec 15. AP's new extended-torque flag lives in
+  `safety_param_sp` bit 2, separate from SECONDARY_TX (param bit 2): no collision. Max Torque slider NOT included.
+- Full-frame: the installed line's AP-adapted ports (PR #2144 incl. speed limit + radar input, foveated view, fidx;
+  foveated warp pkls; BEAM table; tinygrad f1c55823; launch cache) + sunnypilot `full-frame-modeld` 3fb643dd9 (GPU priority
+  1), b314f1782 (true-speed key), d35f17aa3 (`action_curvature_speed` decode: needed by ALK v1.2), 81b724e24 (cand4x BEAM).
+  foveation.py, speed_limit_input.py, frame_fusion.py, beam_table.*, compile_warp.py, compile_modeld_v2.py and the warp
+  pkls are byte-identical to sunnypilot's branch tip; modeld.py / helpers.py differ only by AP's own features and the
+  harness's panda-on-USB chestnut check. Models without the marker keep AP's 1.0 action floor (AP 590ee556f).
+- Checks: scons OK except the two stock model compiles (LFS pointers in this worktree, as Dec 15); ruff clean on changed
+  files (one pre-existing AP E116); 1158 passed in safety test_rivian, dual-intercept copies/detection, USB panda/host,
+  MADS mirror, modeld_v2 floor/parse/plain-artifact; 1 failure = AP's own stock-modeld floor 2.5 (same on AP base).
+  Not run: device build, MISRA, broad suites, any model replay (the tuner can't build the foveated warp).
+- Model choice: this build reads sunnypilot's v27 list (no Kronos), so ALK v1.2 would be set over SSH: pkl -952
+  `driving_alpha_large_kronos_v1_2_december_20_2026_tinygrad.pkl` (sha256 0c2f778d...ee8c, 113 MB) into the model folder +
+  `ModelManager_ActiveBundle` in the CCM format above (generation 12, like the FM list's Kronos entries).
+
 ## Dec 20: Alpha large Kronos v1.2: policy retrained + steering output rescaled: NOT safe on the installed build (files only)
 
 HF -950 and -952 (same ONNX eb9133e4, ref 941e389, parent = ALK v1.1). First Kronos where the **policy itself** was
