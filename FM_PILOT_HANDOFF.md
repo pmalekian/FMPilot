@@ -24,6 +24,22 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 21 (18:15): `1378e246db` pushed, NOT installed (comma live on `ab00654aed` at 17:50)
+
+- Drive on `ab00654aed` (route `00000008--16037c0fca`, Torque + angle, FM Max, steering-only): angle works with cruise
+  off (EacStatus 2 within ~30 ms, tracks within ~1 deg). Frankie: "not a great experience".
+- Hand-back torque -> angle failed 18 of 18 times: the rack won't take angle while the torque request (0x120 ActToi) is
+  on, and the port kept it on until the rack confirmed. ~0.4 s with no torque each time (`--2 +158.5s`: wheel fell from
+  -25 to -3 deg with -25 wanted). Fixed in `1378e246db`: request off on the same frame. Rivian tests 213 pass; not driven.
+- Open, needs Frankie's OK (panda): EacErrorCode 9 / 3 (angle channel, EacStatus 0) cuts all steering, torque too: 7
+  times on this drive, 2 on the Stock torque drives (routes 2 and 5). ToiFlt / ToiUnavailable never set in any of today's
+  logs. Most came with the wheel at 270-485 deg/s; two (`+117.96`, `+158.86`) came ~40 ms after a failed hand-back. Cut by
+  `rivian_aol_eps_ok` (rivian_stock_aol.h, StarPilot's own rule) and carstate's steerFaultTemporary. Idea: an EAC error
+  blocks 0x110 only, torque stays. Unknown: whether the rack really keeps applying torque through the error.
+- Open: after 2 of the 7 errors (hands off > 1.5 s) steering stayed off until the stalk was pressed: the latch cleared as
+  the error cleared, probably on a stale steerTempUnavailable soft-disable event. Stock torque mode always needs the
+  stalk, because carstate reports the pause only in the angle modes.
+
 ## Dec 21: `ab00654aed` INSTALLED (live check after reboot, ~17:47), fixes steering-only in the angle modes
 
 - First drive in Torque + angle (routes `00000006--e65ff94a5a`, FM Max): steering without cruise (AOL, stalk up) did
@@ -32,8 +48,7 @@ The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36
 - Cause (port bug): the Rivian car controller read the AOL flag at construction, before card adds it to CarParams, so it
   waited for cruise. Read live now. The lifecycle test drives the simulated rack from the sent 0x110 and fails on the
   old code. 212 Rivian tests pass. Not verified on the truck yet: that the rack takes angle with stock cruise off.
-- Open, Stock torque drives (routes 2 and 5, ~33 min): no panda / USB faults, but two short ToiFlt (0.11 s at 186 deg,
-  14 mph; 0.14 s at -132 deg, 16 mph) while the wheel unwound at ~475 deg/s; steering stayed off 4.3 s and 2.3 s after.
+- Corrected: the steering dropouts on the Stock torque drives were not ToiFlt; see the EacErrorCode item above.
 
 ## Dec 21 (evening): `12571295c4` INSTALLED (live 17:33 CST), Torque + angle selected with FM Max, angle not driven yet
 
