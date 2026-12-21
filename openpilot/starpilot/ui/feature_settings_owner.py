@@ -93,6 +93,7 @@ from openpilot.starpilot.ui.ford_rear_fog_feature import FordRearFogFeature
 from openpilot.starpilot.ui.preap_radar_feature import PreAPRadarFeature, KEYS as PREAP_RADAR_KEYS, capability as preap_radar_capability
 from openpilot.starpilot.ui.gm_tune_feature import GmTuneFeature, GmTruckFeature, GmEvPresetFeature
 from openpilot.starpilot.car.gm.tune_preferences import KEY as GM_TUNE_KEY
+from openpilot.starpilot.ui.rivian_steering_feature import RivianSteeringFeature, KEYS as RIVIAN_STEERING_KEYS
 from openpilot.starpilot.car.gm.radar_recovery import KEY as RADAR_RECOVERY_KEY
 from openpilot.starpilot.ui.volt_radar_feature import VoltRadarFeature
 from openpilot.starpilot.ui.panda_wake_feature import PandaWakeFeature
@@ -176,6 +177,7 @@ class FeatureSettingsOwner:
     self.gm_tune = GmTuneFeature(self)
     self.gm_truck = GmTruckFeature(self)
     self.gm_ev_preset = GmEvPresetFeature(self)
+    self.rivian_steering = RivianSteeringFeature(self)
     self.volt_radar = VoltRadarFeature(self, galaxy=galaxy)
     self.panda_wake = PandaWakeFeature(self, galaxy=galaxy)
     self.traffic_profiles = TrafficFeature(self)
@@ -965,6 +967,7 @@ class FeatureSettingsOwner:
           self._gm_stop_capability("GMAutoHold") is not None or self.tesla_screen.capability() is not None or self.tesla_coop.capability() is not None or
           self.gm_tune.capability() is not None or self.gm_truck.capability() is not None or
           self.gm_ev_preset.capability() is not None or self.volt_radar.capability() is not None or
+          self.rivian_steering.capability() is not None or
           self.panda_wake.capability() is not None or FordRearFogFeature(self).capability() is not None or
           preap_radar_capability(self.vehicle_params()) is not None):
         rows.append(FeatureRow("", "Vehicle Settings", "Configure features supported by your vehicle", page=FeaturePage.VEHICLE, available=True))
@@ -1463,6 +1466,8 @@ class FeatureSettingsOwner:
       return self.tesla_screen.apply(request)
     if key == GM_TUNE_KEY:
       return self.gm_tune.apply(request)
+    if key in RIVIAN_STEERING_KEYS:
+      return self.rivian_steering.apply(request)
     if key in PANDA_WAKE_KEYS:
       return self.panda_wake.apply(request)
     if key == RADAR_RECOVERY_KEY:
