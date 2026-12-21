@@ -24,6 +24,17 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 21 (17:45): `ab00654aed` pushed (assume installed; comma live on `12571295c4` at 17:40), fixes steering-only in the angle modes
+
+- First drive in Torque + angle (routes `00000006--e65ff94a5a`, FM Max): steering without cruise (AOL, stalk up) did
+  nothing. carControl.latActive was true, but 0x110 EacEnabled, 0x100 status and the torque request all stayed off. With
+  cruise engaged (`--0 +52.4s`) the rack went to angle (EacStatus 2) within ~40 ms, and a light push moved it to torque.
+- Cause (port bug): the Rivian car controller read the AOL flag at construction, before card adds it to CarParams, so it
+  waited for cruise. Read live now. The lifecycle test drives the simulated rack from the sent 0x110 and fails on the
+  old code. 212 Rivian tests pass. Not verified on the truck yet: that the rack takes angle with stock cruise off.
+- Open, Stock torque drives (routes 2 and 5, ~33 min): no panda / USB faults, but two short ToiFlt (0.11 s at 186 deg,
+  14 mph; 0.14 s at -132 deg, 16 mph) while the wheel unwound at ~475 deg/s; steering stayed off 4.3 s and 2.3 s after.
+
 ## Dec 21 (evening): `12571295c4` INSTALLED (live 17:33 CST), Torque + angle selected with FM Max, angle not driven yet
 
 - `2c2ef577c`: the red panda's USB jam (LIBUSB overflow, pandaStates stopped for both pandas) is isolated: no debug reads
