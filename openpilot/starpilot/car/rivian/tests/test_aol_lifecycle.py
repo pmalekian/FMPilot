@@ -28,7 +28,7 @@ class Chassis:
     self.packer = CANPacker('rivian_primary_actuator')
     self.counters = defaultdict(int)
 
-  def frames(self, tick, *, ack=False, fault=False, unavailable=False, gear=4, gas=False, feature=0, cancel=False, speed=18.0):
+  def frames(self, tick, *, eac=1, eac_error=0, ack=False, fault=False, unavailable=False, gear=4, gas=False, feature=0, cancel=False, speed=18.0):
     rows: list[tuple[str, int, int, str | None, dict[str, float]]] = [
       ('ESP_Status', 0, 2, 'ESP_Status_Counter', {'ESP_Vehicle_Speed': speed * 3.6, 'ESP_Vehicle_Speed_Q': 1}),
       (
@@ -46,7 +46,7 @@ class Chassis:
         'EPAS_SystemStatus_Counter',
         {'EPAS_TorsionBarTorque': 0.0, 'H_CAN_EPSS_ToiActive': ack, 'H_CAN_EPSS_ToiFlt': fault, 'H_CAN_EPS_ToiUnavailable': unavailable},
       ),
-      ('EPAS_AdasStatus', 0, 1, 'EPAS_AdasStatus_Counter', {'EPAS_InternalSas': 1.0, 'EPAS_EacErrorCode': 0, 'EPAS_EacStatus': 1}),
+      ('EPAS_AdasStatus', 0, 1, 'EPAS_AdasStatus_Counter', {'EPAS_InternalSas': 1.0, 'EPAS_EacErrorCode': eac_error, 'EPAS_EacStatus': eac}),
       ('VDM_AdasSts', 0, 1, 'VDM_AdasStatus_Counter', {'VDM_UserAdasRequest': int(cancel)}),
       ('RCM_Status', 0, 1, None, {'RCM_Status_IND_WARN_BELT_DRIVER': 0}),
       ('ACM_Status', 2, 1, 'ACM_Status_Counter', {'ACM_FeatureStatus': feature}),
@@ -71,7 +71,7 @@ class Chassis:
 
 
 @pytest.mark.parametrize('alpha', [False, True], ids=['stock', 'debug-alpha'])
-def test_actual_rivian_aol_engage_brake_reverse_fault_recovery(alpha, monkeypatch, tmp_path, radar_available=False):
+def test_actual_rivian_aol_engage_brake_reverse_fault_recovery(alpha, monkeypatch, tmp_path, radar_available=False, steer_mode=0):
   from opendbc.safety.tests.common import make_msg
   from openpilot.cereal import messaging
   from openpilot.common.params import Params
@@ -106,9 +106,19 @@ def test_actual_rivian_aol_engage_brake_reverse_fault_recovery(alpha, monkeypatc
       fp = fingerprint()
     factory = interfaces[CAR.RIVIAN_R1]
     cp = factory.get_params(CAR.RIVIAN_R1, fp, [], alpha, False, False)
+    if steer_mode:
+      from opendbc.car.rivian.steering_config import apply_steering_settings
+      from opendbc.car.rivian.values import RivianFlags
+      cp.flags |= RivianFlags.DUAL_INTERCEPT.value
+      saved.put('RivianSteerMode', steer_mode, block=True)
+      saved.put('RivianTorqueTune', 2, block=True)
+      saved.put_bool('RivianStalkSteering', True, block=True)
+      apply_steering_settings(cp, steer_mode, 2, True)
     saved.put(KEY, replace_preference(None, cp, False), block=True)
     card = Car(CI=factory(cp), RI=factory.RadarInterface(cp))
-    assert card.CP.flags == 0 and card.CP.alternativeExperience == 32
+    param = int(card.CP.safetyConfigs[0].safetyParam)
+    assert card.CP.alternativeExperience == 32
+    assert (card.CP.flags == 0 and param == int(alpha)) if steer_mode == 0 else (param == 417 and len(card.CP.safetyConfigs) == 2)
     assert card.aol_qualified and card.aol_card_intent is not None
     assert not card.ci_initialized and not Path(saved.get_param_path('ControlsReady')).exists()
     card.CI.update([])
@@ -123,7 +133,7 @@ def test_actual_rivian_aol_engage_brake_reverse_fault_recovery(alpha, monkeypatc
       monkeypatch.setenv('REPLAY', '0')
       safety.init_tests()
       safety.set_alternative_experience(32)
-      assert safety.set_safety_hooks(structs.CarParams.SafetyModel.rivian, int(alpha)) == 0
+      assert safety.set_safety_hooks(structs.CarParams.SafetyModel.rivian, param) == 0
       monkeypatch.setattr(card_module.time, 'monotonic_ns', lambda: now[0])
       monkeypatch.setattr(card_module.time, 'monotonic', lambda: now[0] / 1e9)
       monkeypatch.setattr(card_module.time, 'clock_gettime_ns', lambda clock: now[0])
@@ -150,11 +160,12 @@ def test_actual_rivian_aol_engage_brake_reverse_fault_recovery(alpha, monkeypatc
       ready_observed = False
       metadata = {}
 
-      def step(*, feature=0, brake=False, gas=False, gear=4, fault=False, cancel=False, speed=18.0):
+      def step(*, feature=0, brake=False, gas=False, gear=4, fault=False, cancel=False, speed=18.0, eac_error=0):
         nonlocal tick, ready_observed
         tick += 1
         now[0] = 10_000_000_000 + tick * 10_000_000
-        frames = chassis.frames(tick, feature=feature, ack=True, gas=gas, gear=gear, fault=fault, cancel=cancel, speed=speed)
+        eac = 2 if steer_mode and trace and trace[-1]['cc_lat'] and not eac_error else 1
+        frames = chassis.frames(tick, eac=eac, eac_error=eac_error, feature=feature, ack=True, gas=gas, gear=gear, fault=fault, cancel=cancel, speed=speed)
         # Brake is a physical independently checksummed chassis source.
         if (tick - 1) % 2 == 0 and brake:
           frames = [(a, d, b) for a, d, b in frames if a != 0x38F]
@@ -198,13 +209,15 @@ def test_actual_rivian_aol_engage_brake_reverse_fault_recovery(alpha, monkeypatc
           device.deviceState.startedMonoTime = 9_000_000_000
           events.append(device)
         if (tick - 1) % 10 == 0:
-          metadata['panda'] = messaging.new_message('pandaStates', 1, valid=True, logMonoTime=now[0])
+          metadata['panda'] = messaging.new_message('pandaStates', len(card.CP.safetyConfigs), valid=True, logMonoTime=now[0])
           panda = metadata['panda'].pandaStates[0]
           panda.safetyModel = card.CP.safetyConfigs[0].safetyModel
-          panda.safetyParam = int(alpha)
+          panda.safetyParam = param
           panda.alternativeExperience = 32
           panda.controlsAllowed = safety.get_controls_allowed()
           panda.safetyRxChecksInvalid = not safety.safety_config_valid()
+          for mirror, config in zip(list(metadata['panda'].pandaStates)[1:], list(card.CP.safetyConfigs)[1:], strict=True):
+            mirror.safetyModel, mirror.safetyParam, mirror.alternativeExperience = config.safetyModel, config.safetyParam, 32
           events.append(metadata['panda'])
         if 'onroadEvents' not in previous_sd:
           events.append(messaging.new_message('onroadEvents', 0, valid=True, logMonoTime=now[0]))
@@ -219,7 +232,7 @@ def test_actual_rivian_aol_engage_brake_reverse_fault_recovery(alpha, monkeypatc
             now[0],
             now[0] + 30_000_000,
             int(card.CP.safetyConfigs[0].safetyModel.raw),
-            int(alpha),
+            param,
             bool(permission & 1),
             bool(permission & 2),
             bool(request & 1),
@@ -227,7 +240,9 @@ def test_actual_rivian_aol_engage_brake_reverse_fault_recovery(alpha, monkeypatc
             'rivian-native-test',
             card.aol_axis_session(),
             now[0],
-            (PandaSlot(0, 'rivian-native-test', 33, int(alpha), 32, safety.get_controls_allowed(), not safety.safety_config_valid(), False, 0),),
+            (PandaSlot(0, 'rivian-native-test', 33, param, 32, safety.get_controls_allowed(), not safety.safety_config_valid(), False, 0),
+             *(PandaSlot(i, 'red-panda-test', 33, int(c.safetyParam), 32, False, False, False, 0)
+               for i, c in enumerate(card.CP.safetyConfigs) if i > 0)),
           )
         )
         events.append(wire)
@@ -273,6 +288,8 @@ def test_actual_rivian_aol_engage_brake_reverse_fault_recovery(alpha, monkeypatc
         tx = []
         if 'sendcan' in received:
           for frame in received['sendcan'].sendcan:
+            if frame.src >= 4:
+              continue  # the red panda's mirror copies: test_fm_fault_guards.py checks them
             tx.append(bool(safety.safety_tx_hook(make_msg(frame.src, frame.address, dat=frame.dat))))
           assert all(tx)
         assert card.aol_card_intent is not None
@@ -309,7 +326,7 @@ def test_actual_rivian_aol_engage_brake_reverse_fault_recovery(alpha, monkeypatc
       assert not card.aol_card_intent.allowed_latch
       for _ in range(35):
         row = step(feature=1)
-      assert row['latch'] and row['host_enabled'] and row['cc_lat'] and abs(row['torque']) > 0
+      assert row['latch'] and row['host_enabled'] and row['cc_lat'] and (steer_mode or abs(row['torque']) > 0)
       # Brake is independent 50 Hz CAN. Observe its actual parsed press before
       # dropping the 100 Hz ACM feature, avoiding a synthetic cancel-before-brake.
       for _ in range(2):
@@ -347,8 +364,15 @@ def test_actual_rivian_aol_engage_brake_reverse_fault_recovery(alpha, monkeypatc
       assert row['temporary'] and row['latch'] and row['permission'] == 0 and row['torque'] == 0
       for _ in range(15):
         row = step()
-      assert row['latch'] and row['permission'] == 1 and row['cc_lat'] and abs(row['torque']) > 0
+      assert row['latch'] and row['permission'] == 1 and row['cc_lat'] and (steer_mode or abs(row['torque']) > 0)
       assert not row['cc_long']
+      # FM Pilot: a hard grab (EAC error 12, hands on) pauses steering; it comes back without a new engagement
+      for _ in range(4):
+        row = step(eac_error=12)
+      assert row['temporary'] and row['latch'] and row['permission'] == 0 and not row['cc_lat']
+      for _ in range(15):
+        row = step()
+      assert row['latch'] and row['permission'] == 1 and row['cc_lat']
       # Default physical UP_1 cancels the retained session. Availability alone
       # cannot manufacture a new engagement after that explicit action.
       for _ in range(3):
@@ -359,7 +383,7 @@ def test_actual_rivian_aol_engage_brake_reverse_fault_recovery(alpha, monkeypatc
       assert not row['latch'] and not row['cc_lat'] and row['permission'] == 0
       assert ready_observed
     finally:
-      tmp_path.joinpath('aol-' + str(alpha) + '.json').write_text(json.dumps(trace, indent=2) + '\n')
+      tmp_path.joinpath('aol-' + str(alpha) + str(steer_mode) + '.json').write_text(json.dumps(trace, indent=2) + '\n')
       safety.init_tests()
       safety.set_alternative_experience(0)
       safety.set_safety_hooks(structs.CarParams.SafetyModel.noOutput, 0)
@@ -374,3 +398,10 @@ def test_actual_rivian_aol_engage_brake_reverse_fault_recovery(alpha, monkeypatc
           os.environ.pop(key, None)
         else:
           os.environ[key] = value
+
+
+@pytest.mark.parametrize('steer_mode', [1, 2], ids=['torque-angle', 'angle'])
+def test_fm_angle_modes_engage_brake_reverse_fault_recovery(steer_mode, monkeypatch, tmp_path):
+  """FM Pilot: the same lifecycle in the dual-intercept harness's angle modes (a second safety config, the red panda's
+  mirror), with the AP extended tune and stalk steering on."""
+  test_actual_rivian_aol_engage_brake_reverse_fault_recovery(True, monkeypatch, tmp_path, steer_mode=steer_mode)

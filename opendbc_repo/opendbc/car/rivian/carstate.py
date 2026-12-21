@@ -148,8 +148,9 @@ class CarState(CarStateBase):
       feature = int(cp_cam.vl["ACM_Status"]["ACM_FeatureStatus"])
       ret.cruiseState.available = feature in (0, 1)
       ret.accFaulted |= feature >= 4
-      # FM Pilot angle modes: ToiFlt is counted above (after it persists)
-      ret.steerFaultTemporary |= (self.toi_unavailable if self.angle_mode else (self.toi_fault or self.toi_unavailable))
+      # The panda's AOL grant drops on every one of these (rivian_stock_aol.h eps_ok / toi_ok), in the FM Pilot angle
+      # modes too, hands-on error included: report the pause so the latch survives it and steering comes back by itself
+      ret.steerFaultTemporary |= self.toi_fault or self.toi_unavailable or (self.angle_mode and self.eac_error != 0)
       ret.steerFaultPermanent = cp.vl["EPAS_AdasStatus"]["EPAS_EacStatus"] == 4
       # UP_1 is the same factual cancel request emitted by riviancan. Do not
       # invent MAIN/LKAS or SET/RES events from availability/cruise changes.
