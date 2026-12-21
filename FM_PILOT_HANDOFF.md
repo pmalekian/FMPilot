@@ -24,6 +24,19 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 20: Alpha large Kronos v1.2: policy retrained + steering output rescaled: NOT safe on the installed build (files only)
+
+HF -950 and -952 (same ONNX eb9133e4, ref 941e389, parent = ALK v1.1). First Kronos where the **policy itself** was
+fine-tuned: temporal summarizer (all 59 tensors), off-policy (80 of 99), residual hydra lat + long, action encoder, light
+encoder. New `grid_reader`: cross-attention from the scene summary over a new recurrent `state_grid_q` [8, 48, 512] (the
+vision head's 48 spatial tokens per frame; it reads 3 frames = 144 tokens) instead of only the pooled features.
+`lowspeed_lat` removed. **The model metadata adds an `action_curvature_speed` marker (0, 40): its lateral action is
+curvature x 40^2 at every speed.** sunnypilot's `full-frame-modeld` decodes that (b314f1782 "True-speed action key",
+d35f17aa3 "Action curvature speed"; legacy models: curvature x max(v, 2.5)^2). The comma runs `fm-ap/w-lateral`
+`7f0ef3bf5` (live check), whose modeld.py:263 divides by max(1, v)^2: with v1.2 the curvature would be (40/v)^2 too large
+(16x at 10 m/s, 4x at 20 m/s). **Don't drive v1.2 until that decode is ported** (that build has foveation,
+speed_limit_input and the BEAM table already). Not ported.
+
 ## Dec 20 evening: `fm-ap/w-lateral` `f8bc84a2c` INSTALLED (verified live, Crumbly, settings unchanged): Start the Turn at the Corner
 
 `FM_JunctionTurnBlinkerStart` (Sunnylink Steering, "Junction Turn: Start the Turn at the Corner", **off**; left off on his
