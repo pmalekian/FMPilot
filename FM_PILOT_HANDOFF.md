@@ -24,6 +24,38 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 21: StarPilot port `fm-sp/dual-angle` `8010388` built + pushed, PR #40; NOT installed (comma still on clean-fullframe)
+
+Frankie asked for the latest StarPilot (stable `fe2b7d289`, Dec 20) adapted only for the dual-intercept angle harness,
+"the ideal stock StarPilot experience", all steps built before his first try. Repo: `~/fm-sp` (own clone; remotes
+origin = firestar5683/StarPilot, fm = his fork). Base branch `fm-sp/starpilot-stable` = StarPilot tree as ONE snapshot
+commit (`fab51a1cf`, no history: StarPilot's history is too big to push); PR #40 `fm-sp/dual-angle` -> that base
+documents every change (settings table, credits, checks, risks: read it first).
+- Settings (Vehicle Settings, comma + Galaxy, apply next drive): `RivianSteerMode` 0 Stock torque (default) / 1 Torque +
+  angle (declared torque, car code steers by angle, StarPilot torque controller = fallback) / 2 Angle + torque fallback
+  (declared angle, car-code fallback loop); `RivianTorqueTune` 0 StarPilot (default) / 1 AP / 2 AP extended / 3 FM Max
+  580 + Headroom; `RivianStalkSteering` (default ON, his call): stalk up from idle toggles steering (AP Enhanced MADS) on
+  StarPilot's Always On Lateral (`AlwaysOnLateral`, StarPilot default on). His AP loadout (live Dec 21): Mads 1,
+  unified engagement 1, RivianEnhancedMads 1, MadsSteeringMode 0 (remain on brake), openpilot long (alpha).
+  On StarPilot he needs "Alpha Longitudinal" on for openpilot long.
+- Hand-over design (`opendbc/car/rivian/angle_steer.py`): ANGLE / TO_TORQUE (torque builds under the held angle when
+  he starts to push) / TORQUE / TO_ANGLE (torque held until EacStatus Active, then ramps out). Thresholds = AP's, to
+  tune by drive. Measurement behind it (drive 000001b5, AP w-lateral): driver grabs released angle at once with the
+  rack still in angle, torque from 0 to 80 % in 0.34-1.07 s; hand-back dropped torque 10-50 ms before angle; script
+  `~/fm-scratch/dec21-handover/handover.py`.
+- Bits: CarParams flags DUAL_INTERCEPT 1<<8, modes 1<<9/1<<10, tune 1<<11/12, stalk 1<<13; safety param SECONDARY_TX 2
+  (red panda, only in angle modes), ANGLE_CONTROL 32, tune 64/128, stalk 256 (kept off StarPilot's refused flag 2 /
+  param 4). Stock torque mode = one safety config: red panda silent, relay off, front-object passes through.
+- Build: `prebuilt` marker removed, so the comma builds from source at first start (StarPilot stable ships binaries).
+  Install also flashes AGNOS 20.8.3 (AP's updater reads `openpilot/system/hardware/comma/agnos.json`, present).
+  Going back to AP flashes 20.8. StarPilot's first-start migration archives params it doesn't know: back up
+  `/data/params` before installing (`/data/fm-bak/`).
+- Checks: 547 targeted tests pass (7 = missing x86 `_visionipc.so`), panda H7 firmware + pandad build, open-loop smoke
+  on 000001b5 CAN (`~/fm-scratch/dec21-handover/sp_smoke.py MODE TUNE rlogs`): panda accepted 100 % of frames. x86 test
+  copy recipe: `/tmp/fm-sp-settings-build/` (libparams/_ipc/_raylib x86 builds; rsync worktree to `/tmp/fm-sp-test`).
+- Risks: red panda USB drop = whole pandad restart (CAN gap) -> possible latched EPS fault in angle modes; ADB on the
+  side port needs StarPilot `JetlinkMode`; mode 1 has no angle-limit alert; keep StarPilot LKAS button unassigned.
+
 ## Dec 21: comma INSTALLED on `fm-ap/clean-fullframe` `8df8ddf68` (live check), model Alpha large Kronos v1.2
 
 Installed over SSH Dec 21 ~14:50 CST, parked at home, at Frankie's request (AGNOS 20.8, no OS update). Params backed up
