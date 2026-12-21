@@ -24,7 +24,7 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
-## Dec 21 (17:45): `ab00654aed` pushed (assume installed; comma live on `12571295c4` at 17:40), fixes steering-only in the angle modes
+## Dec 21: `ab00654aed` INSTALLED (live check after reboot, ~17:47), fixes steering-only in the angle modes
 
 - First drive in Torque + angle (routes `00000006--e65ff94a5a`, FM Max): steering without cruise (AOL, stalk up) did
   nothing. carControl.latActive was true, but 0x110 EacEnabled, 0x100 status and the torque request all stayed off. With
