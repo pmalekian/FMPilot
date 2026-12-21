@@ -24,7 +24,20 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
-## Dec 21 (later): `fm-sp/dual-angle` `5aca26ee7` INSTALLED (live check ~16:20 CST), not driven yet: fault guards
+## Dec 21 (evening): `2c2ef577c` INSTALLED (live 17:08 CST); `481c9bac5` PUSHED, not installed
+
+- `2c2ef577c`: the red panda's USB jam (LIBUSB overflow, pandaStates stopped for both pandas) is isolated: no debug reads
+  from it, 30 ms timeouts, reset + reconnect with the car off. Driven in Stock torque; full log review still to do.
+- On `2c2ef577c` **both angle modes refuse to engage with Always On Lateral on** (controlsMismatch): the AOL check compared
+  the internal panda's param with the last safety config, the red panda's mirror. Fixed in `56803f3d7`.
+- `481c9bac5`: a rack pause (EAC error incl. hands-on 12, ToiFlt) in the angle modes keeps the steering latch; before, steering
+  stayed off until re-engaged. The panda still pauses lateral while the error is present.
+- Checks: 711 targeted tests pass; the engagement lifecycle test now runs in both angle modes against the real panda code.
+  Angle modes not driven yet.
+- Learners: torqued's cache is shared by all four torque tunes, lagd's by all modes (relearn after a switch); Auto Learn
+  (FLM) is keyed to the full CarParams, so per mode + tune. Offered: per-tune / per-mode caches (not built).
+
+## Dec 21 (later): `fm-sp/dual-angle` `5aca26ee7` (superseded): fault guards
 
 Audit against AP / EVPilot found gaps in `801038811`: FM Max refused by the panda's 250 ms limit below 25 mph (~215, then
 every frame); torque without the lane-keep symbol when steering without cruise (ToiFlt); no ACC cancel / no-entry block
