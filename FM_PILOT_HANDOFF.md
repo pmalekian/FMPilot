@@ -24,6 +24,16 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 21 (later): `fm-sp/dual-angle` `5aca26ee7` pushed (comma still on `801038811` until updated): fault guards
+
+Audit against AP / EVPilot found gaps in `801038811`: FM Max refused by the panda's 250 ms limit below 25 mph (~215, then
+every frame); torque without the lane-keep symbol when steering without cruise (ToiFlt); no ACC cancel / no-entry block
+under Alpha Long (ACM fault until sleep); 90 deg release ramped from zero. All fixed plus AP's standstill hold and drag
+compensation (PR #40 has the list). The new closed loop (`opendbc/car/rivian/tests/test_fm_fault_guards.py`, car code vs
+panda with Alpha Long + AOL + stalk) also found two angle-stream breaks: stalk cancel without AOL, and engaging cruise
+while already steering. Lesson: the first smoke ran with Alpha Long and AOL off. AP's "why the truck refused the ACC
+press" message is not ported. Don't drive `801038811` with Alpha Long.
+
 ## Dec 21: comma INSTALLED on StarPilot port `fm-sp/dual-angle` `8010388` (live check 15:09 CST), AGNOS 20.8.3
 
 Installed over SSH at Frankie's request, parked on home Wi-Fi: updater staged it (StarPilot's AGNOS 20.8.3 image from its
