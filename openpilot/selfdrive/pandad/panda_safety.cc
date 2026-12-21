@@ -120,9 +120,16 @@ bool PandaSafety::setSafetyMode(const std::string &params_string) {
   return true;
 }
 
+// FM Pilot: a panda beyond the config list (the Rivian dual-intercept harness's red panda in stock torque mode, where
+// CarParams has one safety config) is SILENT/NO_OUTPUT and passive, as selfdrived requires of such a panda, so it
+// doesn't keep the internal panda from owning AOL.
+static bool aol_config_count_ok(size_t config_count, size_t panda_count) {
+  return config_count >= 1 && config_count <= panda_count;
+}
+
 Panda *PandaSafety::aolOwner() {
   if (pandas_.size() == 1) return pandas_[0];
-  if (pandas_.size() != 2 || !safety_configured_ || safety_config_count_ != pandas_.size() ||
+  if (pandas_.size() != 2 || !safety_configured_ || !aol_config_count_ok(safety_config_count_, pandas_.size()) ||
       safety_slots_.size() != pandas_.size()) return nullptr;
   if (pandas_[0]->hw_serial().empty() || pandas_[1]->hw_serial().empty() ||
       pandas_[0]->hw_serial() == pandas_[1]->hw_serial()) return nullptr;
@@ -138,6 +145,9 @@ Panda *PandaSafety::aolOwner() {
       if (param != 0U || (health->safety_mode_pkt != (uint8_t)cereal::CarParams::SafetyModel::NO_OUTPUT &&
            health->safety_mode_pkt != (uint8_t)cereal::CarParams::SafetyModel::SILENT) ||
           health->safety_param_pkt != 0U || (health->flags_pkt & HEALTH_FLAG_CONTROLS_ALLOWED) != 0U) return nullptr;
+    } else if (mirror_safety_slot(i, model, param)) {
+      // FM Pilot: the red panda's mirror-only config must be what CarParams says, but it never owns AOL
+      if (health->safety_mode_pkt != (uint8_t)model || health->safety_param_pkt != param) return nullptr;
     } else {
       if (owner != nullptr || health->safety_mode_pkt != (uint8_t)model || health->safety_param_pkt != param) return nullptr;
       owner = panda;
@@ -148,9 +158,11 @@ Panda *PandaSafety::aolOwner() {
 
 bool PandaSafety::aolStatusMatches(Panda *owner, const aol_safety_health_t &status) const {
   if (pandas_.size() == 1) return owner == pandas_[0];
-  if (pandas_.size() != 2 || safety_config_count_ != pandas_.size() || safety_slots_.size() != pandas_.size()) return false;
+  if (pandas_.size() != 2 || !aol_config_count_ok(safety_config_count_, pandas_.size()) ||
+      safety_slots_.size() != pandas_.size()) return false;
   for (size_t i = 0; i < pandas_.size(); ++i) {
     if (pandas_[i] == owner) {
+      if (mirror_safety_slot(i, safety_slots_[i].first, safety_slots_[i].second)) return false;
       return status.safety_mode == (uint8_t)safety_slots_[i].first && status.safety_param == safety_slots_[i].second;
     }
   }

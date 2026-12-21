@@ -7,6 +7,14 @@
 
 void pandad_main_thread(std::vector<std::string> serials);
 
+// FM Pilot: the Rivian dual-intercept harness's red panda in its mirror-only config (rivian with exactly SECONDARY_TX,
+// never slot 0; opendbc RivianSafetyFlags.SECONDARY_TX, rivian.h). It must match CarParams like any config, but it only
+// mirrors the angle/status copies and never grants controls, so it is never an AOL owner. Python: aol/panda_slots.py.
+inline bool mirror_safety_slot(size_t index, cereal::CarParams::SafetyModel model, uint16_t param) {
+  constexpr uint16_t RIVIAN_SECONDARY_TX = 2U;
+  return index > 0 && model == cereal::CarParams::SafetyModel::RIVIAN && param == RIVIAN_SECONDARY_TX;
+}
+
 class PandaSafety {
 public:
   PandaSafety(const std::vector<Panda *> &pandas) : pandas_(pandas) {}
