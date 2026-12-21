@@ -75,6 +75,8 @@ NEEDS: dict[str, tuple[str, str]] = {
   "SubaruRedneckCruise": (CAR, ALWAYS),
   "preap_radar:mode": (CAR, ALWAYS),
   "preap_radar:offset": (CAR, ALWAYS),
+  "RivianSteerMode": (CAR, ALWAYS),          # FM Pilot: steering type and panda safety, fixed at card start
+  "RivianTorqueTune": (CAR, ALWAYS),
   # Toyota tools page (saved outside the settings gateway; server.py records them).
   "LockDoors": (CAR, ALWAYS),
   "UnlockDoors": (CAR, ALWAYS),

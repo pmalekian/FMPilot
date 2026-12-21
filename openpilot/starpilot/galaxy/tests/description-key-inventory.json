@@ -96,6 +96,8 @@
   "RemoteStartBootsComma",
   "RetainCameraSaturation",
   "ReverseCruise",
+  "RivianSteerMode",
+  "RivianTorqueTune",
   "SLCAdvanceHigherSeconds",
   "SLCAdvanceLowerSeconds",
   "SLCConfirmation",

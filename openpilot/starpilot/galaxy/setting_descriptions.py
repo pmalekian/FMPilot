@@ -130,6 +130,12 @@ DESCRIPTIONS = {
   'GMLongitudinalTune': 'Selects the supported vehicle speed-control response tune.',
   'TruckTuning': 'Softens small acceleration requests, reduces grade correction and smooths light braking on supported GM trucks.',
   'EVTuning': 'Selects EV acceleration curves for inherited acceleration presets.',
+  'RivianSteerMode': ("Chooses how the truck steers. Stock torque is StarPilot's Rivian torque steering; Torque + angle " +
+    "and Angle + torque fallback steer by angle and need FM Pilot's dual-intercept angle harness. " +
+    'Without the harness the truck uses stock torque.'),
+  'RivianTorqueTune': ('Chooses the torque limits for torque steering in every steering mode: StarPilot stock, ' +
+    'AdventurePilot stock, AdventurePilot extended, or FM Max (580), which raises the limit to 580 below 20 mph. ' +
+    'The panda enforces the same limits.'),
   'RemoteStartBootsComma': 'Wakes comma during GM remote start.',
   'HKGRemoteStartBootsComma': 'Wakes comma during Hyundai, Kia or Genesis remote climate operation.',
   'IgnoreIgnitionLine': 'Uses GM CAN ignition instead of the harness ignition signal.',
@@ -240,6 +246,8 @@ INITIALIZATION = {
   'IgnoreIgnitionLine': 'Requires a device restart to load the matching Panda ignition firmware.',
   'TeslaWakeOnCAN': 'Applies after the next comma restart.',
   'FordPrefSteerAngleCurvature': 'Requires the next vehicle startup to configure the pinion measurement in Panda safety.',
+  'RivianSteerMode': 'Applies at the next drive: the steering type and Panda safety are set when a drive starts.',
+  'RivianTorqueTune': 'Applies at the next drive: the torque limits and Panda safety are set when a drive starts.',
 }
 
 
