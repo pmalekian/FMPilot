@@ -4,6 +4,18 @@
 #include "opendbc/safety/declarations.h"
 #include "opendbc/safety/modes/rivian_stock_aol.h"
 
+// FM Pilot (dual-intercept angle harness; opendbc car/rivian/values.py RivianSafetyFlags). Param bits:
+//   1 LONG_CONTROL (StarPilot), 2 SECONDARY_TX (the red panda's mirror config), 4 ANGLE_CONTROL, 8/16 torque tune.
+#define RIVIAN_FLAG_SECONDARY_TX 2U
+#define RIVIAN_FLAG_ANGLE_CONTROL 4U
+#define RIVIAN_FM_SAFETY_MASK 0x1CU
+#define RIVIAN_TUNE_SHIFT 3U
+#define RIVIAN_MAX_ANGLE_CAN 5000  // 500 deg, the EPAS's own limit at low speed
+#define RIVIAN_FAST_RAMP_MAX_SPEED 12.5f  // m/s, FM Max: torque may build faster below this (car code: 25 mph)
+static bool rivian_secondary_tx = false;
+static bool rivian_angle_control = false;
+static uint8_t rivian_torque_tune = 0U;
+
 static uint8_t rivian_get_counter(const CANPacket_t *msg) {
   // Signal: ESP_Status_Counter, VDM_PropStatus_Counter
   return msg->data[1] & 0xFU;
@@ -89,6 +101,12 @@ static void rivian_rx_hook(const CANPacket_t *msg) {
     update_sample(&torque_driver, torque_driver_new);
   }
 
+  // FM Pilot angle steering: measured angle (EPAS_InternalSas, 0.1 deg, offset -819.2) for the angle checks
+  if (msg_matches(msg, 0x390U, 0U)) {
+    int angle_meas_new = ((msg->data[5] << 6) | (msg->data[6] >> 2)) - 8192;
+    update_sample(&angle_meas, angle_meas_new);
+  }
+
   // Brake pressed
   if (msg_matches(msg, 0x38fU, 0U)) {
     brake_pressed = (msg->data[2] >> 7) & 1U;
@@ -119,6 +137,66 @@ static bool rivian_tx_hook(const CANPacket_t *msg) {
     .type = TorqueDriverLimited,
   };
 
+  // FM Pilot torque tunes (car/rivian/values.py TORQUE_TUNES). Each 3-point envelope sits at or above the car code's
+  // 4-point curve at every speed. AdventurePilot's stock and extended limits from AdventurePilot rivian.h; FM Max from
+  // FM Pilot fm-dev-sync-a (Max Torque 580: the cap under 20 mph back to AdventurePilot's curve by 25 m/s, faster ramp
+  // below 12.5 m/s by the highest recent speed, so a speed rising past it gets the normal ramp right away).
+  const TorqueSteeringLimits RIVIAN_AP_STEERING_LIMITS = {
+    .max_torque = 385,
+    .dynamic_max_torque = true,
+    .max_torque_lookup = {
+      {9., 25., 27.},
+      {385, 295, 275},
+    },
+    .max_rate_up = 3,
+    .max_rate_down = 5,
+    .max_rt_delta = 125,
+    .driver_torque_multiplier = 2,
+    .driver_torque_allowance = 100,
+    .type = TorqueDriverLimited,
+  };
+  const TorqueSteeringLimits RIVIAN_AP_EXTENDED_STEERING_LIMITS = {
+    .max_torque = 440,
+    .dynamic_max_torque = true,
+    .max_torque_lookup = {
+      {13., 25., 27.},
+      {440, 325, 305},
+    },
+    .max_rate_up = 4,
+    .max_rate_down = 7,
+    .max_rt_delta = 125,
+    .driver_torque_multiplier = 2,
+    .driver_torque_allowance = 100,
+    .type = TorqueDriverLimited,
+  };
+  const bool rivian_fast_ramp = (vehicle_speed.max / VEHICLE_SPEED_FACTOR) < RIVIAN_FAST_RAMP_MAX_SPEED;
+  const TorqueSteeringLimits RIVIAN_FM_MAX_STEERING_LIMITS = {
+    .max_torque = 580,
+    .dynamic_max_torque = true,
+    .max_torque_lookup = {
+      {9., 25., 27.},
+      {580, 295, 275},
+    },
+    .max_rate_up = rivian_fast_ramp ? 5 : 3,
+    .max_rate_down = 5,
+    .max_rt_delta = 125,
+    .driver_torque_multiplier = 2,
+    .driver_torque_allowance = 100,
+    .type = TorqueDriverLimited,
+  };
+
+  // FM Pilot angle steering (AdventurePilot rivian.h): the vehicle model's lateral accel / jerk limits
+  const AngleSteeringLimits RIVIAN_ANGLE_STEERING_LIMITS = {
+    .max_angle = RIVIAN_MAX_ANGLE_CAN,
+    .angle_deg_to_can = 10,
+    .frequency = 100U,
+  };
+  const AngleSteeringParams RIVIAN_ANGLE_STEERING_PARAMS = {
+    .slip_factor = -0.0005445721739802007,
+    .steer_ratio = 15.2,
+    .wheelbase = 3.08,
+  };
+
   const LongitudinalLimits RIVIAN_LONG_LIMITS = {
     .max_accel = 350,
     .min_accel = -350,
@@ -127,12 +205,35 @@ static bool rivian_tx_hook(const CANPacket_t *msg) {
 
   bool tx = true;
 
+  // FM Pilot angle steering control (internal panda), and the red panda's front-object copy
+  if (msg_matches(msg, 0x110U, 0U)) {
+    int desired_angle = ((msg->data[2] << 7) | (msg->data[3] >> 1)) - 16384;
+    bool eac_enabled = ((msg->data[1] >> 4) & 0x3U) != 0U;  // ACM_EacEnabled; anything but None counts as steering
+    if (rivian_secondary_tx) {
+      // the copy: inside the absolute range only, the internal panda checks the original
+      tx = (desired_angle <= RIVIAN_MAX_ANGLE_CAN) && (desired_angle >= -RIVIAN_MAX_ANGLE_CAN);
+    } else if (steer_angle_cmd_checks_vm(desired_angle, eac_enabled, RIVIAN_ANGLE_STEERING_LIMITS, RIVIAN_ANGLE_STEERING_PARAMS)) {
+      tx = false;
+    } else {
+    }
+  }
+
   // Steering control
   if (msg_matches(msg, 0x120U, 0U)) {
     int desired_torque = ((msg->data[2] << 3U) | (msg->data[3] >> 5U)) - 1024U;
     bool steer_req = (msg->data[3] >> 4) & 1U;
 
-    if (steer_torque_cmd_checks(desired_torque, steer_req, RIVIAN_STEERING_LIMITS)) {
+    bool violation;
+    if (rivian_torque_tune == 1U) {
+      violation = steer_torque_cmd_checks(desired_torque, steer_req, RIVIAN_AP_STEERING_LIMITS);
+    } else if (rivian_torque_tune == 2U) {
+      violation = steer_torque_cmd_checks(desired_torque, steer_req, RIVIAN_AP_EXTENDED_STEERING_LIMITS);
+    } else if (rivian_torque_tune == 3U) {
+      violation = steer_torque_cmd_checks(desired_torque, steer_req, RIVIAN_FM_MAX_STEERING_LIMITS);
+    } else {
+      violation = steer_torque_cmd_checks(desired_torque, steer_req, RIVIAN_STEERING_LIMITS);
+    }
+    if (violation) {
       tx = false;
     }
   }
@@ -157,6 +258,16 @@ static safety_config rivian_init(uint16_t param) {
     {0x321, 2, 7, .check_relay = true},
     {0x162, 2, 8, .check_relay = true},
   };
+  // FM Pilot angle steering: 0x100 = ACM_Status and 0x110 = ACM_SteeringControl replace the stock ACM's, which the
+  // harness cuts (AdventurePilot rivian.h). Never without the flag: check_relay would block the stock ACM's own copies
+  // from forwarding bus 2 -> 0 while nothing replaces them.
+  static const CanMsg RIVIAN_ANGLE_TX_MSGS[] = {
+    {0x100, 0, 8, .check_relay = true},
+    {0x110, 0, 8, .check_relay = true},
+    {0x120, 0, 8, .check_relay = true},
+    {0x321, 2, 7, .check_relay = true},
+    {0x162, 2, 8, .check_relay = true},
+  };
   // 0x160 = ACM_longitudinalRequest
 #ifdef ALLOW_DEBUG
   static const CanMsg RIVIAN_LONG_TX_MSGS[] = {
@@ -164,7 +275,19 @@ static safety_config rivian_init(uint16_t param) {
     {0x321, 2, 7, .check_relay = true},
     {0x160, 0, 5, .check_relay = true},
   };
+  static const CanMsg RIVIAN_ANGLE_LONG_TX_MSGS[] = {
+    {0x100, 0, 8, .check_relay = true},
+    {0x110, 0, 8, .check_relay = true},
+    {0x120, 0, 8, .check_relay = true},
+    {0x321, 2, 7, .check_relay = true},
+    {0x160, 0, 5, .check_relay = true},
+  };
 #endif
+  // FM Pilot: the red panda on the front-object network sends the matching copies only (FM Pilot 5aa329397)
+  static const CanMsg RIVIAN_SECONDARY_TX_MSGS[] = {
+    {0x100, 0, 8, .check_relay = true},
+    {0x110, 0, 8, .check_relay = true},
+  };
 
   static const RxCheck rivian_rx_descriptors[] = {
     {.msg = {{0x208, 0, 8, 50U, .max_counter = 14U}, { 0 }, { 0 }}},   // ESP_Status (speed)
@@ -173,6 +296,11 @@ static safety_config rivian_init(uint16_t param) {
     {.msg = {{0x380, 0, 5, 100U, .max_counter = 14U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // EPAS_SystemStatus (driver torque)
     {.msg = {{0x100, 2, 8, 100U, .max_counter = 14U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // ACM_Status (cruise state)
     {.msg = {{0x390, 0, 7, 100U, .max_counter = 14U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // EPAS angle fault/status
+  };
+  // the stock ACM's own ACM_Status on the front-object network, from the module side. It only shows the network is
+  // there (its checksum and counter aren't checked: the copy there may differ)
+  static const RxCheck rivian_secondary_rx_checks[] = {
+    {.msg = {{0x100, 2, 8, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},
   };
 
   // H7 DTCM is constrained. AXI SRAM is NOLOAD, so initialize every row from
@@ -186,15 +314,23 @@ static safety_config rivian_init(uint16_t param) {
     rivian_rx_checks[i] = rivian_rx_descriptors[i];
   }
 
-  bool aol_param_supported = param == 0U;
-  safety_config ret = BUILD_SAFETY_CFG(rivian_rx_checks, RIVIAN_TX_MSGS);
+  rivian_secondary_tx = GET_FLAG(param, RIVIAN_FLAG_SECONDARY_TX);
+  rivian_angle_control = GET_FLAG(param, RIVIAN_FLAG_ANGLE_CONTROL) && !rivian_secondary_tx;
+  rivian_torque_tune = rivian_secondary_tx ? 0U : (uint8_t)((param >> RIVIAN_TUNE_SHIFT) & 3U);
+  // StarPilot's own checks see the param without FM Pilot's bits
+  const uint16_t stock_param = param & (uint16_t)(~RIVIAN_FM_SAFETY_MASK);
+
+  bool aol_param_supported = (stock_param == 0U) && !rivian_secondary_tx;
+  safety_config ret = rivian_angle_control ? BUILD_SAFETY_CFG(rivian_rx_checks, RIVIAN_ANGLE_TX_MSGS)
+                                           : BUILD_SAFETY_CFG(rivian_rx_checks, RIVIAN_TX_MSGS);
   rivian_aol_reset();
 #ifdef ALLOW_DEBUG
-  const bool rivian_longitudinal = GET_FLAG(param, 1U);
+  const bool rivian_longitudinal = GET_FLAG(stock_param, 1U) && !rivian_secondary_tx;
   rivian_aol_longitudinal = rivian_longitudinal;
-  aol_param_supported |= param == 1U;
+  aol_param_supported |= (stock_param == 1U) && !rivian_secondary_tx;
   if (rivian_longitudinal) {
-    ret = BUILD_SAFETY_CFG(rivian_rx_checks, RIVIAN_LONG_TX_MSGS);
+    ret = rivian_angle_control ? BUILD_SAFETY_CFG(rivian_rx_checks, RIVIAN_ANGLE_LONG_TX_MSGS)
+                               : BUILD_SAFETY_CFG(rivian_rx_checks, RIVIAN_LONG_TX_MSGS);
   }
 #endif
   rivian_aol_enabled = ((unsigned int)alternative_experience == 32U) && aol_param_supported;
@@ -208,12 +344,17 @@ static safety_config rivian_init(uint16_t param) {
     };
     aol_policy = &policy;
   }
-  if (!rivian_aol_enabled) {
+  if (!rivian_aol_enabled && !rivian_angle_control) {
     ret.rx_checks_len -= 1;  // Ordinary upstream RX catalog remains exactly five rows.
   }
   if (((unsigned int)alternative_experience == 32U) && !rivian_aol_enabled) {
     ret.tx_msgs = NULL;
     ret.tx_msgs_len = 0;
+  }
+  // FM Pilot: the red panda's config replaces whatever the other flags picked: only the two copies, no torque, no
+  // longitudinal, no AOL
+  if (rivian_secondary_tx) {
+    ret = BUILD_SAFETY_CFG(rivian_secondary_rx_checks, RIVIAN_SECONDARY_TX_MSGS);
   }
   return ret;
 }

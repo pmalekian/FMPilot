@@ -155,6 +155,143 @@ class TestRivianLongitudinalSafety(TestRivianSafetyBase):
   FWD_BLACKLISTED_ADDRS = {0: [0x321], 2: [0x120, 0x160]}
 
 
+# FM Pilot: torque tunes, angle steering and the red panda's mirror config (dual-intercept angle harness)
+TUNE_SHIFT = 3
+
+
+class TestRivianApTuneSafety(TestRivianStockSafety):
+  SAFETY_PARAM = 1 << TUNE_SHIFT
+  MAX_TORQUE_LOOKUP = [9, 25, 27], [385, 295, 275]
+
+
+class TestRivianApExtendedTuneSafety(TestRivianStockSafety):
+  SAFETY_PARAM = 2 << TUNE_SHIFT
+  MAX_TORQUE_LOOKUP = [13, 25, 27], [440, 325, 305]
+  MAX_RATE_UP = 4
+  MAX_RATE_DOWN = 7
+
+
+class TestRivianFmMaxTuneSafety(TestRivianStockSafety):
+  # the common tests run below 12.5 m/s, where FM Max builds torque at 5 per frame
+  SAFETY_PARAM = 3 << TUNE_SHIFT
+  MAX_TORQUE_LOOKUP = [9, 25, 27], [580, 295, 275]
+  MAX_RATE_UP = 5
+
+  def test_normal_ramp_above_fast_ramp_speed(self):
+    self.safety.set_controls_allowed(True)
+    for _ in range(6):
+      self._rx(self._speed_msg(20.))
+      self._rx(self._speed_msg_2(20.))
+    self._set_prev_torque(0)
+    self.assertTrue(self._tx(self._torque_cmd_msg(3)))
+    self.assertFalse(self._tx(self._torque_cmd_msg(3 + 5)))
+
+
+class TestRivianAngleSafety(TestRivianStockSafety):
+  SAFETY_PARAM = RivianSafetyFlags.ANGLE_CONTROL
+  TX_MSGS = [[0x100, 0], [0x110, 0], [0x120, 0], [0x321, 2], [0x162, 2]]
+  RELAY_MALFUNCTION_ADDRS = {0: (0x100, 0x110, 0x120), 2: (0x321, 0x162)}
+  FWD_BLACKLISTED_ADDRS = {0: [0x321, 0x162], 2: [0x100, 0x110, 0x120]}
+  cnt_angle = 0
+
+  def _angle_meas_msg(self, angle):
+    values = {"EPAS_InternalSas": angle, "EPAS_AdasStatus_Counter": self.cnt_angle % 15, "EPAS_EacStatus": 1}
+    self.__class__.cnt_angle += 1
+    return self.packer.make_can_msg_safety("EPAS_AdasStatus", 0, values)
+
+  def _angle_cmd_msg(self, angle, enabled):
+    return self.packer.make_can_msg_safety("ACM_SteeringControl", 0, {"ACM_SteeringAngleRequest": angle, "ACM_EacEnabled": int(enabled)})
+
+  def _settle(self, speed, angle):
+    for _ in range(6):
+      self._rx(self._speed_msg(speed))
+      self._rx(self._speed_msg_2(speed))
+      self._rx(self._angle_meas_msg(angle))
+
+  def test_inactive_angle_must_follow_the_wheel(self):
+    for allowed in (True, False):
+      self.safety.set_controls_allowed(allowed)
+      self._settle(10., 12.3)
+      self.assertTrue(self._tx(self._angle_cmd_msg(12.3, False)))
+      self.assertFalse(self._tx(self._angle_cmd_msg(40., False)))
+
+  def test_no_angle_without_controls(self):
+    self.safety.set_controls_allowed(False)
+    self._settle(10., 0.)
+    self.assertFalse(self._tx(self._angle_cmd_msg(0., True)))
+
+  def test_angle_rate_and_accel_limits(self):
+    self.safety.set_controls_allowed(True)
+    self._settle(25., 0.)
+    self.assertTrue(self._tx(self._angle_cmd_msg(0., False)))
+    self.assertTrue(self._tx(self._angle_cmd_msg(0.1, True)))
+    self.assertFalse(self._tx(self._angle_cmd_msg(5., True)))  # a jump at 25 m/s
+    self.safety.set_controls_allowed(True)
+    self._settle(25., 30.)
+    self.assertTrue(self._tx(self._angle_cmd_msg(30., False)))
+    self.assertFalse(self._tx(self._angle_cmd_msg(30., True)))  # beyond the lateral accel limit at 25 m/s
+
+
+class TestRivianSecondarySafety(unittest.TestCase):
+  """The red panda (SECONDARY_TX) may send only 0x110/0x100 on its bus 0 (the front-object network), with the angle in
+  range, whatever its own state: its stream must match the internal panda's (FM Pilot 5aa329397)."""
+
+  def setUp(self):
+    from opendbc.safety.tests.libsafety import libsafety_py
+    self.packer = common.CANPackerSafety("rivian_primary_actuator")
+    self.safety = libsafety_py.libsafety
+    self.safety.set_safety_hooks(CarParams.SafetyModel.rivian, RivianSafetyFlags.SECONDARY_TX)
+    self.safety.init_tests()
+
+  def _tx(self, msg):
+    return self.safety.safety_tx_hook(msg)
+
+  def _angle(self, angle, enabled, bus=0):
+    return self.packer.make_can_msg_safety("ACM_SteeringControl", bus, {"ACM_SteeringAngleRequest": angle, "ACM_EacEnabled": int(enabled)})
+
+  def test_only_the_copies(self):
+    for controls_allowed in (True, False):
+      self.safety.set_controls_allowed(controls_allowed)
+      self.assertTrue(self._tx(self._angle(12.3, True)))
+      self.assertTrue(self._tx(self._angle(-200.0, False)))
+      self.assertTrue(self._tx(self.packer.make_can_msg_safety("ACM_Status", 0, {"ACM_FeatureStatus": 2})))
+      self.assertFalse(self._tx(self._angle(0, True, bus=2)))
+      self.assertFalse(self._tx(self.packer.make_can_msg_safety("ACM_lkaHbaCmd", 0, {"ACM_lkaStrToqReq": 10, "ACM_lkaActToi": 1})))
+      self.assertFalse(self._tx(self.packer.make_can_msg_safety("SCCM_WheelTouch", 2, {})))
+      self.assertFalse(self._tx(self.packer.make_can_msg_safety("VDM_AdasSts", 2, {})))
+      self.assertFalse(self._tx(self.packer.make_can_msg_safety("ACM_longitudinalRequest", 0, {})))
+
+  def test_angle_range(self):
+    self.safety.set_controls_allowed(False)
+    for angle in (0, 400, -400, 3, 499.9, -499.9):
+      self.assertTrue(self._tx(self._angle(angle, True)), angle)
+    self.assertFalse(self._tx(self._angle(500.1, True)))
+    self.assertFalse(self._tx(self._angle(-500.1, False)))
+
+  def test_other_flags_dont_widen_it(self):
+    for extra in (RivianSafetyFlags.LONG_CONTROL, RivianSafetyFlags.ANGLE_CONTROL, 3 << TUNE_SHIFT):
+      with self.subTest(extra=extra):
+        self.safety.set_safety_hooks(CarParams.SafetyModel.rivian, RivianSafetyFlags.SECONDARY_TX | extra)
+        self.safety.init_tests()
+        self.safety.set_controls_allowed(True)
+        self.assertFalse(self._tx(self.packer.make_can_msg_safety("ACM_lkaHbaCmd", 0, {"ACM_lkaStrToqReq": 0, "ACM_lkaActToi": 0})))
+        self.assertFalse(self._tx(self.packer.make_can_msg_safety("ACM_longitudinalRequest", 0, {})))
+        self.assertTrue(self._tx(self._angle(100, True)))
+
+  def test_stock_copies_not_forwarded(self):
+    for addr in (0x110, 0x100):
+      self.assertEqual(-1, self.safety.safety_fwd_hook(2, addr))
+    self.assertEqual(0, self.safety.safety_fwd_hook(2, 0x7a0))
+
+  def test_internal_panda_without_angle_flag_sends_no_angle(self):
+    for tune in range(4):
+      self.safety.set_safety_hooks(CarParams.SafetyModel.rivian, tune << TUNE_SHIFT)
+      self.safety.init_tests()
+      self.safety.set_controls_allowed(True)
+      self.assertFalse(self._tx(self._angle(0, False)))
+      self.assertFalse(self._tx(self.packer.make_can_msg_safety("ACM_Status", 0, {"ACM_FeatureStatus": 1})))
+
+
 class TestRivianIgnition(common.SafetyTestBase):
   DBC = "rivian_primary_actuator"
   SAFETY_MODEL = None
