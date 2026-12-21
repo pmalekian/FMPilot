@@ -231,12 +231,13 @@ def test_angle_stream_never_breaks(mode, aol):
     feature = 0 if brake else (1 if i % 1800 > 5 else 0)
     speed = float(np.clip(speed + rng.uniform(-.06, .06), 3., 30.))
     lat = allowed[-3]
-    truck.step(speed=speed, angle=round(angle, 1), feature=feature, brake=brake, gas=gas, driver=driver, eac=eac, lat=lat,
-               enabled=lat and feature == 1, toi=eac != 2, steer_angle=target, torque=rng.uniform(-1, 1), request=3)
+    sent = truck.step(speed=speed, angle=round(angle, 1), feature=feature, brake=brake, gas=gas, driver=driver, eac=eac, lat=lat,
+                      enabled=lat and feature == 1, toi=eac != 2, steer_angle=target, torque=rng.uniform(-1, 1), request=3)
     allowed.append(bool(truck.panda.lateral_controls_allowed()))
     ho = truck.ci.CC.handover
     channels.add(ho.channel.name)
-    eac = 2 if ho.angle_active else 1
+    # the rack doesn't take the angle while the torque request is on, but keeps it if it already had it
+    eac = 2 if ho.angle_active and (eac == 2 or not sent['ACM_lkaHbaCmd']['ACM_lkaActToi']) else 1
     angle += np.clip(truck.ci.CC.apply_angle_last - angle, -2, 2) if ho.angle_active else driver * .2 + (target - angle) * .02
     angle = float(np.clip(angle, -100, 100))
   assert channels == {'ANGLE', 'TO_TORQUE', 'TORQUE', 'TO_ANGLE'}

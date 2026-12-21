@@ -167,7 +167,6 @@ class Rig:
   def __init__(self):
     self.ho = Handover()
     self.hands = Hands()
-    self.torque = 0
 
   def step_until(self, channel, limit=500, **kw):
     for _ in range(limit):
@@ -179,7 +178,7 @@ class Rig:
            desired=0., recovering=False):
     for _ in range(n):
       self.hands.update(torsion, touch, level)
-      self.ho.update(lat, self.hands, pressed, eac, err, angle, rate, desired, self.torque, 0., recovering)
+      self.ho.update(lat, self.hands, pressed, eac, err, angle, rate, desired, recovering)
     return self.ho.channel
 
 
@@ -223,21 +222,14 @@ class TestHandover:
     r.step(60, eac=1, angle=40.)
     assert r.ho.channel == Channel.TORQUE  # wheel beyond 25 deg
     assert r.step_until(Channel.TO_ANGLE, eac=1, angle=5., desired=6.)
-    assert r.ho.angle_active and r.ho.torque_wanted
-    # torque held until the rack confirms angle, then released
-    r.torque = 120
-    assert r.ho.torque_hold(1) and not r.ho.torque_release(1)
-    assert r.ho.torque_release(2)
-    r.step(1, eac=2)
-    assert r.ho.channel == Channel.TO_ANGLE  # torque not out yet
-    r.torque = 0
+    assert r.ho.angle_active and not r.ho.torque_wanted  # the rack won't take angle with the torque request on
     assert r.step(1, eac=2) == Channel.ANGLE
 
   def test_handback_times_out_back_to_torque(self):
     r = Rig()
     r.step(1, eac=0)
     assert r.step_until(Channel.TO_ANGLE, eac=1)
-    assert r.step(100, eac=1) == Channel.TORQUE
+    assert r.step(20, eac=1) == Channel.TORQUE
     assert r.ho.handback_lockout > 0
 
   def test_disengage_resets(self):
@@ -295,7 +287,8 @@ class AngleRig:
                             'VDM_Prndl_Status': 4}),
       ('iBESP2', 0, {'iBESP2_AliveCounter': c, 'iBESP2_BrakePedalApplied': brake, 'iBESP2_BrakePedalApplied_Q': 1}),
       ('EPAS_SystemStatus', 0, {'EPAS_SystemStatus_Counter': c, 'EPAS_TorsionBarTorque': torsion, 'H_CAN_EPSS_ToiActive': toi_active}),
-      ('EPAS_AdasStatus', 0, {'EPAS_AdasStatus_Counter': c, 'EPAS_InternalSas': angle, 'EPAS_EacStatus': eac, 'EPAS_EacErrorCode': err}),
+      ('EPAS_AdasStatus', 0, {'EPAS_AdasStatus_Counter': c, 'EPAS_InternalSas': angle, 'EPAS_EacStatus': eac, 'EPAS_EacErrorCode': err,
+                             'EPAS_SteeringAngleSpeed': 0.}),
       ('VDM_AdasSts', 0, {'VDM_AdasStatus_Counter': c}),
       ('RCM_Status', 0, {'RCM_Status_IND_WARN_BELT_DRIVER': 0}),
       ('SCCM_WheelTouch', 0, {'SCCM_WheelTouch_Counter': c}),
@@ -337,6 +330,24 @@ class TestAngleCarController:
     rig.feed(brake=True)
     rig.control(angle=2.)
     assert not rig.ci.CC.handover.angle_active  # the panda ends controls on this frame's brake press
+
+  def test_handback_with_torque_on_reaches_angle(self):
+    """Route 00000008 (Dec 21): the rack stays Available while the torque request is on, so an overlapped hand-back
+    never finished and left the wheel unpowered in curves."""
+    rig = AngleRig(1, tune=3)
+    eac, channels, gap = 0, [], 0
+    for _ in range(400):
+      rig.feed(eac=eac, toi_active=eac != 2, angle=-20.)
+      sends = {addr: dat for addr, dat, bus in rig.control(angle=-22., torque=-0.4) if bus == 0}
+      angle_request, torque_request = bool((sends[0x110][1] >> 4) & 3), bool((sends[0x120][3] >> 4) & 1)
+      channels.append((rig.ci.CC.handover.channel.name, rig.ci.CC.apply_torque_last))
+      gap += eac != 2 and not torque_request and len(channels) > 60
+      eac = 2 if angle_request and (eac == 2 or not torque_request) else 1
+    names = [c for c, _ in channels]
+    start = names.index('TO_ANGLE')
+    assert abs(channels[start - 1][1]) > 50  # it was holding a curve
+    assert names[-1] == 'ANGLE' and 'TORQUE' not in names[start:]
+    assert gap <= 3
 
   def test_front_object_status_keeps_the_stock_field(self):
     rig = AngleRig(1)

@@ -8,8 +8,10 @@ decides which one steers each frame and makes the switches overlap instead of cu
              builds toward the controller's torque while the angle still holds the wheel, so the torque is already
              there when the angle lets go (the panda only lets torque rise 3-5 units per 10 ms)
   TORQUE     the torque overlay steers (driver override, or the rack's angle channel isn't available)
-  TO_ANGLE   hand-back: the angle command starts at the wheel's angle, the torque stays on until the rack confirms
-             angle (EacStatus Active), then ramps out
+  TO_ANGLE   hand-back: the torque request goes off on the same frame the angle request starts at the wheel's angle, and
+             the rack takes it a few frames later. The rack never goes to EacStatus Active while the torque request is
+             on (route 00000008, Dec 21: every overlapped hand-back was refused and left the wheel unpowered), so
+             unlike the push direction these two can't overlap
 
 Drive 000001b5 (AdventurePilot's hand-over, Dec 20) showed the two cuts this replaces: on a driver grab the rack was
 still in angle mode but the angle was released at once and torque built from zero for 0.3-1.1 s; on hand-back the
@@ -66,8 +68,7 @@ HANDS_OFF_FRAMES = 100
 HANDBACK_MAX_ANGLE = 25.0  # deg
 HANDBACK_MAX_RATE = 40.0  # deg/s
 HANDBACK_MAX_ERROR = 15.0  # deg between the wheel and openpilot's angle
-HANDBACK_HOLD_FRAMES = 10  # keep the torque this long waiting for EAC Active, then ramp it out anyway
-HANDBACK_TIMEOUT_FRAMES = 60  # EAC still not active this long after the torque is out: back to torque
+HANDBACK_TIMEOUT_FRAMES = 20  # EAC not active this long after the torque request went off: back to torque
 HANDBACK_LOCKOUT_FRAMES = 100
 # --- angle saturation (the wheel can't reach openpilot's angle) ---
 ANGLE_SAT_MIN_LAT_ACCEL = 1.0
@@ -170,8 +171,8 @@ class Hands:
 
 class Handover:
   """Which channel steers, with the overlaps (see the module docstring). update() each frame; then read:
-  angle_active (EacEnabled), torque_wanted (keep the TOI request), torque_hold (freeze the torque target, hand-back),
-  torque_release (ramp the torque to zero), prearming (torque building under a held angle: ToiController's prearm)."""
+  angle_active (EacEnabled), torque_wanted (keep the TOI request), prearming (torque building under a held angle:
+  ToiController's prearm)."""
 
   def __init__(self):
     self.channel = Channel.TORQUE
@@ -189,8 +190,7 @@ class Handover:
     self.prearm_quiet = 0
 
   def update(self, lat_active: bool, hands: Hands, steering_pressed: bool, eac_status: int, eac_error: int,
-             steering_angle: float, steering_rate: float, desired_angle: float, apply_torque: int,
-             torque_target: float, toi_recovering: bool) -> None:
+             steering_angle: float, steering_rate: float, desired_angle: float, toi_recovering: bool) -> None:
     self.lockout = max(self.lockout - 1, 0)
     self.handback_lockout = max(self.handback_lockout - 1, 0)
     if not lat_active:
@@ -236,9 +236,9 @@ class Handover:
       if override or rack_gone:
         self._go(Channel.TORQUE)
         self.handback_lockout = HANDBACK_LOCKOUT_FRAMES
-      elif eac_status == EAC_STATUS_ACTIVE and apply_torque == 0:
+      elif eac_status == EAC_STATUS_ACTIVE:
         self._go(Channel.ANGLE)
-      elif self.frames >= HANDBACK_HOLD_FRAMES + HANDBACK_TIMEOUT_FRAMES and apply_torque == 0:
+      elif self.frames >= HANDBACK_TIMEOUT_FRAMES:
         self._go(Channel.TORQUE)
         self.handback_lockout = HANDBACK_LOCKOUT_FRAMES
 
@@ -254,15 +254,7 @@ class Handover:
 
   @property
   def torque_wanted(self) -> bool:
-    return self.lat_active_last and self.channel != Channel.ANGLE
-
-  def torque_hold(self, eac_status: int) -> bool:
-    """Hand-back: keep the torque where it is until the rack confirms angle (or HANDBACK_HOLD_FRAMES)."""
-    return self.channel == Channel.TO_ANGLE and eac_status != EAC_STATUS_ACTIVE and self.frames < HANDBACK_HOLD_FRAMES
-
-  def torque_release(self, eac_status: int) -> bool:
-    """Ramp the torque out (hand-back once the rack has the wheel, or a given-back prearm)."""
-    return self.channel == Channel.TO_ANGLE and not self.torque_hold(eac_status)
+    return self.lat_active_last and self.channel in (Channel.TO_TORQUE, Channel.TORQUE)
 
 
 class TorqueFallback:

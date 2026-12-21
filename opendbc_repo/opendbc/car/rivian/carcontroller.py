@@ -232,8 +232,7 @@ class CarController(CarControllerBase):
       torque_norm = float(np.clip(actuators.torque, -headroom, headroom))
 
     ho.update(lat_active, self.hands, CS.out.steeringPressed, CS.eac_status, CS.eac_error, CS.out.steeringAngleDeg,
-              CS.out.steeringRateDeg, desired_angle, self.apply_torque_last, torque_norm * steer_scale,
-              self.toi_controller.recovering)
+              CS.out.steeringRateDeg, desired_angle, self.toi_controller.recovering)
 
     # angle channel
     angle_active = ho.angle_active
@@ -246,7 +245,8 @@ class CarController(CarControllerBase):
 
     # torque channel (StarPilot's TOI handshake; "prearm" while the torque builds under a held angle)
     ramping_out = ho.channel == Channel.ANGLE and self.apply_torque_last != 0
-    torque_wanted = lat_active and (ho.torque_wanted or self.apply_torque_last != 0)
+    # hand-back (TO_ANGLE): the request goes off at once, the rack won't take the angle while it is on
+    torque_wanted = lat_active and (ho.torque_wanted or ramping_out)
     dropout = self._toi_dropout(CS, ho.channel == Channel.TORQUE and lat_active)
     torque_request, torque_allowed = self.toi_controller.update(
       torque_wanted, False, CS.toi_fault or dropout, CS.toi_active,
@@ -254,10 +254,8 @@ class CarController(CarControllerBase):
     )
     apply_torque = 0
     if torque_wanted and torque_allowed:
-      if ramping_out or ho.torque_release(CS.eac_status):
+      if ramping_out:
         target = 0
-      elif ho.torque_hold(CS.eac_status):
-        target = self.apply_torque_last
       else:
         target = int(round(self._filtered(torque_norm * steer_scale, v_ego_raw)))
       apply_torque = apply_driver_steer_torque_limits(target, self.apply_torque_last, CS.out.steeringTorque, limits,
