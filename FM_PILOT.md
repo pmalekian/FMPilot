@@ -35,6 +35,17 @@ Rivian R1S Launch Edition (Gen 1) with a comma 4 on the torque harness. Every FM
 `tools/fm/fmds_settings_restore.py`, which puts back Frankie's Dec 1 fm-dev-sync settings (torque controller v0, no
 Jetlink). Install string `pmalekian/fm-dev-sync-agnos`. The angle harness's red panda is left unused (stock signals).
 
+## Branch `fm-sp/dual-angle` (StarPilot stable + the angle harness, Dec 21, 2026)
+
+StarPilot stable `fe2b7d289` adapted only for the dual-intercept angle harness, in its own clone (`~/fm-sp`); base
+`fm-sp/starpilot-stable` = the StarPilot tree as one snapshot commit, every change documented in PR #40. Three Vehicle
+Settings, read at drive start: Steering Mode (`RivianSteerMode`: Stock torque / Torque + angle / Angle + torque
+fallback), Steering Torque Tune (`RivianTorqueTune`: StarPilot / AdventurePilot / AdventurePilot extended / FM Max 580
+with Headroom) and Stalk Up Engages Steering (`RivianStalkSteering`, on). The angle modes hand over with overlap (torque
+builds under the held angle; torque held until the rack confirms angle on hand-back). Credits: StarPilot (base, MIT);
+AdventurePilot (rack facts, angle frames and panda checks, torque curves, pandad keepalive, Enhanced MADS stalk mapping);
+FM Pilot's own harness, FM Max and Headroom. No FM Pilot driving features (Junction Turn etc.) are on it.
+
 ## Branch `fm-dev-sync-a` (angle harness)
 
 - **What it is.** `fm-dev-sync` for the dual-intercept angle harness, the way AdventurePilot keeps `dev-a` next to `dev`:
