@@ -5,11 +5,12 @@
 #include "opendbc/safety/modes/rivian_stock_aol.h"
 
 // FM Pilot (dual-intercept angle harness; opendbc car/rivian/values.py RivianSafetyFlags). Param bits:
-//   1 LONG_CONTROL (StarPilot), 2 SECONDARY_TX (the red panda's mirror config), 4 ANGLE_CONTROL, 8/16 torque tune.
+//   1 LONG_CONTROL (StarPilot), 2 SECONDARY_TX (the red panda's mirror config), 32 ANGLE_CONTROL, 64/128 torque tune.
+//   (4 stays StarPilot's refused foreign angle-bridge word.)
 #define RIVIAN_FLAG_SECONDARY_TX 2U
-#define RIVIAN_FLAG_ANGLE_CONTROL 4U
-#define RIVIAN_FM_SAFETY_MASK 0x1CU
-#define RIVIAN_TUNE_SHIFT 3U
+#define RIVIAN_FLAG_ANGLE_CONTROL 32U
+#define RIVIAN_FM_SAFETY_MASK 0xE0U
+#define RIVIAN_TUNE_SHIFT 6U
 #define RIVIAN_MAX_ANGLE_CAN 5000  // 500 deg, the EPAS's own limit at low speed
 #define RIVIAN_FAST_RAMP_MAX_SPEED 12.5f  // m/s, FM Max: torque may build faster below this (car code: 25 mph)
 static bool rivian_secondary_tx = false;

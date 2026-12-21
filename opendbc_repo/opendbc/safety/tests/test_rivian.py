@@ -156,7 +156,7 @@ class TestRivianLongitudinalSafety(TestRivianSafetyBase):
 
 
 # FM Pilot: torque tunes, angle steering and the red panda's mirror config (dual-intercept angle harness)
-TUNE_SHIFT = 3
+TUNE_SHIFT = 6
 
 
 class TestRivianApTuneSafety(TestRivianStockSafety):

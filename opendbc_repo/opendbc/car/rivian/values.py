@@ -45,33 +45,36 @@ class RivianPlatformConfig(PlatformConfig):
 
 class RivianFlags(IntFlag):
   GEN2 = 1
-  # FM Pilot (dual-intercept angle harness): the external red panda on the front-object network (buses 4-6)
-  DUAL_INTERCEPT = 2
+  # FM Pilot (dual-intercept angle harness). Kept clear of the low bits: StarPilot refuses its stock AOL for an old
+  # bridge flag (2), and any bit outside base_gen1's mask still reads as an unknown profile.
+  # the external red panda on the front-object network (buses 4-6)
+  DUAL_INTERCEPT = 1 << 8
   # FM Pilot steering modes (openpilot/starpilot/car/rivian/steering_settings.py), only with DUAL_INTERCEPT:
   # torque declared, the car code steers by angle and hands over to openpilot's torque
-  STEER_TORQUE_ANGLE = 4
+  STEER_TORQUE_ANGLE = 1 << 9
   # angle declared, the car code adds its own torque fallback for the hand-overs
-  STEER_ANGLE = 8
+  STEER_ANGLE = 1 << 10
   # FM Pilot torque tune, 2 bits (TORQUE_TUNES below)
-  TUNE_0 = 16
-  TUNE_1 = 32
+  TUNE_0 = 1 << 11
+  TUNE_1 = 1 << 12
 
 
 class RivianSafetyFlags(IntFlag):
   LONG_CONTROL = 1
   # FM Pilot: the red panda's config, mirror only: it may send just the 0x100/0x110 copies on the front-object network
   SECONDARY_TX = 2
-  # FM Pilot: angle steering (0x100/0x110 replace the stock ACM's on bus 0, 0x390 checked)
-  ANGLE_CONTROL = 4
+  # FM Pilot: angle steering (0x100/0x110 replace the stock ACM's on bus 0, 0x390 checked). Not 4: StarPilot treats
+  # param 4 as a foreign angle-bridge word and refuses its AOL for it.
+  ANGLE_CONTROL = 32
   # FM Pilot torque tune, 2 bits: the panda's torque limits (rivian.h)
-  TUNE_0 = 8
-  TUNE_1 = 16
+  TUNE_0 = 64
+  TUNE_1 = 128
 
 
 FM_FLAGS_MASK = RivianFlags.DUAL_INTERCEPT | RivianFlags.STEER_TORQUE_ANGLE | RivianFlags.STEER_ANGLE | RivianFlags.TUNE_0 | RivianFlags.TUNE_1
 FM_SAFETY_MASK = RivianSafetyFlags.ANGLE_CONTROL | RivianSafetyFlags.TUNE_0 | RivianSafetyFlags.TUNE_1
-TUNE_FLAG_SHIFT = 4
-TUNE_SAFETY_SHIFT = 3
+TUNE_FLAG_SHIFT = 11
+TUNE_SAFETY_SHIFT = 6
 
 
 def base_gen1(CP) -> bool:

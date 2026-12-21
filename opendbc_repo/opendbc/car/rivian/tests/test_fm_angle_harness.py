@@ -14,7 +14,7 @@ from opendbc.car.rivian.angle_steer import (EPAS_FW_MAX_ANGLE_BP, EPAS_FW_MAX_AN
                                             RateBudget, TorqueFallback, limit_angle)
 from opendbc.car.rivian.interface import angle_harness_present
 from opendbc.car.rivian.steering_config import apply_steering_settings
-from opendbc.car.rivian.values import (CAR, RivianSafetyFlags, TORQUE_TUNES, angle_mode, base_gen1,
+from opendbc.car.rivian.values import (CAR, RivianSafetyFlags, TORQUE_TUNES, TUNE_SAFETY_SHIFT, angle_mode, base_gen1,
                                        steer_mode_flags, stock_safety_param, torque_tune)
 from opendbc.car.vehicle_model import VehicleModel
 
@@ -93,7 +93,7 @@ class TestSteeringConfig:
     assert CP.steerControlType == SteerControlType.torque
     assert len(CP.safetyConfigs) == 1  # the red panda stays silent: front-object passes through
     assert not angle_mode(CP) and torque_tune(CP) is TORQUE_TUNES[tune]
-    assert (CP.safetyConfigs[0].safetyParam >> 3) & 3 == tune
+    assert (CP.safetyConfigs[0].safetyParam >> TUNE_SAFETY_SHIFT) & 3 == tune
     assert base_gen1(CP) and stock_safety_param(CP.safetyConfigs[0].safetyParam) == 0
 
   @pytest.mark.parametrize("mode", (1, 2))
