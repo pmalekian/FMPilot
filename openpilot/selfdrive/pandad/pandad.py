@@ -158,6 +158,53 @@ def wait_for_internal_panda(timeout: int = 15) -> bool:
     time.sleep(0.01)
 
 
+# FM Pilot: external (USB) pandas on a comma 3X/4, whose internal panda is on SPI. The Rivian dual-intercept harness's
+# red panda is used (pandas[1], buses 4-6). A USB panda StarPilot can't flash or use, e.g. the black panda bridge of
+# xnor's Rivian longitudinal kit (it runs its own firmware and can share the USB hub with the red panda), gets no write
+# at all and isn't handed to pandad. Before, its flash attempt raised and pandad never started. And nothing about an
+# external panda may keep pandad from starting for the internal one: one that fails to flash is left out as well.
+# pandad doesn't reconnect for the pandas left out (PANDAD_IGNORE_SERIALS), so there's no restart loop; they're tried
+# again the next time pandad.py starts pandad. From FM Pilot / AdventurePilot b2dc62ddc and 7e2b7c9e0.
+def split_external_pandas(serials: list[str]) -> tuple[list[str], list[str], list[str]]:
+  """(internal, external, ignored). On a comma 3, whose internal panda is on USB, everything stays internal."""
+  if HARDWARE.get_device_type() == "tici":
+    return list(serials), [], []
+  usb_serials = set(Panda.usb_list())
+  internal: list[str] = []
+  external: list[str] = []
+  ignored: list[str] = []
+  for serial in serials:
+    if serial not in usb_serials:
+      internal.append(serial)
+      continue
+    try:
+      with Panda(serial, disable_checks=False) as p:  # reads only
+        hw_type = p.get_type()
+    except Exception:
+      cloudlog.exception(f"pandad: external panda {serial}: couldn't read its type, leaving it alone")
+      ignored.append(serial)
+      continue
+    if hw_type in Panda.SUPPORTED_DEVICES and hw_type not in Panda.INTERNAL_DEVICES:
+      external.append(serial)
+    else:
+      cloudlog.warning(f"pandad: external panda {serial} (hw_type {hw_type!r}) isn't one pandad uses, leaving it alone")
+      ignored.append(serial)
+  return internal, external, ignored
+
+
+def flash_external_pandas(serials: list[str], ignored: list[str], choice: FirmwareChoice,
+                          bootstub_repairs: set[str]) -> dict[str, str]:
+  """Flash each external panda; one that fails is appended to ignored instead of raising."""
+  selected: dict[str, str] = {}
+  for serial in serials:
+    try:
+      selected[serial] = flash_panda(serial, choice, bootstub_repairs=bootstub_repairs)
+    except Exception:
+      cloudlog.exception(f"pandad: external panda {serial} failed to flash, starting without it")
+      ignored.append(serial)
+  return selected
+
+
 # FM Pilot: the comma 4's side USB-C port is the only way an external panda (the Rivian dual-intercept harness's red
 # panda) reaches the comma, and it doesn't take the host role on its own for it: it stays in "none" (or goes to device
 # mode while Jetlink holds the port). Force host mode, except while the Jetlink setting is on (jetlinkd may hold the
@@ -269,9 +316,10 @@ def main() -> None:
   try:
     if wait_for_internal_panda(timeout=0):
       for s in Panda.list():
-        with Panda(s) as p:
-          health = p.health()
-          if p.is_internal() and health["heartbeat_lost"]:
+        # FM Pilot: reads only (no heartbeat/power-save writes) and only the internal panda's health, so an external
+        # panda that runs its own firmware (a longitudinal kit's black panda) is left alone
+        with Panda(s, disable_checks=False) as p:
+          if p.is_internal() and (health := p.health())["heartbeat_lost"]:
             Params().put_bool("PandaHeartbeatLost", True, block=True)
             cloudlog.event("heartbeat lost", deviceState=health)
   except Exception:
@@ -322,7 +370,10 @@ def main() -> None:
           choice = replace(choice, paired_f4=True)
         if len(set(panda_serials)) != len(panda_serials):
           raise ValueError('Duplicate Panda hardware serial')
-        selected_firmware = {serial: flash_panda(serial, choice, bootstub_repairs=bootstub_repairs) for serial in panda_serials}
+        internal_serials, external_serials, ignored_serials = split_external_pandas(panda_serials)
+        selected_firmware = {serial: flash_panda(serial, choice, bootstub_repairs=bootstub_repairs) for serial in internal_serials}
+        selected_firmware |= flash_external_pandas(external_serials, ignored_serials, choice, bootstub_repairs)
+        panda_serials = [serial for serial in panda_serials if serial in selected_firmware]
         ordering = []
         for serial in panda_serials:
           with Panda(serial) as panda:
@@ -333,8 +384,10 @@ def main() -> None:
 
         # run real pandad
         os.environ['MANAGER_DAEMON'] = 'pandad'
+        pandad_env = firmware_environment(selected_firmware)
+        pandad_env['PANDAD_IGNORE_SERIALS'] = ','.join(ignored_serials)
         process = subprocess.Popen(["./pandad", *panda_serials], cwd=os.path.join(BASEDIR, "openpilot/selfdrive/pandad"),
-                                   env=firmware_environment(selected_firmware))
+                                   env=pandad_env)
         process.wait()
     # TODO: wrap all panda exceptions in a base panda exception
     except (usb1.USBErrorNoDevice, usb1.USBErrorPipe):

@@ -430,6 +430,21 @@ void send_peripheral_state(Panda *panda, PubMaster *pm) {
   pm->send("peripheralState", msg);
 }
 
+// FM Pilot (from AdventurePilot b2dc62ddc, 7e2b7c9e0): USB pandas pandad.py leaves alone, e.g. a longitudinal kit's
+// black panda or an external panda that failed to flash, as a comma-separated list. They're never a reason to reconnect.
+static std::vector<std::string> serials_from_env(const char *name) {
+  std::vector<std::string> serials;
+  const char *env = getenv(name);
+  std::string value = env ? env : "";
+  size_t start = 0;
+  while (start <= value.size()) {
+    const size_t end = std::min(value.find(',', start), value.size());
+    if (end > start) serials.push_back(value.substr(start, end - start));
+    start = end + 1;
+  }
+  return serials;
+}
+
 void process_panda_state(std::vector<Panda *> &pandas, PubMaster *pm, bool engaged, bool is_onroad,
                          bool spoofing_started, AolPandaStateSnapshot *snapshot = nullptr) {
   if (snapshot) *snapshot = {};
@@ -457,9 +472,11 @@ void process_panda_state(std::vector<Panda *> &pandas, PubMaster *pm, bool engag
         do_exit = true;
 
       } else {
-        // check for new pandas
+        // check for new pandas, except the ones pandad.py leaves alone (PANDAD_IGNORE_SERIALS)
+        static const std::vector<std::string> ignored_serials = serials_from_env("PANDAD_IGNORE_SERIALS");
         for (std::string &s : Panda::list()) {
-          if (!std::count(connected_serials.begin(), connected_serials.end(), s)) {
+          if (!std::count(connected_serials.begin(), connected_serials.end(), s) &&
+              !std::count(ignored_serials.begin(), ignored_serials.end(), s)) {
             LOGW("Reconnecting to new panda: %s", s.c_str());
             do_exit = true;
             break;
