@@ -110,3 +110,24 @@ def test_inventory_stock_torque_mode_extra_passive_panda():
   assert native_inventory_matches_cp(state(0, slot(0, 'internal', RIVIAN, 0)), cp)
   # more configs than pandas is still rejected
   assert not native_inventory_matches_cp(state(4, slot(0, 'internal', RIVIAN, 4)), make_cp(('rivian', 4), ('rivian', 2)))
+
+
+@pytest.mark.parametrize('steer_mode', [0, 1, 2])
+@pytest.mark.parametrize('tune', [0, 1, 2, 3])
+def test_the_internal_panda_owns_aol_in_every_steering_mode(steer_mode, tune):
+  """The drive's real CarParams: the acknowledgement is checked against slot 0, not the last config (the mirror)."""
+  from opendbc.car import gen_empty_fingerprint
+  from opendbc.car.car_helpers import interfaces
+  from opendbc.car.rivian.steering_config import apply_steering_settings
+  from opendbc.car.rivian.values import CAR, RivianFlags
+  from openpilot.starpilot.aol.vehicle import native_matches_cp
+  fp = gen_empty_fingerprint()
+  fp[0][0x321] = 7
+  cp = interfaces[CAR.RIVIAN_R1].get_params(CAR.RIVIAN_R1, fp, [], True, False, False)
+  cp.flags |= RivianFlags.DUAL_INTERCEPT.value
+  cp.alternativeExperience = 32
+  apply_steering_settings(cp, steer_mode, tune, True)
+  assert len(cp.safetyConfigs) == (1 if steer_mode == 0 else 2)
+  param = int(cp.safetyConfigs[0].safetyParam)
+  assert native_matches_cp(cp, RIVIAN, param)
+  assert not native_matches_cp(cp, RIVIAN, 2) and not native_matches_cp(cp, RIVIAN, param ^ 32)
