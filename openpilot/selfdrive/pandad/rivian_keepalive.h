@@ -123,9 +123,13 @@ private:
   };
 
   // all are sent by card at 100 Hz: checksum in byte 0, counter (0-14) in the low nibble of byte 1
-  std::array<Slot, 5> slots = {{
+  // FM Pilot (3b31a1afa): bus 4 holds the front-object copies of the dual-intercept harness, sent by its external red
+  // panda (pandas[1], buses 4-6); they are only filled while card sends them
+  std::array<Slot, 7> slots = {{
     {0x100, 0, 8, 0x5F},  // ACM_Status
     {0x110, 0, 8, 0x41},  // ACM_SteeringControl
+    {0x100, 4, 8, 0x5F},  // ACM_Status, front-object copy
+    {0x110, 4, 8, 0x41},  // ACM_SteeringControl, front-object copy
     {0x120, 0, 8, 0x63},  // ACM_lkaHbaCmd
     {0x160, 0, 5, 0x12},  // ACM_longitudinalRequest
     {0x162, 2, 8, 0xD1},  // VDM_AdasSts, the VDM's status relayed to the stock ACM
