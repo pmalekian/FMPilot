@@ -24,7 +24,16 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
-## Dec 20: `fm-ap/clean-fullframe` `bebebe844` = clean AdventurePilot + red-panda harness + sunnypilot full-frame (pushed, not yet installed)
+## Dec 21: comma INSTALLED on `fm-ap/clean-fullframe` `8df8ddf68` (live check), model Alpha large Kronos v1.2
+
+Installed over SSH Dec 21 ~14:50 CST, parked at home, at Frankie's request (AGNOS 20.8, no OS update). Params backed up
+first: `/data/fm-bak/params-before-clean-ff-20261221.tgz` (334 keys). AP resets an active model that isn't in its list,
+so `8df8ddf68` adds the FM model list commit (cherry-pick of bfbc755bb: comma + Sunnylink read `driving_models_fm.json`;
+no driving change); the list was refreshed with ALK v1.2 (fm-models 406fd6537, index 91 = HF -952). ALK v1.2 selected via
+`ModelManager_DownloadRef`; file on the comma sha 0c2f778d (matches HF); first-start warmup ran. Not yet driven. Back to
+FM: switch to `fm-ap/w-lateral` (FM settings are still in params; backup above if needed).
+
+### Dec 20: `fm-ap/clean-fullframe` `bebebe844` = clean AdventurePilot + red-panda harness + sunnypilot full-frame
 
 Frankie asked for a clean AP copy to try the full-frame models (Alpha large Kronos v1.2). Worktree `~/fm-ap-clean-ff`.
 - Base: AP `dev-a-src` `5c571d789` (Dec 20). No FM features.
