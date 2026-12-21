@@ -13,6 +13,7 @@ import importlib
 from openpilot.starpilot.lateral.learning_preferences import read_preference, KEY as PREFERENCE_KEY
 from openpilot.starpilot.lateral.torque_settings import DOCUMENT_KEY, LEGACY_KEYS, MAX_DOCUMENT_BYTES, parse_document, interpret_legacy
 from openpilot.starpilot.saved_source import read_saved
+from openpilot.starpilot.aol.panda_slots import authority_config, configured_pandas
 
 REVISION = 'actual-controller-registry-v2'
 
@@ -139,11 +140,13 @@ def current_authority(sm, cp, *, now_ns, required):
         and sm.freq_ok['pandaStates']
         and 0 <= now_ns - int(round(sm.recv_time['pandaStates'] * 1e9)) <= 1_000_000_000
       )
-      pandas = sm['pandaStates']
-      if len(pandas) != len(cp.safetyConfigs):
-        healthy = False
+      # FM Pilot (aol/panda_slots.py): a panda beyond the config list must be passive, and the Rivian red panda's
+      # mirror config never grants controls
+      pairs = configured_pandas(cp, sm['pandaStates'])
+      if pairs is None:
+        healthy, pairs = False, []
       active = 0
-      for panda, config in zip(pandas, cp.safetyConfigs, strict=True):
+      for index, panda, config in pairs:
         healthy &= bool(
           panda.safetyModel == config.safetyModel
           and panda.safetyParam == config.safetyParam
@@ -152,7 +155,7 @@ def current_authority(sm, cp, *, now_ns, required):
           and not panda.heartbeatLost
           and not panda.faults
         )
-        if str(config.safetyModel) not in ('silent', 'noOutput'):
+        if authority_config(cp, index):
           active += 1
           healthy &= bool(panda.controlsAllowed)
       allowed = bool(healthy and active >= 1)

@@ -12,6 +12,7 @@ from openpilot.starpilot.aol.transport_pause_honda import HondaTransportPause
 from openpilot.starpilot.aol.transport_lag import temporary_lag_intent_current
 from openpilot.starpilot.aol.transport_pause_native import bolt_brake_health_precedes_grant, configured_transport_native, newer_combined_intent_native
 from openpilot.starpilot.aol.panda_faults import blocking_fault_list
+from openpilot.starpilot.aol.panda_slots import authority_config, configured_pandas, passive_model
 from openpilot.starpilot.aol.runtime import AXIS_MAX_AGE_NS, SAFETY_MAX_AGE_NS, current_native, native_inventory_matches_cp
 from openpilot.starpilot.aol.wire import SafetyState, decode_intent as decode_intent
 
@@ -280,15 +281,14 @@ class TransportPauseFeedback(HondaTransportPause):
       ford_cancel_health or tesla_cancel_health) and (not cs.gasPressed or volkswagen_withdrawal) and
       native is not None and native.sourcePandaStatesMonoTime > 0 and
       native.sourcePandaStatesMonoTime < int(sm.logMonoTime['pandaStates']) and
-      all(not slot.controlsAllowed for slot, config in zip(sm['pandaStates'], cp.safetyConfigs, strict=True)
-          if str(config.safetyModel) not in ('silent', 'noOutput')))
+      all(not slot.controlsAllowed for index, slot in enumerate(sm['pandaStates']) if authority_config(cp, index)))
     vw_brake_lateral_only = bool((volkswagen_brake and volkswagen_withdrawal or released_volkswagen_brake) and
       not axis.desiredLongitudinal and not axis.longitudinalActive and native is not None and not native.longitudinalAllowed)
     if (native is None or not native.pandaInventory or not (native.requestedLongitudinal or vw_brake_lateral_only) or
         native.observedMonoTime < self.lateral_native_ns or
         (native.pandaSerial, tuple(slot.hardwareSerial for slot in native.pandaInventory)) != self.lateral_inventory):
       return None
-    owners = [index for index, config in enumerate(cp.safetyConfigs) if str(config.safetyModel) not in ('silent', 'noOutput')]
+    owners = [index for index in range(len(cp.safetyConfigs)) if authority_config(cp, index)]
     if not (len(owners) == 1 and (early_long or not native.pandaInventory[owners[0]].controlsAllowed and
       not sm['pandaStates'][owners[0]].controlsAllowed)):
       return None
@@ -674,18 +674,18 @@ class TransportPauseFeedback(HondaTransportPause):
         (native.pandaSerial, tuple(p.hardwareSerial for p in native.pandaInventory)) != self.lateral_inventory):
       return None
     stamp = int(sm.logMonoTime['pandaStates'])
-    pandas = sm['pandaStates']
+    pairs = configured_pandas(cp, sm['pandaStates'])
     if (not sm.seen['pandaStates'] or not sm.valid['pandaStates'] or not sm.alive['pandaStates'] or stamp <= 0 or
-        len(pandas) != len(cp.safetyConfigs)):
+        pairs is None):
       return None
     current_pandas = all(int(p.safetyModel.raw) == int(c.safetyModel.raw) and p.safetyParam == c.safetyParam and
       p.alternativeExperience == cp.alternativeExperience and not p.safetyRxChecksInvalid and
       not p.heartbeatLost and not blocking_fault_list(p.faults, cp) and
-      (str(c.safetyModel) not in ('silent', 'noOutput') or not p.controlsAllowed)
-      for p, c in zip(pandas, cp.safetyConfigs, strict=True))
+      (not passive_model(c.safetyModel) or not p.controlsAllowed)
+      for _, p, c in pairs)
     raw_withdrawal = bool((self.longitudinal_cancel_ns or fresh_cancel) and
       0 < native.sourcePandaStatesMonoTime < stamp and
-      all(not p.controlsAllowed for p, c in zip(pandas, cp.safetyConfigs, strict=True) if str(c.safetyModel) not in ('silent', 'noOutput')))
+      all(not p.controlsAllowed for index, p, _ in pairs if authority_config(cp, index)))
     if withdrawal_required and native.longitudinalAllowed and not raw_withdrawal:
       return None
     return native if current_pandas else None

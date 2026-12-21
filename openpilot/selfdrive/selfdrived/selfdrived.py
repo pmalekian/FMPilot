@@ -43,6 +43,7 @@ from openpilot.system.manager.process_health import driving_process_failures
 from openpilot.selfdrive.selfdrived.state import StateMachine
 from opendbc.car.gm.aol import qualified_gm
 from openpilot.starpilot.aol.panda_faults import blocking_fault_list
+from openpilot.starpilot.aol.panda_slots import authority_config, mirror_config
 from openpilot.starpilot.aol.vehicle import native_bootstrap_supported
 from opendbc.car.gm.steering_authority import monitored_profile
 from openpilot.starpilot.car.gm.steering_companion import SteeringCompanion
@@ -969,8 +970,9 @@ class SelfdriveD:
       self.mismatch_counter = 0
 
     # All pandas not in silent mode must have controlsAllowed when openpilot is enabled
-    if self.enabled and any(not ps.controlsAllowed for ps in self.sm['pandaStates']
-           if ps.safetyModel not in IGNORED_SAFETY_MODES):
+    # (FM Pilot: except the Rivian red panda's mirror-only config, which never grants controls, see aol/panda_slots.py)
+    if self.enabled and any(not ps.controlsAllowed for i, ps in enumerate(self.sm['pandaStates'])
+           if ps.safetyModel not in IGNORED_SAFETY_MODES and not mirror_config(self.CP, i)):
       self.mismatch_counter += 1
 
     return CS
@@ -2278,8 +2280,7 @@ class SelfdriveD:
         not 0 < prior.observedMonoTime <= native.observedMonoTime <= now_ns <= prior.validUntilMonoTime or
         health != native):
       return False
-    owners = [index for index, config in enumerate(self.CP.safetyConfigs)
-              if str(config.safetyModel) not in ('silent', 'noOutput')]
+    owners = [index for index in range(len(self.CP.safetyConfigs)) if authority_config(self.CP, index)]
     if len(owners) != 1:
       return False
     from openpilot.starpilot.car.gm.aol import native_accepts_cp as gm_native_accepts_cp

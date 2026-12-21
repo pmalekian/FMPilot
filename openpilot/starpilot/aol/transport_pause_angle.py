@@ -1,4 +1,5 @@
 from openpilot.cereal import log
+from openpilot.starpilot.aol.panda_slots import authority_config
 from openpilot.starpilot.aol.runtime import AXIS_MAX_AGE_NS, SAFETY_MAX_AGE_NS
 from openpilot.starpilot.aol.transport_pause_conditions import subaru_stop_drive_gear
 
@@ -58,8 +59,7 @@ def _angle_stop_intent_current(self, sm, cp, cs, axis, stamp, now_ns, *, latched
     newer = _configured_transport_native(sm, cp, self.session, now_ns,
       require_longitudinal=False, allow_restricted_lateral=True)
     if (newer is not None and newer.pandaInventory and 0 < int(sm.logMonoTime['pandaStates']) < newer.sourcePandaStatesMonoTime and
-        all(slot.controlsAllowed for slot, config in zip(newer.pandaInventory, cp.safetyConfigs, strict=True)
-            if str(config.safetyModel) not in ('silent', 'noOutput'))):
+        all(slot.controlsAllowed for index, slot in enumerate(newer.pandaInventory) if authority_config(cp, index))):
       native = newer
   expired_request_off = bool(qualified(cp, marked_only=True) and self.source_retention_started_ns and not axis.lateralActive and
     not axis.desiredLongitudinal and not axis.longitudinalActive and

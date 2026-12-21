@@ -1,5 +1,6 @@
 """Same-session Panda evidence used for transport-pause qualification."""
 from openpilot.starpilot.aol.panda_faults import blocking_fault_mask, blocking_fault_list
+from openpilot.starpilot.aol.panda_slots import authority_config, configured_pandas
 from openpilot.starpilot.aol.runtime import AXIS_MAX_AGE_NS, SAFETY_MAX_AGE_NS
 from openpilot.starpilot.aol.transport_pause_conditions import forward_gear_allowed
 
@@ -19,24 +20,23 @@ def configured_transport_native(sm, cp, session, now_ns, native, *, require_long
       now_ns - native.observedMonoTime > SAFETY_MAX_AGE_NS or
       native.validUntilMonoTime - native.observedMonoTime > SAFETY_MAX_AGE_NS):
       return None
-    configs = cp.safetyConfigs
     if coherent and (not validated_here and not inventory_matches_cp(native, cp) or
       any(p.safetyRxChecksInvalid or p.heartbeatLost or blocking_fault_mask(p.faults, cp) or
-          (require_longitudinal and native.requestedLongitudinal and str(config.safetyModel) not in ('silent', 'noOutput') and not p.controlsAllowed)
-          for p, config in zip(native.pandaInventory, configs, strict=True))):
+          (require_longitudinal and native.requestedLongitudinal and authority_config(cp, index) and not p.controlsAllowed)
+          for index, p in enumerate(native.pandaInventory))):
       return None
     stamp = int(sm.logMonoTime['pandaStates'])
     if not (sm.seen['pandaStates'] and sm.valid['pandaStates'] and sm.alive['pandaStates'] and
             stamp > 0 and (coherent or stamp <= now_ns and now_ns - stamp <= SAFETY_MAX_AGE_NS)):
       return None
-    pandas = sm['pandaStates']
-    if not configs or len(pandas) != len(configs):
+    pairs = configured_pandas(cp, sm['pandaStates'])
+    if pairs is None:
       return None
     return native if all(int(p.safetyModel.raw) == int(c.safetyModel.raw) and p.safetyParam == c.safetyParam and
       p.alternativeExperience == cp.alternativeExperience and not p.safetyRxChecksInvalid and
       not p.heartbeatLost and not blocking_fault_list(p.faults, cp) and
-      (not require_longitudinal or not native.requestedLongitudinal or str(c.safetyModel) in ('silent', 'noOutput') or p.controlsAllowed)
-      for p, c in zip(pandas, configs, strict=True)) else None
+      (not require_longitudinal or not native.requestedLongitudinal or not authority_config(cp, index) or p.controlsAllowed)
+      for index, p, c in pairs) else None
   except (AttributeError, KeyError, IndexError, TypeError, ValueError):
     return None
 
@@ -53,8 +53,7 @@ def newer_combined_intent_native(sm, cp, cs, axis, now_ns, *, healthy_native):
   if (native is None or not native.pandaInventory or not native.requestedLateral or not native.lateralAllowed or
       not native.requestedLongitudinal or not native.longitudinalAllowed or
       not 0 < int(sm.logMonoTime['pandaStates']) < native.sourcePandaStatesMonoTime or
-      any(not slot.controlsAllowed for slot, config in zip(native.pandaInventory, cp.safetyConfigs, strict=True)
-          if str(config.safetyModel) not in ('silent', 'noOutput'))):
+      any(not slot.controlsAllowed for index, slot in enumerate(native.pandaInventory) if authority_config(cp, index))):
     return None
   return native
 
