@@ -207,7 +207,9 @@ class CarController(CarControllerBase):
     can_sends.append(create_angle_steering(self.packer, self.frame, apply_angle, angle_active, FRONT_OBJECT_TX_BUS))
     can_sends.append(create_acm_status(self.packer, self.frame, feature_status, FRONT_OBJECT_TX_BUS, CS.acm_unknown1_fo))
 
-    new_actuators.steeringAngleDeg = apply_angle
+    # what openpilot's angle saturation check compares (mode 2): the limiter's clip while the angle steers; while the
+    # torque overlay steers the angle channel isn't limiting anything, so report openpilot's own angle
+    new_actuators.steeringAngleDeg = apply_angle if angle_active else desired_angle
     self.angle_limited = angle_active and abs(desired_angle) > deliverable_angle(v_ego_raw, self.VM)
     return apply_torque, torque_request
 
