@@ -33,6 +33,15 @@ Params backed up first: `/data/fm-bak/params-before-starpilot-20261221.tgz` (274
 RivianSteerMode 0, RivianTorqueTune 0, RivianStalkSteering 1, AlwaysOnLateral 1, AlphaLongitudinalEnabled 1 (carried
 over). Not driven yet. Way back: UpdaterTargetBranch `fm-ap/clean-fullframe` (flashes AGNOS 20.8) + restore the backup.
 
+### Idea (discussed Dec 21, not started): free the side port for Jetlink
+
+Red panda as a standalone CAN relay (no USB to the comma): its tap moves from park-assist (M2 9/11) to the primary
+network's rack side (box #1), it copies our 0x110/0x100 onto front-object. Costs the comma buses 4-6. Compact summaries
+of the front-object lanes / objects could go back on primary. Measured on 000001b5 --4 (classic 500k, estimated): primary
+~66 % loaded, HS ~78 %, park-assist ~59 %. HS already carries `0x1350` (blind spot) and `0x131a`. Ultrasonics (0x636-0x639)
+need a 4th channel, i.e. a second small CAN board. Open: does the red panda run on harness power alone? Alternative:
+powered USB 3 hub with Ethernet, Jetlink over TCP (458 KB/frame).
+
 ### Dec 21: StarPilot port `fm-sp/dual-angle` `8010388` built + pushed, PR #40
 
 Frankie asked for the latest StarPilot (stable `fe2b7d289`, Dec 20) adapted only for the dual-intercept angle harness,
