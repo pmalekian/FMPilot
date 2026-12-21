@@ -347,6 +347,14 @@ std::optional<bool> send_panda_states(PubMaster *pm, const std::vector<Panda *> 
         pandas[1]->hw_type == cereal::PandaState::PandaType::RED_PANDA && panda == pandas[0]) {
       health.flags_pkt &= ~HEALTH_FLAG_IGNITION_LINE;
     }
+    // FM Pilot (from AdventurePilot b2dc62ddc): an external red panda next to a comma 3X/4's internal panda (the Rivian
+    // dual-intercept harness's, on the front-object network) follows the internal panda's ignition: its harness box's
+    // ignition pin isn't wired and could read anything
+    if (panda != pandas[0] && (panda->hw_type == cereal::PandaState::PandaType::RED_PANDA ||
+                               panda->hw_type == cereal::PandaState::PandaType::RED_PANDA_V2) &&
+        (pandas[0]->hw_type == cereal::PandaState::PandaType::TRES || pandas[0]->hw_type == cereal::PandaState::PandaType::CUATRO)) {
+      health.flags_pkt &= ~(HEALTH_FLAG_IGNITION_LINE | HEALTH_FLAG_IGNITION_CAN);
+    }
     ignition_local |= (health.flags_pkt & (HEALTH_FLAG_IGNITION_LINE | HEALTH_FLAG_IGNITION_CAN)) != 0U;
     states.push_back(health);
     can_states.push_back(can_health);

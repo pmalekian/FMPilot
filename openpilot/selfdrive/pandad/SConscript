@@ -35,6 +35,13 @@ if arch != "Darwin":
     ])
     power_test.Program('tests/test_peripheral_state', ['tests/test_peripheral_state.cc', power_test.Object('tests/peripheral_panda_safety.o', 'panda_safety.cc')], LIBS=[panda] + libs)
 
+  # FM Pilot: the external red panda's ignition and PANDAD_IGNORE_SERIALS, on the actual publisher
+  if GetOption('extras') or any(target.startswith('openpilot/selfdrive/pandad/tests/test_fm_external_panda') for target in COMMAND_LINE_TARGETS):
+    external_test = env.Clone()
+    external_test.Append(LINKFLAGS=['-Wl,--wrap=_ZN9PubMaster4sendEPKcR14MessageBuilder'])
+    external_test.Program('tests/test_fm_external_panda', ['tests/test_fm_external_panda.cc',
+                          external_test.Object('tests/fm_external_panda_safety.o', 'panda_safety.cc')], LIBS=[panda] + libs)
+
   if GetOption('extras') or any(target.startswith('openpilot/selfdrive/pandad/tests/test_preap_pedal_startup') for target in COMMAND_LINE_TARGETS):
     env.Program('tests/test_preap_pedal_startup', ['tests/test_preap_pedal_startup.cc', env.Object('tests/preap_panda_safety.o', 'panda_safety.cc')], LIBS=[panda] + libs + ['dl'])
 
