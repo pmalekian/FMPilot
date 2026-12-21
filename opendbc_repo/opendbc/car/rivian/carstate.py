@@ -44,6 +44,10 @@ class CarState(CarStateBase):
     self.wheel_touch = False
     self.acm_unknown1_fo = 0
     self.toi_fault_frames = 0
+    # FM Pilot stalk steering (AdventurePilot's Rivian Enhanced MADS): a stalk-up click from idle toggles steering
+    self.stalk_steering = bool(CP.flags & RivianFlags.STALK_STEERING)
+    self.stalk_prev = 0
+    self.stalk_state = None  # None, 'pending' (one-frame lookahead), 'lkas' or 'cancel' (held)
 
     self.acm_lka_hba_cmd: dict | None = None
     self.sccm_wheel_touch: dict | None = None
@@ -146,10 +150,13 @@ class CarState(CarStateBase):
       ret.steerFaultPermanent = cp.vl["EPAS_AdasStatus"]["EPAS_EacStatus"] == 4
       # UP_1 is the same factual cancel request emitted by riviancan. Do not
       # invent MAIN/LKAS or SET/RES events from availability/cruise changes.
-      cancel = cp.vl["VDM_AdasSts"]["VDM_UserAdasRequest"] == 1
-      if cancel != self.cancel_request:
-        ret.buttonEvents = [structs.CarState.ButtonEvent(type=structs.CarState.ButtonEvent.Type.cancel, pressed=cancel)]
-      self.cancel_request = cancel
+      if self.stalk_steering:
+        ret.buttonEvents = self._stalk_events(int(cp.vl["VDM_AdasSts"]["VDM_UserAdasRequest"]), ret.cruiseState.enabled)
+      else:
+        cancel = cp.vl["VDM_AdasSts"]["VDM_UserAdasRequest"] == 1
+        if cancel != self.cancel_request:
+          ret.buttonEvents = [structs.CarState.ButtonEvent(type=structs.CarState.ButtonEvent.Type.cancel, pressed=cancel)]
+        self.cancel_request = cancel
 
     # Messages needed by carcontroller
     cp_fo = can_parsers.get(FRONT_OBJECT_PARSER)
@@ -166,6 +173,30 @@ class CarState(CarStateBase):
     self.vdm_adas_status = [dict(zip(adas_status_msgs, vals, strict=True)) for vals in zip(*adas_status_msgs.values(), strict=True)]
 
     return ret
+
+  def _stalk_events(self, request: int, cruise_engaged: bool) -> list:
+    """FM Pilot stalk steering (AdventurePilot carstate_ext.py update_stalk_controls). VDM_UserAdasRequest: 0 idle,
+    1 UP_1, 2 UP_2, 3 DOWN_1, 4 DOWN_2. A stalk-up click (UP_1, not UP_2's release) with cruise engaged is the cancel,
+    as before; with cruise not engaged it is a steering toggle (lkas), emitted one frame late so that passing UP_1 on
+    the way to UP_2 toggles nothing. The panda grants the lateral session on the same click (rivian_stock_aol.h)."""
+    Type = structs.CarState.ButtonEvent.Type
+    events = []
+    if self.stalk_state == 'pending':
+      self.stalk_state = None
+      if request != 2:
+        events.append(structs.CarState.ButtonEvent(type=Type.lkas, pressed=True))
+        self.stalk_state = 'lkas'
+    if request == 1 and self.stalk_prev not in (1, 2):
+      if cruise_engaged:
+        events.append(structs.CarState.ButtonEvent(type=Type.cancel, pressed=True))
+        self.stalk_state = 'cancel'
+      else:
+        self.stalk_state = 'pending'
+    elif request != 1 and self.stalk_state in ('lkas', 'cancel'):
+      events.append(structs.CarState.ButtonEvent(type=Type.lkas if self.stalk_state == 'lkas' else Type.cancel, pressed=False))
+      self.stalk_state = None
+    self.stalk_prev = request
+    return events
 
   @staticmethod
   def get_can_parsers(CP):

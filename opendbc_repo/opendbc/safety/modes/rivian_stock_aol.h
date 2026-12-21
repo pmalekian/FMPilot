@@ -13,6 +13,10 @@ static bool rivian_aol_eps_ok = false;
 static bool rivian_aol_toi_ok = false;
 static uint8_t rivian_aol_feature = 0U;
 static uint32_t rivian_aol_grant_ts = 0U;
+// FM Pilot stalk steering (AdventurePilot's Rivian Enhanced MADS): the driver's stalk-up click from idle is a physical
+// grant too. VDM_AdasSts (0x162) comes from the vehicle side and is RX-checked (checksum, counter) when this is on.
+static bool rivian_aol_stalk = false;
+static uint8_t rivian_aol_stalk_prev = 0U;
 
 static void rivian_aol_clear(void) {
   rivian_aol_token = false;
@@ -30,6 +34,8 @@ static void rivian_aol_reset(void) {
   rivian_aol_toi_ok = false;
   rivian_aol_feature = 0U;
   rivian_aol_grant_ts = 0U;
+  rivian_aol_stalk = false;
+  rivian_aol_stalk_prev = 0U;
 }
 
 static void rivian_aol_request(uint8_t mask) {
@@ -94,6 +100,20 @@ static void rivian_aol_observe(const CANPacket_t *msg) {
       if (state == 4U) {
         rivian_aol_clear();
       }
+    }
+    // FM Pilot stalk steering: a stalk-up click (UP_1 from idle or down, not UP_2's release) with stock cruise not
+    // engaged grants one lateral session like an ordinary engagement does. With cruise engaged the click is the
+    // cancel and grants nothing. openpilot asks for the session on the same click (carstate one frame later).
+    if (rivian_aol_stalk && msg_matches(msg, 0x162U, 0U)) {
+      const uint8_t request = msg->data[7] & 0x7U;
+      if ((request == 1U) && (rivian_aol_stalk_prev != 1U) && (rivian_aol_stalk_prev != 2U) &&
+          (rivian_aol_feature != 1U) && acc_main_on && rivian_aol_drive && rivian_aol_eps_ok && rivian_aol_toi_ok &&
+          !rivian_aol_session) {
+        rivian_aol_token = true;
+        rivian_aol_pending = true;
+        rivian_aol_grant_ts = microsecond_timer_get();
+      }
+      rivian_aol_stalk_prev = request;
     }
     if (msg_matches(msg, 0x100U, 2U)) {
       const uint8_t feature = msg->data[2] >> 5U;

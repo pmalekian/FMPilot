@@ -5,6 +5,7 @@ Called from StarPilot's startup preferences (openpilot/starpilot/vehicle_prefere
 type, the car code's mode and the panda's limits.
 
 - Torque tune (every base GEN1 truck): CarParams flag bits and the panda's tune bits (rivian.h torque limits).
+- Stalk steering (every base GEN1 truck; acts only with StarPilot's AOL): flag + panda bit.
 - Steering modes 1 and 2 (only with the dual-intercept harness detected): the panda's angle channel, the red panda's
   mirror config (second safety config: pandad gives it to the second panda, the red one), the angle plant's actuator
   delay, and for mode 2 openpilot's angle controller.
@@ -20,7 +21,8 @@ STEER_MODE_ANGLE = 2
 ANGLE_STEER_ACTUATOR_DELAY = 0.1  # s, the angle plant responds faster than the torque plant (AdventurePilot)
 
 
-def apply_steering_settings(CP: structs.CarParams, steer_mode: int, torque_tune: int) -> structs.CarParams:
+def apply_steering_settings(CP: structs.CarParams, steer_mode: int, torque_tune: int,
+                            stalk_steering: bool = False) -> structs.CarParams:
   if CP.brand != "rivian" or not base_gen1(CP) or (CP.flags & RivianFlags.GEN2) or len(CP.safetyConfigs) != 1:
     return CP
   if CP.safetyConfigs[0].safetyModel != structs.CarParams.SafetyModel.rivian:
@@ -29,6 +31,9 @@ def apply_steering_settings(CP: structs.CarParams, steer_mode: int, torque_tune:
   tune = int(torque_tune) if 0 <= int(torque_tune) < len(TORQUE_TUNES) else 0
   CP.flags |= tune << TUNE_FLAG_SHIFT
   CP.safetyConfigs[0].safetyParam |= tune << TUNE_SAFETY_SHIFT
+  if stalk_steering:
+    CP.flags |= RivianFlags.STALK_STEERING.value
+    CP.safetyConfigs[0].safetyParam |= RivianSafetyFlags.STALK_STEERING.value
 
   if steer_mode in (STEER_MODE_TORQUE_ANGLE, STEER_MODE_ANGLE) and CP.flags & RivianFlags.DUAL_INTERCEPT:
     CP.flags |= (RivianFlags.STEER_TORQUE_ANGLE if steer_mode == STEER_MODE_TORQUE_ANGLE else RivianFlags.STEER_ANGLE).value

@@ -136,6 +136,8 @@ DESCRIPTIONS = {
   'RivianTorqueTune': ('Chooses the torque limits for torque steering in every steering mode: StarPilot stock, ' +
     'AdventurePilot stock, AdventurePilot extended, or FM Max (580), which raises the limit to 580 below 20 mph. ' +
     'The panda enforces the same limits.'),
+  'RivianStalkSteering': ('With Always On Lateral on and cruise not engaged, a stalk-up click turns steering on or off ' +
+    "by itself, as AdventurePilot's Rivian Enhanced MADS does. With cruise engaged the stalk up stays the cancel."),
   'RemoteStartBootsComma': 'Wakes comma during GM remote start.',
   'HKGRemoteStartBootsComma': 'Wakes comma during Hyundai, Kia or Genesis remote climate operation.',
   'IgnoreIgnitionLine': 'Uses GM CAN ignition instead of the harness ignition signal.',
@@ -248,6 +250,7 @@ INITIALIZATION = {
   'FordPrefSteerAngleCurvature': 'Requires the next vehicle startup to configure the pinion measurement in Panda safety.',
   'RivianSteerMode': 'Applies at the next drive: the steering type and Panda safety are set when a drive starts.',
   'RivianTorqueTune': 'Applies at the next drive: the torque limits and Panda safety are set when a drive starts.',
+  'RivianStalkSteering': 'Applies at the next drive: the stalk mapping and Panda safety are set when a drive starts.',
 }
 
 

@@ -5,11 +5,13 @@
 #include "opendbc/safety/modes/rivian_stock_aol.h"
 
 // FM Pilot (dual-intercept angle harness; opendbc car/rivian/values.py RivianSafetyFlags). Param bits:
-//   1 LONG_CONTROL (StarPilot), 2 SECONDARY_TX (the red panda's mirror config), 32 ANGLE_CONTROL, 64/128 torque tune.
+//   1 LONG_CONTROL (StarPilot), 2 SECONDARY_TX (the red panda's mirror config), 32 ANGLE_CONTROL, 64/128 torque tune,
+//   256 stalk steering (AOL grant on a stalk-up click, rivian_stock_aol.h).
 //   (4 stays StarPilot's refused foreign angle-bridge word.)
 #define RIVIAN_FLAG_SECONDARY_TX 2U
 #define RIVIAN_FLAG_ANGLE_CONTROL 32U
-#define RIVIAN_FM_SAFETY_MASK 0xE0U
+#define RIVIAN_FLAG_STALK_STEERING 256U
+#define RIVIAN_FM_SAFETY_MASK 0x1E0U
 #define RIVIAN_TUNE_SHIFT 6U
 #define RIVIAN_MAX_ANGLE_CAN 5000  // 500 deg, the EPAS's own limit at low speed
 #define RIVIAN_FAST_RAMP_MAX_SPEED 12.5f  // m/s, FM Max: torque may build faster below this (car code: 25 mph)
@@ -44,6 +46,9 @@ static uint32_t rivian_compute_checksum(const CANPacket_t *msg) {
   }
   if (msg->addr == 0x150U) {
     chksum = _rivian_compute_checksum(msg, 0x1D, 0x9A);
+  }
+  if (msg->addr == 0x162U) {
+    chksum = _rivian_compute_checksum(msg, 0x1D, 0xD1);  // FM Pilot stalk steering (AdventurePilot rivian.h)
   }
   if (msg->addr == 0x380U) {
     chksum = _rivian_compute_checksum(msg, 0x1D, 0x1E);
@@ -297,6 +302,8 @@ static safety_config rivian_init(uint16_t param) {
     {.msg = {{0x380, 0, 5, 100U, .max_counter = 14U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // EPAS_SystemStatus (driver torque)
     {.msg = {{0x100, 2, 8, 100U, .max_counter = 14U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // ACM_Status (cruise state)
     {.msg = {{0x390, 0, 7, 100U, .max_counter = 14U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // EPAS angle fault/status
+    // FM Pilot stalk steering: VDM_AdasSts (stalk) from the vehicle side (AdventurePilot rivian.h)
+    {.msg = {{0x162, 0, 8, 50U, .max_counter = 14U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
   };
   // the stock ACM's own ACM_Status on the front-object network, from the module side. It only shows the network is
   // there (its checksum and counter aren't checked: the copy there may differ)
@@ -307,11 +314,11 @@ static safety_config rivian_init(uint16_t param) {
   // H7 DTCM is constrained. AXI SRAM is NOLOAD, so initialize every row from
   // the immutable checked catalog on each mode entry, including its status.
 #if defined(STM32H7)
-  static RxCheck rivian_rx_checks[6] __attribute__((section(".axisram")));
+  static RxCheck rivian_rx_checks[7] __attribute__((section(".axisram")));
 #else
-  static RxCheck rivian_rx_checks[6];
+  static RxCheck rivian_rx_checks[7];
 #endif
-  for (unsigned int i = 0U; i < 6U; i++) {
+  for (unsigned int i = 0U; i < 7U; i++) {
     rivian_rx_checks[i] = rivian_rx_descriptors[i];
   }
 
@@ -335,6 +342,7 @@ static safety_config rivian_init(uint16_t param) {
   }
 #endif
   rivian_aol_enabled = ((unsigned int)alternative_experience == 32U) && aol_param_supported;
+  rivian_aol_stalk = rivian_aol_enabled && GET_FLAG(param, RIVIAN_FLAG_STALK_STEERING);
   if (rivian_aol_enabled) {
     static const AolSafetyPolicy policy = {
       .reset = rivian_aol_reset,
@@ -345,8 +353,14 @@ static safety_config rivian_init(uint16_t param) {
     };
     aol_policy = &policy;
   }
-  if (!rivian_aol_enabled && !rivian_angle_control) {
-    ret.rx_checks_len -= 1;  // Ordinary upstream RX catalog remains exactly five rows.
+  // Ordinary upstream RX catalog remains exactly five rows; 0x390 joins for AOL or angle, then 0x162 for stalk steering
+  // (FM Pilot: the stalk row is last, so without 0x390 the AOL can't be on and neither row is used).
+  if (rivian_aol_stalk) {
+    ret.rx_checks_len = 7;
+  } else if (rivian_aol_enabled || rivian_angle_control) {
+    ret.rx_checks_len = 6;
+  } else {
+    ret.rx_checks_len = 5;
   }
   if (((unsigned int)alternative_experience == 32U) && !rivian_aol_enabled) {
     ret.tx_msgs = NULL;

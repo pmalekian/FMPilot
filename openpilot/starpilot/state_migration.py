@@ -33,7 +33,7 @@ VEHICLE_PREFERENCE_KEYS = frozenset({
   'SubaruSNG', 'SubaruRedneckCruise', 'ToyotaAutoHold',
   'JeepBrakeHold', 'PacificaHybridEcoMaxFutureSpeed', 'DriveModeProfiles', 'DriveModeAcceleration',
   'DriveModeDeceleration', 'NostalgiaMode', 'RemapCancelToDistance',
-  'FordHandsFreeCluster', 'RivianSteerMode', 'RivianTorqueTune',
+  'FordHandsFreeCluster', 'RivianSteerMode', 'RivianTorqueTune', 'RivianStalkSteering',
 })
 OPERATIONAL_KEYS = frozenset({
   'DongleId', 'HardwareSerial', 'GithubSshKeys', 'GithubUsername', 'SshEnabled',

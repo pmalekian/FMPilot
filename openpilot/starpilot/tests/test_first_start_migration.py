@@ -14,7 +14,7 @@ assert spec.loader is not None
 spec.loader.exec_module(migration)
 
 VEHICLE_PREFERENCE_TYPES = dict.fromkeys(migration.VEHICLE_PREFERENCE_KEYS, 'BOOL') | {
-  'PacificaHybridEcoMaxFutureSpeed': 'INT', 'RivianSteerMode': 'INT', 'RivianTorqueTune': 'INT'}
+  'PacificaHybridEcoMaxFutureSpeed': 'INT', 'RivianSteerMode': 'INT', 'RivianTorqueTune': 'INT', 'RivianStalkSteering': 'INT'}
 
 
 class TestFirstStartMigration(unittest.TestCase):

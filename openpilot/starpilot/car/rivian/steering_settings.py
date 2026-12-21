@@ -11,6 +11,10 @@ in stock torque whatever this says):
   2 Angle + torque fallback openpilot runs its angle controller; the car code adds its own torque fallback for the
                             hand-overs
 
+Stalk up engages steering (AdventurePilot's Rivian Enhanced MADS, with StarPilot's Always On Lateral): with cruise not
+engaged, a stalk-up click turns steering on or off by itself; with cruise engaged it stays the cancel.
+  0 Off, 1 On
+
 Torque tune (the torque limits for every mode's torque steering; the panda enforces the same limits):
   0 StarPilot               StarPilot stock: 350 -> 250 by 38 mph, ramp 3 / 5
   1 AdventurePilot          AdventurePilot stock: 385 / 350 / 295 / 275, ramp 3 / 5
@@ -43,8 +47,12 @@ TORQUE_TUNES = {
   TUNE_FM_MAX: "FM Max (580)",
 }
 
+STALK_STEERING_KEY = "RivianStalkSteering"
+STALK_STEERING_CHOICES = {0: "Off", 1: "On"}
+
 DEFAULT_STEER_MODE = STEER_MODE_TORQUE
 DEFAULT_TORQUE_TUNE = TUNE_STARPILOT
+DEFAULT_STALK_STEERING = 1  # on: Frankie's choice (Dec 21), it's how he drives AdventurePilot
 
 
 def _read_choice(params, key: str, choices: dict[int, str], default: int) -> int:
@@ -56,6 +64,10 @@ def _read_choice(params, key: str, choices: dict[int, str], default: int) -> int
   except (UnicodeDecodeError, ValueError):
     return default
   return value if value in choices else default
+
+
+def read_stalk_steering(params) -> bool:
+  return bool(_read_choice(params, STALK_STEERING_KEY, STALK_STEERING_CHOICES, DEFAULT_STALK_STEERING))
 
 
 def read(params) -> tuple[int, int]:

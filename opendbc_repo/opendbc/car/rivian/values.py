@@ -57,6 +57,8 @@ class RivianFlags(IntFlag):
   # FM Pilot torque tune, 2 bits (TORQUE_TUNES below)
   TUNE_0 = 1 << 11
   TUNE_1 = 1 << 12
+  # FM Pilot: with StarPilot's AOL, a stalk-up click from idle toggles steering (AdventurePilot's Enhanced MADS)
+  STALK_STEERING = 1 << 13
 
 
 class RivianSafetyFlags(IntFlag):
@@ -69,10 +71,14 @@ class RivianSafetyFlags(IntFlag):
   # FM Pilot torque tune, 2 bits: the panda's torque limits (rivian.h)
   TUNE_0 = 64
   TUNE_1 = 128
+  # FM Pilot: the panda's AOL grants a lateral session on the driver's stalk-up click from idle (rivian_stock_aol.h)
+  STALK_STEERING = 256
 
 
-FM_FLAGS_MASK = RivianFlags.DUAL_INTERCEPT | RivianFlags.STEER_TORQUE_ANGLE | RivianFlags.STEER_ANGLE | RivianFlags.TUNE_0 | RivianFlags.TUNE_1
-FM_SAFETY_MASK = RivianSafetyFlags.ANGLE_CONTROL | RivianSafetyFlags.TUNE_0 | RivianSafetyFlags.TUNE_1
+FM_FLAGS_MASK = (RivianFlags.DUAL_INTERCEPT | RivianFlags.STEER_TORQUE_ANGLE | RivianFlags.STEER_ANGLE | RivianFlags.TUNE_0 |
+                 RivianFlags.TUNE_1 | RivianFlags.STALK_STEERING)
+FM_SAFETY_MASK = (RivianSafetyFlags.ANGLE_CONTROL | RivianSafetyFlags.TUNE_0 | RivianSafetyFlags.TUNE_1 |
+                  RivianSafetyFlags.STALK_STEERING)
 TUNE_FLAG_SHIFT = 11
 TUNE_SAFETY_SHIFT = 6
 

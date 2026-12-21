@@ -38,10 +38,28 @@ def ordinary_axis_request_allowed(cp, state):
 class RivianStockCardIntent(AolCardIntent):
   observe_stock_engagement = True
 
-  def __init__(self, settings):
+  def __init__(self, settings, *, stalk_steering=False):
     super().__init__(settings, explicit_latch=True, lkas_button_supported=False)
     self.cancel_held = False
     self.cancel_ticks = 0
+    # FM Pilot stalk steering: carstate turns a stalk-up click from idle into lkas; it toggles the lateral latch
+    self.stalk_steering = stalk_steering
+    self.stalk_held = False
+
+  def _stalk_toggle(self, CS, *, now_ns, fault_active):
+    """On: the same arming a full engagement does; the panda's own grant comes from the same stalk click. Off: the
+    latch clears like a cancel."""
+    if self.allowed_latch and not self.pause_lateral:
+      self._record_latch_clear('stalk_toggle')
+      self.allowed_latch = False
+      self._withdraw_full_engagement()
+    elif (self.settings.enabled and not fault_active and CS.canValid and not CS.canTimeout and
+          CS.gearShifter == structs.CarState.GearShifter.drive and not CS.cruiseState.enabled and
+          CS.cruiseState.available and not CS.steerFaultPermanent and not CS.steerFaultTemporary and
+          not CS.accFaulted and not CS.doorOpen and not CS.steeringDisengage):
+      self.allowed_latch = True
+      self.pause_lateral = False
+      self._last_latch_edge_ns = now_ns
 
   def _cancel_action(self, action):
     if action == AOL_TOGGLE and self.settings.enabled:
@@ -60,7 +78,7 @@ class RivianStockCardIntent(AolCardIntent):
     # The stalk UP_1 producer owns these actions. No availability/Main edge
     # is converted into a button, and no received cancel echo can arm a session.
     events = [structs.CarState.ButtonEvent(**event.to_dict()) for event in CS.buttonEvents
-              if event.type != ButtonType.cancel]
+              if event.type != ButtonType.cancel and not (self.stalk_steering and event.type == ButtonType.lkas)]
     for event in CS.buttonEvents:
       if event.type == ButtonType.cancel:
         if event.pressed:
@@ -76,6 +94,16 @@ class RivianStockCardIntent(AolCardIntent):
     if not CS.canValid or CS.canTimeout:
       self.cancel_held, self.cancel_ticks = False, 0
     super().update(self._with_button_events(CS, events), **kwargs)
+    if self.stalk_steering:
+      for event in CS.buttonEvents:
+        if event.type != ButtonType.lkas:
+          continue
+        fresh = bool(event.pressed and not self.stalk_held)
+        self.stalk_held = bool(event.pressed)
+        if fresh:
+          self._stalk_toggle(CS, now_ns=kwargs.get('now_ns', 0), fault_active=bool(kwargs.get('fault_active')))
+      if not CS.canValid or CS.canTimeout:
+        self.stalk_held = False
     if self.cancel_held:
       self.cancel_ticks += 1
       if self.cancel_ticks == CRUISE_LONG_PRESS:
@@ -86,7 +114,8 @@ class RivianStockCardIntent(AolCardIntent):
 
 
 def create_intent(cp, settings):
-  return RivianStockCardIntent(settings)
+  from opendbc.car.rivian.values import RivianFlags
+  return RivianStockCardIntent(settings, stalk_steering=bool(cp.flags & RivianFlags.STALK_STEERING))
 
 
 def retained_brake_lateral_intent(cp, cs, sm, feedback, owner, *, now_ns, producer):

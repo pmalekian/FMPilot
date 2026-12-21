@@ -1,4 +1,4 @@
-"""FM Pilot: Rivian steering mode and torque tune on the vehicle settings page (comma and Galaxy).
+"""FM Pilot: Rivian steering mode, torque tune and stalk steering on the vehicle settings page (comma and Galaxy).
 
 Both are read once when a drive starts (car.rivian.steering_settings.read), so a change applies at the next drive.
 Saved as the ASCII digit of the choice; labels come from steering_settings.
@@ -19,6 +19,10 @@ SETTINGS = {
   steering_settings.TORQUE_TUNE_KEY: (
     "Steering Torque Tune", steering_settings.TORQUE_TUNES, steering_settings.DEFAULT_TORQUE_TUNE,
     "Torque limits for torque steering in every steering mode. The panda enforces the same limits."),
+  steering_settings.STALK_STEERING_KEY: (
+    "Stalk Up Engages Steering", steering_settings.STALK_STEERING_CHOICES, steering_settings.DEFAULT_STALK_STEERING,
+    "With Always On Lateral and cruise not engaged, a stalk-up click turns steering on or off by itself. With " +
+    "cruise engaged the stalk up stays the cancel."),
 }
 KEYS = frozenset(SETTINGS)
 
