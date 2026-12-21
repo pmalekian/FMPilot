@@ -150,13 +150,46 @@ class TestRivianLongitudinalSafety(TestRivianSafetyBase):
 
   SAFETY_PARAM = RivianSafetyFlags.LONG_CONTROL
 
-  TX_MSGS = [[0x120, 0], [0x321, 2], [0x160, 0]]
-  RELAY_MALFUNCTION_ADDRS = {0: (0x120, 0x160), 2: (0x321,)}
-  FWD_BLACKLISTED_ADDRS = {0: [0x321], 2: [0x120, 0x160]}
+  TX_MSGS = [[0x120, 0], [0x321, 2], [0x160, 0], [0x162, 2]]
+  RELAY_MALFUNCTION_ADDRS = {0: (0x120, 0x160), 2: (0x321, 0x162)}
+  FWD_BLACKLISTED_ADDRS = {0: [0x321, 0x162], 2: [0x120, 0x160]}
 
 
 # FM Pilot: torque tunes, angle steering and the red panda's mirror config (dual-intercept angle harness)
 TUNE_SHIFT = 6
+
+
+class TestRivianHighAngleRelease(TestRivianStockSafety):
+  """The 2-frame torque release past 90 deg of wheel (EPAS lockout) keeps the panda's torque memory; nothing longer or
+  more frequent does."""
+  def _run(self, valid, release):
+    self.safety.set_controls_allowed(True)
+    self._set_prev_torque(200)
+    for _ in range(valid):
+      self.assertTrue(self._tx(self._torque_cmd_msg(200)))
+    for _ in range(release):
+      self.assertTrue(self._tx(self._torque_cmd_msg(0, steer_req=0)))
+    return self._tx(self._torque_cmd_msg(200))
+
+  def test_release(self):
+    for valid, release, resumes in ((80, 2, True), (89, 1, True), (79, 2, False), (89, 3, False), (0, 2, False)):
+      with self.subTest(valid=valid, release=release):
+        self._reset_safety_hooks()
+        self.assertEqual(resumes, self._run(valid, release))
+
+  def test_release_never_carries_torque(self):
+    self.safety.set_controls_allowed(True)
+    self._set_prev_torque(200)
+    for _ in range(89):
+      self._tx(self._torque_cmd_msg(200))
+    self.assertFalse(self._tx(self._torque_cmd_msg(200, steer_req=0)))
+
+  def test_no_memory_without_controls(self):
+    self._run(89, 1)
+    self.safety.set_controls_allowed(False)
+    self._tx(self._torque_cmd_msg(0, steer_req=0))
+    self.safety.set_controls_allowed(True)
+    self.assertFalse(self._tx(self._torque_cmd_msg(200)))
 
 
 class TestRivianApTuneSafety(TestRivianStockSafety):

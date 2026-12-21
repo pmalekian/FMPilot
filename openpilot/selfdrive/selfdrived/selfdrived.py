@@ -2370,6 +2370,10 @@ class SelfdriveD:
     finally:
       self.event_input_refresh_pending = False
     CS = self.event_car_state
+    # Rivian (pcmCruise) sets buttonEnable only for a cruise press kept from the ACM because openpilot couldn't engage
+    # (card). It may only show the no-entry alert, never engage (AdventurePilot selfdrived.py).
+    if self.CP.brand == 'rivian' and not self.events.contains(ET.NO_ENTRY):
+      self.events.events = [event for event in self.events.names if event != EventName.buttonEnable]
     if max(self.car_event_sample_count, len(getattr(self, 'car_state_samples', ()))) > 1 and any(self.events.contains(kind) for kind in (
         ET.USER_DISABLE, ET.SOFT_DISABLE, ET.IMMEDIATE_DISABLE)):
       # A queued enable cannot override a cancellation or pedal edge in this batch.

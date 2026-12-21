@@ -606,6 +606,11 @@ class Car(VehicleKeepalive):
     observe_controller_can(self.CI, can_list)
     preap_card.observe_can(self, can_list)
     CS = self.CI.update(can_list)
+    # Rivian Alpha Long (AdventurePilot): a cruise press hidden from the ACM because openpilot couldn't engage. Surfaced as
+    # an enable attempt so the no-entry reason shows; selfdrived drops it without a NO_ENTRY event, so it never engages.
+    if getattr(self.CI.CC, 'engage_request_blocked', False):
+      self.CI.CC.engage_request_blocked = False
+      CS.buttonEnable = True
     if interceptor is not None:
       CS.stockAeb |= interceptor.emergency_active(can_received_ns, braking_only=True)
     preap_card.observe_state(self, can_list, CS)
@@ -1874,6 +1879,8 @@ class Car(VehicleKeepalive):
       if (getattr(self, 'vw_lead_radar', None) is not None and
           self.CI.CC.frame % self.CI.CC.CCP.ACC_HUD_STEP == 0):
         self.CI.CC.hud_lead_distance_m = self._vw_lead_distance(CC, now_nanos)
+      if self.CP.brand == 'rivian':
+        self.CI.CC.openpilot_engageable = not any(e.noEntry for e in self.sm['onroadEvents'])
       self.last_actuators_output, can_sends = self.CI.apply(CC, now_nanos)
       stock_slc = getattr(self, 'stock_slc', None)
       if stock_slc is not None:

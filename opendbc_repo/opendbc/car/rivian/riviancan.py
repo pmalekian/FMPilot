@@ -86,7 +86,7 @@ def create_longitudinal(packer, frame, accel, enabled):
   return packer.make_can_msg("ACM_longitudinalRequest", 0, values)
 
 
-def create_adas_status(packer, vdm_adas_status, interface_status, cancel=False):
+def create_adas_status(packer, vdm_adas_status, interface_status, cancel=False, block_engage=False):
   values = {s: vdm_adas_status[s] for s in (
     "VDM_AdasStatus_Counter",
     "VDM_AdasDecelLimit",
@@ -99,6 +99,11 @@ def create_adas_status(packer, vdm_adas_status, interface_status, cancel=False):
     "VDM_AdasVehicleHoldStatus",
     "VDM_UserAdasRequest",
   )}
+
+  # VDM_UserAdasRequest: 0=IDLE, 1=UP_1, 2=UP_2, 3=DOWN_1, 4=DOWN_2. Down turns stock ACC on: hide it from the ACM while
+  # openpilot would refuse to engage (AdventurePilot riviancan.py). Up (cancel) always passes.
+  if block_engage and values["VDM_UserAdasRequest"] in (3, 4):
+    values["VDM_UserAdasRequest"] = 0
 
   if interface_status is not None:
     values["VDM_AdasInterfaceStatus"] = interface_status

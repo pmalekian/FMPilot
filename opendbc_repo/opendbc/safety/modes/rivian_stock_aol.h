@@ -118,7 +118,9 @@ static void rivian_aol_observe(const CANPacket_t *msg) {
     if (msg_matches(msg, 0x100U, 2U)) {
       const uint8_t feature = msg->data[2] >> 5U;
       if ((feature == 1U) && (rivian_aol_feature != 1U) && controls_allowed && rivian_aol_drive &&
-          !brake_pressed && !gas_pressed && rivian_aol_eps_ok && rivian_aol_toi_ok) {
+          !brake_pressed && !gas_pressed && rivian_aol_eps_ok && rivian_aol_toi_ok && !rivian_aol_session) {
+        // FM Pilot: engaging cruise while already steering keeps the running session. A new pending grant would drop
+        // lateral until the next host request, and the refused 0x110 frames in between fault the EPAS (EacErrorCode 7).
         rivian_aol_token = true;
         rivian_aol_pending = true;
         rivian_aol_grant_ts = microsecond_timer_get();

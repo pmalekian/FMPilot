@@ -9,7 +9,9 @@ from opendbc.car.rivian.riviancan import (create_lka_steering, create_longitudin
                                           create_angle_steering, create_acm_status)
 from opendbc.car.rivian.values import (CarControllerParams, RivianFlags, TORQUE_FILTER_RC, base_gen1, steer_mode_flags,
                                        torque_tune)
+from opendbc.car.rivian.standstill_hold import StandstillHold
 from opendbc.car.rivian.toi_controller import TOI_MAX_ANGLE_DEG, ToiController, ToiState
+from opendbc.car.rivian.torque_guard import TorqueGuard
 from opendbc.car.vehicle_model import VehicleModel
 
 # FM Pilot angle modes (dual-intercept harness)
@@ -18,6 +20,9 @@ AOL_ALTERNATIVE_EXPERIENCE = 32
 # the rack stopped taking torque on a torque stint without a ToiFlt (EPAS_HandsOnLevel 2 drops ToiActive until the
 # request is sent again; AdventurePilot ext_controller.py, 12 of 12 times on 3 trucks): release and re-arm
 TOI_DROPOUT_FRAMES = 30
+# Alpha Long: openpilot dropped out with the ACM still in ACC for this long: cancel it. The ACM latches an ACC fault after
+# ~270 ms (AdventurePilot); a few frames keep the normal engage race from reading as a dropout
+LONG_CANCEL_FRAMES = 5
 
 
 class CarController(CarControllerBase):
@@ -37,6 +42,15 @@ class CarController(CarControllerBase):
     self.angle_mode = self.base_gen1 and bool(CP.flags & RivianFlags.DUAL_INTERCEPT) and (mode_torque_angle or mode_angle)
     self.aol = CP.alternativeExperience == AOL_ALTERNATIVE_EXPERIENCE
     self.angle_limited = False
+    self.torque_guard = TorqueGuard()
+    self.toi_seen_active = False
+    self.toi_inactive_frames = 0
+    # Alpha Long (AdventurePilot): card says whether openpilot could engage; a hidden cruise press is reported back
+    self.openpilot_engageable = True
+    self.engage_request_blocked = False
+    self.engage_request_prev = False
+    self.long_dropout_frames = 0
+    self.standstill_hold = StandstillHold(min(float(CP.stopAccel), CarControllerParams.STANDSTILL_HOLD_ACCEL))
     if self.angle_mode:
       from opendbc.car.rivian.angle_steer import Hands, Handover, RateBudget, TorqueFallback
       # the static vehicle model: CarParams' wheelbase / steer ratio / slip are the panda's (rivian.h)
@@ -46,8 +60,6 @@ class CarController(CarControllerBase):
       self.rate_budget = RateBudget()
       self.fallback = TorqueFallback(CP, self.VM) if mode_angle else None
       self.apply_angle_last = 0.0
-      self.toi_seen_active = False
-      self.toi_inactive_frames = 0
 
   def update(self, CC, CS, now_nanos):
     _projection = self.learning_projection_observer
@@ -61,14 +73,19 @@ class CarController(CarControllerBase):
     limits = self.tune.limits(v_ego_raw)
     new_actuators = actuators.as_builder()
 
+    if CS.torque_refused:
+      self.apply_torque_last = 0  # the panda zeroed its torque memory: restart from zero
+      self.torque_guard.reset()
+
     if self.angle_mode:
       apply_torque, torque_request = self._update_angle_mode(CC, CS, can_sends, steer_scale, limits, new_actuators)
     else:
       if self.base_gen1:
         lat_active = CC.latActive and CS.out.gearShifter == structs.CarState.GearShifter.drive
+        dropout = self._toi_dropout(CS, lat_active)
+        # past 90 deg the 2-frame release below keeps torque alive, so StarPilot's full release never has to
         torque_request, torque_allowed = self.toi_controller.update(
-          lat_active, abs(CS.out.steeringAngleDeg) >= TOI_MAX_ANGLE_DEG,
-          CS.toi_fault, CS.toi_active, CS.toi_unavailable,
+          lat_active, False, CS.toi_fault or dropout, CS.toi_active, CS.toi_unavailable,
         )
       else:
         # Preserve current upstream GEN2/unknown-profile behavior verbatim.
@@ -80,17 +97,28 @@ class CarController(CarControllerBase):
           _projection.input(new_torque, limits.STEER_MAX, self.apply_torque_last, CS.out.steeringTorque, limits, limiter='driver')
         apply_torque = apply_driver_steer_torque_limits(new_torque, self.apply_torque_last,
                                                         CS.out.steeringTorque, limits, limits.STEER_MAX)
+        apply_torque = self._guard_torque(apply_torque, CS, limits)
       elif self.torque_filter is not None:
         self.torque_filter.x = 0.0  # re-engage from neutral
 
-    # send steering command
-    self.apply_torque_last = apply_torque
-    can_sends.append(create_lka_steering(self.packer, self.frame, CS.acm_lka_hba_cmd, apply_torque, CC.enabled, torque_request))
+    # send steering command. A high-angle release puts 0 on the wire; the rate limiter's torque freezes with the panda's
+    if self.base_gen1 and torque_request and self.torque_guard.blip(CS.out.steeringAngleDeg):
+      apply_torque, torque_request = 0, False
+    else:
+      self.apply_torque_last = apply_torque
+      if torque_request:
+        self.torque_guard.sent(apply_torque)
+      else:
+        self.torque_guard.reset()
+    # the EPAS rejects a torque request with the lane-keep symbol off and flags ToiFlt (AdventurePilot e5f87cd24), so the
+    # symbol goes with the request: steering without cruise (always on lateral) has CC.enabled False
+    lka_symbol = CC.enabled or (self.base_gen1 and (CC.latActive or torque_request))
+    can_sends.append(create_lka_steering(self.packer, self.frame, CS.acm_lka_hba_cmd, apply_torque, lka_symbol, torque_request))
     if _projection is not None:
       _projection.emit('rivian.ACM_lkaHbaCmd', apply_torque, torque_request, can_sends[-1])
 
     if self.frame % 5 == 0 and not (self.CP.flags & RivianFlags.GEN2):
-      can_sends.append(create_wheel_touch(self.packer, CS.sccm_wheel_touch, CC.enabled))
+      can_sends.append(create_wheel_touch(self.packer, CS.sccm_wheel_touch, lka_symbol))
 
     # Longitudinal control
     if self.CP.openpilotLongitudinalControl:
@@ -99,11 +127,19 @@ class CarController(CarControllerBase):
                          not CS.out.brakePressed and CS.out.gearShifter == structs.CarState.GearShifter.drive)
         # Keep the VDM interface engaged through accelerator override with a neutral request.
         long_active = cruise_active and (CC.longActive or CS.out.gasPressed)
-        accel = float(np.clip(actuators.accel, CarControllerParams.ACCEL_MIN, ACCEL_MAX_TAKEOFF)) if long_active and not CS.out.gasPressed else 0.0
+        long_allowed = long_active and CC.longActive and not CS.out.gasPressed
+        accel = self.standstill_hold.update(actuators.accel, actuators.longControlState, CS.out.standstill, CS.out.vEgo, long_allowed)
+        if long_allowed:
+          accel += float(np.interp(CS.out.vEgo, CarControllerParams.ACCEL_FF_DRAG_BP, CarControllerParams.ACCEL_FF_DRAG_V))
+          accel = float(np.clip(accel, CarControllerParams.ACCEL_MIN, ACCEL_MAX_TAKEOFF))
+        else:
+          accel = 0.0
       else:
         long_active = CC.enabled
         accel = float(np.clip(actuators.accel, CarControllerParams.ACCEL_MIN, ACCEL_MAX_TAKEOFF))
       can_sends.append(create_longitudinal(self.packer, self.frame, accel, long_active))
+      if self.base_gen1:
+        self._relay_adas_status(CC, CS, can_sends)
     else:
       interface_status = None
       if CC.cruiseControl.cancel:
@@ -117,13 +153,41 @@ class CarController(CarControllerBase):
       for msg in CS.vdm_adas_status:
         can_sends.append(create_adas_status(self.packer, msg, interface_status, cancel=self.base_gen1 and CC.cruiseControl.cancel))
 
-    new_actuators.torque = apply_torque / steer_scale
+    # the limited torque, kept through a high-angle release so the controller doesn't read it as a safety limit
+    new_actuators.torque = self.apply_torque_last / steer_scale
     new_actuators.torqueOutputCan = apply_torque
 
     self.frame += 1
     if _projection is not None:
       _projection.finish(new_actuators.torque)
     return new_actuators, can_sends
+
+  def _guard_torque(self, apply_torque: int, CS, limits) -> int:
+    if self.tune.high_angle_cap < 1.0 and abs(CS.out.steeringAngleDeg) > TOI_MAX_ANGLE_DEG:
+      cap = int(round(limits.STEER_MAX * self.tune.high_angle_cap))
+      apply_torque = max(-cap, min(cap, apply_torque))
+    return self.torque_guard.limit(apply_torque)
+
+  def _relay_adas_status(self, CC, CS, can_sends) -> None:
+    """Alpha Long: forward the truck's VDM_AdasSts to the ACM ourselves (AdventurePilot carcontroller.py). An ACM left in
+    ACC with nothing accepting its long request latches an ACC fault that only clears when the truck sleeps, so cancel it
+    when openpilot drops out, and hide a cruise press openpilot would refuse."""
+    self.long_dropout_frames = self.long_dropout_frames + 1 if CC.cruiseControl.cancel and CS.out.cruiseState.enabled else 0
+    interface_status = None
+    if self.long_dropout_frames > LONG_CANCEL_FRAMES:
+      # the ACM must see "available" before it accepts "unavailable"
+      interface_status = 1 if self.long_dropout_frames <= LONG_CANCEL_FRAMES + 5 else 0
+
+    block_engage = not self.openpilot_engageable and not CS.out.cruiseState.enabled
+    if CS.vdm_adas_status:
+      # the stalk is also the gear selector: only a stalk-down already in Drive is a cruise press
+      engage_request = (any(msg["VDM_UserAdasRequest"] in (3, 4) for msg in CS.vdm_adas_status) and
+                        CS.out.gearShifter == structs.CarState.GearShifter.drive)
+      if block_engage and engage_request and not self.engage_request_prev:
+        self.engage_request_blocked = True
+      self.engage_request_prev = engage_request
+    for msg in CS.vdm_adas_status:
+      can_sends.append(create_adas_status(self.packer, msg, interface_status, cancel=interface_status == 1, block_engage=block_engage))
 
   def _filtered(self, desired: float, v_ego_raw: float) -> float:
     """AdventurePilot's extended tune: low-pass the requested torque at low speed (values.py TORQUE_FILTER_RC)."""
@@ -135,14 +199,15 @@ class CarController(CarControllerBase):
   def _panda_lateral_ok(self, CS) -> bool:
     """False when the panda takes lateral away on this frame's CAN, so neither channel asks for it on this frame: a
     0x110 the panda refuses is a counter gap, and the EPAS latches EacErrorCode 7 until the truck sleeps
-    (AdventurePilot carcontroller.py, the same fix for the brake). Mirrors rivian.h: without AOL a brake press ends
-    controls; with StarPilot's AOL the lateral grant needs drive, the rack's EAC healthy and TOI clear."""
+    (AdventurePilot carcontroller.py, the same fix for the brake). Mirrors rivian.h: without AOL a brake press or a
+    cruise cancel ends controls; with StarPilot's AOL the lateral grant needs drive, the rack's EAC healthy and TOI clear."""
     if CS.out.gearShifter != structs.CarState.GearShifter.drive:
       return False
     if self.aol:
       return (CS.eac_status <= 3 and CS.eac_error == 0 and not CS.toi_fault and not CS.toi_unavailable and
               CS.out.cruiseState.available)
-    return not CS.out.brakePressed
+    # the panda ends controls when the ACM leaves ACC (a stalk cancel) too
+    return not CS.out.brakePressed and CS.out.cruiseState.enabled
 
   def _update_angle_mode(self, CC, CS, can_sends, steer_scale: int, limits, new_actuators) -> tuple[int, bool]:
     from opendbc.car.rivian.angle_steer import Channel, deliverable_angle, limit_angle
@@ -180,7 +245,7 @@ class CarController(CarControllerBase):
     torque_wanted = lat_active and (ho.torque_wanted or self.apply_torque_last != 0)
     dropout = self._toi_dropout(CS, ho.channel == Channel.TORQUE and lat_active)
     torque_request, torque_allowed = self.toi_controller.update(
-      torque_wanted, abs(CS.out.steeringAngleDeg) >= TOI_MAX_ANGLE_DEG, CS.toi_fault or dropout, CS.toi_active,
+      torque_wanted, False, CS.toi_fault or dropout, CS.toi_active,
       CS.toi_unavailable, prearming=ho.prearming or ramping_out,
     )
     apply_torque = 0
@@ -193,6 +258,7 @@ class CarController(CarControllerBase):
         target = int(round(self._filtered(torque_norm * steer_scale, v_ego_raw)))
       apply_torque = apply_driver_steer_torque_limits(target, self.apply_torque_last, CS.out.steeringTorque, limits,
                                                       limits.STEER_MAX)
+      apply_torque = self._guard_torque(apply_torque, CS, limits)
     elif self.torque_filter is not None:
       self.torque_filter.x = 0.0
 

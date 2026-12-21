@@ -13,6 +13,8 @@ GearShifter = structs.CarState.GearShifter
 FRONT_OBJECT_ACM_BUS = 6
 FRONT_OBJECT_STALE_NS = 50_000_000  # older than this (e.g. the red panda is gone): the field falls back to 0
 FRONT_OBJECT_PARSER = Bus.chassis
+REFUSED_BUS = 192  # bus 0 + 0xC0: frames the panda refused to send
+REFUSED_PARSER = Bus.main
 # angle modes: a latched ToiFlt counts as a temporary fault only after this long (AdventurePilot carstate.py)
 TOI_FAULT_FRAMES = 30
 EAC_ERR_HANDS_ON = 12
@@ -44,6 +46,7 @@ class CarState(CarStateBase):
     self.wheel_touch = False
     self.acm_unknown1_fo = 0
     self.toi_fault_frames = 0
+    self.torque_refused = False
     # FM Pilot stalk steering (AdventurePilot's Rivian Enhanced MADS): a stalk-up click from idle toggles steering
     self.stalk_steering = bool(CP.flags & RivianFlags.STALK_STEERING)
     self.stalk_prev = 0
@@ -159,6 +162,8 @@ class CarState(CarStateBase):
         self.cancel_request = cancel
 
     # Messages needed by carcontroller
+    cp_refused = can_parsers.get(REFUSED_PARSER)
+    self.torque_refused = cp_refused is not None and len(cp_refused.vl_all["ACM_lkaHbaCmd"]["ACM_lkaStrToqReq"]) > 0
     cp_fo = can_parsers.get(FRONT_OBJECT_PARSER)
     self.acm_unknown1_fo = 0
     if cp_fo is not None:
@@ -201,6 +206,8 @@ class CarState(CarStateBase):
   @staticmethod
   def get_can_parsers(CP):
     parsers = {
+      # torque frames the panda refused, echoed on bus 192 (torque_guard.py)
+      REFUSED_PARSER: OptionalParser(DBC[CP.carFingerprint][Bus.pt], [("ACM_lkaHbaCmd", float("nan"))], REFUSED_BUS),
       Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 0),
       Bus.adas: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 1),
       Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 2),

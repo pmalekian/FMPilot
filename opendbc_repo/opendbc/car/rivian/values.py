@@ -198,6 +198,13 @@ class CarControllerParams:
   ACCEL_MIN = -3.5  # m/s^2
   ACCEL_MAX = 2.0  # m/s^2
 
+  # AdventurePilot (values.py): the VDM delivers a steady ~0.1-0.18 m/s^2 less than asked (uncompensated regen / creep
+  # drag), so it brakes harder and accelerates weaker than openpilot wants. Added back by speed (m/s -> m/s^2); 0 near
+  # standstill so the brake still holds at a stop.
+  ACCEL_FF_DRAG_BP = [0.8, 3.0, 8.0, 13.0, 20.0, 30.0]
+  ACCEL_FF_DRAG_V = [0.0, 0.17, 0.17, 0.12, 0.10, 0.08]
+  STANDSTILL_HOLD_ACCEL = -0.2  # m/s^2, AdventurePilot's stop request (standstill_hold.py)
+
   # FM Pilot angle steering (dual-intercept harness). The VM limiter's lateral accel / jerk are the panda's
   # (steer_angle_cmd_checks_vm); the car code also keeps inside the rack's own envelopes (angle_steer.py).
   ANGLE_LIMITS: AngleSteeringLimitsVM = AngleSteeringLimitsVM(
@@ -229,6 +236,7 @@ class TorqueTune:
   delta_up_fast: int  # below FAST_RAMP_MAX_SPEED
   delta_down: int
   filtered: bool
+  high_angle_cap: float = 1.0  # of the cap past 90 deg of wheel (AdventurePilot: the rack is saturated there)
 
   def steer_scale(self, v_ego_raw: float) -> int:
     return round(float(np.interp(v_ego_raw, *self.scale)))
@@ -255,8 +263,8 @@ class TorqueTune:
 TORQUE_TUNES = (
   TorqueTune("StarPilot", (list(CarControllerParams.STEER_MAX_LOOKUP[0]), list(CarControllerParams.STEER_MAX_LOOKUP[1])), None,
              CarControllerParams.STEER_DELTA_UP, CarControllerParams.STEER_DELTA_UP, CarControllerParams.STEER_DELTA_DOWN, False),
-  TorqueTune("AdventurePilot", AP_LOOKUP, None, 3, 3, 5, False),
-  TorqueTune("AdventurePilot extended", AP_EXTENDED_LOOKUP, None, 4, 4, 7, True),
+  TorqueTune("AdventurePilot", AP_LOOKUP, None, 3, 3, 5, False, 0.95),
+  TorqueTune("AdventurePilot extended", AP_EXTENDED_LOOKUP, None, 4, 4, 7, True, 0.95),
   TorqueTune("FM Max", AP_LOOKUP, FM_MAX_HIGH_LOOKUP, 3, 5, 5, False),
 )
 

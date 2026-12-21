@@ -18,6 +18,13 @@
 static bool rivian_secondary_tx = false;
 static bool rivian_angle_control = false;
 static uint8_t rivian_torque_tune = 0U;
+// Past 90 deg of wheel the EPAS locks torque out unless the request is released for 2 frames about every 0.9 s. Such a
+// release (torque 0, request 0) keeps the torque memory, so torque resumes where it was (AdventurePilot lateral.h, here
+// bounded: at most 2 frames, and at least 80 requested frames since the last one).
+#define RIVIAN_BLIP_FRAMES 2U
+#define RIVIAN_BLIP_MIN_VALID_FRAMES 80U
+static uint32_t rivian_blip_frames = 0U;
+static uint32_t rivian_blip_valid_frames = 0U;
 
 static uint8_t rivian_get_counter(const CANPacket_t *msg) {
   // Signal: ESP_Status_Counter, VDM_PropStatus_Counter
@@ -229,8 +236,21 @@ static bool rivian_tx_hook(const CANPacket_t *msg) {
     int desired_torque = ((msg->data[2] << 3U) | (msg->data[3] >> 5U)) - 1024U;
     bool steer_req = (msg->data[3] >> 4) & 1U;
 
+    bool blip = false;
+    if ((desired_torque == 0) && !steer_req && lateral_controls_allowed()) {
+      blip = (rivian_blip_frames < RIVIAN_BLIP_FRAMES) &&
+             ((rivian_blip_frames != 0U) || (rivian_blip_valid_frames >= RIVIAN_BLIP_MIN_VALID_FRAMES));
+      rivian_blip_frames = blip ? (rivian_blip_frames + 1U) : RIVIAN_BLIP_FRAMES;
+      rivian_blip_valid_frames = 0U;
+    } else {
+      rivian_blip_frames = 0U;
+      rivian_blip_valid_frames = steer_req ? SAFETY_MIN(rivian_blip_valid_frames + 1U, RIVIAN_BLIP_MIN_VALID_FRAMES) : 0U;
+    }
+
     bool violation;
-    if (rivian_torque_tune == 1U) {
+    if (blip) {
+      violation = false;  // zero torque with the request off: nothing to check, and the memory stays
+    } else if (rivian_torque_tune == 1U) {
       violation = steer_torque_cmd_checks(desired_torque, steer_req, RIVIAN_AP_STEERING_LIMITS);
     } else if (rivian_torque_tune == 2U) {
       violation = steer_torque_cmd_checks(desired_torque, steer_req, RIVIAN_AP_EXTENDED_STEERING_LIMITS);
@@ -280,6 +300,7 @@ static safety_config rivian_init(uint16_t param) {
     {0x120, 0, 8, .check_relay = true},
     {0x321, 2, 7, .check_relay = true},
     {0x160, 0, 5, .check_relay = true},
+    {0x162, 2, 8, .check_relay = true},  // to cancel or hide ACC presses under openpilot long (AdventurePilot rivian.h)
   };
   static const CanMsg RIVIAN_ANGLE_LONG_TX_MSGS[] = {
     {0x100, 0, 8, .check_relay = true},
@@ -287,6 +308,7 @@ static safety_config rivian_init(uint16_t param) {
     {0x120, 0, 8, .check_relay = true},
     {0x321, 2, 7, .check_relay = true},
     {0x160, 0, 5, .check_relay = true},
+    {0x162, 2, 8, .check_relay = true},
   };
 #endif
   // FM Pilot: the red panda on the front-object network sends the matching copies only (FM Pilot 5aa329397)
@@ -322,6 +344,8 @@ static safety_config rivian_init(uint16_t param) {
     rivian_rx_checks[i] = rivian_rx_descriptors[i];
   }
 
+  rivian_blip_frames = 0U;
+  rivian_blip_valid_frames = 0U;
   rivian_secondary_tx = GET_FLAG(param, RIVIAN_FLAG_SECONDARY_TX);
   rivian_angle_control = GET_FLAG(param, RIVIAN_FLAG_ANGLE_CONTROL) && !rivian_secondary_tx;
   rivian_torque_tune = rivian_secondary_tx ? 0U : (uint8_t)((param >> RIVIAN_TUNE_SHIFT) & 3U);
