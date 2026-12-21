@@ -14,7 +14,9 @@ def policy_for(cp):
 
 
 def native_profile_supported(model, param):
-  return model == int(structs.CarParams.SafetyModel.rivian) and param in (0, 1)
+  # FM Pilot: the angle and torque-tune bits (dual-intercept harness) don't change the AOL profile
+  from opendbc.car.rivian.values import stock_safety_param
+  return model == int(structs.CarParams.SafetyModel.rivian) and stock_safety_param(param) in (0, 1)
 
 
 def native_accepts_cp(cp, model, param):

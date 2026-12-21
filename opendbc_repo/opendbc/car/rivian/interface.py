@@ -5,6 +5,18 @@ from opendbc.car.rivian.carstate import CarState
 from opendbc.car.rivian.radar_interface import RADAR_MSG_COUNT, RADAR_START_ADDR, RadarInterface
 from opendbc.car.rivian.values import RivianFlags, RivianSafetyFlags
 
+# FM Pilot (dual-intercept angle harness, FM Pilot 8a3b2cfb3): the external red panda carries the front-object network
+# on its CAN0/CAN2 (global buses 4/6) and park-assist on its tap (bus 5). Wired the other way round park-assist shows
+# on bus 4, and the comma can't replace front-object frames, so no angle.
+FRONT_OBJECT_BUS = 4
+PARK_ASSIST_SIGNATURE = {0x31a, 0x350}  # WheelButtons, BSM_BlindSpotIndicator (rivian_park_assist_can.dbc)
+
+
+def angle_harness_present(fingerprint) -> bool:
+  """FM Pilot's dual-intercept angle harness: front-object traffic on bus 4 without the park-assist signature."""
+  front_object = fingerprint.get(FRONT_OBJECT_BUS, {})
+  return len(front_object) > 0 and not (set(front_object) & PARK_ASSIST_SIGNATURE)
+
 
 class CarInterface(CarInterfaceBase):
   CarState = CarState
@@ -20,6 +32,11 @@ class CarInterface(CarInterfaceBase):
     # GEN2 (2025+) doesn't have SCCM_WheelTouch on the bus
     if 0x321 not in fingerprint[0]:
       ret.flags |= RivianFlags.GEN2.value
+
+    # FM Pilot: only flags the harness here. The steering mode and torque tune are the driver's settings, applied
+    # when the drive starts (openpilot/starpilot/car/rivian/steering_prepare.py); without them this is stock StarPilot.
+    if angle_harness_present(fingerprint) and not (ret.flags & RivianFlags.GEN2):
+      ret.flags |= RivianFlags.DUAL_INTERCEPT.value
 
     ret.steerActuatorDelay = 0.15
     ret.steerLimitTimer = 0.4
