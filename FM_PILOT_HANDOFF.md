@@ -24,7 +24,7 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
-## Dec 21 (evening): `2c2ef577c` INSTALLED (live 17:08 CST); `12571295c4` PUSHED, not installed (he asked to hold the install)
+## Dec 21 (evening): `12571295c4` INSTALLED (live 17:33 CST), Torque + angle selected with FM Max, angle not driven yet
 
 - `2c2ef577c`: the red panda's USB jam (LIBUSB overflow, pandaStates stopped for both pandas) is isolated: no debug reads
   from it, 30 ms timeouts, reset + reconnect with the car off. Driven in Stock torque; full log review still to do.
@@ -33,6 +33,8 @@ The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36
 - `481c9bac5`: a rack pause (EAC error incl. hands-on 12, ToiFlt) in the angle modes keeps the steering latch; before, steering
   stayed off until re-engaged. The panda still pauses lateral while the error is present.
 - `12571295c4`: onroad wheel green on angle, blue on torque (AP colors; angle modes only, `ui/rivian_wheel_tint.py`).
+- Today's Stock torque drives (33 min, AP extended + FM Max): no panda / USB faults. Two ToiFlt (0.11-0.14 s) while the
+  wheel unwound ~470 deg/s from 186 / 132 deg at 14-16 mph; steering stayed off 2.3-4.3 s after each. Open.
 - Checks: 711 targeted tests pass; the engagement lifecycle test now runs in both angle modes against the real panda code.
   Angle modes not driven yet.
 - Learners: torqued's cache is shared by all four torque tunes, lagd's by all modes (relearn after a switch); Auto Learn
