@@ -65,7 +65,7 @@ documents every change (settings table, credits, checks, risks: read it first).
 - Risks: red panda USB drop = whole pandad restart (CAN gap) -> possible latched EPS fault in angle modes; ADB on the
   side port needs StarPilot `JetlinkMode`; mode 1 has no angle-limit alert; keep StarPilot LKAS button unassigned.
 
-## Dec 21: comma INSTALLED on `fm-ap/clean-fullframe` `8df8ddf68` (live check), model Alpha large Kronos v1.2
+## Dec 21 (earlier): `fm-ap/clean-fullframe` `8df8ddf68` was installed, model Alpha large Kronos v1.2 (way back to AP)
 
 Installed over SSH Dec 21 ~14:50 CST, parked at home, at Frankie's request (AGNOS 20.8, no OS update). Params backed up
 first: `/data/fm-bak/params-before-clean-ff-20261221.tgz` (334 keys). AP resets an active model that isn't in its list,
