@@ -24,7 +24,7 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
-## Dec 21 (later): `fm-sp/dual-angle` `5aca26ee7` pushed (comma still on `801038811` until updated): fault guards
+## Dec 21 (later): `fm-sp/dual-angle` `5aca26ee7` INSTALLED (live check ~16:20 CST), not driven yet: fault guards
 
 Audit against AP / EVPilot found gaps in `801038811`: FM Max refused by the panda's 250 ms limit below 25 mph (~215, then
 every frame); torque without the lane-keep symbol when steering without cruise (ToiFlt); no ACC cancel / no-entry block
