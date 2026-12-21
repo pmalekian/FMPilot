@@ -164,7 +164,8 @@ def test_actual_rivian_aol_engage_brake_reverse_fault_recovery(alpha, monkeypatc
         nonlocal tick, ready_observed
         tick += 1
         now[0] = 10_000_000_000 + tick * 10_000_000
-        eac = 2 if steer_mode and trace and trace[-1]['cc_lat'] and not eac_error else 1
+        # the rack goes active only on an angle command that asks for it (0x110 EacEnabled)
+        eac = 2 if steer_mode and trace and trace[-1]['eac_enabled'] and not eac_error else 1
         frames = chassis.frames(tick, eac=eac, eac_error=eac_error, feature=feature, ack=True, gas=gas, gear=gear, fault=fault, cancel=cancel, speed=speed)
         # Brake is a physical independently checksummed chassis source.
         if (tick - 1) % 2 == 0 and brake:
@@ -286,10 +287,15 @@ def test_actual_rivian_aol_engage_brake_reverse_fault_recovery(alpha, monkeypatc
           assert values == [True] and not reader.is_alive()
           ready_observed = True
         tx = []
+        eac_enabled = torque_request = False
         if 'sendcan' in received:
           for frame in received['sendcan'].sendcan:
             if frame.src >= 4:
               continue  # the red panda's mirror copies: test_fm_fault_guards.py checks them
+            if frame.src == 0 and frame.address == 0x110:
+              eac_enabled = bool((frame.dat[1] >> 4) & 0x3)
+            if frame.src == 0 and frame.address == 0x120:
+              torque_request = bool((frame.dat[3] >> 4) & 1)
             tx.append(bool(safety.safety_tx_hook(make_msg(frame.src, frame.address, dat=frame.dat))))
           assert all(tx)
         assert card.aol_card_intent is not None
@@ -312,6 +318,8 @@ def test_actual_rivian_aol_engage_brake_reverse_fault_recovery(alpha, monkeypatc
           'cc_long': command.longActive,
           'torque': float(card.last_actuators_output.torqueOutputCan),
           'tx': tx,
+          'eac_enabled': eac_enabled,
+          'steers': eac_enabled if steer_mode else torque_request,
           'cs_ns': int(controls.sm.logMonoTime['carState']),
           'axis_ns': int(controls.sm.logMonoTime['aolAxisState']),
           'decision_ns': now[0] - 1,
@@ -335,11 +343,12 @@ def test_actual_rivian_aol_engage_brake_reverse_fault_recovery(alpha, monkeypatc
         row = step(brake=True)
       assert not row['native_allowed'] and row['permission'] == 1
       assert row['latch'] and row['axis_lat'] and row['cc_lat'] and not row['cc_long']
+      assert row['steers']  # FM Pilot: steering without cruise reaches the wire, not only carControl
       # Exercise the genuine release/Drive producer interval before a separate
       # Reverse maneuver; no stale pedal USER event is reclassified as gear.
       for _ in range(110):
         row = step()
-        assert row['latch'] and row['cc_lat'] and not row['cc_long']
+        assert row['latch'] and row['cc_lat'] and not row['cc_long'] and row['steers']
       # An accelerator press cannot reactivate the withdrawn longitudinal axis.
       for _ in range(10):
         row = step(gas=True)
@@ -372,7 +381,7 @@ def test_actual_rivian_aol_engage_brake_reverse_fault_recovery(alpha, monkeypatc
       assert row['temporary'] and row['latch'] and row['permission'] == 0 and not row['cc_lat']
       for _ in range(15):
         row = step()
-      assert row['latch'] and row['permission'] == 1 and row['cc_lat']
+      assert row['latch'] and row['permission'] == 1 and row['cc_lat'] and row['steers']
       # Default physical UP_1 cancels the retained session. Availability alone
       # cannot manufacture a new engagement after that explicit action.
       for _ in range(3):

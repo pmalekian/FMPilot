@@ -40,7 +40,6 @@ class CarController(CarControllerBase):
     self.torque_filter = FirstOrderFilter(0.0, TORQUE_FILTER_RC[1][0], DT_CTRL) if self.tune.filtered else None
     mode_torque_angle, mode_angle = steer_mode_flags(CP)
     self.angle_mode = self.base_gen1 and bool(CP.flags & RivianFlags.DUAL_INTERCEPT) and (mode_torque_angle or mode_angle)
-    self.aol = CP.alternativeExperience == AOL_ALTERNATIVE_EXPERIENCE
     self.angle_limited = False
     self.torque_guard = TorqueGuard()
     self.toi_seen_active = False
@@ -195,6 +194,11 @@ class CarController(CarControllerBase):
       return desired
     self.torque_filter.update_alpha(float(np.interp(v_ego_raw, *TORQUE_FILTER_RC)))
     return self.torque_filter.update(desired)
+
+  @property
+  def aol(self) -> bool:
+    # read live: card adds the AOL experience to CarParams after it has built this controller
+    return self.CP.alternativeExperience == AOL_ALTERNATIVE_EXPERIENCE
 
   def _panda_lateral_ok(self, CS) -> bool:
     """False when the panda takes lateral away on this frame's CAN, so neither channel asks for it on this frame: a
