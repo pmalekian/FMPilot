@@ -24,7 +24,16 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
-## Dec 21: StarPilot port `fm-sp/dual-angle` `8010388` built + pushed, PR #40; NOT installed (comma still on clean-fullframe)
+## Dec 21: comma INSTALLED on StarPilot port `fm-sp/dual-angle` `8010388` (live check 15:09 CST), AGNOS 20.8.3
+
+Installed over SSH at Frankie's request, parked on home Wi-Fi: updater staged it (StarPilot's AGNOS 20.8.3 image from its
+Hugging Face mirror stalled once at 8 KB/s, the updater's retry got ~2 MB/s), reboot, first-boot source build ~10 min.
+Params backed up first: `/data/fm-bak/params-before-starpilot-20261221.tgz` (274 keys; earlier backup today:
+`params-before-clean-ff-20261221.tgz`). After start: both pandas seen (cuatro + redPanda, side port `host`), settings
+RivianSteerMode 0, RivianTorqueTune 0, RivianStalkSteering 1, AlwaysOnLateral 1, AlphaLongitudinalEnabled 1 (carried
+over). Not driven yet. Way back: UpdaterTargetBranch `fm-ap/clean-fullframe` (flashes AGNOS 20.8) + restore the backup.
+
+### Dec 21: StarPilot port `fm-sp/dual-angle` `8010388` built + pushed, PR #40
 
 Frankie asked for the latest StarPilot (stable `fe2b7d289`, Dec 20) adapted only for the dual-intercept angle harness,
 "the ideal stock StarPilot experience", all steps built before his first try. Repo: `~/fm-sp` (own clone; remotes
