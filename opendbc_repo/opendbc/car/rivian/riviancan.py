@@ -31,6 +31,31 @@ def create_lka_steering(packer, frame, acm_lka_hba_cmd, apply_torque, enabled, a
   return packer.make_can_msg("ACM_lkaHbaCmd", 0, values)
 
 
+# FM Pilot angle steering (dual-intercept harness). Frame layouts and the status handshake from AdventurePilot
+# (riviancan.py, AdventurePilotDev/AdventurePilot dev-a-src 5c571d789); the front-object copy's ACM_Unkown1 from
+# FM Pilot 3b31a1afa.
+def create_angle_steering(packer, frame, angle, active, bus=0):
+  values = {
+    "ACM_SteeringControl_Counter": frame % 15,
+    "ACM_SteeringAngleRequest": angle,
+    "ACM_EacEnabled": 1 if active else 0,
+    "ACM_HapticRequired": 0,
+  }
+  return packer.make_can_msg("ACM_SteeringControl", bus, values)
+
+
+def create_acm_status(packer, frame, feature_status, bus=0, unknown1=0):
+  # feature_status: 2 = Hwp (unlocks the external 0x110 angle), 1 = Acc, 0 = off
+  values = {
+    "ACM_Status_Counter": frame % 15,
+    "ACM_FeatureStatus": feature_status,
+    "ACM_FaultStatus": 0,
+    "ACM_FaultSupervisorState": 0,
+    "ACM_Unkown1": unknown1,
+  }
+  return packer.make_can_msg("ACM_Status", bus, values)
+
+
 def create_wheel_touch(packer, sccm_wheel_touch, enabled):
   values = {s: sccm_wheel_touch[s] for s in (
     "SCCM_WheelTouch_Counter",

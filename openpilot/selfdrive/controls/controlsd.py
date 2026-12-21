@@ -264,6 +264,11 @@ class Controls:
     self.LoC = LongControl(self.CP, startup_preferences=self.vehicle_startup_preferences,
                            developer_tuning=read_tuning(self.params, self.CP))
     self.VM = VehicleModel(self.CP)
+    # FM Pilot (Rivian dual-intercept harness, "Torque + angle"): openpilot runs its torque controller and the car code
+    # steers by angle, so hand the car code openpilot's angle for the desired curvature (the angle controller's formula)
+    from opendbc.car.rivian.values import RivianFlags
+    self.rivian_torque_angle = bool(self.CP.brand == 'rivian' and self.CP.flags & RivianFlags.STEER_TORQUE_ANGLE and
+                                    self.CP.steerControlType == car.CarParams.SteerControlType.torque)
     self.LaC: LatControl
     self.LaC = create_lateral_controller(
       self.CP, self.CI, DT_CTRL, mode=self.lateral_controller_selection.mode, turn_assist=self.vehicle_startup_preferences.turn_assist
@@ -910,6 +915,9 @@ class Controls:
       actuators.curvature = float(lateral_output)
     else:
       actuators.steeringAngleDeg = float(lateral_output)
+    if self.rivian_torque_angle:
+      actuators.steeringAngleDeg = float(math.degrees(self.VM.get_steer_from_curvature(-self.desired_curvature, CS.vEgo, lp.roll)) +
+                                         lp.angleOffsetDeg)
     # Ensure no NaNs/Infs
     for p in ACTUATOR_FIELDS:
       attr = getattr(actuators, p)

@@ -2,10 +2,31 @@ import copy
 from opendbc.can import CANParser
 from opendbc.car import Bus, structs
 from opendbc.car.interfaces import CarStateBase, V_CRUISE_MAX
-from opendbc.car.rivian.values import DBC, GEAR_MAP, RivianFlags
+from opendbc.car.rivian.values import DBC, GEAR_MAP, RivianFlags, angle_mode, base_gen1
 from opendbc.car.common.conversions import Conversions as CV
 
 GearShifter = structs.CarState.GearShifter
+
+# FM Pilot (dual-intercept angle harness): the stock ACM's ACM_Status on the front-object network, as the red panda
+# receives it from the ACM side (bus 6). Its ACM_Unkown1 is often 1 there (always 0 on primary), so the copy we send on
+# front-object keeps that field (FM Pilot 3b31a1afa).
+FRONT_OBJECT_ACM_BUS = 6
+FRONT_OBJECT_STALE_NS = 50_000_000  # older than this (e.g. the red panda is gone): the field falls back to 0
+FRONT_OBJECT_PARSER = Bus.chassis
+# angle modes: a latched ToiFlt counts as a temporary fault only after this long (AdventurePilot carstate.py)
+TOI_FAULT_FRAMES = 30
+EAC_ERR_HANDS_ON = 12
+
+
+class OptionalParser(CANParser):
+  """A parser that never makes CAN invalid: the front-object network is only there with the red panda."""
+  @property
+  def can_valid(self) -> bool:
+    return True
+
+  @property
+  def bus_timeout(self) -> bool:
+    return False
 
 
 class CarState(CarStateBase):
@@ -14,6 +35,15 @@ class CarState(CarStateBase):
     self.last_speed = V_CRUISE_MAX
     self.cancel_request = False
     self.toi_fault = self.toi_active = self.toi_unavailable = False
+    self.base_gen1 = base_gen1(CP)
+    self.angle_mode = angle_mode(CP)
+    # FM Pilot angle modes: the rack's angle channel and hands signals (angle_steer.py)
+    self.eac_status = 0
+    self.eac_error = 0
+    self.hands_on_level = 0
+    self.wheel_touch = False
+    self.acm_unknown1_fo = 0
+    self.toi_fault_frames = 0
 
     self.acm_lka_hba_cmd: dict | None = None
     self.sccm_wheel_touch: dict | None = None
@@ -46,10 +76,22 @@ class CarState(CarStateBase):
 
     ret.steerFaultTemporary = cp.vl["EPAS_AdasStatus"]["EPAS_EacErrorCode"] != 0 or cp.vl["EPAS_SystemStatus"]["H_CAN_EPSS_ToiFlt"] != 0
 
-    if self.CP.flags == 0:
+    if self.base_gen1:
       self.toi_fault = cp.vl["EPAS_SystemStatus"]["H_CAN_EPSS_ToiFlt"] != 0
       self.toi_active = cp.vl["EPAS_SystemStatus"]["H_CAN_EPSS_ToiActive"] != 0
       self.toi_unavailable = cp.vl["EPAS_SystemStatus"]["H_CAN_EPS_ToiUnavailable"] != 0
+
+    if self.angle_mode:
+      # FM Pilot angle modes (AdventurePilot's mapping): the angle channel reports its own state. A hands-on error is
+      # the hand-over's business (angle_steer.py), not a fault; a latched ToiFlt must persist before it is one.
+      self.eac_status = int(cp.vl["EPAS_AdasStatus"]["EPAS_EacStatus"])
+      self.eac_error = int(cp.vl["EPAS_AdasStatus"]["EPAS_EacErrorCode"])
+      self.hands_on_level = int(cp.vl["EPAS_SystemStatus"]["EPAS_HandsOnLevel"])
+      self.wheel_touch = bool(cp.vl["SCCM_WheelTouch"]["SCCM_WheelTouch_HandsOn"])
+      self.toi_fault_frames = self.toi_fault_frames + 1 if self.toi_fault else 0
+      ret.steerFaultTemporary = ((self.eac_status == 2 and self.eac_error not in (0, EAC_ERR_HANDS_ON)) or
+                                 self.toi_fault_frames >= TOI_FAULT_FRAMES)
+      ret.steerFaultPermanent = self.eac_status == 4
 
     # Cruise state
     ret.cruiseState.enabled = cp_cam.vl["ACM_Status"]["ACM_FeatureStatus"] == 1
@@ -95,11 +137,12 @@ class CarState(CarStateBase):
 
     # AE32 is finalized only for the exact GEN1 owner. Availability cannot
     # arm it; it records the actual ACM standby/ACC states, matching native.
-    if self.CP.flags == 0 and self.CP.alternativeExperience == 32:
+    if self.base_gen1 and self.CP.alternativeExperience == 32:
       feature = int(cp_cam.vl["ACM_Status"]["ACM_FeatureStatus"])
       ret.cruiseState.available = feature in (0, 1)
       ret.accFaulted |= feature >= 4
-      ret.steerFaultTemporary |= self.toi_fault or self.toi_unavailable
+      # FM Pilot angle modes: ToiFlt is counted above (after it persists)
+      ret.steerFaultTemporary |= (self.toi_unavailable if self.angle_mode else (self.toi_fault or self.toi_unavailable))
       ret.steerFaultPermanent = cp.vl["EPAS_AdasStatus"]["EPAS_EacStatus"] == 4
       # UP_1 is the same factual cancel request emitted by riviancan. Do not
       # invent MAIN/LKAS or SET/RES events from availability/cruise changes.
@@ -109,6 +152,12 @@ class CarState(CarStateBase):
       self.cancel_request = cancel
 
     # Messages needed by carcontroller
+    cp_fo = can_parsers.get(FRONT_OBJECT_PARSER)
+    self.acm_unknown1_fo = 0
+    if cp_fo is not None:
+      seen = cp_fo.ts_nanos["ACM_Status"]["ACM_Unkown1"]
+      if seen > 0 and cp_fo._last_update_nanos - seen < FRONT_OBJECT_STALE_NS:
+        self.acm_unknown1_fo = int(cp_fo.vl["ACM_Status"]["ACM_Unkown1"])
     self.acm_lka_hba_cmd = copy.copy(cp_cam.vl["ACM_lkaHbaCmd"])
     if not (self.CP.flags & RivianFlags.GEN2):
       self.sccm_wheel_touch = copy.copy(cp.vl["SCCM_WheelTouch"])
@@ -120,8 +169,11 @@ class CarState(CarStateBase):
 
   @staticmethod
   def get_can_parsers(CP):
-    return {
+    parsers = {
       Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 0),
       Bus.adas: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 1),
       Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 2),
     }
+    if CP.flags & RivianFlags.DUAL_INTERCEPT:
+      parsers[FRONT_OBJECT_PARSER] = OptionalParser(DBC[CP.carFingerprint][Bus.pt], [("ACM_Status", float("nan"))], FRONT_OBJECT_ACM_BUS)
+    return parsers
