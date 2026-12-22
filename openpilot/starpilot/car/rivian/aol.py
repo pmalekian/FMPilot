@@ -31,6 +31,34 @@ def retain_on_native_denial(cp, native, state):
   return temporary_restriction(cp, state)
 
 
+def native_long_withdrawal_supported(cp, state):
+  """FM Pilot: the panda's LONG bit needs both pedals released (rivian_stock_aol.h rivian_aol_permission); its LAT grant
+  doesn't. It sees a pedal before card does and pandad reports it every 100 ms, so a LONG-only denial is the driver's
+  pedal or cruise going off, not a lost permission. The pedals aren't required here: they may not have arrived yet."""
+  return bool(cp.brand == 'rivian' and cp.openpilotLongitudinalControl and qualified(cp, marked_only=True) and
+    state.canValid and not state.canTimeout and state.cruiseState.available and
+    state.gearShifter == structs.CarState.GearShifter.drive and
+    not state.steerFaultTemporary and not state.steerFaultPermanent and not state.accFaulted and
+    not state.doorOpen and not state.seatbeltUnlatched and not state.vehicleSensorsInvalid and not state.steeringDisengage)
+
+
+LONG_DENIAL_LIMIT_NS = 1_000_000_000
+
+
+def long_denial_expired(owner, cp, state, native, requested, *, enabled, driver_override, now_ns):
+  """FM Pilot: bound on the classification above, as Tesla Pre-AP's. A LONG request the panda keeps denying for 1 s with
+  LAT granted and no driver input is not a pedal, and becomes the lost-permission fault it was before."""
+  denied = bool(enabled and native is not None and requested.desired_longitudinal and native.requestedLongitudinal and
+                not native.longitudinalAllowed and native.requestedLateral and native.lateralAllowed and
+                not driver_override and native_long_withdrawal_supported(cp, state))
+  if not denied:
+    owner.rivian_long_denied_since_ns = 0
+    return False
+  since = getattr(owner, 'rivian_long_denied_since_ns', 0) or now_ns
+  owner.rivian_long_denied_since_ns = since
+  return now_ns - since >= LONG_DENIAL_LIMIT_NS
+
+
 def ordinary_axis_request_allowed(cp, state):
   return qualified(cp, marked_only=True) and state.canValid and not state.canTimeout and not state.steerFaultPermanent
 
@@ -121,6 +149,7 @@ def create_intent(cp, settings):
 def retained_brake_lateral_intent(cp, cs, sm, feedback, owner, *, now_ns, producer):
   """Join one native-first FULL -> LAT brake occurrence; preserve intent only."""
   from openpilot.cereal import log
+  from openpilot.starpilot.aol.panda_slots import authority_config
   from openpilot.starpilot.aol.runtime import AXIS_MAX_AGE_NS, SAFETY_MAX_AGE_NS
   from openpilot.starpilot.aol.transport_pause import cp_identity, independent_lateral_health
   try:
@@ -155,7 +184,8 @@ def retained_brake_lateral_intent(cp, cs, sm, feedback, owner, *, now_ns, produc
     if (native is None or not native.pandaInventory or not native.requestedLongitudinal or native.longitudinalAllowed or
         native.observedMonoTime < stamp or now_ns - native.observedMonoTime > SAFETY_MAX_AGE_NS or
         (native.pandaSerial, tuple(p.hardwareSerial for p in native.pandaInventory)) != feedback.healthy_inventory or
-        not all(not p.controlsAllowed for p in native.pandaInventory)):
+        # the red panda's mirror config follows cruise too, but it owns nothing (panda_slots.py)
+        any(p.controlsAllowed for index, p in enumerate(native.pandaInventory) if authority_config(cp, index))):
       return False
     event_ns = int(sm.logMonoTime['onroadEvents'])
     if (not sm.seen['onroadEvents'] or not sm.valid['onroadEvents'] or not sm.alive['onroadEvents'] or

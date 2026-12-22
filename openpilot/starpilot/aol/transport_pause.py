@@ -225,8 +225,13 @@ class TransportPauseFeedback(HondaTransportPause):
     # handover to full engagement (route 00000017, 2026-12-09, preap_latch_change transport_reset).
     from openpilot.starpilot.car.tesla.aol import early_native_long_withdrawal_supported as preap_pedal_early_long
     preap_pedal = cp.brand == 'tesla' and preap_pedal_early_long(cp)
+    # FM Pilot: Rivian's panda drops LONG on either pedal or when cruise goes off, and keeps LAT (car/rivian/aol.py)
+    rivian_withdrawal = False
+    if cp.brand == 'rivian':
+      from openpilot.starpilot.car.rivian.aol import native_long_withdrawal_supported as rivian_long_withdrawal_supported
+      rivian_withdrawal = rivian_long_withdrawal_supported(cp, cs)
     early_long = (gm or cp.brand == 'hyundai' and early_native_long_withdrawal_supported(cp) or ev9 or
-                  ford_withdrawal or ford_long or volkswagen_withdrawal or tesla_withdrawal or preap_pedal)
+                  ford_withdrawal or ford_long or volkswagen_withdrawal or tesla_withdrawal or preap_pedal or rivian_withdrawal)
     from openpilot.starpilot.car.gm.aol import f1_conventional_lateral_owner, gm_physical_pedal_withdrawal
     gm_pedal = gm_physical_pedal_withdrawal(cp, cs) and not f1_conventional_lateral_owner(cp)
     classic_brake = classic_brake_withdrawal(cp, cs)
@@ -254,6 +259,9 @@ class TransportPauseFeedback(HondaTransportPause):
             volkswagen_withdrawal and event.name in (log.OnroadEvent.EventName.buttonCancel, log.OnroadEvent.EventName.pcmDisable) or
             tesla_withdrawal and (event.name == log.OnroadEvent.EventName.pcmDisable and not cs.cruiseState.enabled or
               event.name == log.OnroadEvent.EventName.pedalPressed and cs.brakePressed) or
+            rivian_withdrawal and not cs.cruiseState.enabled and event.name == log.OnroadEvent.EventName.pcmDisable or
+            rivian_withdrawal and event.name == log.OnroadEvent.EventName.pedalPressed and
+              (cs.brakePressed or not cs.cruiseState.enabled and not cs.gasPressed) or  # the brake's event outlives a tap
             ford_withdrawal and event.name in (log.OnroadEvent.EventName.pedalPressed, log.OnroadEvent.EventName.pcmDisable,
               log.OnroadEvent.EventName.buttonCancel)) for event in sm['onroadEvents'])):
       return None
@@ -278,7 +286,7 @@ class TransportPauseFeedback(HondaTransportPause):
       native is not None and native.observedMonoTime == self.lateral_native_ns and
       0 <= now_ns - self.healthy_feedback_ns <= AXIS_MAX_AGE_NS)
     health_before_grant = bool(((ford_withdrawal or classic_brake or tesla_health_current) and cs.brakePressed or volkswagen_withdrawal or
-      ford_cancel_health or tesla_cancel_health) and (not cs.gasPressed or volkswagen_withdrawal) and
+      ford_cancel_health or tesla_cancel_health or rivian_withdrawal) and (not cs.gasPressed or volkswagen_withdrawal) and
       native is not None and native.sourcePandaStatesMonoTime > 0 and
       native.sourcePandaStatesMonoTime < int(sm.logMonoTime['pandaStates']) and
       all(not slot.controlsAllowed for index, slot in enumerate(sm['pandaStates']) if authority_config(cp, index)))

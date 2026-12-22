@@ -2234,9 +2234,12 @@ class SelfdriveD:
     # Pre-AP pedal cruise is a full engagement with no independent AOL latch, like ordinary Ford cruise.
     from openpilot.starpilot.car.tesla.aol import early_native_long_withdrawal_supported as preap_long_withdrawal
     preap_pedal = preap_long_withdrawal(self.CP)
+    # FM Pilot: Rivian's native LONG mask checks both pedals too, and its LAT grant stands without them (car/rivian/aol.py)
+    from openpilot.starpilot.car.rivian.aol import native_long_withdrawal_supported as rivian_long_withdrawal
+    rivian_longitudinal = rivian_long_withdrawal(self.CP, CS)
     from opendbc.car.gm.values import is_bolt_euv_longitudinal
     # The regen paddle can drop native LONG while the driver is already steering.
-    steering_override_allowed = (ordinary_ford or toyota_longitudinal or is_bolt_euv_longitudinal(self.CP) or
+    steering_override_allowed = (ordinary_ford or toyota_longitudinal or rivian_longitudinal or is_bolt_euv_longitudinal(self.CP) or
                                  self.CP.brand == 'hyundai' or
                                  volkswagen_long_qualified(self.CP, marked_only=True) or
                                  self.CP.openpilotLongitudinalControl and volkswagen_pq_qualified(self.CP, marked_only=True))
@@ -2303,6 +2306,7 @@ class SelfdriveD:
                 early_native_long_withdrawal_supported(self.CP) or
                 preap_pedal or
                 toyota_longitudinal or
+                rivian_longitudinal or
                 not native.pandaInventory[owners[0]].controlsAllowed and
                 not self.sm['pandaStates'][owners[0]].controlsAllowed)
 
@@ -2464,6 +2468,9 @@ class SelfdriveD:
         not self.events.contains(ET.OVERRIDE_LONGITUDINAL)))
       from openpilot.starpilot.car.tesla.aol import long_denial_expired as preap_long_denial_expired
       lost_permission = bool(lost_permission or preap_long_denial_expired(self, self.CP, native, requested, enabled=self.enabled,
+        driver_override=driver_override or self.events.contains(ET.OVERRIDE_LONGITUDINAL), now_ns=now_ns))
+      from openpilot.starpilot.car.rivian.aol import long_denial_expired as rivian_long_denial_expired
+      lost_permission = bool(lost_permission or rivian_long_denial_expired(self, self.CP, CS, native, requested, enabled=self.enabled,
         driver_override=driver_override or self.events.contains(ET.OVERRIDE_LONGITUDINAL), now_ns=now_ns))
       if not hasattr(self, 'aol_transport_pause'):
         self.aol_transport_pause = TransportPause(self.CP, self.aol_session_id)
