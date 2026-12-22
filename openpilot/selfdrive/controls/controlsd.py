@@ -25,6 +25,7 @@ from opendbc.car.tesla.values import TeslaSafetyFlags
 from opendbc.car.vehicle_model import VehicleModel
 from openpilot.selfdrive.controls.lib.drive_helpers import clip_curvature
 from openpilot.selfdrive.controls.lib.highway_correction_gain import HighwayCorrectionGain, read_gain
+from openpilot.selfdrive.controls.lib.latcontrol_angle import STEER_ANGLE_SATURATION_THRESHOLD
 from openpilot.selfdrive.controls.lib.latcontrol import LatControl
 from openpilot.selfdrive.controls.lib.latcontrol_torque import LatControlTorque
 from openpilot.selfdrive.controls.lib.lateral_controller_factory import create_lateral_controller
@@ -272,6 +273,7 @@ class Controls:
     if self.rivian_torque_angle:
       from opendbc.car.rivian.angle_steer import AngleSaturation
       self.rivian_angle_saturation = AngleSaturation(VehicleModel(self.CP))
+    self.rivian_angle_steer_limited = False
     self.LaC: LatControl
     self.LaC = create_lateral_controller(
       self.CP, self.CI, DT_CTRL, mode=self.lateral_controller_selection.mode, turn_assist=self.vehicle_startup_preferences.turn_assist
@@ -794,7 +796,7 @@ class Controls:
           or self.sm.valid['lateralManeuverPlan']
         ),
         predicted=predicted,
-        steering_limited=self.steer_limited_by_safety,
+        steering_limited=self.rivian_angle_steer_limited if self.rivian_torque_angle else self.steer_limited_by_safety,
         actuator_delay_s=lat_delay,
       )
     lane_base_curvature = new_desired_curvature
@@ -1088,9 +1090,15 @@ class Controls:
         )
       else:
         self.steer_limited_by_safety = abs(CC.actuators.torque - CO.actuatorsOutput.torque) > 1e-2
+        if getattr(self, 'rivian_torque_angle', False):
+          # The torque controller is always "limited" while the angle steers, which switched Highway Smoothing off. There,
+          # the angle that was sent says whether the request is being held back, as for an angle car.
+          self.rivian_angle_steer_limited = (
+            self.steer_limited_by_safety if CO.actuatorsOutput.torqueOutputCan != 0 else
+            abs(CC.actuators.steeringAngleDeg - CO.actuatorsOutput.steeringAngleDeg) > STEER_ANGLE_SATURATION_THRESHOLD)
 
     else:
-      self.steer_limited_by_safety = False
+      self.steer_limited_by_safety = self.rivian_angle_steer_limited = False
 
     # TODO: both controlsState and carControl valids should be set by
     #       sm.all_checks(), but this creates a circular dependency

@@ -24,3 +24,27 @@ def test_turn_past_the_angle_limit_saturates(curvature, warns, monkeypatch, tmp_
       row = step(feature=1, speed=SPEED)
     assert not row['saturated']
   run_lifecycle(scenario, monkeypatch, tmp_path, steer_mode=1)
+
+
+def test_highway_smoothing_works_while_the_angle_steers(monkeypatch, tmp_path):
+  """It switches off while steering is limited, which the torque controller always is while the angle steers."""
+  limited = []
+  update = controlsd.HighwayCorrectionGain.update
+
+  def record(self, *args, **kwargs):
+    limited.append(kwargs['steering_limited'])
+    return update(self, *args, **kwargs)
+  monkeypatch.setattr(controlsd.HighwayCorrectionGain, 'update', record)
+
+  def scenario(step, card, trace):
+    for _ in range(120):
+      step(speed=30.)
+    monkeypatch.setattr(controlsd, 'clip_curvature', lambda *args, **kwargs: (0.001, False))
+    for _ in range(100):
+      step(feature=1, speed=30.)
+    limited.clear()
+    for _ in range(50):
+      row = step(feature=1, speed=30.)
+    assert row['cc_lat'] and card.CI.CC.handover.channel.name == 'ANGLE'
+    assert limited and not any(limited)
+  run_lifecycle(scenario, monkeypatch, tmp_path, steer_mode=1)
