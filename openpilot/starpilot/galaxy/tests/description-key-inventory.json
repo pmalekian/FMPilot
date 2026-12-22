@@ -23,6 +23,7 @@
   "CurveSpeedControllerNoLead",
   "CustomCruise",
   "CustomCruiseLong",
+  "CustomLeadSensitivity",
   "CustomPersonalities",
   "DeveloperSidebar",
   "DisableOpenpilotLongitudinal",

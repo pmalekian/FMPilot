@@ -29,6 +29,7 @@ from openpilot.common.params import UnknownKeyName
 from openpilot.starpilot.longitudinal.accel_profile import A_CRUISE_MAX_VALS_TRAFFIC_ALL, interpolate_accel_profile
 from openpilot.starpilot.longitudinal.profile_runtime import TRAFFIC_CRUISE_BRAKE_MAGNITUDE
 from openpilot.starpilot.longitudinal.lead_approach_runtime import KEY as LEAD_APPROACH_KEY
+from openpilot.starpilot.longitudinal.lead_sensitivity import KEY as LEAD_SENSITIVITY_KEY
 from openpilot.starpilot.longitudinal.lead_takeoff_preferences import KEY as LEAD_TAKEOFF_KEY
 from openpilot.starpilot.longitudinal.encouragement import BOOST_DEFAULT_PERCENT, BOOST_KEYS, BOOST_STRENGTH_KEYS, KEY as NUDGE_KEY, MAX_BOOST_PERCENT
 from openpilot.starpilot.longitudinal.downhill_coast import KEY as DOWNHILL_KEY, SURPLUS_KEY
@@ -108,7 +109,7 @@ from openpilot.starpilot.curve_speed.actions import ACTION_KEYS as CURVE_ACTION_
 from openpilot.starpilot.controllers.toyota_cruise import capability as toyota_cruise_capability
 
 
-GLOBAL_BOOL_PREFERENCES = frozenset((LEAD_APPROACH_KEY, LEAD_TAKEOFF_KEY, NUDGE_KEY, LOW_SPEED_CRUISE_ON_SET,
+GLOBAL_BOOL_PREFERENCES = frozenset((LEAD_APPROACH_KEY, LEAD_TAKEOFF_KEY, LEAD_SENSITIVITY_KEY, NUDGE_KEY, LOW_SPEED_CRUISE_ON_SET,
                                      "DisengageOnAccelerator", AGGRESSIVE_COOLING_KEY))
 
 
@@ -1223,6 +1224,13 @@ class FeatureSettingsOwner:
       rows.append(self._bool_row(LEAD_TAKEOFF_KEY, "Faster Takeoffs", self.authority("preferences"),
                                 reason="Improves launches from a stop and responds sooner when a lead starts moving. " +
                                        "Selected acceleration profiles, stop detection and vehicle limits still apply."))
+      vehicle = self.vehicle_params()
+      if getattr(vehicle, "brand", "") == "rivian" and self.longitudinal_available():  # FM Pilot
+        rows.append(self._bool_row(LEAD_SENSITIVITY_KEY, "Custom Lead Sensitivity", self.authority("preferences"),
+                                  reason="Follows a car ahead sooner: at 35% camera confidence when radar sees it too, 45% on " +
+                                         "camera alone (normally 50%). Keeps that car steady through radar and camera switches " +
+                                         "and short dropouts, and doesn't take a standing radar point, like a guardrail or parked " +
+                                         "car, for a moving car. Changes apply while driving."))
       rows.append(self._bool_row(NUDGE_KEY, "Add Extra Boost", self.authority("preferences")))
       downhill_allowed = allowed and self.authority("long") and self._value(PLANNER_SELECTION_KEY)[0] == "1"
       downhill = self._bool_row(DOWNHILL_KEY, "Coast Downhills", downhill_allowed,

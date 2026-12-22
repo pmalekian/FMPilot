@@ -81,6 +81,11 @@ DESCRIPTIONS = {
                                      'Add Extra Boost can still help return to set speed.'),
   'TrafficPersonalityBoost': 'Scales clear-road End to End assistance in Traffic Mode. 200% is the default and 0% is off.',
   'ConvergeToSetSpeed': 'Encourages End to End to always reach the set speed.',
+  'CustomLeadSensitivity': ('Follows a car ahead sooner and more steadily. A car the radar also sees is followed once the camera is ' +
+    '35% sure of it, one only the camera sees at 45% (normally 50% for both). The same car stays the lead when it switches ' +
+    'between radar and camera or drops out for up to half a second: more room is eased in, closer or slower always applies at once. ' +
+    "A standing radar point, like a guardrail or a parked car, isn't taken for a moving car ahead. Lower cutoffs can also pick up " +
+    'a car that is not in your lane.'),
   'FasterLeadTakeoff': ('Improves launches from a stop and responds sooner when a lead starts moving. ' +
                         'Selected acceleration profiles, stop detection and vehicle limits still apply.'),
   'CustomPersonalities': 'Uses your following-time and jerk settings for the selected driving personality.',
