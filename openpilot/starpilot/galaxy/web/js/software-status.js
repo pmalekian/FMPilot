@@ -828,7 +828,7 @@ export const SoftwarePage = {
             <a v-if="repositoryUrl" class="gx-link" :href="repositoryUrl + '/commit/' + operations.preparedCommit" target="_blank" rel="noopener noreferrer" title="View commit on GitHub">{{ shortCommit(operations.preparedCommit) }}</a><span v-else>{{ shortCommit(operations.preparedCommit) }}</span> is saved for offline installation. Select it below to install.
           </p>
           <GalaxySettingRow v-if="operations?.automaticDownloads !== undefined" class="gx-row--borderless"
-            :row="switchRow('Automatic updates', operations.automaticDownloads, 'Download and install while parked. Restarts automatically.')"
+            :row="switchRow('Automatic updates', operations.automaticDownloads, 'Download while parked. Installs at the next restart.')"
             :index="0" :busy="busy" :disabled="uncertain || refreshingStatus || !!error || !operations.canConfigure"
             :save-value="(index, value) => feed.configureAutomaticDownloads(value === 'On')" />
           <p v-if="operations?.automaticDownloads === null" class="gx-note">The download preference could not be read. Choose a setting while parked to repair it.</p>

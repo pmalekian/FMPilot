@@ -488,6 +488,10 @@ class Updater:
 
   def maybe_restart(self, idle=lambda: True) -> bool:
     request = (self.params.get('UpdaterFastState') or {}).get('operation') or {}
+    # FM Pilot: a download the updater started by itself stays ready until the driver restarts the device or asks for the
+    # update (UI, Galaxy, SIGHUP). It used to restart the comma without warning soon after parking.
+    if request.get('automatic'):
+      return False
     if (request.get('action') not in ('download', 'update', 'fast', 'rollback', 'version', 'update-anyway') or
         request.get('state') != 'complete' or self.params.get_bool('DoReboot') or self.params.get_bool('DisableUpdates') or
         not idle() or self.params.get('UpdaterState') != 'idle' or self._check_thread is not None or not self.update_ready or
@@ -532,7 +536,8 @@ class Updater:
     from openpilot.starpilot.software.operation import new_operation
     if self.params.get_bool('DisableUpdates') or self.params.get_bool('DoReboot'):
       raise UpdaterControlError('Updates disabled or restart pending')
-    self._write_progress(operation=new_operation(action, branch or self.target_branch, selected_commit, commit),
+    self._write_progress(operation=new_operation(action, branch or self.target_branch, selected_commit, commit) |
+                         ({'automatic': True} if background else {}),
                          stage='preparing', detail='Update request accepted.', percent=None, background=background)
 
   def finish_operation(self, error=None):

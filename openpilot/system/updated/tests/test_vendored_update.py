@@ -473,6 +473,37 @@ class TestVendoredUpdate(unittest.TestCase):
     self.assertTrue(self.updater.params.get_bool('DoReboot'))
     self.assertEqual(physical.update_ready.call_count, 2)
 
+  def test_automatic_download_stays_ready_until_the_driver_asks(self):
+    # FM Pilot: the comma restarted by itself after an automatic download
+    installed = self.root / 'installed'
+    self.git(self.root, 'clone', '--no-local', str(self.merged), str(installed))
+    self.updated.BASEDIR = str(installed)
+    self.git(installed, 'remote', 'set-url', 'origin', str(self.source))
+    (self.source / 'ready.txt').write_text('prepared')
+    self.commit_source('Prepared update')
+    params = self.updater.params
+    physical = Mock(update_ready=Mock(return_value=True))
+    with patch('openpilot.starpilot.drive_state.evidence.PhysicalSource', return_value=physical):
+      self.updater.begin_operation('download', BRANCH, None, background=True)
+      self.assertTrue(self.updater.fetch_update(background=True))
+      self.updater.finish_operation()
+      self.updater.set_params(True, 0, None)
+      params.put('UpdaterState', 'idle')
+      params.put_bool('IsOffroad', True)
+      self.assertTrue(self.updater.update_ready)
+      self.assertTrue(params.get_bool('UpdateAvailable'))  # shown as ready to install
+      for _ in range(3):
+        self.assertFalse(self.updater.maybe_restart())
+      self.assertFalse(params.get_bool('DoReboot'))
+      # an explicit request (UI, Galaxy, SIGHUP: all a foreground operation) installs it
+      self.updater.begin_operation('download', BRANCH, None)
+      self.assertFalse(self.updater.maybe_restart())  # not before it is done
+      self.assertTrue(self.updater.fetch_update())
+      self.updater.finish_operation()
+      params.put('UpdaterState', 'idle')
+      self.assertTrue(self.updater.maybe_restart())
+    self.assertTrue(params.get_bool('DoReboot'))
+
   def test_normal_fallback_stages_flashes_and_requests_reboot_with_fresh_parked_state(self):
     installed = self.root / "installed"
     self.git(self.root, "clone", "--no-local", str(self.merged), str(installed))
