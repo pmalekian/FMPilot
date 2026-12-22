@@ -10,7 +10,7 @@ from opendbc.car import gen_empty_fingerprint, structs
 from opendbc.car.car_helpers import interfaces
 from opendbc.car.lateral import MAX_LATERAL_ACCEL, MAX_LATERAL_JERK
 from opendbc.car.rivian import stock_aol
-from opendbc.car.rivian.angle_steer import (EPAS_FW_MAX_ANGLE_BP, EPAS_FW_MAX_ANGLE_V, Channel, Hands, Handover,
+from opendbc.car.rivian.angle_steer import (ANGLE_SAT_FRAMES, AngleSaturation, EPAS_FW_MAX_ANGLE_BP, EPAS_FW_MAX_ANGLE_V, Channel, Hands, Handover,
                                             RateBudget, TorqueFallback, limit_angle)
 from opendbc.car.rivian.interface import angle_harness_present
 from opendbc.car.rivian.steering_config import apply_steering_settings
@@ -237,6 +237,28 @@ class TestHandover:
     r.step(10)
     assert r.step(1, lat=False) == Channel.TORQUE
     assert not r.ho.angle_active and not r.ho.torque_wanted
+
+
+class TestAngleSaturation:
+  def run(self, frames, *, v=7., desired=250., sent=170., curvature_limited=False, active=True, accel=2.):
+    sat = AngleSaturation(VehicleModel(car_params(1, 3)))
+    return [sat.update(active, desired, sent, accel, v, curvature_limited) for _ in range(frames)]
+
+  def test_a_turn_past_the_rack_limit_warns_after_a_moment(self):
+    out = self.run(100)
+    assert out.index(True) == ANGLE_SAT_FRAMES - 1 and all(out[ANGLE_SAT_FRAMES:])
+
+  @pytest.mark.parametrize("kwargs", (
+    {"desired": 100., "sent": 100.},  # in reach
+    {"desired": 150., "sent": 60.},  # only the rate limit: turning in
+    {"sent": 250.},  # the torque overlay steers: carOutput has the desired angle
+    {"accel": 0.5}, {"active": False}, {"v": 9., "desired": 100., "sent": 100., "curvature_limited": True},
+  ))
+  def test_no_nuisance(self, kwargs):
+    assert not any(self.run(200, **kwargs))
+
+  def test_curvature_limit_counts_at_speed(self):
+    assert self.run(100, v=20., desired=30., sent=30., accel=3., curvature_limited=True)[-1]
 
 
 class TestTorqueFallback:

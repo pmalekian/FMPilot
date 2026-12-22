@@ -70,8 +70,9 @@ HANDBACK_MAX_ERROR = 15.0  # deg between the wheel and openpilot's angle
 HANDBACK_TIMEOUT_FRAMES = 20  # EAC not active this long after the torque request went off: back to torque
 HANDBACK_LOCKOUT_FRAMES = 100
 # --- angle saturation (the wheel can't reach openpilot's angle) ---
-ANGLE_SAT_MIN_LAT_ACCEL = 1.0
-ANGLE_SAT_FRAMES = 30
+ANGLE_SAT_MIN_LAT_ACCEL = 1.0  # m/s^2, really turning (the gate selfdrived uses)
+ANGLE_SAT_FRAMES = 30  # sustained this long (100 Hz) before it counts
+ANGLE_SAT_MIN_CLIP = 0.5  # deg, the angle sent is at least this much short
 
 EAC_STATUS_AVAILABLE = 1
 EAC_STATUS_ACTIVE = 2
@@ -132,6 +133,28 @@ def deliverable_angle(v_ego_raw: float, VM) -> float:
   """The largest steady angle the angle channel can hold: the rack envelope or the panda's lateral accel limit."""
   fw_max = float(np.interp(v_ego_raw, EPAS_FW_MAX_ANGLE_BP, EPAS_FW_MAX_ANGLE_V)) * EPAS_FW_ANGLE_MARGIN
   return min(fw_max, get_max_angle_vm(max(v_ego_raw, 1.0), VM, CCP))
+
+
+class AngleSaturation:
+  """Mode 1: openpilot's torque controller doesn't steer while the angle does, so it can't see the wheel falling short.
+  True once a real turn has asked for more than the angle channel gives for ANGLE_SAT_FRAMES (AdventurePilot's
+  angle_saturated): more angle than the rack or the lateral accel limit allows, or, as openpilot's own controllers count
+  it, more curvature than openpilot allows above 10 m/s. The angle that was sent equals the desired one while the torque
+  overlay steers (carcontroller.py), so the first never counts then."""
+  CURVATURE_MIN_SPEED = 10.  # m/s, LatControl.sat_check_min_speed
+
+  def __init__(self, VM):
+    self.VM = VM
+    self.frames = 0
+
+  def update(self, lat_active: bool, desired_angle: float, sent_angle: float, desired_lat_accel: float, v_ego_raw: float,
+             curvature_limited: bool) -> bool:
+    clipped = (abs(desired_angle) > deliverable_angle(v_ego_raw, self.VM) and
+               abs(sent_angle) < abs(desired_angle) - ANGLE_SAT_MIN_CLIP)
+    limited = lat_active and abs(desired_lat_accel) > ANGLE_SAT_MIN_LAT_ACCEL and (
+      clipped or curvature_limited and v_ego_raw > self.CURVATURE_MIN_SPEED)
+    self.frames = self.frames + 1 if limited else 0
+    return self.frames >= ANGLE_SAT_FRAMES
 
 
 class Hands:

@@ -269,6 +269,9 @@ class Controls:
     from opendbc.car.rivian.values import RivianFlags
     self.rivian_torque_angle = bool(self.CP.brand == 'rivian' and self.CP.flags & RivianFlags.STEER_TORQUE_ANGLE and
                                     self.CP.steerControlType == car.CarParams.SteerControlType.torque)
+    if self.rivian_torque_angle:
+      from opendbc.car.rivian.angle_steer import AngleSaturation
+      self.rivian_angle_saturation = AngleSaturation(VehicleModel(self.CP))
     self.LaC: LatControl
     self.LaC = create_lateral_controller(
       self.CP, self.CI, DT_CTRL, mode=self.lateral_controller_selection.mode, turn_assist=self.vehicle_startup_preferences.turn_assist
@@ -918,6 +921,9 @@ class Controls:
     if self.rivian_torque_angle:
       actuators.steeringAngleDeg = float(math.degrees(self.VM.get_steer_from_curvature(-self.desired_curvature, CS.vEgo, lp.roll)) +
                                          lp.angleOffsetDeg)
+      if self.rivian_angle_saturation.update(CC.latActive, actuators.steeringAngleDeg, self.sm['carOutput'].actuatorsOutput.steeringAngleDeg,
+                                             self.desired_curvature * CS.vEgo ** 2, CS.vEgoRaw, curvature_limited):
+        lac_log.saturated = True
     # Ensure no NaNs/Infs
     for p in ACTUATOR_FIELDS:
       attr = getattr(actuators, p)

@@ -40,7 +40,6 @@ class CarController(CarControllerBase):
     self.torque_filter = FirstOrderFilter(0.0, TORQUE_FILTER_RC[1][0], DT_CTRL) if self.tune.filtered else None
     mode_torque_angle, mode_angle = steer_mode_flags(CP)
     self.angle_mode = self.base_gen1 and bool(CP.flags & RivianFlags.DUAL_INTERCEPT) and (mode_torque_angle or mode_angle)
-    self.angle_limited = False
     self.torque_guard = TorqueGuard()
     self.toi_seen_active = False
     self.toi_inactive_frames = 0
@@ -283,10 +282,10 @@ class CarController(CarControllerBase):
     can_sends.append(create_angle_steering(self.packer, self.frame, apply_angle, angle_active, FRONT_OBJECT_TX_BUS))
     can_sends.append(create_acm_status(self.packer, self.frame, feature_status, FRONT_OBJECT_TX_BUS, CS.acm_unknown1_fo))
 
-    # what openpilot's angle saturation check compares (mode 2): the limiter's clip while the angle steers; while the
-    # torque overlay steers the angle channel isn't limiting anything, so report openpilot's own angle
+    # what openpilot's angle saturation checks compare (mode 2: latcontrol_angle.py; mode 1: AngleSaturation in controlsd):
+    # the limiter's clip while the angle steers; while the torque overlay steers the angle channel isn't limiting anything,
+    # so report openpilot's own angle
     new_actuators.steeringAngleDeg = apply_angle if angle_active else desired_angle
-    self.angle_limited = angle_active and abs(desired_angle) > deliverable_angle(v_ego_raw, self.VM)
     return apply_torque, torque_request
 
   def _toi_dropout(self, CS, torque_stint: bool) -> bool:

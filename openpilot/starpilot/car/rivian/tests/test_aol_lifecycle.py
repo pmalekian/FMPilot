@@ -338,6 +338,8 @@ def run_lifecycle(scenario, monkeypatch, tmp_path, *, alpha=True, radar_availabl
           'cc_lat': command.latActive,
           'cc_long': command.longActive,
           'torque': float(card.last_actuators_output.torqueOutputCan),
+          'saturated': bool(getattr(control_state := controls.pm.messages['controlsState'].controlsState.lateralControlState,
+                                    control_state.which()).saturated),
           'tx': tx,
           'eac_enabled': eac_enabled,
           'torque_request': torque_request,
