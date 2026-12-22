@@ -118,6 +118,7 @@ class TransportPauseFeedback(HondaTransportPause):
     self.healthy_feedback_ns = 0
     self.healthy_native_ns = 0
     self.healthy_inventory = None
+    self.rivian_rack_pause_ns = 0
 
   def _same_validated_ford_first_source(self, axis, now_ns):
     """Join the first native grant to an already validated, still-leased axis.
@@ -1152,6 +1153,11 @@ class TransportPauseFeedback(HondaTransportPause):
           return False
         self.tesla_brake_pause_ns = 0
         self.tesla_brake_eps_ns = 0
+      if brand == 'rivian' and current and continuity and (cs.steerFaultTemporary or self.rivian_rack_pause_ns):
+        from openpilot.starpilot.car.rivian.aol import retain_rack_pause_intent
+        if retain_rack_pause_intent(self, sm, cp, cs, axis, stamp, now_ns, latched=latched, producer=intent_producer_session):
+          self.sequence, self.signature = int(axis.sequence), signature
+          return False
       if brand == 'ford' and latched and current and continuity and cs.buttonEvents and self.ford_cancel is None:
         from openpilot.starpilot.car.ford.aol import qualified as ford_qualified
         if (cp.openpilotLongitudinalControl and ford_qualified(cp, marked_only=True) and

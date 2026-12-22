@@ -64,6 +64,14 @@ def test_pedals_in_stock_cruise_keep_steering(monkeypatch, tmp_path):
   run_lifecycle(cycles(GAS_THEN_BRAKE), monkeypatch, tmp_path, alpha=False, steer_mode=1, pandad_period=10, host_lag=1)
 
 
+@pytest.mark.parametrize('pause', ['fault', 'unavailable'])
+@pytest.mark.parametrize('pedal', [{}, {'gas': True}, BRAKE, GAS], ids=['coast', 'gas', 'brake', 'gas-in-cruise'])
+def test_rack_pause_keeps_the_latch(pedal, pause, monkeypatch, tmp_path):
+  """ToiFlt / ToiUnavailable: the rack takes no torque, steering comes back by itself, whatever the feet do."""
+  segments = [(30, pedal), (14, pedal | {pause: True}, False), (20, pedal, False), (67, pedal)]
+  run_lifecycle(cycles(segments), monkeypatch, tmp_path, steer_mode=1, pandad_period=10)
+
+
 def aol_car_params():
   from opendbc.car.rivian.tests.test_fm_angle_harness import car_params
   cp = car_params(1, 3, alpha=True)

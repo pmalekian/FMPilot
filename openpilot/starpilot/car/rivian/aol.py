@@ -59,6 +59,52 @@ def long_denial_expired(owner, cp, state, native, requested, *, enabled, driver_
   return now_ns - since >= LONG_DENIAL_LIMIT_NS
 
 
+def retain_rack_pause_intent(feedback, sm, cp, cs, axis, stamp, now_ns, *, latched, producer):
+  """FM Pilot: keep the armed steering intent through a rack torque pause (ToiFlt / ToiUnavailable), whatever the pedals
+  and cruise do meanwhile. StarPilot's own path (temporary_steering.py) covers only a coasting pause without cruise; with
+  the gas or brake down the latch cleared for good. The panda drops its grants while the rack reports the pause and gives
+  them back by itself (rivian_stock_aol.h toi_ok), and its report comes every 100 ms, so the intent is also kept for one
+  report's lifetime after the pause. Intent only: no output, permission, lease or healthy baseline is granted or renewed."""
+  from openpilot.cereal import log
+  from openpilot.starpilot.aol.runtime import AXIS_MAX_AGE_NS, SAFETY_MAX_AGE_NS
+  from openpilot.starpilot.aol.transport_pause import _configured_transport_native, cp_identity
+  try:
+    paused_ns = feedback.rivian_rack_pause_ns
+    recovering = not cs.steerFaultTemporary
+    feedback.rivian_rack_pause_ns = 0
+    if (recovering and not 0 <= now_ns - paused_ns <= SAFETY_MAX_AGE_NS or
+        not qualified(cp, marked_only=True) or not latched or feedback.cp != cp_identity(cp) or
+        feedback.failed or feedback.paused or feedback.pending_event or feedback.retention_started_ns or
+        feedback.source_retention_started_ns or not feedback.ever_lateral_active or not feedback.lateral_inventory or
+        not feedback.session or str(axis.sessionId) != feedback.session or str(axis.faultSessionId) != feedback.session or
+        str(axis.faultReason) != 'none' or not axis.nativeAcknowledged and axis.lateralActive or
+        not producer or producer != feedback.availability_producer or
+        str(axis.intentProducerSessionId) != producer or int(axis.intentIntegrityEpoch) != feedback.availability_epoch or
+        not 0 < axis.sourceCarStateMonoTime <= stamp <= now_ns or now_ns - axis.sourceCarStateMonoTime > AXIS_MAX_AGE_NS or
+        not cs.canValid or cs.canTimeout or cs.steerFaultPermanent or cs.accFaulted or cs.vehicleSensorsInvalid or
+        cs.steeringDisengage or cs.doorOpen or cs.seatbeltUnlatched or cs.buttonEvents or
+        not cs.cruiseState.available or cs.gearShifter != structs.CarState.GearShifter.drive):
+      return False
+    event_ns = int(sm.logMonoTime['onroadEvents'])
+    names = log.OnroadEvent.EventName
+    if (not sm.seen['onroadEvents'] or not sm.valid['onroadEvents'] or not sm.alive['onroadEvents'] or
+        not 0 < event_ns <= now_ns or now_ns - event_ns > 1_500_000_000 or
+        any(e.immediateDisable or e.softDisable and e.name != names.steerTempUnavailable or
+            e.userDisable and e.name not in (names.pedalPressed, names.pcmDisable) for e in sm['onroadEvents'])):
+      return False
+    native = _configured_transport_native(sm, cp, feedback.session, now_ns, require_longitudinal=False,
+                                          allow_restricted_lateral=True)
+    if (native is None or not native.pandaInventory or native.observedMonoTime < feedback.lateral_native_ns or
+        (native.pandaSerial, tuple(p.hardwareSerial for p in native.pandaInventory)) != feedback.lateral_inventory):
+      return False
+    if recovering and native.requestedLateral and native.lateralAllowed and axis.lateralActive:
+      return False  # steering again: the ordinary checks take over
+    feedback.rivian_rack_pause_ns = paused_ns if recovering else now_ns
+    return True
+  except (AttributeError, KeyError, IndexError, TypeError, ValueError, OverflowError):
+    return False
+
+
 def ordinary_axis_request_allowed(cp, state):
   return qualified(cp, marked_only=True) and state.canValid and not state.canTimeout and not state.steerFaultPermanent
 
