@@ -26,6 +26,9 @@ class Truck:
     self.kw = {'speed': 40, 'cruise': False}
     self.run(20)
 
+  def park_assist(self, name, bus, up, down):  # 1 = not pressed, 2 = pressed, as in the logs
+    return [(name, bus, {'RightButton_RightClick': 2 if up else 1, 'RightButton_LeftClick': 2 if down else 1})]
+
   def run(self, frames=1, *, up=False, down=False, stalk=0, gas=False, **kw):
     """speed: what the dash shows; kept, like cruise, until changed."""
     self.kw |= kw
@@ -47,9 +50,8 @@ class Truck:
         ('Cluster', 1, {'Cluster_Unit': 0 if self.metric else 1, 'Cluster_VehicleSpeed': speed}),
         ('IndicatorLights', 1, dict.fromkeys(('RearDriverDoor', 'FrontPassengerDoor', 'DriverDoor', 'RearPassengerDoor'), 2)),
       )]
-      if self.n % 5 == 0:  # 20 Hz; 1 = not pressed, 2 = pressed, as in the logs
-        for name, bus in self.sources:
-          msgs.append(self.park.make_can_msg(name, bus, {'RightButton_RightClick': 2 if up else 1, 'RightButton_LeftClick': 2 if down else 1}))
+      if self.n % 5 == 0:  # 20 Hz
+        msgs += [self.park.make_can_msg(*m) for name, bus in self.sources for m in self.park_assist(name, bus, up, down)]
       self.cs = self.ci.update([(1_000_000_000 + self.n * 10_000_000, msgs)])
       assert self.cs.canValid and not self.cs.canTimeout
     return self.shown

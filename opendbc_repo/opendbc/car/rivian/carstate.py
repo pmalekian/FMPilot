@@ -22,6 +22,7 @@ REFUSED_PARSER = Bus.main
 PARK_ASSIST_DBC = "rivian_park_assist_can"
 PARK_ASSIST_FWD_PARSER, PARK_ASSIST_FWD_BUS = Bus.alt, 1
 PARK_ASSIST_TAP_PARSER, PARK_ASSIST_TAP_BUS = Bus.body, 5
+PARK_ASSIST_MESSAGES = ("WheelButtons", "BSM_BlindSpotIndicator")
 PARK_ASSIST_STALE_NS = 250_000_000
 # angle modes: a latched ToiFlt counts as a temporary fault only after this long (AdventurePilot carstate.py)
 TOI_FAULT_FRAMES = 30
@@ -147,9 +148,12 @@ class CarState(CarStateBase):
     ret.leftBlinker = cp_adas.vl["IndicatorLights"]["TurnLightLeft"] in (1, 2)
     ret.rightBlinker = cp_adas.vl["IndicatorLights"]["TurnLightRight"] in (1, 2)
 
-    # Blindspot
-    # ret.leftBlindspot = False
-    # ret.rightBlindspot = False
+    # Blind spot (AdventurePilot carstate_ext.py): 1 object detected, 2 the truck is warning because that side signals.
+    # Without a fresh copy both read False, as before
+    blind_spot = self._park_assist(can_parsers, "BSM_BlindSpotIndicator")
+    if blind_spot is not None:
+      ret.leftBlindspot = blind_spot["BSM_BlindSpotIndicator_Left"] != 0
+      ret.rightBlindspot = blind_spot["BSM_BlindSpotIndicator_Right"] != 0
 
     # AEB
     ret.stockAeb = cp_cam.vl["ACM_AebRequest"]["ACM_EnableRequest"] != 0
@@ -237,8 +241,10 @@ class CarState(CarStateBase):
       Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 2),
     }
     if not (CP.flags & RivianFlags.GEN2):
-      parsers[PARK_ASSIST_FWD_PARSER] = OptionalParser(PARK_ASSIST_DBC, [("WheelButtons_Fwd", float("nan"))], PARK_ASSIST_FWD_BUS)
+      parsers[PARK_ASSIST_FWD_PARSER] = OptionalParser(PARK_ASSIST_DBC, [(f"{m}_Fwd", float("nan")) for m in PARK_ASSIST_MESSAGES],
+                                                       PARK_ASSIST_FWD_BUS)
     if CP.flags & RivianFlags.DUAL_INTERCEPT:
-      parsers[PARK_ASSIST_TAP_PARSER] = OptionalParser(PARK_ASSIST_DBC, [("WheelButtons", float("nan"))], PARK_ASSIST_TAP_BUS)
+      parsers[PARK_ASSIST_TAP_PARSER] = OptionalParser(PARK_ASSIST_DBC, [(m, float("nan")) for m in PARK_ASSIST_MESSAGES],
+                                                       PARK_ASSIST_TAP_BUS)
       parsers[FRONT_OBJECT_PARSER] = OptionalParser(DBC[CP.carFingerprint][Bus.pt], [("ACM_Status", float("nan"))], FRONT_OBJECT_ACM_BUS)
     return parsers
