@@ -1,7 +1,8 @@
 import copy
 from opendbc.can import CANParser
 from opendbc.car import Bus, structs
-from opendbc.car.interfaces import CarStateBase, V_CRUISE_MAX
+from opendbc.car.interfaces import CarStateBase
+from opendbc.car.rivian.set_speed import SetSpeed
 from opendbc.car.rivian.values import DBC, GEAR_MAP, RivianFlags, angle_mode, base_gen1
 from opendbc.car.common.conversions import Conversions as CV
 
@@ -15,12 +16,19 @@ FRONT_OBJECT_STALE_NS = 50_000_000  # older than this (e.g. the red panda is gon
 FRONT_OBJECT_PARSER = Bus.chassis
 REFUSED_BUS = 192  # bus 0 + 0xC0: frames the panda refused to send
 REFUSED_PARSER = Bus.main
+# the truck's park-assist network (steering wheel buttons, blind spot), 20 Hz. Both copies are optional: the longitudinal
+# kit forwards it to bus 1 with 0x1000 added to the address (what AdventurePilot reads), and the dual-intercept harness's
+# red panda taps it on bus 5. The first fresh one is used
+PARK_ASSIST_DBC = "rivian_park_assist_can"
+PARK_ASSIST_FWD_PARSER, PARK_ASSIST_FWD_BUS = Bus.alt, 1
+PARK_ASSIST_TAP_PARSER, PARK_ASSIST_TAP_BUS = Bus.body, 5
+PARK_ASSIST_STALE_NS = 250_000_000
 # angle modes: a latched ToiFlt counts as a temporary fault only after this long (AdventurePilot carstate.py)
 TOI_FAULT_FRAMES = 30
 
 
 class OptionalParser(CANParser):
-  """A parser that never makes CAN invalid: the front-object network is only there with the red panda."""
+  """A parser that never makes CAN invalid: the front-object and park-assist networks need extra hardware."""
   @property
   def can_valid(self) -> bool:
     return True
@@ -33,7 +41,7 @@ class OptionalParser(CANParser):
 class CarState(CarStateBase):
   def __init__(self, CP):
     super().__init__(CP)
-    self.last_speed = V_CRUISE_MAX
+    self.set_speed = SetSpeed()
     self.cancel_request = False
     self.toi_fault = self.toi_active = self.toi_unavailable = False
     self.base_gen1 = base_gen1(CP)
@@ -65,8 +73,8 @@ class CarState(CarStateBase):
     ret.vEgoRaw = cp.vl["ESP_Status"]["ESP_Vehicle_Speed"] * CV.KPH_TO_MS
     ret.vEgo, ret.aEgo = self.update_speed_kf(ret.vEgoRaw)
     ret.standstill = abs(ret.vEgoRaw) < 0.01
-    conversion = CV.KPH_TO_MS if cp_adas.vl["Cluster"]["Cluster_Unit"] == 0 else CV.MPH_TO_MS
-    ret.vEgoCluster = cp_adas.vl["Cluster"]["Cluster_VehicleSpeed"] * conversion
+    metric = cp_adas.vl["Cluster"]["Cluster_Unit"] == 0
+    ret.vEgoCluster = cp_adas.vl["Cluster"]["Cluster_VehicleSpeed"] * (CV.KPH_TO_MS if metric else CV.MPH_TO_MS)
 
     # Gas pedal
     ret.gasPressed = cp.vl["VDM_PropStatus"]["VDM_AcceleratorPedalPosition"] > 0
@@ -103,10 +111,13 @@ class CarState(CarStateBase):
 
     # Cruise state
     ret.cruiseState.enabled = cp_cam.vl["ACM_Status"]["ACM_FeatureStatus"] == 1
-    # TODO: find cruise set speed on CAN
-    ret.cruiseState.speed = self.last_speed * CV.KPH_TO_MS
-    if not self.CP.openpilotLongitudinalControl:
-      ret.cruiseState.speed = -1
+    # the truck's set speed isn't on these buses: kept from the driver's controls (set_speed.py)
+    ret.cruiseState.speed = -1
+    if self.CP.openpilotLongitudinalControl:
+      wheel = self._park_assist(can_parsers, "WheelButtons")
+      buttons = None if wheel is None else (wheel["RightButton_RightClick"] == 2, wheel["RightButton_LeftClick"] == 2)
+      ret.cruiseState.speed = self.set_speed.update(ret.cruiseState.enabled, ret.vEgoCluster, metric, buttons,
+                                                    int(cp.vl["VDM_AdasSts"]["VDM_UserAdasRequest"]) in (3, 4))
     ret.cruiseState.available = True  # cp.vl["VDM_AdasSts"]["VDM_AdasInterfaceStatus"] == 1
     ret.cruiseState.standstill = cp.vl["VDM_AdasSts"]["VDM_AdasVehicleHoldStatus"] == 1
 
@@ -181,6 +192,17 @@ class CarState(CarStateBase):
 
     return ret
 
+  @staticmethod
+  def _park_assist(can_parsers, message: str) -> dict | None:
+    """A park-assist message from the first bus that has a fresh copy, None without one."""
+    for slot, name in ((PARK_ASSIST_FWD_PARSER, f"{message}_Fwd"), (PARK_ASSIST_TAP_PARSER, message)):
+      parser = can_parsers.get(slot)
+      if parser is not None:
+        seen = max(parser.ts_nanos[name].values())
+        if seen > 0 and parser._last_update_nanos - seen < PARK_ASSIST_STALE_NS:
+          return parser.vl[name]
+    return None
+
   def _stalk_events(self, request: int, cruise_engaged: bool) -> list:
     """FM Pilot stalk steering (AdventurePilot carstate_ext.py update_stalk_controls). VDM_UserAdasRequest: 0 idle,
     1 UP_1, 2 UP_2, 3 DOWN_1, 4 DOWN_2. A stalk-up click (UP_1, not UP_2's release) with cruise engaged is the cancel,
@@ -214,6 +236,9 @@ class CarState(CarStateBase):
       Bus.adas: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 1),
       Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 2),
     }
+    if not (CP.flags & RivianFlags.GEN2):
+      parsers[PARK_ASSIST_FWD_PARSER] = OptionalParser(PARK_ASSIST_DBC, [("WheelButtons_Fwd", float("nan"))], PARK_ASSIST_FWD_BUS)
     if CP.flags & RivianFlags.DUAL_INTERCEPT:
+      parsers[PARK_ASSIST_TAP_PARSER] = OptionalParser(PARK_ASSIST_DBC, [("WheelButtons", float("nan"))], PARK_ASSIST_TAP_BUS)
       parsers[FRONT_OBJECT_PARSER] = OptionalParser(DBC[CP.carFingerprint][Bus.pt], [("ACM_Status", float("nan"))], FRONT_OBJECT_ACM_BUS)
     return parsers
