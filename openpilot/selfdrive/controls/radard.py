@@ -21,6 +21,10 @@ from openpilot.starpilot.conditional_mode.adjacent import (
   AdjacentFrame, AdjacentObservation, AdjacentTrack, MonoSource, UNKNOWN, evaluate,
 )
 from openpilot.starpilot.feature_runtime import enabled as feature_enabled
+from openpilot.starpilot.longitudinal.lead_sensitivity import (
+  RELEASE_MARGIN, LeadHandoff, LeadSensitivityConfig, LeadSensitivitySettings, camera_on_path, same_car, stationary_ghost,
+  supported as lead_sensitivity_supported, track_fits_camera,
+)
 from openpilot.starpilot.longitudinal.toyota_output_policy import corolla_eligible
 from openpilot.starpilot.longitudinal.voacc import selected as voacc_selected
 
@@ -215,6 +219,66 @@ def get_lead(v_ego: float, ready: bool, tracks: dict[int, Track], lead_msg: capn
   return lead_dict
 
 
+def get_lead_custom(v_ego: float, ready: bool, tracks: dict[int, Track], lead_msg: capnp._DynamicStructReader, model_v_ego: float,
+                    lead_prob: float, config: LeadSensitivityConfig, low_speed_override: bool = True,
+                    path: tuple[np.ndarray, np.ndarray] | None = None, handoff: LeadHandoff | None = None,
+                    model_path=None) -> dict[str, Any]:
+  """FM Pilot Custom Lead Sensitivity (lead_sensitivity.py): get_lead with separate cutoffs for radar-matched and
+  camera-only leads, smooth handoffs and the stationary-ghost guard."""
+  if handoff is not None:
+    ready = ready and all(len(getattr(lead_msg, field)) for field in ('x', 'y', 'v', 'a', 'xStd', 'yStd', 'vStd'))
+
+  # the car being followed, predicted to this frame
+  reference = handoff.predict(handoff.measurement, v_ego) if handoff is not None else None
+  preferred = None
+  if reference is not None and reference['radar']:
+    candidate = tracks.get(reference['radarTrackId'])
+    if candidate is not None and same_car(reference, candidate.get_RadarState()):
+      preferred = candidate
+
+  # the car being followed keeps its lead until confidence falls RELEASE_MARGIN below the cutoff
+  release_margin = RELEASE_MARGIN if reference is not None else 0.0
+
+  lead_dict: dict[str, Any] = {'present': False}
+  ghost = False
+  if len(tracks) > 0 and ready and lead_prob > config.match - release_margin:
+    # stay on the radar point already being followed while it still fits the camera's car (a tighter fit than the pairing's)
+    if preferred is not None and track_fits_camera(preferred, lead_msg, v_ego, lead_msg.x[0] - RADAR_TO_CAMERA):
+      track = preferred
+    else:
+      track = match_vision_to_track(v_ego, lead_msg, tracks)
+    if track is not None:
+      radar_lead = track.get_RadarState(lead_prob)
+      if lead_prob > config.match or same_car(reference, radar_lead):
+        if config.ignore_ghosts and stationary_ghost(track.vLead, lead_msg.v[0], lead_msg.a[0]):
+          ghost = True  # a standing-still point can't be the moving car: fall back to the camera
+        else:
+          lead_dict = radar_lead
+
+  camera = None
+  if ready and not lead_dict['present'] and (handoff is not None or lead_prob > config.camera):
+    camera = get_RadarState_from_vision(lead_msg, v_ego, model_v_ego, lead_prob)
+    if lead_prob > config.camera or (lead_prob > config.camera - release_margin and same_car(reference, camera)):
+      lead_dict = camera
+
+  low_speed = False
+  if low_speed_override:
+    low_speed_tracks = [c for c in tracks.values() if c.potential_low_speed_lead(v_ego, path)]
+    if len(low_speed_tracks) > 0:
+      closest_track = min(low_speed_tracks, key=lambda c: c.dRel)
+      if (not lead_dict['present']) or (closest_track.dRel < lead_dict['dRel']):
+        lead_dict = closest_track.get_RadarState()
+        low_speed = True
+
+  if handoff is not None:
+    # hold on the raw confidence: the asymmetric filter on lead_prob can outlast a car that is gone
+    camera_supports_hold = (not lead_dict['present'] and camera is not None and
+                            lead_msg.prob > config.match - RELEASE_MARGIN and camera_on_path(lead_msg, model_path))
+    lead_dict = handoff.update(lead_dict, camera, camera_supports_hold, v_ego, lead_prob, reset=low_speed or ghost)
+
+  return lead_dict
+
+
 class FordLeadMemory:
   def __init__(self):
     self.lead: tuple[float, float, float] | None = None
@@ -296,8 +360,11 @@ class RadarD:
   def __init__(self, delay: float = 0.0, *, adjacent_enabled: bool = False, radar_available: bool = False,
                clock_pair_fn=None, honda_bosch_a_radar: bool = False, use_voacc: bool = False,
                path_aware_low_speed: bool = False, ford_raw_radar: bool = False, ford_raw_lead: bool = True,
-               tesla_preap_radar: bool = False):
+               tesla_preap_radar: bool = False, lead_sensitivity_params=None):
     self.use_voacc = use_voacc
+    self.lead_sensitivity = LeadSensitivitySettings(lead_sensitivity_params)  # without params: always off
+    self.lead_config: LeadSensitivityConfig | None = None
+    self.lead_handoffs = [LeadHandoff(), LeadHandoff()]
     self.path_aware_low_speed = path_aware_low_speed
     self.tracks: dict[int, Track] = {}
     self.ford_raw_radar = ford_raw_radar
@@ -452,6 +519,12 @@ class RadarD:
     velocity_x = model.velocity.x
     model_v_ego = velocity_x[0] if len(velocity_x) else self.v_ego
     leads_v3 = model.leadsV3
+    self.lead_sensitivity.update()
+    config = self.lead_sensitivity.config
+    if config is not self.lead_config or len(leads_v3) < 2:
+      for handoff in self.lead_handoffs:
+        handoff.reset()
+    self.lead_config = config
     if len(leads_v3) > 1:
       leads = (leads_v3[0], leads_v3[1])
       for i, lead in enumerate(leads):
@@ -462,7 +535,16 @@ class RadarD:
         else:
           self.lead_prob_filters[i].update(lead_prob)
 
-      if self.use_voacc:
+      if config is not None:
+        tracks = {} if self.use_voacc else self.tracks
+        low_speed = self.v_ego < V_EGO_STATIONARY and bool(tracks)
+        self.radar_state.leadOne, self.radar_state.leadTwo = (
+          get_lead_custom(self.v_ego, self.ready, tracks, leads[i], model_v_ego, self.lead_prob_filters[i].x, config,
+                          low_speed_override=i == 0 and low_speed,
+                          path=model_path(model) if i == 0 and low_speed and self.path_aware_low_speed else None,
+                          handoff=self.lead_handoffs[i] if config.smooth else None, model_path=model.position)
+          for i in range(2))
+      elif self.use_voacc:
         self.radar_state.leadOne = get_lead(self.v_ego, self.ready, {}, leads[0], model_v_ego,
                                           self.lead_prob_filters[0].x, low_speed_override=False)
         self.radar_state.leadTwo = get_lead(self.v_ego, self.ready, {}, leads[1], model_v_ego,
@@ -547,7 +629,8 @@ def main() -> None:
   RD = RadarD(CP.radarDelay, adjacent_enabled=adjacent_enabled, radar_available=not CP.radarUnavailable,
               honda_bosch_a_radar=honda_bosch_a, use_voacc=voacc_selected(params, CP),
               path_aware_low_speed=corolla_eligible(CP), ford_raw_radar=CP.brand == "ford" and raw_radar_enabled(CP),
-              ford_raw_lead=CP.brand == "ford" and raw_radar_lead_enabled(CP), tesla_preap_radar=is_preap_radar(CP))
+              ford_raw_lead=CP.brand == "ford" and raw_radar_lead_enabled(CP), tesla_preap_radar=is_preap_radar(CP),
+              lead_sensitivity_params=params if lead_sensitivity_supported(CP) else None)
   set_core_affinity([3, 5])
 
   while 1:
