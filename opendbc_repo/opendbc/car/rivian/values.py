@@ -101,6 +101,12 @@ def torque_tune_index(CP) -> int:
   return (int(CP.flags) >> TUNE_FLAG_SHIFT) & 3
 
 
+def torque_learning_flags(CP) -> int:
+  """What the learned torque values (torqued) depend on: the tune scales what a normalized torque means, and in the angle
+  modes the torque builds up and lets go under a wheel the angle holds, which bends the points."""
+  return int(CP.flags) & int(RivianFlags.STEER_TORQUE_ANGLE | RivianFlags.STEER_ANGLE | RivianFlags.TUNE_0 | RivianFlags.TUNE_1)
+
+
 def stock_safety_param(param: int) -> int:
   """The safety param without FM Pilot's bits: what StarPilot's own checks (AOL profiles) expect."""
   return int(param) & ~int(FM_SAFETY_MASK)
