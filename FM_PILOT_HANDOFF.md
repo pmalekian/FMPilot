@@ -24,7 +24,21 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
-## Dec 21 (night): independent review of `3a8e651855`; nothing fixed yet, waiting for Frankie
+## Dec 21-22 (night): review fixes built, NOT pushed or installed: local branch `fm-sp/review-fixes` (`~/fm-sp-fixes`), `cc3385b2e8`
+
+15 commits on `3a8e651855`. Pushing to `fm-sp/dual-angle` lets the comma install by itself: ask Frankie first.
+- Real set speed (dash speed at engage, right wheel button +/-1, held = next 5 mph, stalk down raises it, 20-85 mph).
+- Gas / brake in cruise keep the steering latch; engaging with gas pressed grants steering (one panda condition); rack torque
+  pause with a pedal down keeps the latch. Blind spot from 0x350 (bus 5, or 0x1350 bus 1). Accel cap 2.0 m/s2.
+- First angle frame after permission is inactive; saturation alert on angle in mode 1; torque learning kept per tune + mode;
+  Turn Assist headroom; Highway Smoothing in mode 1; automatic downloads no longer reboot the comma.
+- Custom Lead Sensitivity: one toggle, off by default, fixed 45 % camera / 35 % radar, handoffs + ghost guard always with it
+  (Long Planner page). Credit: FrogPilot's Lead Detection Sensitivity (FrogAi, MIT); handoffs and ghost guard from FM Pilot on AP.
+- Left alone: Automatic Turn Initiation under 20 mph (any signal = turn; 30 of 143 logged signals weren't), red panda lost
+  mid-drive (no torque fallback), sendcan keepalive during a >30 ms card stall.
+- Checks: full suite no new failures vs `3a8e651855`; main session re-ran Rivian + safety + lead tests and replayed 4 routes.
+
+## Dec 21 (night): independent review of `3a8e651855`; fixes built, see above
 
 Scripts: `~/fm-scratch/dec21-review` (local). [V] = also checked in the code or log by the main session; the rest is the reviewer's.
 The two undriven fixes hold up offline (AP hand-backs: rack takes angle in 16-43 ms, 135 of 135). Main problems are stock StarPilot:
