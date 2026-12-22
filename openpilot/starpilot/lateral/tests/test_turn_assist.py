@@ -217,6 +217,27 @@ def test_generic_assist_minimum_and_driver_pause(gear):
     setattr(cs, field, False)
 
 
+def test_assist_keeps_torque_headroom_above_one():
+  # FM Pilot: the Rivian FM Max tune's controller may ask up to 1.5 below 20 mph; the assist cut it back to 1.0 in a turn
+  from openpilot.starpilot.lateral.torque_turn_assist import TorqueTurnAssist
+  cp, _, cs = controller(True, ControllerMode.STANDARD)
+  assist, vm, params = TorqueTurnAssist(cp), VehicleModel(cp), SimpleNamespace(angleOffsetDeg=0., roll=0.)
+  cs.gearShifter, cs.vEgo = 'drive', 4.
+  assert vm.get_steer_from_curvature(.05, cs.vEgo, 0.) > 0.  # turning in to the left: the controller's torque is negative
+  assert assist.apply(cs, vm, params, -.05, -1.4, 1.5) == pytest.approx(-1.4)
+  assert assist.apply(cs, vm, params, -.05, -1.4, 1.2) == -1.2
+  last = 0.
+  for output in (-.5, -.9, -1., -1.1, -1.5):
+    out = assist.apply(cs, vm, params, -.05, output, 1.5)
+    assert -1.5 <= out <= min(output, last)
+    last = out
+  # with the ordinary limit nothing changes
+  original = policy.get_ioniq_6_low_speed_angle_assist_torque
+  for output in (-1., -.4, 0., .3, 1.):
+    desired = math.degrees(vm.get_steer_from_curvature(.05, cs.vEgo, 0.))
+    assert assist.apply(cs, vm, params, -.05, output, 1.) == max(-1., min(1., original(desired, 0., output, cs.vEgo)))
+
+
 def test_bolt_assist_preserves_custom_output_cap_and_single_saturation():
   from opendbc.car.gm.values import CAR as GM_CAR
   from openpilot.starpilot.longitudinal.tests.test_bolt_mode_transition import params as bolt_params

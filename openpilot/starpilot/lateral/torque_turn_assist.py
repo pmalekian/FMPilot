@@ -17,5 +17,8 @@ class TorqueTurnAssist:
     actual = cs.steeringAngleDeg - params.angleOffsetDeg
     if not all(math.isfinite(value) for value in (desired, actual, output, limit)) or limit < 0:
       return output
-    adjusted = get_ioniq_6_low_speed_angle_assist_torque(desired, actual, output, cs.vEgo)
+    # The assist works within +-1. FM Pilot: what the controller asks beyond that (the Rivian FM Max tune's headroom) is kept
+    # on top instead of cut off; it is 0 everywhere else.
+    within = max(-1.0, min(1.0, output))
+    adjusted = get_ioniq_6_low_speed_angle_assist_torque(desired, actual, within, cs.vEgo) + (output - within)
     return max(-limit, min(limit, adjusted))
