@@ -35,7 +35,9 @@ The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36
   times on this drive, 2 on the Stock torque drives (routes 2 and 5). ToiFlt / ToiUnavailable never set in any of today's
   logs. Most came with the wheel at 270-485 deg/s; two (`+117.96`, `+158.86`) came ~40 ms after a failed hand-back. Cut by
   `rivian_aol_eps_ok` (rivian_stock_aol.h, StarPilot's own rule) and carstate's steerFaultTemporary. Idea: an EAC error
-  blocks 0x110 only, torque stays. Unknown: whether the rack really keeps applying torque through the error.
+  blocks 0x110 only, torque stays. Evidence (150 segments of
+  AP builds, Dec 17-20, 111 min steering): the same error came up 36 times while on torque, lateral never dropped, and
+  the rack kept ToiActive on through it (35 of 36 fully, one 27 of 30 frames). AP's panda doesn't cut steering on it.
 - Open: after 2 of the 7 errors (hands off > 1.5 s) steering stayed off until the stalk was pressed: the latch cleared as
   the error cleared, probably on a stale steerTempUnavailable soft-disable event. Stock torque mode always needs the
   stalk, because carstate reports the pause only in the angle modes.
