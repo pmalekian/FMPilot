@@ -204,11 +204,12 @@ class CarController(CarControllerBase):
     """False when the panda takes lateral away on this frame's CAN, so neither channel asks for it on this frame: a
     0x110 the panda refuses is a counter gap, and the EPAS latches EacErrorCode 7 until the truck sleeps
     (AdventurePilot carcontroller.py, the same fix for the brake). Mirrors rivian.h: without AOL a brake press or a
-    cruise cancel ends controls; with StarPilot's AOL the lateral grant needs drive, the rack's EAC healthy and TOI clear."""
+    cruise cancel ends controls; with StarPilot's AOL the lateral grant needs drive, no latched EAC fault and TOI clear
+    (an EAC error only stops the angle: Handover moves to torque)."""
     if CS.out.gearShifter != structs.CarState.GearShifter.drive:
       return False
     if self.aol:
-      return (CS.eac_status <= 3 and CS.eac_error == 0 and not CS.toi_fault and not CS.toi_unavailable and
+      return (CS.eac_status <= 3 and not CS.toi_fault and not CS.toi_unavailable and
               CS.out.cruiseState.available)
     # the panda ends controls when the ACM leaves ACC (a stalk cancel) too
     return not CS.out.brakePressed and CS.out.cruiseState.enabled

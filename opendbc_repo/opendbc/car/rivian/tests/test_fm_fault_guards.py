@@ -35,7 +35,7 @@ class Truck:
       self.step(feature=0, lat=False, enabled=False)
     self.refused.clear()
 
-  def step(self, *, speed=5., angle=0., feature=1, stalk=0, brake=False, gas=False, gear=4, eac=1, toi=True, enabled=True, lat=True,
+  def step(self, *, speed=5., angle=0., feature=1, stalk=0, brake=False, gas=False, gear=4, eac=1, err=0, toi=True, enabled=True, lat=True,
            torque=0., accel=0., state=LongState.pid, cancel=False, steer_angle=None, driver=0., request=None):
     self.n += 1
     c, ns = self.n % 15, 1_000_000_000 + self.n * 10_000_000
@@ -47,7 +47,7 @@ class Truck:
       ('iBESP2', 0, {'iBESP2_AliveCounter': c, 'iBESP2_BrakePedalApplied': brake, 'iBESP2_BrakePedalApplied_Q': 1}),
       ('EPAS_SystemStatus', 0, {'EPAS_SystemStatus_Counter': c, 'H_CAN_EPSS_ToiActive': toi, 'EPAS_HandsOnLevel': 1, 'EPAS_TorsionBarTorque': driver}),
       ('EPAS_AdasStatus', 0, {'EPAS_AdasStatus_Counter': c, 'EPAS_InternalSas': angle, 'EPAS_EacStatus': eac,
-                               'EPAS_SteeringAngleSpeed': 0.}),
+                               'EPAS_EacErrorCode': err, 'EPAS_SteeringAngleSpeed': 0.}),
       ('VDM_AdasSts', 0, {'VDM_AdasStatus_Counter': c, 'VDM_UserAdasRequest': stalk}),
       ('RCM_Status', 0, {}), ('SCCM_WheelTouch', 0, {'SCCM_WheelTouch_Counter': c}),
       ('ACM_Status', 2, {'ACM_Status_Counter': c, 'ACM_FeatureStatus': feature}),
@@ -242,3 +242,34 @@ def test_angle_stream_never_breaks(mode, aol):
     angle = float(np.clip(angle, -100, 100))
   assert channels == {'ANGLE', 'TO_TORQUE', 'TORQUE', 'TO_ANGLE'}
   assert not [r for r in truck.refused if r[1] in ('0x110', '0x100', '0x120')], truck.refused[:5]
+
+
+@pytest.mark.parametrize('mode', (0, 1, 2))
+def test_angle_channel_error_keeps_torque(mode):
+  """Drives of Dec 21: EacErrorCode 9 / 3 (EacStatus 0) on a fast wheel cut the torque too. The rack keeps torque on."""
+  truck = Truck(mode=mode, tune=3).engage(eac=0, angle=15., torque=.5, steer_angle=20.)
+  assert abs(truck.out.torqueOutputCan) > 50
+  for err in (9, 3, 12):
+    for _ in range(40):
+      sent = truck.step(eac=0, err=err, angle=15., torque=.5, steer_angle=20.)
+      assert not truck.cs.steerFaultTemporary
+      assert sent['ACM_lkaHbaCmd']['ACM_lkaActToi'] and abs(truck.out.torqueOutputCan) > 50
+  assert not truck.refused
+
+
+@pytest.mark.parametrize('err', (9, 12))
+def test_panda_refuses_angle_through_an_error(err):
+  from opendbc.car.rivian.riviancan import create_angle_steering
+  truck = Truck(mode=1, tune=3).engage()
+
+  def allowed(active):
+    a, d, b = create_angle_steering(truck.packer, truck.n, 0., active)
+    return bool(truck.panda.safety_tx_hook(libsafety_py.make_CANPacket(a, b, d)))
+  assert allowed(True)
+  for i in range(40):
+    truck.step(eac=0, err=err)
+    assert allowed(True) == (i <= 10), i  # openpilot has 100 ms to stop asking
+    assert allowed(False)
+  assert not truck.refused  # openpilot's own stream never breaks
+  truck.step()
+  assert allowed(True)

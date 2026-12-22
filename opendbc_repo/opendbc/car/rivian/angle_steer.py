@@ -61,7 +61,6 @@ PREARM_MAX_FRAMES = 150  # no override this long: give the torque back and stay 
 PREARM_QUIET_FRAMES = 30  # push gone this long: give the torque back
 PREARM_LOCKOUT_FRAMES = 50
 EAC_DEAD_FRAMES = 15  # angle wanted but the rack's EAC not active this long: steer by torque
-EAC_ERR_HANDS_ON = 12  # EPAS_EacErrorCode Hands_On_Detn
 # --- torque -> angle (hand-back) ---
 MIN_TORQUE_FRAMES = 50
 HANDS_OFF_FRAMES = 100
@@ -208,7 +207,8 @@ class Handover:
     self.lat_active_last = True
     self.frames += 1
     override = hands.on and steering_pressed
-    rack_gone = eac_status == EAC_STATUS_FAULT or eac_error == EAC_ERR_HANDS_ON
+    # any angle-channel error (12: hands on; 3 / 9: the wheel moves too fast): the torque overlay still works, use it
+    rack_gone = eac_status == EAC_STATUS_FAULT or eac_error != 0
 
     if self.channel in (Channel.ANGLE, Channel.TO_TORQUE):
       self.eac_dead = self.eac_dead + 1 if eac_status != EAC_STATUS_ACTIVE else 0

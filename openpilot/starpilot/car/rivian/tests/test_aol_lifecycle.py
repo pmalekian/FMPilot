@@ -319,7 +319,8 @@ def test_actual_rivian_aol_engage_brake_reverse_fault_recovery(alpha, monkeypatc
           'torque': float(card.last_actuators_output.torqueOutputCan),
           'tx': tx,
           'eac_enabled': eac_enabled,
-          'steers': eac_enabled if steer_mode else torque_request,
+          'torque_request': torque_request,
+          'steers': eac_enabled or torque_request,
           'cs_ns': int(controls.sm.logMonoTime['carState']),
           'axis_ns': int(controls.sm.logMonoTime['aolAxisState']),
           'decision_ns': now[0] - 1,
@@ -375,10 +376,14 @@ def test_actual_rivian_aol_engage_brake_reverse_fault_recovery(alpha, monkeypatc
         row = step()
       assert row['latch'] and row['permission'] == 1 and row['cc_lat'] and (steer_mode or abs(row['torque']) > 0)
       assert not row['cc_long']
-      # FM Pilot: a hard grab (EAC error 12, hands on) pauses steering; it comes back without a new engagement
-      for _ in range(4):
-        row = step(eac_error=12)
-      assert row['temporary'] and row['latch'] and row['permission'] == 0 and not row['cc_lat']
+      # FM Pilot: an angle-channel error (12 hands on, 9 wheel moving fast) never stops steering, torque takes over
+      for error in (12, 9):
+        for i in range(30):
+          row = step(eac_error=error)
+          assert not row['temporary'] and row['latch'] and row['permission'] == 1 and row['cc_lat']
+          if steer_mode and i >= 1:
+            assert not row['eac_enabled']  # the angle request goes off well inside the panda's grace
+        assert row['torque_request']
       for _ in range(15):
         row = step()
       assert row['latch'] and row['permission'] == 1 and row['cc_lat'] and row['steers']

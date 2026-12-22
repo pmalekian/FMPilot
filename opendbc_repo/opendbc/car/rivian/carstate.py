@@ -17,7 +17,6 @@ REFUSED_BUS = 192  # bus 0 + 0xC0: frames the panda refused to send
 REFUSED_PARSER = Bus.main
 # angle modes: a latched ToiFlt counts as a temporary fault only after this long (AdventurePilot carstate.py)
 TOI_FAULT_FRAMES = 30
-EAC_ERR_HANDS_ON = 12
 
 
 class OptionalParser(CANParser):
@@ -87,17 +86,19 @@ class CarState(CarStateBase):
       self.toi_fault = cp.vl["EPAS_SystemStatus"]["H_CAN_EPSS_ToiFlt"] != 0
       self.toi_active = cp.vl["EPAS_SystemStatus"]["H_CAN_EPSS_ToiActive"] != 0
       self.toi_unavailable = cp.vl["EPAS_SystemStatus"]["H_CAN_EPS_ToiUnavailable"] != 0
+      # FM Pilot: EPAS_EacErrorCode is about the angle channel (3 / 9 when the wheel moves fast, 12 hands on). The rack
+      # keeps applying torque through it, as on AdventurePilot, so it isn't a steering fault (angle_steer.py handles it)
+      ret.steerFaultTemporary = self.toi_fault
 
     if self.angle_mode:
-      # FM Pilot angle modes (AdventurePilot's mapping): the angle channel reports its own state. A hands-on error is
+      # FM Pilot angle modes (AdventurePilot's mapping): the angle channel reports its own state. Its errors are
       # the hand-over's business (angle_steer.py), not a fault; a latched ToiFlt must persist before it is one.
       self.eac_status = int(cp.vl["EPAS_AdasStatus"]["EPAS_EacStatus"])
       self.eac_error = int(cp.vl["EPAS_AdasStatus"]["EPAS_EacErrorCode"])
       self.hands_on_level = int(cp.vl["EPAS_SystemStatus"]["EPAS_HandsOnLevel"])
       self.wheel_touch = bool(cp.vl["SCCM_WheelTouch"]["SCCM_WheelTouch_HandsOn"])
       self.toi_fault_frames = self.toi_fault_frames + 1 if self.toi_fault else 0
-      ret.steerFaultTemporary = ((self.eac_status == 2 and self.eac_error not in (0, EAC_ERR_HANDS_ON)) or
-                                 self.toi_fault_frames >= TOI_FAULT_FRAMES)
+      ret.steerFaultTemporary = self.toi_fault_frames >= TOI_FAULT_FRAMES
       ret.steerFaultPermanent = self.eac_status == 4
 
     # Cruise state
@@ -148,9 +149,9 @@ class CarState(CarStateBase):
       feature = int(cp_cam.vl["ACM_Status"]["ACM_FeatureStatus"])
       ret.cruiseState.available = feature in (0, 1)
       ret.accFaulted |= feature >= 4
-      # The panda's AOL grant drops on every one of these (rivian_stock_aol.h eps_ok / toi_ok), in the FM Pilot angle
-      # modes too, hands-on error included: report the pause so the latch survives it and steering comes back by itself
-      ret.steerFaultTemporary |= self.toi_fault or self.toi_unavailable or (self.angle_mode and self.eac_error != 0)
+      # The panda's AOL grant drops on these (rivian_stock_aol.h toi_ok): report the pause so the latch survives it and
+      # steering comes back by itself. An angle-channel error doesn't drop it (eps_ok)
+      ret.steerFaultTemporary |= self.toi_fault or self.toi_unavailable
       ret.steerFaultPermanent = cp.vl["EPAS_AdasStatus"]["EPAS_EacStatus"] == 4
       # UP_1 is the same factual cancel request emitted by riviancan. Do not
       # invent MAIN/LKAS or SET/RES events from availability/cruise changes.
