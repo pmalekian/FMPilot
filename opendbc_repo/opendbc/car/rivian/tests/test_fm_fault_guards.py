@@ -16,7 +16,8 @@ LongState = structs.CarControl.Actuators.LongControlState
 
 class Truck:
   """The Rivian port and the panda on one CAN stream: every frame the car code sends goes through the panda."""
-  def __init__(self, mode=0, tune=0, alpha=True, aol=True, phase=0):
+  def __init__(self, mode=0, tune=0, alpha=True, aol=True, phase=0, host_lag=0):
+    self.host_lag, self.delayed = host_lag, []  # frames by which openpilot sees the truck's CAN after the panda
     fp = gen_empty_fingerprint()
     fp[0][0x321] = 7
     fp[4][0x100] = 8
@@ -60,6 +61,9 @@ class Truck:
       self.panda.safety_rx_hook(libsafety_py.make_CANPacket(a, b, d))
     self.panda.safety_tick()
     self.panda.aol_set_host_request((1 if lat else 0) | (2 if enabled else 0) if request is None else request)
+    self.delayed.append(frames)
+    if len(self.delayed) > self.host_lag:
+      frames = self.delayed.pop(0)
     self.cs = self.ci.update([(ns, frames + self.echo)])
     cc = structs.CarControl(enabled=enabled, latActive=lat, longActive=enabled)
     cc.actuators.torque, cc.actuators.accel, cc.actuators.longControlState = torque, accel, state
@@ -242,6 +246,36 @@ def test_angle_stream_never_breaks(mode, aol):
     angle = float(np.clip(angle, -100, 100))
   assert channels == {'ANGLE', 'TO_TORQUE', 'TORQUE', 'TO_ANGLE'}
   assert not [r for r in truck.refused if r[1] in ('0x110', '0x100', '0x120')], truck.refused[:5]
+
+
+@pytest.mark.parametrize('mode', (1, 2))
+def test_first_angle_frame_on_a_moving_wheel_is_never_refused(mode):
+  """Without permission the panda restarts its rate limit from its newest wheel angle, which openpilot sees a frame later.
+  pandad passes the request on between two of our frames, so the first active 0x110 could come straight after that: refused
+  on a wheel turning 20 deg/s or more, and a refused 0x110 latches EacErrorCode 7."""
+  for (rate, speed), lag in itertools.product(((20., 30.), (-45., 20.), (100., 12.), (-200., 8.), (120., 30.)), (0, 1, 2)):
+    truck = Truck(mode=mode, tune=3, host_lag=lag)
+    angle, allowed, steered = -rate * 0.13, False, False  # through straight ahead as steering starts
+    for i in range(60):
+      angle += rate * 0.01 if i < 30 else 0.
+      truck.step(speed=speed, angle=round(angle, 1), feature=int(i >= 8), lat=allowed, enabled=allowed, steer_angle=angle,
+                 request=3 if allowed else 0)
+      if i >= 12:
+        truck.panda.aol_set_host_request(3)
+        allowed = bool(truck.panda.lateral_controls_allowed())
+      steered |= truck.ci.CC.handover.angle_active
+    assert steered and not truck.refused, (rate, speed, lag, truck.refused[:3])
+
+
+@pytest.mark.parametrize('mode', (1, 2))
+@pytest.mark.parametrize('speed,angle', ((30., 20.), (20., 40.), (12., 95.)))
+def test_engaging_past_the_angle_limit_steers_by_torque(mode, speed, angle):
+  # the panda refuses any angle past its lateral accel limit, the wheel's own included
+  truck = Truck(mode=mode, tune=3)
+  for _ in range(60):
+    truck.step(speed=speed, angle=angle, steer_angle=angle, torque=.3)
+  assert truck.ci.CC.handover.channel.name == 'TORQUE' and abs(truck.out.torqueOutputCan) > 20
+  assert '0x110' not in {address for _, address in truck.refused}, truck.refused[:3]
 
 
 @pytest.mark.parametrize('mode', (0, 1, 2))

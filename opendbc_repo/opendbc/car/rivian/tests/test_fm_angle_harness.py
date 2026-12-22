@@ -337,7 +337,7 @@ class TestAngleCarController:
     rig = AngleRig(1, tune=3)
     eac, channels, gap = 0, [], 0
     for _ in range(400):
-      rig.feed(eac=eac, toi_active=eac != 2, angle=-20.)
+      rig.feed(eac=eac if len(channels) > 1 else 0, toi_active=eac != 2, angle=-20.)  # engages by torque
       sends = {addr: dat for addr, dat, bus in rig.control(angle=-22., torque=-0.4) if bus == 0}
       angle_request, torque_request = bool((sends[0x110][1] >> 4) & 3), bool((sends[0x120][3] >> 4) & 1)
       channels.append((rig.ci.CC.handover.channel.name, rig.ci.CC.apply_torque_last))

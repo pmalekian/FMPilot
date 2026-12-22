@@ -189,7 +189,8 @@ class Handover:
     self.prearm_quiet = 0
 
   def update(self, lat_active: bool, hands: Hands, steering_pressed: bool, eac_status: int, eac_error: int,
-             steering_angle: float, steering_rate: float, desired_angle: float, toi_recovering: bool) -> None:
+             steering_angle: float, steering_rate: float, desired_angle: float, toi_recovering: bool, in_reach: bool = True) -> None:
+    """in_reach: the wheel is where the angle channel can hold it (deliverable_angle)."""
     self.lockout = max(self.lockout - 1, 0)
     self.handback_lockout = max(self.handback_lockout - 1, 0)
     if not lat_active:
@@ -202,8 +203,9 @@ class Handover:
 
     rack_ready = eac_status in (EAC_STATUS_AVAILABLE, EAC_STATUS_ACTIVE) and eac_error == 0
     if not self.lat_active_last:
-      # engage: angle if the rack can take it, torque otherwise
-      self._go(Channel.ANGLE if rack_ready else Channel.TORQUE)
+      # engage: angle if the rack can take it, torque otherwise. The first angle has to be the wheel's own, so not with the
+      # wheel past the lateral accel or rack limit: the panda would refuse every frame until it is back inside
+      self._go(Channel.ANGLE if rack_ready and in_reach else Channel.TORQUE)
     self.lat_active_last = True
     self.frames += 1
     override = hands.on and steering_pressed

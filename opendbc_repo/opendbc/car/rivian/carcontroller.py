@@ -59,6 +59,7 @@ class CarController(CarControllerBase):
       self.rate_budget = RateBudget()
       self.fallback = TorqueFallback(CP, self.VM) if mode_angle else None
       self.apply_angle_last = 0.0
+      self.lat_granted = False
 
   def update(self, CC, CS, now_nanos):
     _projection = self.learning_projection_observer
@@ -218,7 +219,12 @@ class CarController(CarControllerBase):
     from opendbc.car.rivian.angle_steer import Channel, deliverable_angle, limit_angle
     actuators = CC.actuators
     v_ego_raw = CS.out.vEgoRaw
-    lat_active = CC.latActive and self._panda_lateral_ok(CS)
+    # One inactive 0x110 after lateral goes on, before the first active one. Without permission the panda restarts its rate
+    # limit from its newest wheel angle (lateral.h), ahead of the one we have; an inactive frame it accepts with permission
+    # sets it to ours. On a moving wheel the first active frame was refused without it, and the EPAS latched the gap.
+    lat_granted = CC.latActive and self._panda_lateral_ok(CS)
+    lat_active = lat_granted and self.lat_granted
+    self.lat_granted = lat_granted
     ho = self.handover
 
     self.hands.update(CS.out.steeringTorque, CS.wheel_touch, CS.hands_on_level)
@@ -233,7 +239,8 @@ class CarController(CarControllerBase):
       torque_norm = float(np.clip(actuators.torque, -headroom, headroom))
 
     ho.update(lat_active, self.hands, CS.out.steeringPressed, CS.eac_status, CS.eac_error, CS.out.steeringAngleDeg,
-              CS.out.steeringRateDeg, desired_angle, self.toi_controller.recovering)
+              CS.out.steeringRateDeg, desired_angle, self.toi_controller.recovering,
+              abs(CS.out.steeringAngleDeg) < deliverable_angle(v_ego_raw, self.VM))
 
     # angle channel
     angle_active = ho.angle_active
