@@ -24,14 +24,21 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
-## Dec 21 (18:15): `1378e246db` pushed, NOT installed (comma live on `ab00654aed` at 17:50)
+## Dec 21 (18:24): `3a8e651855` INSTALLED (live check), hand-back fix + angle errors no longer cut torque; not driven yet
+
+- `3a8e651855` (panda change, Frankie's OK): an EacErrorCode only withdraws 0x110 angle requests (after 100 ms); the torque
+  grant and torque limits are unchanged. carstate no longer reports it as a steering fault; the hand-over goes to torque.
+- To check on the next drive: hand-backs reach EacStatus 2, torque holds through EacErrorCode 3 / 9, no refused 0x110.
+- The comma restarts by itself soon after a staged update (17:28 and 18:16): expect it, warn Frankie first.
+
+## Dec 21: drive on `ab00654aed`, what the two fixes above are for
 
 - Drive on `ab00654aed` (route `00000008--16037c0fca`, Torque + angle, FM Max, steering-only): angle works with cruise
   off (EacStatus 2 within ~30 ms, tracks within ~1 deg). Frankie: "not a great experience".
 - Hand-back torque -> angle failed 18 of 18 times: the rack won't take angle while the torque request (0x120 ActToi) is
   on, and the port kept it on until the rack confirmed. ~0.4 s with no torque each time (`--2 +158.5s`: wheel fell from
   -25 to -3 deg with -25 wanted). Fixed in `1378e246db`: request off on the same frame. Rivian tests 213 pass; not driven.
-- Open, needs Frankie's OK (panda): EacErrorCode 9 / 3 (angle channel, EacStatus 0) cuts all steering, torque too: 7
+- Fixed in `3a8e651855`: EacErrorCode 9 / 3 (angle channel, EacStatus 0) cuts all steering, torque too: 7
   times on this drive, 2 on the Stock torque drives (routes 2 and 5). ToiFlt / ToiUnavailable never set in any of today's
   logs. Most came with the wheel at 270-485 deg/s; two (`+117.96`, `+158.86`) came ~40 ms after a failed hand-back. Cut by
   `rivian_aol_eps_ok` (rivian_stock_aol.h, StarPilot's own rule) and carstate's steerFaultTemporary. Idea: an EAC error
