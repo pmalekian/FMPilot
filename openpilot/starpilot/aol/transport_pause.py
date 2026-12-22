@@ -143,7 +143,9 @@ class TransportPauseFeedback(HondaTransportPause):
   def _first_ford_gas_lateral_grant(self, sm, cp, cs, axis, now_ns, *, latched, producer):
     from opendbc.car import structs
     from openpilot.starpilot.car.ford.aol import qualified as ford_qualified
-    first_long = ford_qualified(cp, marked_only=True) and cp.openpilotLongitudinalControl
+    from openpilot.starpilot.car.rivian.aol import native_long_withdrawal_supported as rivian_long_withdrawal_supported
+    # FM Pilot: Rivian's panda also grants LAT without LONG when cruise engages with the gas pressed (rivian_stock_aol.h)
+    first_long = (ford_qualified(cp, marked_only=True) or rivian_long_withdrawal_supported(cp, cs)) and cp.openpilotLongitudinalControl
     pending_ack = str(axis.mode) == 'off' and not axis.lateralActive
     if (not first_long or not latched or self.failed or self.paused or
       self.pending_event or self.retention_started_ns or self.source_retention_started_ns or
@@ -1566,7 +1568,7 @@ class TransportPauseFeedback(HondaTransportPause):
         if native is None and current and continuity and baseline else None)
       first_ford_grant = (self._first_ford_gas_lateral_grant(sm, cp, cs, axis, now_ns,
         latched=latched, producer=intent_producer_session)
-        if brand == 'ford' and native is None and lateral_native is None and current and continuity and baseline else None)
+        if brand in ('ford', 'rivian') and native is None and lateral_native is None and current and continuity and baseline else None)
       if first_ford_grant is not None:
         lateral_native = first_ford_grant
         self.availability_producer = str(axis.intentProducerSessionId)

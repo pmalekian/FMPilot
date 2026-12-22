@@ -64,6 +64,23 @@ def test_pedals_in_stock_cruise_keep_steering(monkeypatch, tmp_path):
   run_lifecycle(cycles(GAS_THEN_BRAKE), monkeypatch, tmp_path, alpha=False, steer_mode=1, pandad_period=10, host_lag=1)
 
 
+@pytest.mark.parametrize('steer_mode,pandad_phase', [(0, 0), (1, 3), (1, 8), (2, 5)])
+def test_first_engagement_with_the_gas_pressed_steers(steer_mode, pandad_phase, monkeypatch, tmp_path):
+  """The foot on the gas when cruise first engages: steering within a report or two, and it survives the next brake."""
+  def scenario(step, card, trace):
+    for _ in range(120):
+      step(gas=True)
+    for _ in range(35):
+      step(**GAS)
+    for steps, kwargs in ((100, GAS), (60, CRUISE), (2, BRAKING_OUT), (30, BRAKE), (60, {})):
+      for i in range(steps):
+        row = step(**kwargs)
+        assert row['latch'] and row['cc_lat'], (kwargs, i, row['latch_reason'])
+      assert row['cc_long'] == (kwargs == CRUISE) or kwargs == BRAKING_OUT
+    assert row['steers']
+  run_lifecycle(scenario, monkeypatch, tmp_path, steer_mode=steer_mode, pandad_period=10, pandad_phase=pandad_phase, host_lag=1)
+
+
 @pytest.mark.parametrize('pause', ['fault', 'unavailable'])
 @pytest.mark.parametrize('pedal', [{}, {'gas': True}, BRAKE, GAS], ids=['coast', 'gas', 'brake', 'gas-in-cruise'])
 def test_rack_pause_keeps_the_latch(pedal, pause, monkeypatch, tmp_path):
