@@ -24,6 +24,24 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 21 (night): independent review of `3a8e651855`; nothing fixed yet, waiting for Frankie
+
+Scripts: `~/fm-scratch/dec21-review` (local). [V] = also checked in the code or log by the main session; the rest is the reviewer's.
+The two undriven fixes hold up offline (AP hand-backs: rack takes angle in 16-43 ms, 135 of 135). Main problems are stock StarPilot:
+1. [V] With openpilot long, the set speed is a constant 145 km/h / 90 mph (rivian/carstate.py, TODO upstream) and Converge to Set
+   Speed (default on) pulls toward it: `00000006--0 +58.4..59.5s`, model -0.08, plan +0.52 m/s2, until he cancelled. Until fixed:
+   Converge off. Fix: port AP's set speed (carstate_ext.py, 0x31a scroll clicks, bus 5).
+2. [V] Cruise + gas while steering clears the AOL latch; the next brake then drops all steering: `00000002--7` latch lost
+   +11.2, steering lost +14.6 for ~2.6 s, TAKE CONTROL. aol/transport_pause.py `early_long` has no Rivian case. Host-side.
+3. Braking out of cruise drops steering in 2 of 10 timing phases (rig). Also rivian/aol.py retained_brake_lateral_intent
+   checks controlsAllowed on the red panda's mirror too (this branch).
+4. [V, code] First cruise engage with gas pressed: panda gives no steering grant (rivian_stock_aol.h). Panda change: ask first.
+5. [V, code] No blind-spot data (rivian/carstate.py commented out); lane changes and turn initiation have no blind-spot check.
+   0x350 is on bus 5, as AP reads it.
+6. Smaller: stalk up during cruise ends steering too; accel limit 3.5 m/s2 vs AP 2.0; no saturation alert on angle in mode 1;
+   red panda lost mid-drive = steering off with an alert, no torque fallback; torque learning shared between tunes.
+7. [V, code] updated.py maybe_restart reboots by itself after a finished download when parked.
+
 ## Dec 21 (18:24): `3a8e651855` INSTALLED (live check), hand-back fix + angle errors no longer cut torque; not driven yet
 
 - `3a8e651855` (panda change, Frankie's OK): an EacErrorCode only withdraws 0x110 angle requests (after 100 ms); the torque
