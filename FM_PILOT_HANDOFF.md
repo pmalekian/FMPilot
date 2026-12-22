@@ -24,9 +24,9 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
-## Dec 21-22 (night): review fixes built, NOT pushed or installed: local branch `fm-sp/review-fixes` (`~/fm-sp-fixes`), `cc3385b2e8`
+## Dec 22 (00:20): `cc3385b2e8` INSTALLED (live check): review fixes; not driven yet
 
-15 commits on `3a8e651855`. Pushing to `fm-sp/dual-angle` lets the comma install by itself: ask Frankie first.
+15 commits on `3a8e651855`, pushed to `fm-sp/dual-angle`. Pushed builds still download by themselves but now wait for a restart.
 - Real set speed (dash speed at engage, right wheel button +/-1, held = next 5 mph, stalk down raises it, 20-85 mph).
 - Gas / brake in cruise keep the steering latch; engaging with gas pressed grants steering (one panda condition); rack torque
   pause with a pedal down keeps the latch. Blind spot from 0x350 (bus 5, or 0x1350 bus 1). Accel cap 2.0 m/s2.
