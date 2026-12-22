@@ -130,7 +130,8 @@ class CarController(CarControllerBase):
         accel = self.standstill_hold.update(actuators.accel, actuators.longControlState, CS.out.standstill, CS.out.vEgo, long_allowed)
         if long_allowed:
           accel += float(np.interp(CS.out.vEgo, CarControllerParams.ACCEL_FF_DRAG_BP, CarControllerParams.ACCEL_FF_DRAG_V))
-          accel = float(np.clip(accel, CarControllerParams.ACCEL_MIN, ACCEL_MAX_TAKEOFF))
+          # AdventurePilot's limit for this truck, StarPilot's faster takeoffs (3.5) included
+          accel = float(np.clip(accel, CarControllerParams.ACCEL_MIN, CarControllerParams.ACCEL_MAX))
         else:
           accel = 0.0
       else:

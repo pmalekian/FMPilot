@@ -205,6 +205,15 @@ def test_drag_compensation_only_while_controlling_speed():
   assert not [r for r in truck.refused if r[1] == '0x160']
 
 
+def test_accel_never_exceeds_the_trucks_limits():
+  truck = Truck().engage()
+  for v in (0.5, 5., 15., 30.):
+    for asked, sent in ((3.5, 2.0), (1.95, 2.0 if v > 1. else 1.95), (-5., -3.5)):
+      for _ in range(3):
+        request = truck.step(speed=v, accel=asked)['ACM_longitudinalRequest']['ACM_AccelerationRequest']
+      assert request == pytest.approx(sent, abs=0.02), (v, asked)
+
+
 def test_standstill_hold_until_a_real_move_off():
   truck = Truck().engage()
   request = lambda **kw: truck.step(speed=0., **kw)['ACM_longitudinalRequest']['ACM_AccelerationRequest']  # noqa: E731
