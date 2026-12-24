@@ -24,7 +24,7 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
-## Dec 23: StarPilot testing sync built, NOT pushed or installed: local `fm-sp/testing-sync` (`~/fm-sp-sync`), `f49a8d2814`
+## Dec 23 (19:00): StarPilot testing sync `f49a8d2814` INSTALLED (live check), not driven yet; he is on Stock torque (mode 0, set Dec 22), FM Max
 
 - Merge of StarPilot testing `802edc898c` (Dec 23, 7.1.5; ~190 commits since our stable base) into `cc3385b2e8`. Method: the
   upstream tree as one snapshot commit on top of `fab51a1cf5`, then a normal merge. Next sync: same, parent = `af0bf8de71`.
@@ -34,7 +34,7 @@ The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36
   gentler Faster Takeoffs queue creep, smoother boost after coasting, Enhanced Stops changes, reorganized Galaxy settings.
 - Checks: full scons build incl. panda firmware; 727 Rivian / panda safety / FM feature tests pass; ~1,150 shared test files
   compared with untouched upstream for non-other-car files: no failures of our own left. No node on this PC (Galaxy JS untested).
-- `fm-sp/dual-angle` still at `cc3385b2e8`; pushing there lets the comma download it and install at its next restart.
+- Pushed to `fm-sp/dual-angle`. Way back: `cc3385b2e8`; settings backup on the comma in `/data/fm-bak`. The build took ~10 min after the reboot.
 
 ## Dec 22 (00:20): `cc3385b2e8` INSTALLED (live check): review fixes; not driven yet
 
