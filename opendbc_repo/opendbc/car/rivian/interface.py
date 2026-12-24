@@ -3,7 +3,7 @@ from opendbc.car.interfaces import CarInterfaceBase
 from opendbc.car.rivian.carcontroller import CarController
 from opendbc.car.rivian.carstate import CarState
 from opendbc.car.rivian.radar_interface import RADAR_MSG_COUNT, RADAR_START_ADDR, RadarInterface
-from opendbc.car.rivian.values import CAR, ModelLine, RivianFlags, RivianSafetyFlags, WMI
+from opendbc.car.rivian.values import CAR, CarControllerParams, ModelLine, RivianFlags, RivianSafetyFlags, WMI
 from opendbc.car.vin import is_valid_vin, VIN_UNKNOWN
 
 # FM Pilot (dual-intercept angle harness, FM Pilot 8a3b2cfb3): the external red panda carries the front-object network
@@ -23,6 +23,13 @@ class CarInterface(CarInterfaceBase):
   CarState = CarState
   CarController = CarController
   RadarInterface = RadarInterface
+
+  @staticmethod
+  def get_pid_accel_limits(CP, current_speed, cruise_speed, *, faster_takeoffs=False):
+    # FM Pilot: the car controller caps at ACCEL_MAX, faster takeoffs too; a higher limit here would wind up the integrator
+    if CP.flags & RivianFlags.GEN2:
+      return CarInterfaceBase.get_pid_accel_limits(CP, current_speed, cruise_speed, faster_takeoffs=faster_takeoffs)
+    return CarControllerParams.ACCEL_MIN, CarControllerParams.ACCEL_MAX
 
   @classmethod
   def get_params(cls, candidate, fingerprint, car_fw, alpha_long, is_release, docs, *, vin=VIN_UNKNOWN):
@@ -67,5 +74,10 @@ class CarInterface(CarInterfaceBase):
 
     ret.longitudinalActuatorDelay = 0.35
     ret.stopAccel = 0
+    if not (ret.flags & RivianFlags.GEN2):
+      # AdventurePilot (interface.py): takes out what the drag feedforward leaves (values.py ACCEL_FF_DRAG). Without it the
+      # truck slowed 0.15-0.2 m/s^2 more than asked (route 0000001a, Dec 24); with it AP's drives are within 0.04.
+      ret.longitudinalTuning.kiBP = [0.]
+      ret.longitudinalTuning.kiV = [0.2]
 
     return ret
