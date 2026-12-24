@@ -1,6 +1,7 @@
 """Keep the brake on at a stop until openpilot clearly asks to move off.
 
-From AdventurePilot (AdventurePilotDev/AdventurePilot dev-a-src 5c571d789, MIT), unchanged below.
+From AdventurePilot (AdventurePilotDev/AdventurePilot dev-a-src 5c571d789, MIT). FM Pilot: StarPilot's faster takeoffs
+launch in `starting`, which has to release the hold too.
 
 openpilot decides between "stay stopped" and "go" with one threshold: the planned acceleration below 0.1 m/s^2 means
 stop (drive_helpers.should_stop). Since upstream started taking the lead car's future path from the driving model
@@ -50,7 +51,7 @@ class StandstillHold:
     if not self.active:
       return accel
 
-    if long_control_state == LongCtrlState.pid and accel >= RELEASE_ACCEL:
+    if long_control_state in (LongCtrlState.pid, LongCtrlState.starting) and accel >= RELEASE_ACCEL:
       self.go_frames += 1
     else:
       self.go_frames = 0

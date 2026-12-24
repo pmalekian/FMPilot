@@ -45,7 +45,8 @@ def test_grace_only_after_an_engagement_and_never_through_hard_braking():
   ssa = SetSpeedAssist()
   assert run(ssa, 20, a_e2e=-.3) > -.3 + MAX_BOOST[0] * .5 + .1  # beyond the ordinary cap
   assert run(ssa, round(GRACE / DT_MDL) + 40, a_e2e=-.3) == pytest.approx(-.3 + MAX_BOOST[0] * .5)
-  assert run(SetSpeedAssist(), 20, a_e2e=-1.) == pytest.approx(run(SetSpeedAssist(), 20, a_e2e=-1., a_ego=0.))
+  assert run(SetSpeedAssist(), 20, a_e2e=-1.) == -1.  # the truck wasn't braking: the model is, so no grace
+  assert run(SetSpeedAssist(), 20, a_e2e=-1., a_ego=-.8) > -.5  # a slowdown already in progress eases out
   braking = SetSpeedAssist()
   run(braking, 5, a_e2e=-.3)
   assert run(braking, 1, a_e2e=-1.2) == -1.2
@@ -96,6 +97,46 @@ def test_a_close_or_slow_lead_still_brakes_the_same(lead):
   assert on.output_a_target == pytest.approx(off.output_a_target, abs=1e-3)
 
 
+def replay(ticks):
+  """One planner over [(count, {what the driver and the model do})]; the plan after each tick, and the planner."""
+  planner, plans, tick = LongitudinalPlanner(rivian(), init_v=16.1), [], 0
+  for count, kw in ticks:
+    for _ in range(count):
+      sm, now = frame(tick)
+      tick += 1
+      sm['selfdriveState'].personality = 'aggressive'
+      sm['selfdriveState'].enabled = kw.get('enabled', True)
+      sm['carState'].vEgo = sm['carState'].vEgoRaw = 16.1
+      sm['carState'].vCruise = 50 * 1.609344
+      sm['carState'].gasPressed = kw.get('gas', False)
+      active = kw.get('enabled', True) and not kw.get('gas', False)
+      sm['carControl'].longActive = active
+      sm['controlsState'].longControlState = 'pid' if active else 'off'
+      sm['modelV2'].action.desiredAcceleration = kw['model']
+      sm['modelV2'].action.shouldStop = False
+      planner.update(sm, now_ns=now, experimental_speed_nudge=kw.get('nudge', True), traffic_mode=kw.get('traffic', False))
+      plans.append(planner.output_a_target)
+  return plans, planner
+
+
+@pytest.mark.parametrize('pause', [{'gas': True}, {'nudge': False}, {'traffic': True}, {'traffic': None}])
+def test_a_pause_is_not_a_new_engagement(pause):
+  # with the grace restarted here the plan climbed to +1.8 while the model held -0.8
+  plans, _ = replay([(100, {'model': 0.}), (20, {'model': -.8} | pause), (80, {'model': -.8})])
+  assert max(plans[-75:]) <= -.6
+
+
+def test_engaging_with_the_gas_pressed_gives_no_grace_either():
+  plans, _ = replay([(10, {'model': 0., 'enabled': False}), (30, {'model': -.8, 'gas': True}), (80, {'model': -.8})])
+  assert max(plans[-75:]) <= -.6
+
+
+@pytest.mark.parametrize('model', [-.8, -1.5, -2.5])
+def test_engaging_never_rides_through_hard_model_braking(model):
+  plans, _ = replay([(10, {'model': 0., 'enabled': False}), (60, {'model': model})])
+  assert max(plans[-40:]) <= max(model, -1.) + .25
+
+
 def test_the_model_stopping_or_braking_wins():
   assert drive(rivian(), model=-1.).output_a_target == pytest.approx(drive(rivian(), model=-1., nudge=False).output_a_target)
   assert drive(rivian(), stop=True).output_should_stop
@@ -127,6 +168,15 @@ def test_the_truck_settles_on_the_planned_acceleration(target):
   assert accel == pytest.approx(target, abs=.05)
   assert worst < .35 + max(0., abs(target)) * .2  # no large overshoot on the way
   assert hold(rivian(gen2=True), target)[0] == pytest.approx(target - .17, abs=.01)  # what it did before
+
+
+@pytest.mark.parametrize('launch', ['pid', 'starting'])
+def test_the_standstill_hold_lets_a_launch_go(launch):
+  from opendbc.car.rivian.standstill_hold import RELEASE_FRAMES, LongCtrlState, StandstillHold
+  hold_brake = StandstillHold(rivian().stopAccel)
+  assert hold_brake.update(-.2, LongCtrlState.stopping, True, 0., True) == pytest.approx(-.2)
+  sent = [hold_brake.update(1., getattr(LongCtrlState, launch), True, 0., True) for _ in range(RELEASE_FRAMES)]
+  assert sent[0] == pytest.approx(-.2) and sent[-1] == 1.
 
 
 def test_no_windup_above_the_car_limit():

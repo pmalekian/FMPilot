@@ -644,7 +644,9 @@ class LongitudinalPlanner:
                                                         blocked=bool(accel_unavailable or convergence_blocked),
                                                         scale=self.personality_boost_scale)
       else:
-        self.set_speed_assist.reset(engaged=False)
+        # an override or a setting switched mid-drive is not a new engagement: no grace after it
+        self.set_speed_assist.reset(engaged=bool(sm['selfdriveState'].enabled and
+                                                 (cs.gasPressed or not reset_state or self.set_speed_assist.engaged)))
     extra_boost_model = encouraged_model
     personality_model = output_a_target_e2e
     if boost_blocked or relaxed or traffic_mode is True or self.personality_boost_scale == 0.0:

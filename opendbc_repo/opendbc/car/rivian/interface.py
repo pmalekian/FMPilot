@@ -79,5 +79,7 @@ class CarInterface(CarInterfaceBase):
       # truck slowed 0.15-0.2 m/s^2 more than asked (route 0000001a, Dec 24); with it AP's drives are within 0.04.
       ret.longitudinalTuning.kiBP = [0.]
       ret.longitudinalTuning.kiV = [0.2]
+      # and its stop request: the last output is held through the final creep, with the integral in it
+      ret.stopAccel = -0.2
 
     return ret

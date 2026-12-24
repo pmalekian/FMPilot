@@ -7,7 +7,8 @@ the planner's min().
 
 From EVPilot (evpilotgo/openpilot bff1afbd9 and e32b39a27, Oct-Dec 2026, MIT) through FM Pilot's AdventurePilot build
 (opendbc/sunnypilot set_speed_assist.py). FM Pilot: `blocked` and `reset` for StarPilot's planner, and the personality
-boost strength can lower the cap.
+boost strength can lower the cap; the grace's floor is the truck's own accel, not the model's, so an engagement never rides
+through the model's hard braking.
 """
 import numpy as np
 
@@ -54,7 +55,7 @@ class SetSpeedAssist:
     # ramp from the truck's accel up to the cruise ramp leads instead, while the model brakes no harder than the truck was
     # then plus a margin; harder braking or a stop hands back at once.
     if engaged and not self.engaged:
-      self.grace, self.floor, self.ramp = GRACE, min(a_e2e, a_ego) - GRACE_MARGIN, a_ego
+      self.grace, self.floor, self.ramp = GRACE, a_ego - GRACE_MARGIN, a_ego
     self.engaged, self.grace = engaged, self.grace - DT_MDL if allowed and a_e2e >= self.floor else 0.
     if self.grace > 0 and a_e2e < MODEL_SLOWING:  # carried as a boost, so it hands back smoothly once the braking fades out
       self.ramp = min(self.ramp + GRACE_JERK * DT_MDL, a_cruise)
