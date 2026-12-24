@@ -206,7 +206,7 @@ Frankie asked for a clean AP copy to try the full-frame models (Alpha large Kron
   `safety_param_sp` bit 2, separate from SECONDARY_TX (param bit 2): no collision. Max Torque slider NOT included.
 - Full-frame: the installed line's AP-adapted ports (PR #2144 incl. speed limit + radar input, foveated view, fidx;
   foveated warp pkls; BEAM table; tinygrad f1c55823; launch cache) + sunnypilot `full-frame-modeld` 3fb643dd9 (GPU priority
-  1), b314f1782 (true-speed key), d35f17aa3 (`action_curvature_speed` decode: needed by ALK v1.2), 81b724e24 (cand4x BEAM).
+  1: NO EFFECT here, tinygrad f1c55823 doesn't read QCOM_PRIORITY; see the Dec 24 note below), b314f1782 (true-speed key), d35f17aa3 (`action_curvature_speed` decode: needed by ALK v1.2), 81b724e24 (cand4x BEAM).
   foveation.py, speed_limit_input.py, frame_fusion.py, beam_table.*, compile_warp.py, compile_modeld_v2.py and the warp
   pkls are byte-identical to sunnypilot's branch tip; modeld.py / helpers.py differ only by AP's own features and the
   harness's panda-on-USB chestnut check. Models without the marker keep AP's 1.0 action floor (AP 590ee556f).
@@ -217,6 +217,16 @@ Frankie asked for a clean AP copy to try the full-frame models (Alpha large Kron
 - Model choice: this build reads sunnypilot's v27 list (no Kronos), so ALK v1.2 would be set over SSH: pkl -952
   `driving_alpha_large_kronos_v1_2_december_20_2026_tinygrad.pkl` (sha256 0c2f778d...ee8c, 113 MB) into the model folder +
   `ModelManager_ActiveBundle` in the CCM format above (generation 12, like the FM list's Kronos entries).
+
+### Dec 24: sunnypilot `full-frame-modeld` since our port (81b724e24 -> 62d10af30; read only, nothing ported)
+
+- 72ccc75cf: drops `fidx` (no Kronos model uses it); caps PlainJit's launch-cache set at 256; speed limit input also needs
+  longitudinalPlanSP alive; tinygrad 7902adad9 reads `QCOM_PRIORITY` again (missing in our f1c55823, so our priority
+  line does nothing) and scopes + bounds the global launch cache.
+- 62d10af30: tinygrad 904e360e4 (AMD/chestnut cache fix; barrier elision removed, it was off by default).
+- Via master: a5e55a425 #2205 clears a stale turn desire once the turn is finished (`fm-ap/clean-fullframe` lacks it);
+  fa0c401a4 #2209 no-reserve mmap (AP has its own); b22968ab9 #2206 stock modeld only.
+- No change to foveation.py, the warp pkls, the BEAM table entries or the `action_curvature_speed` decode.
 
 ## Dec 20: Alpha large Kronos v1.2: policy retrained + steering output rescaled: NOT safe on the installed build (files only)
 
