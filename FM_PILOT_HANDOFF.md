@@ -24,6 +24,20 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 24: why Alpha large Kronos v1.2 didn't turn (Dec 21 drives on `fm-ap/clean-fullframe` `8df8ddf68`)
+
+Only qlogs survive (2 Hz model data; rlogs and HD video never uploaded, gone from the comma): `~/fm-logs/ff-dec21`, scripts
+`~/fm-scratch/kronos-tools/ff*.py`. v1.2 drove `000001b9` + `000001bc`, Crumbly drove `000001ba` + `000001bd` (same build,
+same morning, angle steering on, Turn Desire on with a 20 mph limit).
+- **The steering output is too weak at low speed.** In v1.2's 8 signaled turns it asked for 10-30 deg of turns that took
+  39-92 deg; he took the wheel in all 8. Requested / driven curvature 0.26 (Crumbly 1.02); peak request 0.034 1/m vs 0.134 driven.
+- **Its own plan mostly made the turn** (~55-60 deg in 2 s once turning, like the truck). Request / plan slope: 8-11 mph
+  0.11 (Crumbly 0.54), 11-15 mph 0.34 (0.64), 20-29 mph 0.69 (0.49).
+- **Turn desire was active in all 8**, 1.7-3.8 s before the turn. Before he took the wheel the plan was already turning in 4 of 8.
+- **Not the `action_curvature_speed` decode:** a scale error would give request / plan = (v/40)^2 (0.01 at 10 mph, 0.07 at
+  25 mph). No dropped frames, 35.5 ms per frame (Crumbly 27.6). The residual head's tanh was removed in v1.2's graph, so no clamp.
+- Unverified: different turns per model, no A/B on the same frames (needs the foveated warp in the replay tool + video).
+
 ## Dec 23 (19:40): Go Offroad in Park for the Rivian: `100933eef3`, local in `~/fm-sp-sync`, NOT pushed or installed
 
 - Rivian ignition = VDM_EpasPowerMode (0x152), on in Park until unbuckle + door, so model changes needed getting out.
