@@ -39,6 +39,13 @@ same morning, angle steering on, Turn Desire on with a 20 mph limit).
   25 mph). No dropped frames, 35.5 ms per frame (Crumbly 27.6). The residual head's tanh was removed in v1.2's graph, so no clamp.
 - Unverified: different turns per model, no A/B on the same frames (needs the foveated warp in the replay tool + video).
 
+## Dec 24 (afternoon): `4759c3ab27` INSTALLED (live check): earlier turn desires below 20 mph; not driven yet
+
+- `14992f50a6` was driven and "all went well" (speed control). Turn desires felt worse: StarPilot 7.1.5 wants a .6 turn forecast before a
+  signal counts below 20 mph. 27 turns on Dec 24: hint 0.3 s (median) before the wheel turned, after it on 7, never on 1 (old
+  rule on the Dec 21 drives: 1.8 s). The Rivian now takes .1 below 20 mph (signal_turn.py): 1.8 s on the same turns.
+- Open: lane changes below 20 mph; only one non-turn signal in the logs (.1 ignored it, the signal-only rule wouldn't).
+
 ## Dec 24 (13:00): `14992f50a6` INSTALLED (live check): speed control like AP; Standard, Enhanced Stops off; not driven yet
 
 - Why (route `0000001a`, ~1.6 min of cruise): the truck slowed 0.15-0.2 m/s2 more than asked (AP ~0.02) and StarPilot's boost adds
