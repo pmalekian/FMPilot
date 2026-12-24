@@ -39,6 +39,18 @@ same morning, angle steering on, Turn Desire on with a 20 mph limit).
   25 mph). No dropped frames, 35.5 ms per frame (Crumbly 27.6). The residual head's tanh was removed in v1.2's graph, so no clamp.
 - Unverified: different turns per model, no A/B on the same frames (needs the foveated warp in the replay tool + video).
 
+## Dec 24 (13:00): `14992f50a6` INSTALLED (live check): speed control like AP; Standard, Enhanced Stops off; not driven yet
+
+- Why (route `0000001a`, ~1.6 min of cruise): the truck slowed 0.15-0.2 m/s2 more than asked (AP ~0.02) and StarPilot's boost adds
+  nothing behind a slower car far ahead. Fixes, Gen 1 only: AP's longitudinal ki 0.2 + stopAccel -0.2; Add Extra Boost
+  (ConvergeToSetSpeed) runs EVPilot's Set Speed Assist (0.7 / 0.5 / 0.3 by personality).
+- Independent review (scripts + before/after table in `~/fm-scratch/dec24-long-review`): found the assist's 3 s grace restarting on every gas
+  release (fixed), an engage riding through hard model braking (fixed; AP still does), and the standstill hold not releasing for
+  a launch in `starting` (fixed; simulation only).
+- Known trade-off, same as AP: less margin toward stopped traffic at highway speed than the previous build (sim, 60 mph, stopped
+  car: 5.2 m left vs 10.2 m; AP 5.5 m).
+- Watch: no surge after a gas tap, stops ~5-6 m behind a lead, pulls away within ~1 s, integrator (uiAccelCmd) ~0.1-0.2.
+
 ## Dec 24 (10:28): `100933eef3` INSTALLED (live check): Go Offroad in Park for the Rivian, setting ON; not tried on the truck yet
 
 - Rivian ignition = VDM_EpasPowerMode (0x152), on in Park until unbuckle + door, so model changes needed getting out.
