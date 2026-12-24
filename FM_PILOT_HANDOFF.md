@@ -39,14 +39,14 @@ same morning, angle steering on, Turn Desire on with a 20 mph limit).
   25 mph). No dropped frames, 35.5 ms per frame (Crumbly 27.6). The residual head's tanh was removed in v1.2's graph, so no clamp.
 - Unverified: different turns per model, no A/B on the same frames (needs the foveated warp in the replay tool + video).
 
-## Dec 23 (19:40): Go Offroad in Park for the Rivian: `100933eef3`, local in `~/fm-sp-sync`, NOT pushed or installed
+## Dec 24 (10:28): `100933eef3` INSTALLED (live check): Go Offroad in Park for the Rivian, setting ON; not tried on the truck yet
 
 - Rivian ignition = VDM_EpasPowerMode (0x152), on in Park until unbuckle + door, so model changes needed getting out.
   StarPilot's TeslaParkOffroad now also covers the R1 Gen 1: 10 s in Park, wakes on 0x150 gear. Off by default. Python only
   (quick install, no panda reflash). 340 tests pass; one upstream test (test_hardware_lifecycle) fails without it too.
 - Starting while driving works on the truck: routes `00000016` (33 mph) and `00000017` (60 mph), ready in ~11 s, no EAC error.
-- At 19:35 the drive state was forced **Onroad** (he forced Offroad at ~19:07 for a model): needs "Return to Auto", else
-  the comma stays onroad with the truck off, and Go Offroad in Park doesn't act.
+- The drive state had been left forced **Onroad** (Dec 23 19:12 to Dec 24 05:56): the comma stayed onroad all night, 12V down to
+  ~12.1 V under load. Back on Auto. Model since Dec 23: Polaris Thuban (`spz_polaris_thuban`); steering mode Stock torque.
 
 ## Dec 23 (19:00): StarPilot testing sync `f49a8d2814` INSTALLED (live check), not driven yet; he is on Stock torque (mode 0, set Dec 22), FM Max
 
