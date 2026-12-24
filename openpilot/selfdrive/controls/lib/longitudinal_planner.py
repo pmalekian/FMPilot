@@ -20,6 +20,7 @@ from openpilot.selfdrive.controls.lib.accel_boost import AccelBoost
 from openpilot.selfdrive.controls.lib.curve_speed import CurveSpeed
 from openpilot.selfdrive.controls.lib.personality_accel_boost import PersonalityAccelBoost
 from openpilot.starpilot.longitudinal.encouragement import BOOST_RATE, Encouragement
+from openpilot.starpilot.longitudinal.set_speed_assist import SetSpeedAssist, supported as set_speed_assist_supported
 from openpilot.starpilot.longitudinal.traffic_coast import TrafficCoast, supported as traffic_coast_supported
 from openpilot.selfdrive.controls.lib.longcontrol import LongCtrlState
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import (LongitudinalMpc, LongitudinalPlanSource, get_T_FOLLOW, get_jerk_factor,
@@ -168,6 +169,7 @@ class LongitudinalPlanner:
     self.personality_boost_scale = 1.0
     self.excess_personality_boost = 0.0
     self.encouragement = Encouragement()
+    self.set_speed_assist = SetSpeedAssist() if set_speed_assist_supported(CP) else None  # FM Pilot (Rivian)
     self.plan_drive_id = 0
     self.throttle_gate = ModelThrottleGate()
     self.ioniq6_throttle_gate_enabled = ioniq6_long_eligible(CP)
@@ -608,31 +610,41 @@ class LongitudinalPlanner:
     else:
       self.curve_speed.reset()
 
-    boost_blocked = (
-      not e2e_active or not profile_eligible or reset_state or self.fcw or not self.allow_throttle or self.force_stop_plan.forcing or
+    accel_unavailable = (
+      not e2e_active or not profile_eligible or reset_state or self.fcw or self.force_stop_plan.forcing or
       output_should_stop_mpc or output_should_stop_e2e or cruise_should_stop or self.mpc.solution_status != 0 or
-      curve.effective_mps is not None or curve_offset < 0.0 or traffic_mode is None or force_decel or
+      curve.effective_mps is not None or traffic_mode is None or force_decel or
       not cs.canValid or cs.canTimeout or cs.gasPressed or cs.brakePressed or
       not all(getattr(sm, health, {}).get(service, False)
               for health in ('alive', 'valid', 'freq_ok') for service in ('modelV2', 'carState', 'radarState'))
     )
+    boost_blocked = accel_unavailable or not self.allow_throttle or curve_offset < 0.0
     converge = experimental_speed_nudge is True
     convergence_blocked = converge and (self.force_stop_plan.should_stop or
                                         self.force_stop_plan.approach_distance_m > 0.0 or
                                         downhill_error is not None or
                                         (coast_plan is not None and (coast_plan.force_decel or coast_plan.pulse_coasting or
                                                                      coast_plan.brake_floor is not None)))
+    use_set_speed_assist = self.set_speed_assist is not None and converge and traffic_mode is False
     encouraged_model = self.encouragement.update(
       sm, self.CP, now_ns=sample_now_ns, drive_id=drive_id, dt=self.dt, target_speed=v_cruise,
       model_accel=output_a_target_e2e, mpc_accel=output_a_target_mpc, cruise_accel=self.a_cruise,
       lateral_accel=(v_ego ** 2 * steer_angle_without_offset * CV.DEG_TO_RAD / (self.CP.steerRatio * self.CP.wheelbase)
                      if self.CP.steerRatio > 0 and self.CP.wheelbase > 0 else math.inf),
-      blocked=bool(boost_blocked or convergence_blocked or
+      blocked=bool(boost_blocked or convergence_blocked or use_set_speed_assist or
                    not (converge or traffic_mode is True) or self.personality_boost_scale == 0.0),
       scale=self.personality_boost_scale, converge=converge,
       follow_seconds=float(self.mpc.params[0, 4]) if converge else None,
       uncapped=ceiling.effective_mps is None and navigation_target is None,
       slc_limited=ceiling.effective_mps is not None and navigation_target is None)
+    if self.set_speed_assist is not None:
+      # The model may already be coasting (allow_throttle False) behind a far slower car: that is what the assist is for.
+      if use_set_speed_assist and not reset_state:
+        encouraged_model = self.set_speed_assist.update(sm, output_a_target_e2e, self.a_cruise, curve_offset,
+                                                        blocked=bool(accel_unavailable or convergence_blocked),
+                                                        scale=self.personality_boost_scale)
+      else:
+        self.set_speed_assist.reset(engaged=False)
     extra_boost_model = encouraged_model
     personality_model = output_a_target_e2e
     if boost_blocked or relaxed or traffic_mode is True or self.personality_boost_scale == 0.0:
@@ -752,7 +764,8 @@ class LongitudinalPlanner:
     self.output_a_target = clip_float64(output_a_target, ACCEL_MIN, 0. if downhill_error is not None else accel_ceiling)
 
     self.extra_boost_mps2 = 0.
-    if (converge and traffic_mode is False and not boost_blocked and not self.output_should_stop and self.output_a_target > 0.):
+    if (converge and traffic_mode is False and not (accel_unavailable if use_set_speed_assist else boost_blocked) and
+        not self.output_should_stop and self.output_a_target > 0.):
       self.extra_boost_mps2 = max(0., min(self.output_a_target, extra_boost_ceiling) - without_extra_boost)
 
     self.v_desired_filter.x = self.v_desired_filter.x + self.dt * (self.output_a_target + a_prev) / 2.0

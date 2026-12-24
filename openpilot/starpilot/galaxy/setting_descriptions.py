@@ -82,7 +82,8 @@ DESCRIPTIONS = {
   'RelaxedPersonalityBoostStrength': ('Sets how strongly End to End accelerates on clear roads. 0% leaves normal boost off. ' +
                                      'Add Extra Boost can still help return to set speed.'),
   'TrafficPersonalityBoost': 'Scales clear-road End to End assistance in Traffic Mode. 200% is the default and 0% is off.',
-  'ConvergeToSetSpeed': 'Encourages End to End to always reach the set speed.',
+  'ConvergeToSetSpeed': ('Encourages End to End to always reach the set speed. On the Rivian R1 (Gen 1) this is EVPilot’s Set Speed ' +
+                         'Assist, which also keeps pulling toward the set speed behind a slower car far ahead.'),
   'CustomLeadSensitivity': ('Follows a car ahead sooner and more steadily. A car the radar also sees is followed once the camera is ' +
     '35% sure of it, one only the camera sees at 45% (normally 50% for both). The same car stays the lead when it switches ' +
     'between radar and camera or drops out for up to half a second: more room is eased in, closer or slower always applies at once. ' +
