@@ -8,7 +8,7 @@ from openpilot.common.constants import CV
 from openpilot.starpilot.navigation.wire import PHONE_CONTROL_AGE_NS, PHONE_PASSED_SLACK_M, is_phone_navigation, navigation_state
 from openpilot.starpilot.navigation.slowdown import DEFAULT_SLOWDOWN_PERCENT, valid_slowdown_percent
 from openpilot.starpilot.lateral.model_turn_assist import STOP_HOLD_MAX_SPEED
-from openpilot.starpilot.lateral.signal_turn import SignalTurnEvidence
+from openpilot.starpilot.lateral.signal_turn import SignalTurnEvidence, low_speed_confidence
 
 SERVICE = 'starpilotNavigation'
 MAX_AGE_NS = 2_500_000_000
@@ -191,7 +191,7 @@ class TurnIntent:
     self.departure_sample = None
     self.guidance = TurnInitiationPreference(params) if params is not None else None
     self.steering_capable = steering_capable(cp)
-    self.signal_model = SignalTurnEvidence()
+    self.signal_model = SignalTurnEvidence(low_speed_confidence(cp))
     self.signal_hint = None
     self.hint_active = False
     self.automatic_turn_enabled = False

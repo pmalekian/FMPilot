@@ -265,3 +265,43 @@ def test_signal_waits_for_stop_then_fresh_departure_forecast(tmp_path):
       selected = owner.select(sm, now, log.Desire.none, supported=True, model_stop=False)
     assert selected == (log.Desire.turnRight if tick == 12 else log.Desire.none)
     owner.signal_model.observe(sm, model, model_ns=now, now_ns=now, now_boot_ns=now + OFFSET, valid=True, enabled=True)
+
+
+# FM Pilot: the Rivian R1 Gen 1 takes a weaker forecast below 20 mph (signal_turn.py low_speed_confidence)
+def rivian_evidence(gen2=False):
+  from opendbc.car.rivian.tests.test_fm_angle_harness import car_params
+  from openpilot.starpilot.lateral.signal_turn import low_speed_confidence
+  return SignalTurnEvidence(low_speed_confidence(car_params(0, gen2=gen2)))
+
+
+def hinted(evidence, probability, speed, direction=-1, **fields):
+  for tick in range(4):
+    def change(sm, model):
+      sm['carState'].vEgo, sm['carState'].aEgo = speed, fields.get('accel', -1.)
+      sm['carState'].leftBlindspot = sm['carState'].rightBlindspot = fields.get('blindspot', False)
+      model.meta.desirePrediction = forecast(fields.get('desire', log.Desire.turnLeft if direction == -1 else log.Desire.turnRight), probability)
+    override, sm, now = observe(evidence, tick, direction, change)
+  return evidence.current(sm, now, now_boot_ns=now + OFFSET), override
+
+
+@pytest.mark.parametrize('direction', [-1, 1])
+@pytest.mark.parametrize('speed, probability, hint', [(4., .15, True), (8.9, .15, True), (8.9, .05, False), (9., .15, False), (9., .65, True)])
+def test_rivian_hint_takes_a_weak_forecast_below_20_mph_only(speed, probability, hint, direction):
+  assert hinted(rivian_evidence(), probability, speed, direction)[0] is hint
+  assert hinted(SignalTurnEvidence(), probability, speed, direction)[0] is (probability >= .6)
+  assert hinted(rivian_evidence(gen2=True), probability, speed, direction)[0] is (probability >= .6)
+
+
+def test_rivian_weak_forecast_keeps_the_other_checks():
+  assert not hinted(rivian_evidence(), .3, 6., blindspot=True)[0]
+  assert not hinted(rivian_evidence(), .3, 6., desire=log.Desire.turnRight)[0]  # the other way
+  assert not hinted(rivian_evidence(), .3, 6., desire=log.Desire.laneChangeLeft)[0]
+  # it hints a turn, but only the full confidence takes a pending lane change away
+  assert hinted(rivian_evidence(), .3, 6.) == (True, False)
+  assert hinted(rivian_evidence(), .75, 6.) == (True, True)
+
+
+def test_turn_intent_uses_it_for_the_rivian(tmp_path):
+  from opendbc.car.rivian.tests.test_fm_angle_harness import car_params
+  assert TurnIntent(Params(str(tmp_path)), car_params(0)).signal_model.low_speed_confidence == .1
+  assert TurnIntent().signal_model.low_speed_confidence == .6
