@@ -643,7 +643,8 @@ void pandad_run(std::vector<Panda *> &pandas) {
   std::thread send_thread(can_send_thread, pandas, fake_send);
   hwmon_power.store(0);
   std::thread hardware_thread;
-  if (Hardware::get_device_type() == cereal::InitData::DeviceType::TICI) {
+  const bool comma_three = Hardware::get_device_type() == cereal::InitData::DeviceType::TICI;
+  if (comma_three) {
     hardware_thread = std::thread(hwmon_thread);
   }
 
@@ -760,6 +761,8 @@ void pandad_run(std::vector<Panda *> &pandas) {
           status_current && reported_status && ((reported_status->permission_mask & 0x2U) != 0U),
           status_current && reported_status && ((reported_status->request_mask & 0x1U) != 0U),
           status_current && reported_status && ((reported_status->request_mask & 0x2U) != 0U), serial, outcome.session, inventory,
+          status_current && healthy_inventory && reported_status && reported_status->safety_mode == 10U &&
+              (reported_status->capability_flags & 0x4U) != 0U,
         };
         auto payload = encode_aol_safety_wire(fields);
         const bool wire_valid = status_current && !payload.empty();
@@ -787,7 +790,7 @@ void pandad_run(std::vector<Panda *> &pandas) {
       // FM Pilot: not from the external red panda. Over USB a read cancelled at this deadline can leave its control
       // endpoint answering the wrong request from then on.
       if (external_red_panda(pandas, panda)) continue;
-      const std::string log = panda->serial_read(debug_deadline_ms);
+      const std::string log = panda->serial_read(debug_deadline_ms, comma_three);
       if (!log.empty()) {
         if (log.find("Register 0x") != std::string::npos) {
           // Log register divergent faults as errors

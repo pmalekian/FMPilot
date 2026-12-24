@@ -171,3 +171,21 @@ def test_native_gas_creates_no_other_grant(case):
   # healthy again, still in the same engagement (or standby): the gas doesn't make up for the missing grant
   for gas in (True, False, True, True):
     assert rig.feed(feature=0 if case == 'standby' else 1, gas=gas, request=3) & 1 == 0
+
+
+def test_native_held_accelerator_does_not_block_rivian_lateral():
+  rig = NativeRig()
+  assert rig.feed(feature=0, gas=True) == 0
+  assert rig.feed(feature=1, gas=True) == 0  # A same-cycle host request cannot join.
+  assert rig.feed(feature=1, gas=True) == 1
+  for _ in range(30):
+    assert rig.feed(feature=1, gas=True) == 1
+  assert rig.feed(feature=1) == 1
+  assert rig.feed(feature=0, brake=True) == 1
+
+
+def test_native_held_accelerator_grants_only_lateral_on_alpha_long():
+  rig = NativeRig(alpha=True)
+  assert rig.feed(feature=1, gas=True, request=3) == 0
+  assert rig.feed(feature=1, gas=True, request=3) == 1
+  assert rig.feed(feature=1, request=3) == 3
