@@ -24,6 +24,15 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 23 (19:40): Go Offroad in Park for the Rivian: `100933eef3`, local in `~/fm-sp-sync`, NOT pushed or installed
+
+- Rivian ignition = VDM_EpasPowerMode (0x152), on in Park until unbuckle + door, so model changes needed getting out.
+  StarPilot's TeslaParkOffroad now also covers the R1 Gen 1: 10 s in Park, wakes on 0x150 gear. Off by default. Python only
+  (quick install, no panda reflash). 340 tests pass; one upstream test (test_hardware_lifecycle) fails without it too.
+- Starting while driving works on the truck: routes `00000016` (33 mph) and `00000017` (60 mph), ready in ~11 s, no EAC error.
+- At 19:35 the drive state was forced **Onroad** (he forced Offroad at ~19:07 for a model): needs "Return to Auto", else
+  the comma stays onroad with the truck off, and Go Offroad in Park doesn't act.
+
 ## Dec 23 (19:00): StarPilot testing sync `f49a8d2814` INSTALLED (live check), not driven yet; he is on Stock torque (mode 0, set Dec 22), FM Max
 
 - Merge of StarPilot testing `802edc898c` (Dec 23, 7.1.5; ~190 commits since our stable base) into `cc3385b2e8`. Method: the
