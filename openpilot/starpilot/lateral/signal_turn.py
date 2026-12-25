@@ -80,8 +80,10 @@ class SignalTurnEvidence:
           self.reset()
           return False
       confidence = self.low_speed_confidence if sm['carState'].vEgo < LOW_SPEED_MPS else CONFIDENCE
+      agrees = all(prediction[offset + opposite] <= .2 for offset in (0, 8, 16))
       # Forecasts, rather than desireState, avoid reusing an injected desire as evidence.
-      if any(prediction[offset + direction] < confidence or prediction[offset + opposite] > .2 or
+      # FM Pilot: at the Rivian's low-speed confidence the signal picks the side, even while the model leans the other way.
+      if any(prediction[offset + direction] < confidence or (not agrees and confidence >= CONFIDENCE) or
              prediction[offset + int(log.Desire.laneChangeLeft)] + prediction[offset + int(log.Desire.laneChangeRight)] > .2
              for offset in (0, 8, 16)):
         self.reset()
@@ -99,7 +101,7 @@ class SignalTurnEvidence:
         self.ready = model_ns - self.since_ns >= CONFIRM_NS
       # A low-speed forecast can support a turn hint without overriding a pending lane change.
       # Overriding one takes the full confidence, whatever the hint takes.
-      strong = all(prediction[offset + direction] >= CONFIDENCE for offset in (0, 8, 16))
+      strong = agrees and all(prediction[offset + direction] >= CONFIDENCE for offset in (0, 8, 16))
       return strong and sm['carState'].aEgo <= -.5 and self.current(sm, now_ns, now_boot_ns=now_boot_ns)
     except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
       self.reset()

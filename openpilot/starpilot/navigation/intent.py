@@ -8,13 +8,20 @@ from openpilot.common.constants import CV
 from openpilot.starpilot.navigation.wire import PHONE_CONTROL_AGE_NS, PHONE_PASSED_SLACK_M, is_phone_navigation, navigation_state
 from openpilot.starpilot.navigation.slowdown import DEFAULT_SLOWDOWN_PERCENT, valid_slowdown_percent
 from openpilot.starpilot.lateral.model_turn_assist import STOP_HOLD_MAX_SPEED
-from openpilot.starpilot.lateral.signal_turn import SignalTurnEvidence, low_speed_confidence
+from openpilot.starpilot.lateral.signal_turn import CONFIDENCE, LOW_SPEED_MPS, SignalTurnEvidence, low_speed_confidence
 
 SERVICE = 'starpilotNavigation'
 MAX_AGE_NS = 2_500_000_000
 NAVIGATION_BRAKE_MAGNITUDE = 1.0
 TARGET_MPH = {'uturn': 5., 'sharpLeft': 10., 'sharpRight': 10., 'left': 14., 'right': 14.}
 LEFT, RIGHT = ('left', 'sharpLeft'), ('right', 'sharpRight')
+# FM Pilot, Rivian R1 Gen 1 below 20 mph: send the signal hint again until the turn starts (EVPilot / AdventurePilot's
+# turn repeat). Off: not driven on this build yet.
+REPEAT_HINT = False
+REPEAT_NS = 3_000_000_000
+REPEAT_MAX_ANGLE = 30.  # deg of wheel; more than this and the turn is under way
+TURN_STARTED_ANGLE = 150.  # deg, latched for the rest of the signal
+TURN_STARTED_HEADING = math.radians(30.)  # toward the signal, latched too
 STOP_LEFT_MPS = 3.  # faster than this after a stop, a new stop request is a new approach
 
 
@@ -194,6 +201,12 @@ class TurnIntent:
     self.signal_model = SignalTurnEvidence(low_speed_confidence(cp))
     self.signal_hint = None
     self.hint_active = False
+    self.repeat_geometry = ((cp.steerRatio, cp.wheelbase) if REPEAT_HINT and low_speed_confidence(cp) < CONFIDENCE and
+                            cp.steerRatio > 0 and cp.wheelbase > 0 else None)
+    self.repeat_key = None
+    self.repeat_started = False
+    self.repeat_heading = 0.
+    self.repeat_ns = self.hint_ns = 0
     self.automatic_turn_enabled = False
     self.signal_stop_hold = False
     self.signal_stop_completed = False
@@ -252,12 +265,34 @@ class TurnIntent:
     return self.signal_desire(sm, now_ns, current_desire, supported=supported, model_stop=model_stop, departure=departure,
                               continuing=continuing)
 
+  def update_repeat(self, cs, now_ns: int):
+    """Latch that this signal's turn has started, so finishing it with the signal still on asks for no second one."""
+    if self.repeat_geometry is None:
+      return
+    key = None if cs.leftBlinker == cs.rightBlinker else bool(cs.leftBlinker)
+    if key != self.repeat_key:
+      self.repeat_key, self.repeat_started, self.repeat_heading, self.repeat_ns = key, False, 0., now_ns
+    if key is None:
+      return
+    dt = min(max(0, now_ns - self.repeat_ns) * 1e-9, .1)
+    self.repeat_ns = now_ns
+    ratio, wheelbase = self.repeat_geometry
+    yaw_rate = cs.vEgo * math.tan(math.radians(cs.steeringAngleDeg) / ratio) / wheelbase  # positive left, like the angle
+    self.repeat_heading += (yaw_rate if key else -yaw_rate) * dt
+    if self.repeat_heading > TURN_STARTED_HEADING or abs(cs.steeringAngleDeg) > TURN_STARTED_ANGLE:
+      self.repeat_started = True
+
+  def repeat_due(self, cs, now_ns: int) -> bool:
+    return bool(self.repeat_geometry is not None and not self.repeat_started and cs.vEgo < LOW_SPEED_MPS and
+                abs(cs.steeringAngleDeg) < REPEAT_MAX_ANGLE and now_ns - self.hint_ns >= REPEAT_NS)
+
   def signal_desire(self, sm, now_ns, current_desire, *, supported, model_stop, departure=None, continuing=False):
     if self.guidance is None:
       return current_desire
     try:
       cs, cc, device, plan = (sm[name] for name in ('carState', 'carControl', 'deviceState', 'longitudinalPlan'))
       signaling = bool(cs.leftBlinker or cs.rightBlinker)
+      self.update_repeat(cs, now_ns)
       if (not supported or not self.steering_capable or not self.automatic_turn_enabled or
           current_desire != log.Desire.none or not cc.latActive or
           not cs.canValid or cs.canTimeout or str(cs.gearShifter) != 'drive' or
@@ -317,8 +352,15 @@ class TurnIntent:
         return current_desire
       # The model consumes rising edges. Don't pulse again if the same signal's forecast flickers.
       key = (device.startedMonoTime, cs.leftBlinker)
-      if self.signal_hint == key and not continuing:
-        return current_desire
+      if self.signal_hint == key:
+        due = self.repeat_due(cs, now_ns)
+        if continuing and due:
+          self.signal_hint = None  # one frame without it, so the next is a fresh rising edge
+          return current_desire
+        if not continuing and not due:
+          return current_desire
+      if not continuing:
+        self.hint_ns = now_ns
       self.signal_hint = key
       self.hint_active = True
       return log.Desire.turnLeft if cs.leftBlinker else log.Desire.turnRight

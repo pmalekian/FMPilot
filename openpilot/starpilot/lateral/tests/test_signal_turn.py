@@ -294,7 +294,6 @@ def test_rivian_hint_takes_a_weak_forecast_below_20_mph_only(speed, probability,
 
 def test_rivian_weak_forecast_keeps_the_other_checks():
   assert not hinted(rivian_evidence(), .3, 6., blindspot=True)[0]
-  assert not hinted(rivian_evidence(), .3, 6., desire=log.Desire.turnRight)[0]  # the other way
   assert not hinted(rivian_evidence(), .3, 6., desire=log.Desire.laneChangeLeft)[0]
   # it hints a turn, but only the full confidence takes a pending lane change away
   assert hinted(rivian_evidence(), .3, 6.) == (True, False)
@@ -305,3 +304,64 @@ def test_turn_intent_uses_it_for_the_rivian(tmp_path):
   from opendbc.car.rivian.tests.test_fm_angle_harness import car_params
   assert TurnIntent(Params(str(tmp_path)), car_params(0)).signal_model.low_speed_confidence == .1
   assert TurnIntent().signal_model.low_speed_confidence == .6
+
+
+@pytest.mark.parametrize('direction', [-1, 1])
+def test_rivian_signal_picks_the_side_below_20_mph(direction):
+  def run(evidence, own, other, speed):
+    turn, opposite = (log.Desire.turnLeft, log.Desire.turnRight)[::direction * -1]
+    for tick in range(4):
+      def change(sm, model):
+        sm['carState'].vEgo, sm['carState'].aEgo = speed, -1.
+        prediction = [0.] * 32
+        for offset in range(0, 32, 8):
+          prediction[offset + int(turn)], prediction[offset + int(opposite)] = own, other
+          prediction[offset] = 1. - own - other
+        model.meta.desirePrediction = prediction
+      override, sm, now = observe(evidence, tick, direction, change)
+    return evidence.current(sm, now, now_boot_ns=now + OFFSET), override
+  assert run(rivian_evidence(), .15, .7, 6.) == (True, False)
+  assert run(rivian_evidence(), .65, .3, 6.) == (True, False)  # hints, but takes no lane change away
+  assert not run(rivian_evidence(), .05, .9, 6.)[0]  # no sign of the signaled turn at all
+  assert not run(rivian_evidence(), .65, .3, 9.5)[0]
+  assert not run(rivian_evidence(gen2=True), .65, .3, 6.)[0]
+  assert not run(SignalTurnEvidence(), .65, .3, 6.)[0]
+
+
+def repeat_hints(tmp_path, monkeypatch, *, enabled=True, seconds=7., gen2=False, angle=lambda t: 0., speed=5.):
+  """Times of the hint's rising edges, and how many frames had it."""
+  from opendbc.car.rivian.tests.test_fm_angle_harness import car_params
+  from openpilot.starpilot.navigation import intent
+  monkeypatch.setattr(intent, 'REPEAT_HINT', enabled)
+  params = Params(str(tmp_path))
+  params.put_bool(TURN_INITIATION_KEY, True, block=True)
+  owner = TurnIntent(params, car_params(0, gen2=gen2))
+  owner.guidance.sample(BASE - 1)
+  monkeypatch.setattr(owner.signal_model, 'current', lambda sm, now: True)
+  edges, frames, previous = [], 0, log.Desire.none
+  for tick in range(int(seconds * 20)):
+    sm, now, _ = frame(tick, -1)
+    sm['carState'].vEgo, sm['carState'].aEgo, sm['carState'].steeringAngleDeg = speed, 0., angle(tick / 20)
+    sm['longitudinalPlan'].speeds = [speed, speed]
+    selected = owner.select(sm, now, log.Desire.none, supported=True, model_stop=False)
+    if selected != log.Desire.none and previous == log.Desire.none:
+      edges.append(tick / 20)
+    frames += selected == log.Desire.turnLeft
+    previous = selected
+  return edges, frames
+
+
+def test_hint_repeat_is_off():
+  from openpilot.starpilot.navigation.intent import REPEAT_HINT
+  assert REPEAT_HINT is False
+
+
+def test_hint_repeats_until_the_turn_starts(tmp_path, monkeypatch):
+  assert repeat_hints(tmp_path, monkeypatch, enabled=False) == ([0.], 140)
+  edges, frames = repeat_hints(tmp_path, monkeypatch)
+  assert edges == pytest.approx([0., 3.05, 6.1], abs=.051) and frames == 138  # one frame without it before each repeat
+  assert len(repeat_hints(tmp_path, monkeypatch, gen2=True)[0]) == 1
+  assert len(repeat_hints(tmp_path, monkeypatch, speed=9.5)[0]) == 1
+  assert len(repeat_hints(tmp_path, monkeypatch, angle=lambda t: 45.)[0]) == 1
+  # turned about 50 deg, then straight again with the signal still on: no second turn
+  assert len(repeat_hints(tmp_path, monkeypatch, angle=lambda t: 120. if .5 < t < 4.5 else 0.)[0]) == 1
