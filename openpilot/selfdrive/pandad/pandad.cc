@@ -4,6 +4,7 @@
 #include "selfdrive/pandad/pandad.h"
 #include "selfdrive/pandad/aol_protocol.h"
 #include "selfdrive/pandad/aol_wire.h"
+#include "selfdrive/pandad/rivian_keepalive.h"
 #include "openpilot/starpilot/car/honda/aol_policy.h"
 #include "openpilot/starpilot/car/mazda/aol_policy.h"
 #include "openpilot/starpilot/car/rivian/aol_policy.h"
@@ -55,9 +56,22 @@ void hwmon_thread() {
   }
 }
 
+// FM Pilot: an external red panda next to a comma 3X/4's internal panda (the Rivian dual-intercept harness's, on the
+// front-object network). It must never take the internal panda down with it: see Panda::lost.
+static bool external_red_panda(const std::vector<Panda *> &pandas, const Panda *panda) {
+  using Type = cereal::PandaState::PandaType;
+  return !pandas.empty() && panda != pandas[0] &&
+         (panda->hw_type == Type::RED_PANDA || panda->hw_type == Type::RED_PANDA_V2) &&
+         (pandas[0]->hw_type == Type::TRES || pandas[0]->hw_type == Type::CUATRO);
+}
+
 bool check_all_connected(const std::vector<Panda *> &pandas) {
   for (const auto& panda : pandas) {
     if (!panda->connected()) {
+      if (external_red_panda(pandas, panda)) {
+        panda->mark_lost();
+        continue;
+      }
       do_exit = true;
       return false;
     }
@@ -91,6 +105,37 @@ Panda *connect(std::string serial, uint32_t index) {
   return panda.release();
 }
 
+// AdventurePilot (63e562857): true if the car openpilot is currently controlling is a Rivian
+static bool is_rivian(Params &params) {
+  std::string cp_bytes = params.get("CarParams");
+  if (cp_bytes.empty()) return false;
+
+  AlignedBuffer aligned_buf;
+  capnp::FlatArrayMessageReader cmsg(aligned_buf.align(cp_bytes.data(), cp_bytes.size()));
+  return cmsg.getRoot<cereal::CarParams>().getBrand() == kj::StringPtr("rivian");
+}
+
+// each panda takes only the frames on its own buses (Panda::pack_can_buffer filters by bus_offset)
+static void send_to_pandas(const std::vector<Panda *> &pandas, const capnp::List<cereal::CanData>::Reader &frames) {
+  for (const auto& panda : pandas) {
+    if (panda->lost) continue;
+    LOGT("sending sendcan to panda: %s", (panda->hw_serial()).c_str());
+    panda->can_send(frames);
+    LOGT("sendcan sent to panda: %s", (panda->hw_serial()).c_str());
+  }
+}
+
+static void send_keepalive_frames(const std::vector<Panda *> &pandas, const std::vector<KeepaliveFrame> &frames) {
+  MessageBuilder msg;
+  auto out = msg.initEvent().initSendcan(frames.size());
+  for (size_t i = 0; i < frames.size(); ++i) {
+    out[i].setAddress(frames[i].addr);
+    out[i].setSrc(frames[i].bus);
+    out[i].setDat(kj::arrayPtr(frames[i].dat, frames[i].len));
+  }
+  send_to_pandas(pandas, out.asReader());
+}
+
 void can_send_thread(std::vector<Panda *> pandas, bool fake_send) {
   util::set_thread_name("pandad_can_send");
 
@@ -99,10 +144,36 @@ void can_send_thread(std::vector<Panda *> pandas, bool fake_send) {
   assert(subscriber != NULL);
   subscriber->setTimeout(100);
 
+  // Rivian: fill short sendcan gaps so the EPAS/VDM don't latch a fault, see rivian_keepalive.h.
+  // Ported from AdventurePilot (63e562857, 69fa59686) onto StarPilot's multi-panda send path.
+  const int IDLE_TIMEOUT_MS = 100;
+  const int KEEPALIVE_TIMEOUT_MS = 2;
+  const bool keepalive_allowed = getenv("NO_RIVIAN_KEEPALIVE") == nullptr;
+  Params params;
+  RivianKeepalive keepalive;
+  bool keepalive_on = false;
+  uint64_t last_sendcan_ns = 0;
+  uint64_t last_brand_check_ns = 0;
+  int brand_checks = 0;
+
   // run as fast as messages come in
   while (!do_exit && check_all_connected(pandas)) {
     std::unique_ptr<Message> msg(subscriber->receive());
     if (!msg) {
+      if (keepalive_on) {
+        const uint64_t now = nanos_since_boot();
+        if (now - last_sendcan_ns > 2000000000ULL) {
+          // sendcan is gone (offroad or card restarted), start over on the next drive
+          keepalive_on = false;
+          keepalive = RivianKeepalive();
+          subscriber->setTimeout(IDLE_TIMEOUT_MS);
+        } else {
+          const auto frames = keepalive.fill(now);
+          if (!frames.empty()) {
+            send_keepalive_frames(pandas, frames);
+          }
+        }
+      }
       continue;
     }
 
@@ -110,11 +181,62 @@ void can_send_thread(std::vector<Panda *> pandas, bool fake_send) {
     cereal::Event::Reader event = cmsg.getRoot<cereal::Event>();
 
     // Don't send if older than 1 second
-    if ((nanos_since_boot() - event.getLogMonoTime() < 1e9) && !fake_send) {
-      for (const auto& panda : pandas) {
-        LOGT("sending sendcan to panda: %s", (panda->hw_serial()).c_str());
-        panda->can_send(event.getSendcan());
-        LOGT("sendcan sent to panda: %s", (panda->hw_serial()).c_str());
+    const uint64_t now = nanos_since_boot();
+    if ((now - event.getLogMonoTime() < 1e9) && !fake_send) {
+      if (now - last_sendcan_ns > 2000000000ULL) {
+        brand_checks = 0;  // new drive
+      }
+      // CarParams is written before card starts sending: look it up on the first few seconds of each drive
+      if (keepalive_allowed && !keepalive_on && brand_checks < 10 && (now - last_brand_check_ns > 1000000000ULL)) {
+        last_brand_check_ns = now;
+        brand_checks++;
+        if (is_rivian(params)) {
+          keepalive_on = true;
+          subscriber->setTimeout(KEEPALIVE_TIMEOUT_MS);
+          LOGW("rivian sendcan keepalive on");
+        }
+      }
+      last_sendcan_ns = now;
+
+      const auto frames = event.getSendcan();
+      if (!keepalive_on) {
+        send_to_pandas(pandas, frames);
+      } else if (!keepalive.needs_rewrite()) {
+        // nothing has been filled yet: remember the control frames and pass the message through untouched
+        for (const auto &f : frames) {
+          const auto dat = f.getDat();
+          uint8_t buf[8];
+          if (dat.size() <= sizeof(buf)) {
+            memcpy(buf, dat.begin(), dat.size());
+            keepalive.on_frame(f.getAddress(), f.getSrc(), buf, dat.size(), now);
+          }
+        }
+        send_to_pandas(pandas, frames);
+      } else {
+        // a fill moved the counters on: shift the counters of the control frames to match
+        MessageBuilder out_msg;
+        auto out = out_msg.initEvent().initSendcan(frames.size());
+        for (size_t i = 0; i < frames.size(); ++i) {
+          const auto dat = frames[i].getDat();
+          out[i].setAddress(frames[i].getAddress());
+          out[i].setSrc(frames[i].getSrc());
+          uint8_t buf[8];
+          if (dat.size() <= sizeof(buf)) {
+            memcpy(buf, dat.begin(), dat.size());
+            keepalive.on_frame(frames[i].getAddress(), frames[i].getSrc(), buf, dat.size(), now);
+            out[i].setDat(kj::arrayPtr(buf, dat.size()));
+          } else {
+            out[i].setDat(dat);
+          }
+        }
+        send_to_pandas(pandas, out.asReader());
+      }
+
+      if (keepalive_on) {
+        const int filled = keepalive.on_real_message(now);
+        if (filled > 0) {
+          LOGE("rivian sendcan keepalive: filled %d frames, sendcan gap %.1f ms", filled, keepalive.last_gap() / 1e6);
+        }
       }
     } else {
       LOGE("sendcan too old to send: %" PRIu64 ", %" PRIu64, nanos_since_boot(), event.getLogMonoTime());
@@ -129,7 +251,13 @@ void can_recv(std::vector<Panda *> &pandas, PubMaster *pm) {
     bool comms_healthy = true;
     raw_can_data.clear();
     for (const auto& panda : pandas) {
-      comms_healthy &= panda->can_receive(raw_can_data);
+      if (panda->lost) continue;
+      const bool received = panda->can_receive(raw_can_data);
+      if (!external_red_panda(pandas, panda)) {
+        comms_healthy &= received;
+      } else if (!panda->comms_healthy()) {
+        panda->mark_lost();
+      }
     }
 
     MessageBuilder msg;
@@ -215,21 +343,37 @@ std::optional<bool> send_panda_states(PubMaster *pm, const std::vector<Panda *> 
   auto pss = evt.initPandaStates(pandas.size());
 
   for (auto *panda : pandas) {
-    auto health_opt = panda->get_state();
-    if (!health_opt) {
-      return std::nullopt;
-    }
-
-    health_t health = *health_opt;
-
+    const bool external = external_red_panda(pandas, panda);
     std::array<can_health_t, PANDA_CAN_CNT> can_health{};
-    for (uint32_t i = 0; i < PANDA_CAN_CNT; i++) {
-      auto can_health_opt = panda->get_can_state(i);
-      if (!can_health_opt) {
+    std::optional<health_t> health_opt;
+    if (!panda->lost) {
+      health_opt = panda->get_state();
+      for (uint32_t i = 0; health_opt && i < PANDA_CAN_CNT; i++) {
+        auto can_health_opt = panda->get_can_state(i);
+        if (!can_health_opt) {
+          health_opt.reset();
+        } else {
+          can_health[i] = *can_health_opt;
+        }
+      }
+      if (!health_opt && !external) {
         return std::nullopt;
       }
-      can_health[i] = *can_health_opt;
     }
+    if (health_opt) {
+      panda->last_health = *health_opt;
+    } else {
+      // The red panda is gone: report it silent. In stock torque mode that is what CarParams expects of it; in the angle
+      // modes it no longer matches its mirror config, so selfdrived ends the engagement.
+      panda->mark_lost();
+      health_opt = panda->last_health;
+      health_opt->safety_mode_pkt = (uint8_t)cereal::CarParams::SafetyModel::SILENT;
+      health_opt->safety_param_pkt = 0U;
+      health_opt->flags_pkt = 0U;
+      health_opt->faults_pkt = 0U;
+      can_health = {};
+    }
+    health_t health = *health_opt;
 
     if (spoofing_started) {
       health.flags_pkt |= HEALTH_FLAG_IGNITION_LINE;
@@ -238,6 +382,12 @@ std::optional<bool> send_panda_states(PubMaster *pm, const std::vector<Panda *> 
     if (pandas.size() == 2 && pandas[0]->hw_type == cereal::PandaState::PandaType::DOS &&
         pandas[1]->hw_type == cereal::PandaState::PandaType::RED_PANDA && panda == pandas[0]) {
       health.flags_pkt &= ~HEALTH_FLAG_IGNITION_LINE;
+    }
+    // FM Pilot (from AdventurePilot b2dc62ddc): an external red panda next to a comma 3X/4's internal panda (the Rivian
+    // dual-intercept harness's, on the front-object network) follows the internal panda's ignition: its harness box's
+    // ignition pin isn't wired and could read anything
+    if (external) {
+      health.flags_pkt &= ~(HEALTH_FLAG_IGNITION_LINE | HEALTH_FLAG_IGNITION_CAN);
     }
     ignition_local |= (health.flags_pkt & (HEALTH_FLAG_IGNITION_LINE | HEALTH_FLAG_IGNITION_CAN)) != 0U;
     states.push_back(health);
@@ -248,6 +398,15 @@ std::optional<bool> send_panda_states(PubMaster *pm, const std::vector<Panda *> 
     auto *panda = pandas[i];
     const auto &health = states[i];
     const auto &can_health = can_states[i];
+
+    if (panda->lost) {
+      auto ps = pss[i];
+      fill_panda_state(ps, panda->hw_type, health);
+      auto cs = std::array{ps.initCanState0(), ps.initCanState1(), ps.initCanState2()};
+      for (uint32_t j = 0; j < PANDA_CAN_CNT; j++) fill_panda_can_state(cs[j], can_health[j]);
+      fill_panda_faults(ps, health.faults_pkt);
+      continue;
+    }
 
     // Make sure CAN buses are live: safety_setter_thread does not work if Panda CAN are silent and there is only one other CAN node
     if (health.safety_mode_pkt == (uint8_t)(cereal::CarParams::SafetyModel::SILENT)) {
@@ -322,6 +481,21 @@ void send_peripheral_state(Panda *panda, PubMaster *pm) {
   pm->send("peripheralState", msg);
 }
 
+// FM Pilot (from AdventurePilot b2dc62ddc, 7e2b7c9e0): USB pandas pandad.py leaves alone, e.g. a longitudinal kit's
+// black panda or an external panda that failed to flash, as a comma-separated list. They're never a reason to reconnect.
+static std::vector<std::string> serials_from_env(const char *name) {
+  std::vector<std::string> serials;
+  const char *env = getenv(name);
+  std::string value = env ? env : "";
+  size_t start = 0;
+  while (start <= value.size()) {
+    const size_t end = std::min(value.find(',', start), value.size());
+    if (end > start) serials.push_back(value.substr(start, end - start));
+    start = end + 1;
+  }
+  return serials;
+}
+
 void process_panda_state(std::vector<Panda *> &pandas, PubMaster *pm, bool engaged, bool is_onroad,
                          bool spoofing_started, AolPandaStateSnapshot *snapshot = nullptr) {
   if (snapshot) *snapshot = {};
@@ -344,14 +518,25 @@ void process_panda_state(std::vector<Panda *> &pandas, PubMaster *pm, bool engag
         comms_healthy &= panda->comms_healthy();
       }
 
-      if (!comms_healthy) {
+      // FM Pilot: the car is off, so reset a red panda that stopped answering and start over with it
+      const bool lost = std::any_of(pandas.begin(), pandas.end(), [](Panda *panda) { return panda->lost.load(); });
+      if (lost) {
+        LOGE("Reconnecting, the external red panda was lost");
+        for (auto *panda : pandas) {
+          if (panda->lost) panda->reset_device();
+        }
+        do_exit = true;
+
+      } else if (!comms_healthy) {
         LOGE("Reconnecting, communication to pandas not healthy");
         do_exit = true;
 
       } else {
-        // check for new pandas
+        // check for new pandas, except the ones pandad.py leaves alone (PANDAD_IGNORE_SERIALS)
+        static const std::vector<std::string> ignored_serials = serials_from_env("PANDAD_IGNORE_SERIALS");
         for (std::string &s : Panda::list()) {
-          if (!std::count(connected_serials.begin(), connected_serials.end(), s)) {
+          if (!std::count(connected_serials.begin(), connected_serials.end(), s) &&
+              !std::count(ignored_serials.begin(), ignored_serials.end(), s)) {
             LOGW("Reconnecting to new panda: %s", s.c_str());
             do_exit = true;
             break;
@@ -361,7 +546,7 @@ void process_panda_state(std::vector<Panda *> &pandas, PubMaster *pm, bool engag
     }
 
     for (const auto &panda : pandas) {
-      panda->send_heartbeat(engaged);
+      if (!panda->lost) panda->send_heartbeat(engaged);
     }
   }
 }
@@ -458,7 +643,8 @@ void pandad_run(std::vector<Panda *> &pandas) {
   std::thread send_thread(can_send_thread, pandas, fake_send);
   hwmon_power.store(0);
   std::thread hardware_thread;
-  if (Hardware::get_device_type() == cereal::InitData::DeviceType::TICI) {
+  const bool comma_three = Hardware::get_device_type() == cereal::InitData::DeviceType::TICI;
+  if (comma_three) {
     hardware_thread = std::thread(hwmon_thread);
   }
 
@@ -575,6 +761,8 @@ void pandad_run(std::vector<Panda *> &pandas) {
           status_current && reported_status && ((reported_status->permission_mask & 0x2U) != 0U),
           status_current && reported_status && ((reported_status->request_mask & 0x1U) != 0U),
           status_current && reported_status && ((reported_status->request_mask & 0x2U) != 0U), serial, outcome.session, inventory,
+          status_current && healthy_inventory && reported_status && reported_status->safety_mode == 10U &&
+              (reported_status->capability_flags & 0x4U) != 0U,
         };
         auto payload = encode_aol_safety_wire(fields);
         const bool wire_valid = status_current && !payload.empty();
@@ -599,7 +787,10 @@ void pandad_run(std::vector<Panda *> &pandas) {
     const double debug_deadline_ms = std::min(debug_started_ms + 2., rk.nextFrameTime() * 1000.);
     for (auto *panda : pandas) {
       if (millis_since_boot() >= debug_deadline_ms) break;
-      const std::string log = panda->serial_read(debug_deadline_ms);
+      // FM Pilot: not from the external red panda. Over USB a read cancelled at this deadline can leave its control
+      // endpoint answering the wrong request from then on.
+      if (external_red_panda(pandas, panda)) continue;
+      const std::string log = panda->serial_read(debug_deadline_ms, comma_three);
       if (!log.empty()) {
         if (log.find("Register 0x") != std::string::npos) {
           // Log register divergent faults as errors
@@ -662,6 +853,10 @@ void pandad_main_thread(std::vector<std::string> serials) {
 
   if (!do_exit) {
     LOGW("connected to all pandas");
+    for (auto *panda : pandas) {
+      // a red panda that hangs may hold up the shared loop only this long before it is dropped (a normal answer: ~1 ms)
+      if (external_red_panda(pandas, panda)) panda->set_default_timeout(30);
+    }
     pandad_run(pandas);
   }
 

@@ -77,6 +77,7 @@ class LatControlTorque(LatControl):
     self.lateral_accel_from_torque = CI.lateral_accel_from_torque()
     self.pid = PIDController([INTERP_SPEEDS, KP_INTERP], KI, rate=1 / self.dt)
     self.chronos_active = False
+    self.ch3_active = False
     self.chronos_response = None
     self.mqb_speed_history = None
     if CP.brand == 'volkswagen' and self.controller_mode == ControllerMode.STANDARD:
@@ -89,6 +90,16 @@ class LatControlTorque(LatControl):
       if chronos_torque_supported(CP):
         self.chronos_response = ChronosTorqueResponse(self.dt)
     self.update_limits()
+    # FM Pilot Headroom (Rivian torque tune "FM Max", from FM Pilot fm-dev-sync-a fm_torque_mode.py): the most the
+    # controller may request rises from 1.0 to the tune's cap / scale at low speed (580 / 385 under 20 mph, back to 1.0
+    # by 38 mph). Requests aren't scaled, so everyday steering is unchanged; only where the controller would have
+    # saturated can it go further. Blends in over the first second of the drive.
+    self.rivian_tune = None
+    if CP.brand == 'rivian' and CP.steerControlType == structs.CarParams.SteerControlType.torque:
+      from opendbc.car.rivian.values import torque_tune
+      tune = torque_tune(CP)
+      self.rivian_tune = tune if tune.high is not None else None
+    self.rivian_headroom_w = 0.0
     self.steering_angle_deadzone_deg = self.torque_params.steeringAngleDeadzoneDeg
     self.lat_accel_request_buffer_len = int(LAT_ACCEL_REQUEST_BUFFER_SECONDS / self.dt)
     self.lat_accel_request_buffer = deque([0.0] * self.lat_accel_request_buffer_len, maxlen=self.lat_accel_request_buffer_len)
@@ -139,6 +150,12 @@ class LatControlTorque(LatControl):
     return friction
 
   def update(self, active, CS, VM, params, steer_limited_by_safety, desired_curvature, curvature_limited, lat_delay):
+    if self.rivian_tune is not None:
+      self.rivian_headroom_w = min(self.rivian_headroom_w + self.dt, 1.0)
+      steer_max = 1.0 + (self.rivian_tune.headroom(CS.vEgoRaw) - 1.0) * self.rivian_headroom_w
+      if steer_max != self.steer_max:
+        self.steer_max = steer_max
+        self.update_limits()
     self.flm_surface = self.flm_source.sample(active=active, speed=CS.vEgo)
     if self.manual_flm_effects is not None:
       self.manual_flm_effects.begin_frame()
@@ -146,6 +163,11 @@ class LatControlTorque(LatControl):
       self.route_flm_effects.begin_frame(self)
     if self.starpilot_extension is not None:
       result = self.starpilot_extension.update(active, CS, VM, params, steer_limited_by_safety, desired_curvature, curvature_limited, lat_delay)
+      if self.turn_assist is not None:
+        torque = self.turn_assist.driver_limit(active, CS, VM, params, desired_curvature, result[0])
+        if torque != result[0]:
+          result[2].output = float(torque)
+          result = torque, result[1], result[2]
     else:
       result = self.update_standard(active, CS, VM, params, steer_limited_by_safety, desired_curvature, curvature_limited, lat_delay)
     return auto_stages.apply_selected_output(
@@ -234,6 +256,12 @@ class LatControlTorque(LatControl):
 
       freeze_integrator = steer_limited_by_safety or CS.steeringPressed or CS.vEgo < 5
       output_lataccel = self.pid.update(pid_log.error, speed=CS.vEgo, feedforward=ff, freeze_integrator=freeze_integrator)
+      if (self.ch3_active and 2.3 < CS.vEgo < 3.7 and self.chronos_response is not None and
+          not (CS.steeringPressed or CS.brakePressed or CS.leftBlinker or CS.rightBlinker or curvature_limited) and
+          self.flm_surface is None and self.manual_flm_effects is None and
+          self.pid._k_p == [INTERP_SPEEDS, KP_INTERP] and lateral_accel_deadzone == 0.):
+        from openpilot.starpilot.car.volkswagen.torque_response import unwind_low_speed
+        output_lataccel = unwind_low_speed(output_lataccel, CS.vEgo, setpoint, future_desired_lateral_accel, self.pid.k_p)
       output_torque = self.torque_from_lateral_accel(output_lataccel, self.torque_params)
 
       output_torque = apply_turn_assist(self, CS, VM, params, desired_curvature, output_torque)

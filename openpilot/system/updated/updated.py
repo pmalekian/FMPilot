@@ -51,6 +51,9 @@ ROUTES_NO_CONNECTIVITY_MAX = 84
 HOURS_NO_CONNECTIVITY_PROMPT = 23
 ROUTES_NO_CONNECTIVITY_PROMPT = 80
 
+# Galaxy gives up on a check after 90 seconds
+CLOCK_WAIT = 45
+
 
 class UserRequest:
   NONE = 0
@@ -488,6 +491,10 @@ class Updater:
 
   def maybe_restart(self, idle=lambda: True) -> bool:
     request = (self.params.get('UpdaterFastState') or {}).get('operation') or {}
+    # FM Pilot: a download the updater started by itself stays ready until the driver restarts the device or asks for the
+    # update (UI, Galaxy, SIGHUP). It used to restart the comma without warning soon after parking.
+    if request.get('automatic'):
+      return False
     if (request.get('action') not in ('download', 'update', 'fast', 'rollback', 'version', 'update-anyway') or
         request.get('state') != 'complete' or self.params.get_bool('DoReboot') or self.params.get_bool('DisableUpdates') or
         not idle() or self.params.get('UpdaterState') != 'idle' or self._check_thread is not None or not self.update_ready or
@@ -532,7 +539,8 @@ class Updater:
     from openpilot.starpilot.software.operation import new_operation
     if self.params.get_bool('DisableUpdates') or self.params.get_bool('DoReboot'):
       raise UpdaterControlError('Updates disabled or restart pending')
-    self._write_progress(operation=new_operation(action, branch or self.target_branch, selected_commit, commit),
+    self._write_progress(operation=new_operation(action, branch or self.target_branch, selected_commit, commit) |
+                         ({'automatic': True} if background else {}),
                          stage='preparing', detail='Update request accepted.', percent=None, background=background)
 
   def finish_operation(self, error=None):
@@ -563,6 +571,10 @@ class Updater:
         self._check_thread.start()
 
   def _run_checks(self):
+    # HTTPS fails until the clock is set after boot.
+    deadline = time.monotonic() + CLOCK_WAIT
+    while not system_time_valid() and time.monotonic() < deadline and not self._closed.wait(0.5):
+      pass
     while not self._closed.is_set():
       with self._request_lock:
         request, self._pending_check = self._pending_check, None
@@ -640,7 +652,8 @@ class Updater:
     self.params.put("UpdateFailedCount", failed_count, block=True)
     self.params.put("UpdaterTargetBranch", self.target_branch, block=True)
 
-    self.params.put_bool("UpdaterFetchAvailable", self.update_available, block=True)
+    if self._branches_checked:
+      self.params.put_bool("UpdaterFetchAvailable", self.update_available, block=True)
     if len(self.branches):
       self.params.put("UpdaterAvailableBranches", ','.join(self.branches.keys()), block=True)
 

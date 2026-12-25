@@ -9,12 +9,15 @@ RouteCount (loggerd counts every drive start) for the car. A car setting changed
 restart (a switch turned Off, say) is kept quietly until then, so the value the drive started with is not forgotten.
 """
 
+from openpilot.starpilot.car.hyundai.settings import AEB_ICON_KEYS
 import hashlib
 import json
 import os
 import threading
 import time
 from pathlib import Path
+
+from openpilot.starpilot.parked_evidence import host_parked
 
 CAR, COMMA = "car", "comma"
 QUIET = "quiet"  # remembers the value this drive started with; never shown
@@ -43,6 +46,7 @@ NEEDS: dict[str, tuple[str, str]] = {
   "torque_reset": (CAR, ALWAYS),
   "torque_reset_profile": (CAR, ALWAYS),
   "LatSmoothSeconds": (CAR, ALWAYS),          # Subaru smoothing snapshot, frozen by card
+  "SafeMode": (CAR, ALWAYS),
   "DeveloperUI": (CAR, ALWAYS),               # Subaru smoothing controls switch, same snapshot
   "AlwaysOnLateral": (CAR, TURNING_ON),
   "tesla_input:screen_three_finger_tap": (CAR, STARTUP_ACTIONS),
@@ -54,12 +58,15 @@ NEEDS: dict[str, tuple[str, str]] = {
   "DisableOpenpilotLongitudinal": (CAR, ALWAYS),
   "RedneckCruise": (CAR, ALWAYS),
   "AlwaysHoldEnhancedStops": (CAR, ALWAYS),
+  **dict.fromkeys(AEB_ICON_KEYS.values(), (CAR, ALWAYS)),
   "SLCCruiseAdjustments": (CAR, ALWAYS),      # Hyundai CAN-FD factory ACC speed-limit marker
   "CurveSpeedController": (CAR, TURNING_ON),
   # Vehicle: CarParams, panda safety or controller setup at card start; hardwared at ignition on.
   "VoltSNG": (CAR, ALWAYS),
   "ToyotaAutoHold": (CAR, ALWAYS),
   "ToyotaDashDistanceSync": (CAR, ALWAYS),
+  "ToyotaFarRadarLead": (CAR, ALWAYS),
+  "EarlyRadarLead": (CAR, ALWAYS),
   "VolkswagenMuteClusterTakeover": (CAR, ALWAYS),
   "AggressiveCoolingEnabled": (CAR, ALWAYS),
   "RemapCancelToDistance": (CAR, ALWAYS),
@@ -75,6 +82,9 @@ NEEDS: dict[str, tuple[str, str]] = {
   "SubaruRedneckCruise": (CAR, ALWAYS),
   "preap_radar:mode": (CAR, ALWAYS),
   "preap_radar:offset": (CAR, ALWAYS),
+  "RivianSteerMode": (CAR, ALWAYS),          # FM Pilot: steering type and panda safety, fixed at card start
+  "RivianTorqueTune": (CAR, ALWAYS),
+  "RivianStalkSteering": (CAR, ALWAYS),
   # Toyota tools page (saved outside the settings gateway; server.py records them).
   "LockDoors": (CAR, ALWAYS),
   "UnlockDoors": (CAR, ALWAYS),
@@ -181,6 +191,8 @@ def cooling_matches(params) -> bool | None:
 
 def with_cloud_restart(status: dict, cloud_status) -> dict:
   """The provider owns the pending choice, including changes outside Galaxy."""
+  if host_parked():
+    return status
   try:
     waiting = cloud_status().get("restartRequired") is True
   except (OSError, ValueError, RuntimeError, AttributeError, TypeError, KeyError):
@@ -269,6 +281,8 @@ class PendingRestarts:
 
   def record(self, key: str, label: str, before, after) -> str | None:
     """Remember a saved change that needs a restart; saving the running value again clears it."""
+    if host_parked():
+      return None
     rule = _rule(key)
     if rule is None:
       return None
@@ -314,6 +328,8 @@ class PendingRestarts:
       return None
 
   def status(self) -> dict:
+    if host_parked():
+      return {"items": [], "carOn": None}
     with self.lock:
       items = self._load()
       boot, routes = self.boot_id(), self.routes(self.params)

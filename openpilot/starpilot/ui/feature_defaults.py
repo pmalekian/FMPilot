@@ -2,10 +2,11 @@
 
 from openpilot.selfdrive.car.cruise import LOW_SPEED_CRUISE_ON_SET
 from openpilot.starpilot.curve_speed.preferences import GENTLE_KEY, MASTER_KEY as CURVE_MASTER_KEY, NO_LEAD_KEY as CURVE_NO_LEAD_KEY
-from openpilot.starpilot.lateral.lane_centering import STRENGTH_MAX
+from openpilot.starpilot.lateral.lane_centering import MAX_MIN_SPEED, MIN_SPEED, STRENGTH_MAX
 from openpilot.starpilot.longitudinal.downhill_coast import KEY as DOWNHILL_KEY, SURPLUS_KEY, MAX_SURPLUS_MPH
 from openpilot.starpilot.longitudinal.encouragement import BOOST_KEYS, BOOST_STRENGTH_KEYS, MAX_BOOST_PERCENT, KEY as NUDGE_KEY
 from openpilot.starpilot.longitudinal.lead_approach_runtime import KEY as LEAD_APPROACH_KEY
+from openpilot.starpilot.longitudinal.lead_sensitivity import KEY as LEAD_SENSITIVITY_KEY
 from openpilot.starpilot.longitudinal.lead_takeoff_preferences import KEY as LEAD_TAKEOFF_KEY
 from openpilot.starpilot.longitudinal.planner_selection import KEY as PLANNER_SELECTION_KEY
 from openpilot.starpilot.speed_limits.runtime_settings import WHEEL_OVERRIDE_KEY
@@ -21,6 +22,8 @@ BOOL_DEFAULTS = {
   "SubaruStopStartOff": False,
   "ToyotaDashDistanceSync": False,
   "ToyotaEnhancedBsm": False,
+  "ToyotaFarRadarLead": False,
+  "EarlyRadarLead": False,
   "SubaruSNG": False,
   "SubaruRedneckCruise": False,
   "RedneckCruise": False,
@@ -30,10 +33,11 @@ BOOL_DEFAULTS = {
   "SLCOnEngage": False,
   WHEEL_OVERRIDE_KEY: False,
   "PauseLateralOnSignal": False,
-  "LaneCentering": False, "LaneCenteringPauseOnSignal": True,
+  "LaneCentering": False, "LaneCenteringPauseOnSignal": True, "LaneCenteringMinSpeedEnabled": False,
   "CustomPersonalities": False, PLANNER_SELECTION_KEY: True,
   LEAD_APPROACH_KEY: False,
   LEAD_TAKEOFF_KEY: False,
+  LEAD_SENSITIVITY_KEY: False,
   DOWNHILL_KEY: False,
   NUDGE_KEY: True,
   LOW_SPEED_CRUISE_ON_SET: False,
@@ -47,6 +51,7 @@ FLOAT_SPECS = {
   **dict.fromkeys((*BOOST_STRENGTH_KEYS.values(), BOOST_KEYS["traffic"]), (0.0, MAX_BOOST_PERCENT, 5.0, "%")),
   SURPLUS_KEY: (0, MAX_SURPLUS_MPH, 1, "mph"),
   "ForceStopDistanceOffset": (-20, 20, 1, "ft"),
+  "LaneCenteringMinSpeedMps": (MIN_SPEED, MAX_MIN_SPEED, 1.0, "m/s"),
   "LaneCenterOffset": (-0.3, 0.3, 0.01, "m"),
   "LaneCenteringE2EAuthority": (0.0, 1.0, 0.05, "fraction"),
   "LaneCenteringStrength": (0.5, STRENGTH_MAX, 0.015, "fraction"),

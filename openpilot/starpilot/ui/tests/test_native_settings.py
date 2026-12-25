@@ -120,7 +120,7 @@ class NativeSettingsTests(unittest.TestCase):
     self.assertEqual(self.software._download_btn.title, 'Update')
     self.assertEqual(self.software._auto_updates_toggle.title, 'Automatic Updates')
     self.assertIsInstance(self.software._version_item.action_item, list_view.TextAction)
-    self.assertEqual(self.software._auto_updates_toggle.description, 'Download and install while parked. Restarts automatically.')
+    self.assertEqual(self.software._auto_updates_toggle.description, 'Download while parked. Installs at the next restart.')
 
   def test_current_other_branch_can_reopen_the_branch_input(self):
     self.update.operations['availableBranches'] = ['stable', 'testing', 'feature/example']
@@ -177,7 +177,7 @@ class NativeSettingsTests(unittest.TestCase):
     pane._update_state()
     rows = pane.snapshot().rows
     automatic = next(row for row in rows if row.key == str(id(self.software._auto_updates_toggle)))
-    self.assertEqual(automatic.reason, 'Download and install while parked. Restarts automatically.')
+    self.assertEqual(automatic.reason, 'Download while parked. Installs at the next restart.')
     download = next(row for row in rows if row.key == str(id(self.software._download_btn)))
     pane._emit(FeatureUiAction('details', download))
     dialog = self.pushed.call_args.args[0]

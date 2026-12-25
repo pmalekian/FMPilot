@@ -33,10 +33,23 @@ def frame(tick, direction=-1):
   car = structs.CarState.new_message(vEgo=12., aEgo=-1., canValid=True, gearShifter='drive',
                                      leftBlinker=direction == -1, rightBlinker=direction == 1)
   sm = SM(carState=car, carControl=NS(latActive=True), deviceState=NS(started=True, startedMonoTime=DRIVE),
-          longitudinalPlan=NS(shouldStop=False, modelMonoTime=now), modelV2=model)
+          longitudinalPlan=NS(shouldStop=False, speeds=[5.], modelMonoTime=now), modelV2=model)
   sm.valid, sm.alive = dict.fromkeys(sm, True), dict.fromkeys(sm, True)
   sm.logMonoTime, sm.recv_time = dict.fromkeys(sm, now), dict.fromkeys(sm, now / 1e9)
   return sm, now, model
+
+
+def matching_forecast(owner, sm, now):
+  # Supply a matching forecast for these preference and vehicle admission tests.
+  for tick in range(3):
+    source, _, model = frame(tick, -1 if sm['carState'].leftBlinker else 1)
+    stamp = now - (2 - tick) * 50_000_000
+    source.logMonoTime = dict.fromkeys(source, stamp)
+    source.recv_time = dict.fromkeys(source, stamp / 1e9)
+    source['longitudinalPlan'].modelMonoTime = model.timestampEof = stamp
+    source['deviceState'].startedMonoTime = 1
+    owner.signal_model.observe(source, model, model_ns=stamp, now_ns=stamp, now_boot_ns=stamp, valid=True, enabled=True)
+  return patch('openpilot.starpilot.lateral.signal_turn.boottime_ns', return_value=now)
 
 
 def observe(owner, tick, direction=-1, change=None, **kwargs):
@@ -206,3 +219,149 @@ def test_forecast_never_replaces_opposite_near_curvature():
                            duration=5.777777777777778, previous=0., desired=.0015, turn_assist=True, intersection_turn=True)
   output, _ = clip_curvature(9., 0., limit_rate(9., 0., .0015, factor), 0.)
   assert output >= 0.
+
+
+@pytest.mark.parametrize('speed, acceleration', [(4.6, 0.), (8.8, -.7), (.4, 1.)])
+def test_low_speed_signal_needs_independent_matching_forecast(tmp_path, speed, acceleration):
+  params = Params(str(tmp_path))
+  params.put_bool(TURN_INITIATION_KEY, True, block=True)
+  cp = structs.CarParams.new_message(carFingerprint='TOYOTA_PRIUS', brand='toyota', steerControlType='torque')
+  cp.safetyConfigs = [structs.CarParams.SafetyConfig.new_message(safetyModel='toyota')]
+  owner = TurnIntent(params, cp)
+  owner.guidance.sample(BASE - 1)
+  for tick in range(20):
+    sm, now, model = frame(tick, -1 if tick < 6 else 1)
+    sm['carState'].vEgo, sm['carState'].aEgo = speed, acceleration
+    model.meta.desireState = list(model.meta.desirePrediction)[:8]
+    if tick < 2 or 6 <= tick < 10 or tick == 13:
+      model.meta.desirePrediction = forecast(log.Desire.turnLeft, .05)
+    with patch('openpilot.starpilot.lateral.signal_turn.boottime_ns', return_value=now + OFFSET):
+      selected = owner.select(sm, now, log.Desire.none, supported=True, model_stop=False)
+    expected = {5: log.Desire.turnLeft, 13: log.Desire.turnRight}.get(tick, log.Desire.none)
+    assert selected == expected
+    owner.signal_model.observe(sm, model, model_ns=now, now_ns=now, now_boot_ns=now + OFFSET, valid=True, enabled=True)
+
+
+def test_signal_waits_for_stop_then_fresh_departure_forecast(tmp_path):
+  params = Params(str(tmp_path))
+  params.put_bool(TURN_INITIATION_KEY, True, block=True)
+  cp = structs.CarParams.new_message(carFingerprint='TOYOTA_PRIUS', brand='toyota', steerControlType='torque')
+  cp.safetyConfigs = [structs.CarParams.SafetyConfig.new_message(safetyModel='toyota')]
+  owner = TurnIntent(params, cp)
+  owner.guidance.sample(BASE - 1)
+  for tick in range(13):
+    sm, now, model = frame(tick, 1)
+    car, plan = sm['carState'], sm['longitudinalPlan']
+    car.vEgo = 6.4 if tick < 8 else 0. if tick == 8 else .7
+    car.standstill = tick == 8
+    car.aEgo = -.8 if tick < 8 else 1.
+    plan.speeds = [6.4, 1.6] if tick < 8 else [.7, 2.]
+    if tick == 4:
+      plan.speeds = []
+    if tick == 5:
+      plan.speeds = [float('nan')]
+    plan.shouldStop = tick in (6, 8)
+    with patch('openpilot.starpilot.lateral.signal_turn.boottime_ns', return_value=now + OFFSET):
+      selected = owner.select(sm, now, log.Desire.none, supported=True, model_stop=False)
+    assert selected == (log.Desire.turnRight if tick == 12 else log.Desire.none)
+    owner.signal_model.observe(sm, model, model_ns=now, now_ns=now, now_boot_ns=now + OFFSET, valid=True, enabled=True)
+
+
+# FM Pilot: the Rivian R1 Gen 1 takes a weaker forecast below 20 mph (signal_turn.py low_speed_confidence)
+def rivian_evidence(gen2=False):
+  from opendbc.car.rivian.tests.test_fm_angle_harness import car_params
+  from openpilot.starpilot.lateral.signal_turn import low_speed_confidence
+  return SignalTurnEvidence(low_speed_confidence(car_params(0, gen2=gen2)))
+
+
+def hinted(evidence, probability, speed, direction=-1, **fields):
+  for tick in range(4):
+    def change(sm, model):
+      sm['carState'].vEgo, sm['carState'].aEgo = speed, fields.get('accel', -1.)
+      sm['carState'].leftBlindspot = sm['carState'].rightBlindspot = fields.get('blindspot', False)
+      model.meta.desirePrediction = forecast(fields.get('desire', log.Desire.turnLeft if direction == -1 else log.Desire.turnRight), probability)
+    override, sm, now = observe(evidence, tick, direction, change)
+  return evidence.current(sm, now, now_boot_ns=now + OFFSET), override
+
+
+@pytest.mark.parametrize('direction', [-1, 1])
+@pytest.mark.parametrize('speed, probability, hint', [(4., .15, True), (8.9, .15, True), (8.9, .05, False), (9., .15, False), (9., .65, True)])
+def test_rivian_hint_takes_a_weak_forecast_below_20_mph_only(speed, probability, hint, direction):
+  assert hinted(rivian_evidence(), probability, speed, direction)[0] is hint
+  assert hinted(SignalTurnEvidence(), probability, speed, direction)[0] is (probability >= .6)
+  assert hinted(rivian_evidence(gen2=True), probability, speed, direction)[0] is (probability >= .6)
+
+
+def test_rivian_weak_forecast_keeps_the_other_checks():
+  assert not hinted(rivian_evidence(), .3, 6., blindspot=True)[0]
+  assert not hinted(rivian_evidence(), .3, 6., desire=log.Desire.laneChangeLeft)[0]
+  # it hints a turn, but only the full confidence takes a pending lane change away
+  assert hinted(rivian_evidence(), .3, 6.) == (True, False)
+  assert hinted(rivian_evidence(), .75, 6.) == (True, True)
+
+
+def test_turn_intent_uses_it_for_the_rivian(tmp_path):
+  from opendbc.car.rivian.tests.test_fm_angle_harness import car_params
+  assert TurnIntent(Params(str(tmp_path)), car_params(0)).signal_model.low_speed_confidence == .1
+  assert TurnIntent().signal_model.low_speed_confidence == .6
+
+
+@pytest.mark.parametrize('direction', [-1, 1])
+def test_rivian_signal_picks_the_side_below_20_mph(direction):
+  def run(evidence, own, other, speed):
+    turn, opposite = (log.Desire.turnLeft, log.Desire.turnRight)[::direction * -1]
+    for tick in range(4):
+      def change(sm, model):
+        sm['carState'].vEgo, sm['carState'].aEgo = speed, -1.
+        prediction = [0.] * 32
+        for offset in range(0, 32, 8):
+          prediction[offset + int(turn)], prediction[offset + int(opposite)] = own, other
+          prediction[offset] = 1. - own - other
+        model.meta.desirePrediction = prediction
+      override, sm, now = observe(evidence, tick, direction, change)
+    return evidence.current(sm, now, now_boot_ns=now + OFFSET), override
+  assert run(rivian_evidence(), .15, .7, 6.) == (True, False)
+  assert run(rivian_evidence(), .65, .3, 6.) == (True, False)  # hints, but takes no lane change away
+  assert not run(rivian_evidence(), .05, .9, 6.)[0]  # no sign of the signaled turn at all
+  assert not run(rivian_evidence(), .65, .3, 9.5)[0]
+  assert not run(rivian_evidence(gen2=True), .65, .3, 6.)[0]
+  assert not run(SignalTurnEvidence(), .65, .3, 6.)[0]
+
+
+def repeat_hints(tmp_path, monkeypatch, *, enabled=True, seconds=7., gen2=False, angle=lambda t: 0., speed=5.):
+  """Times of the hint's rising edges, and how many frames had it."""
+  from opendbc.car.rivian.tests.test_fm_angle_harness import car_params
+  from openpilot.starpilot.navigation import intent
+  monkeypatch.setattr(intent, 'REPEAT_HINT', enabled)
+  params = Params(str(tmp_path))
+  params.put_bool(TURN_INITIATION_KEY, True, block=True)
+  owner = TurnIntent(params, car_params(0, gen2=gen2))
+  owner.guidance.sample(BASE - 1)
+  monkeypatch.setattr(owner.signal_model, 'current', lambda sm, now: True)
+  edges, frames, previous = [], 0, log.Desire.none
+  for tick in range(int(seconds * 20)):
+    sm, now, _ = frame(tick, -1)
+    sm['carState'].vEgo, sm['carState'].aEgo, sm['carState'].steeringAngleDeg = speed, 0., angle(tick / 20)
+    sm['longitudinalPlan'].speeds = [speed, speed]
+    selected = owner.select(sm, now, log.Desire.none, supported=True, model_stop=False)
+    if selected != log.Desire.none and previous == log.Desire.none:
+      edges.append(tick / 20)
+    frames += selected == log.Desire.turnLeft
+    previous = selected
+  return edges, frames
+
+
+def test_hint_repeat_is_off():
+  from openpilot.starpilot.navigation.intent import REPEAT_HINT
+  assert REPEAT_HINT is False
+
+
+def test_hint_repeats_until_the_turn_starts(tmp_path, monkeypatch):
+  assert repeat_hints(tmp_path, monkeypatch, enabled=False) == ([0.], 140)
+  edges, frames = repeat_hints(tmp_path, monkeypatch)
+  assert edges == pytest.approx([0., 3.05, 6.1], abs=.051) and frames == 138  # one frame without it before each repeat
+  assert len(repeat_hints(tmp_path, monkeypatch, gen2=True)[0]) == 1
+  assert len(repeat_hints(tmp_path, monkeypatch, speed=9.5)[0]) == 1
+  assert len(repeat_hints(tmp_path, monkeypatch, angle=lambda t: 45.)[0]) == 1
+  # turned about 50 deg, then straight again with the signal still on: no second turn
+  assert len(repeat_hints(tmp_path, monkeypatch, angle=lambda t: 120. if .5 < t < 4.5 else 0.)[0]) == 1

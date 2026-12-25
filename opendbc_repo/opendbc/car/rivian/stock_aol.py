@@ -1,15 +1,25 @@
 """Exact BASE GEN1 AOL admission; never infer Extreme/bridge capability."""
 from opendbc.car import structs
-from opendbc.car.rivian.values import CAR
+from opendbc.car.rivian.values import CAR, RivianSafetyFlags, base_gen1, stock_safety_param
+
+
+def _safety_configs_ok(cp) -> bool:
+  # FM Pilot: the dual-intercept harness's angle modes add the red panda's mirror config (rivian, SECONDARY_TX only);
+  # FM Pilot's own bits (angle, torque tune) don't change what StarPilot's AOL checks
+  configs = cp.safetyConfigs
+  if not (1 <= len(configs) <= 2) or configs[0].safetyModel != structs.CarParams.SafetyModel.rivian:
+    return False
+  if len(configs) == 2 and not (configs[1].safetyModel == structs.CarParams.SafetyModel.rivian and
+                                configs[1].safetyParam == RivianSafetyFlags.SECONDARY_TX):
+    return False
+  return stock_safety_param(configs[0].safetyParam) == int(cp.openpilotLongitudinalControl)
 
 
 def qualified(cp, *, marked_only=False):
   try:
-    return bool(cp.brand == 'rivian' and cp.carFingerprint == CAR.RIVIAN_R1 and int(cp.flags) == 0 and
+    return bool(cp.brand == 'rivian' and cp.carFingerprint == CAR.RIVIAN_R1 and base_gen1(cp) and
       not (cp.passive or cp.notCar or cp.dashcamOnly) and isinstance(cp.radarUnavailable, bool) and
-      cp.fingerprintSource != structs.CarParams.FingerprintSource.fixed and
-      len(cp.safetyConfigs) == 1 and cp.safetyConfigs[0].safetyModel == structs.CarParams.SafetyModel.rivian and
-      cp.safetyConfigs[0].safetyParam == int(cp.openpilotLongitudinalControl) and
+      cp.fingerprintSource != structs.CarParams.FingerprintSource.fixed and _safety_configs_ok(cp) and
       cp.alternativeExperience in ((32,) if marked_only else (0, 32)))
   except (AttributeError, TypeError, ValueError, IndexError):
     return False

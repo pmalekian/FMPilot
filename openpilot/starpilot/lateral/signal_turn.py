@@ -2,15 +2,29 @@
 import math
 
 from openpilot.cereal import log
+from openpilot.common.constants import CV
 from openpilot.starpilot.lateral.auto_lane_change import boottime_ns
 
 MAX_AGE_NS = 150_000_000
 CONFIRM_NS = 100_000_000
 MAX_SPEED_MPS = 14.
+CONFIDENCE = .6
+LOW_SPEED_MPS = 20 * CV.MPH_TO_MS
+# FM Pilot, Rivian R1 Gen 1 below 20 mph. The model often reaches .6 only once the wheel is turning: over 27 turns on Dec 24
+# (2026) the hint came 0.3 s (median) before the wheel, after it on 7, never on 1. At .1 it comes 1.8 s before, after it on 1.
+RIVIAN_LOW_SPEED_CONFIDENCE = .1
+
+
+def low_speed_confidence(cp) -> float:
+  if cp is None or cp.brand != 'rivian':
+    return CONFIDENCE
+  from opendbc.car.rivian.values import base_gen1
+  return RIVIAN_LOW_SPEED_CONFIDENCE if base_gen1(cp) else CONFIDENCE
 
 
 class SignalTurnEvidence:
-  def __init__(self):
+  def __init__(self, low_speed_confidence: float = CONFIDENCE):
+    self.low_speed_confidence = low_speed_confidence
     self.reset()
 
   def reset(self):
@@ -34,7 +48,7 @@ class SignalTurnEvidence:
           car.steerFaultTemporary or car.steerFaultPermanent or str(car.gearShifter) != 'drive' or not direction or
           car.leftBlindspot and direction == -1 or car.rightBlindspot and direction == 1 or
           not math.isfinite(car.vEgo) or not .1 < car.vEgo < MAX_SPEED_MPS or
-          not math.isfinite(car.aEgo) or car.aEgo > -.5 or plan.shouldStop or
+          not math.isfinite(car.aEgo) or (car.vEgo >= 20 * CV.MPH_TO_MS and car.aEgo > -.5) or plan.shouldStop or
           not drive <= plan.modelMonoTime <= sm.logMonoTime['longitudinalPlan']):
         return None
       return int(drive), direction
@@ -65,8 +79,11 @@ class SignalTurnEvidence:
         if abs(sum(prediction[offset:offset + 8]) - 1.) > .01:
           self.reset()
           return False
+      confidence = self.low_speed_confidence if sm['carState'].vEgo < LOW_SPEED_MPS else CONFIDENCE
+      agrees = all(prediction[offset + opposite] <= .2 for offset in (0, 8, 16))
       # Forecasts, rather than desireState, avoid reusing an injected desire as evidence.
-      if any(prediction[offset + direction] < .6 or prediction[offset + opposite] > .2 or
+      # FM Pilot: at the Rivian's low-speed confidence the signal picks the side, even while the model leans the other way.
+      if any(prediction[offset + direction] < confidence or (not agrees and confidence >= CONFIDENCE) or
              prediction[offset + int(log.Desire.laneChangeLeft)] + prediction[offset + int(log.Desire.laneChangeRight)] > .2
              for offset in (0, 8, 16)):
         self.reset()
@@ -82,7 +99,10 @@ class SignalTurnEvidence:
       if model_ns > self.model_ns:
         self.model_ns, self.eof_ns = model_ns, int(model.timestampEof)
         self.ready = model_ns - self.since_ns >= CONFIRM_NS
-      return self.current(sm, now_ns, now_boot_ns=now_boot_ns)
+      # A low-speed forecast can support a turn hint without overriding a pending lane change.
+      # Overriding one takes the full confidence, whatever the hint takes.
+      strong = agrees and all(prediction[offset + direction] >= CONFIDENCE for offset in (0, 8, 16))
+      return strong and sm['carState'].aEgo <= -.5 and self.current(sm, now_ns, now_boot_ns=now_boot_ns)
     except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
       self.reset()
       return False

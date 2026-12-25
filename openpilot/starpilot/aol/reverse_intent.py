@@ -2,6 +2,7 @@
 
 from opendbc.car import structs
 from openpilot.cereal import log
+from openpilot.starpilot.aol.panda_slots import configured_pandas, mirror_config
 from openpilot.starpilot.aol.runtime import AXIS_MAX_AGE_NS, current_native
 from openpilot.starpilot.aol.transport_pause import cp_identity
 
@@ -127,7 +128,7 @@ def retain_reverse_intent(feedback, sm, cp, cs, axis, now_ns, *, latched, produc
       or native.longitudinalAllowed
       or native.observedMonoTime < feedback.lateral_native_ns
       or (native.pandaSerial, tuple(p.hardwareSerial for p in native.pandaInventory)) != feedback.lateral_inventory
-      or any(p.controlsAllowed for p in native.pandaInventory)
+      or any(p.controlsAllowed for index, p in enumerate(native.pandaInventory) if not mirror_config(cp, index))
     ):
       return False
     # Same raw latest-Panda veto as configured transport; its BOOTTIME source
@@ -138,18 +139,18 @@ def retain_reverse_intent(feedback, sm, cp, cs, axis, now_ns, *, latched, produc
       or not sm.valid['pandaStates']
       or not sm.alive['pandaStates']
       or int(sm.logMonoTime['pandaStates']) <= 0
-      or len(pandas) != len(cp.safetyConfigs)
+      or (pairs := configured_pandas(cp, pandas)) is None
     ):
       return False
     return all(
       int(p.safetyModel.raw) == int(c.safetyModel.raw)
       and p.safetyParam == c.safetyParam
       and p.alternativeExperience == cp.alternativeExperience
-      and not p.controlsAllowed
+      and (not p.controlsAllowed or mirror_config(cp, index))
       and not p.safetyRxChecksInvalid
       and not p.heartbeatLost
       and not p.faults
-      for p, c in zip(pandas, cp.safetyConfigs, strict=True)
+      for index, p, c in pairs
     )
   except (AttributeError, KeyError, IndexError, TypeError, ValueError, OverflowError):
     return False

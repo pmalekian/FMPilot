@@ -12,8 +12,8 @@ bool is_panda(const libusb_device_descriptor &desc) {
   return (desc.idVendor == 0x3801 || desc.idVendor == 0xbbaa) && desc.idProduct == 0xddcc;
 }
 
-unsigned int usb_timeout(unsigned int timeout) {
-  return timeout == 0 ? 500 : timeout;
+unsigned int usb_timeout(unsigned int timeout, unsigned int default_ms) {
+  return timeout == 0 ? default_ms : timeout;
 }
 
 std::string usb_serial(libusb_device_handle *handle, uint8_t index) {
@@ -107,7 +107,7 @@ void PandaUsbHandle::handle_usb_issue(int err) {
 int PandaUsbHandle::control_write(uint8_t request, uint16_t param1, uint16_t param2, unsigned int timeout) {
   std::lock_guard<std::recursive_mutex> guard(hw_lock);
   if (!connected) return LIBUSB_ERROR_NO_DEVICE;
-  int count = libusb_control_transfer(dev_handle, 0x40, request, param1, param2, nullptr, 0, usb_timeout(timeout));
+  int count = libusb_control_transfer(dev_handle, 0x40, request, param1, param2, nullptr, 0, usb_timeout(timeout, default_timeout_ms));
   if (count < 0) {
     comms_healthy = false;
     handle_usb_issue(count);
@@ -118,7 +118,7 @@ int PandaUsbHandle::control_write(uint8_t request, uint16_t param1, uint16_t par
 int PandaUsbHandle::control_read(uint8_t request, uint16_t param1, uint16_t param2, unsigned char *data, uint16_t length, unsigned int timeout) {
   std::lock_guard<std::recursive_mutex> guard(hw_lock);
   if (!connected) return LIBUSB_ERROR_NO_DEVICE;
-  int count = libusb_control_transfer(dev_handle, 0xc0, request, param1, param2, data, length, usb_timeout(timeout));
+  int count = libusb_control_transfer(dev_handle, 0xc0, request, param1, param2, data, length, usb_timeout(timeout, default_timeout_ms));
   if (count < 0) handle_usb_issue(count);
   return count;
 }
@@ -138,7 +138,7 @@ int PandaUsbHandle::bulk_write(unsigned char endpoint, unsigned char *data, int 
   std::lock_guard<std::recursive_mutex> guard(hw_lock);
   if (!connected) return LIBUSB_ERROR_NO_DEVICE;
   int transferred = 0;
-  int err = libusb_bulk_transfer(dev_handle, endpoint, data, length, &transferred, usb_timeout(timeout));
+  int err = libusb_bulk_transfer(dev_handle, endpoint, data, length, &transferred, usb_timeout(timeout, default_timeout_ms));
   if (err != 0 || transferred != length) {
     comms_healthy = false;
     if (err == 0) err = LIBUSB_ERROR_IO;
@@ -153,6 +153,16 @@ int PandaUsbHandle::bulk_read(unsigned char endpoint, unsigned char *data, int l
   if (!connected) return LIBUSB_ERROR_NO_DEVICE;
   int transferred = 0;
   int err = libusb_bulk_transfer(dev_handle, endpoint, data, length, &transferred, timeout == 0 ? 5 : timeout);
+  if (err == LIBUSB_ERROR_OVERFLOW) {
+    // one lost read, not a dead panda: keep what arrived (AdventurePilot panda_comms.cc)
+    LOGE("USB panda read overflow, got 0x%x", transferred);
+    return transferred;
+  }
   if (err < 0 && err != LIBUSB_ERROR_TIMEOUT) handle_usb_issue(err);
   return err == 0 || err == LIBUSB_ERROR_TIMEOUT ? transferred : err;
+}
+
+void PandaUsbHandle::reset_device() {
+  std::lock_guard<std::recursive_mutex> guard(hw_lock);
+  if (dev_handle != nullptr) libusb_reset_device(dev_handle);
 }
