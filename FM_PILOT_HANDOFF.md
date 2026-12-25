@@ -39,7 +39,20 @@ same morning, angle steering on, Turn Desire on with a 20 mph limit).
   25 mph). No dropped frames, 35.5 ms per frame (Crumbly 27.6). The residual head's tanh was removed in v1.2's graph, so no clamp.
 - Unverified: different turns per model, no A/B on the same frames (needs the foveated warp in the replay tool + video).
 
-## Dec 24 (afternoon): `4759c3ab27` INSTALLED (live check): earlier turn desires below 20 mph; not driven yet
+## Dec 25: `1d3371a3d2` INSTALLED (live check 12:30 AM); not driven yet. Tuning TORQUE for now
+
+- **Frankie, Dec 25: torque feels a lot smoother than angle.** He tunes torque (Stock torque, FM Max) for now and tries angle again when
+  full-frame models come out. Don't suggest the angle modes meanwhile.
+- He said the drives of the evening of Dec 24 (`4759c3ab27`, routes 2c / 2f) "didn't want to start any of the turns". Turns the truck started before
+  he steered: 4 of 27 earlier Dec 24 (.6 rule), 5 of 10 in the afternoon (.1), 3 of 13 in the evening. Same build, model (Scarab) and settings
+  as the afternoon; cause unproven. On some turns the desire came fast and the model still asked for little curvature.
+- New: below 20 mph (R1 Gen 1) the model leaning the other way (> .2) no longer blocks the signaled turn; it still needs .1 for the
+  signaled side. Replayed on 23 turns of Dec 24: 0.1-1.3 s earlier on 6, no change on 17. It also hints earlier on signals that end in < 50 deg (2 of 4).
+- **Hint repeat is built but OFF** (`REPEAT_HINT` in `openpilot/starpilot/navigation/intent.py`): again every 3 s until the turn starts. A code
+  constant, no toggle: a new param key forces a full rebuild, so add the toggle with the next slow install. Don't turn it on without his go-ahead.
+- Torque reached ~70-90 % of the commanded curvature early in those turns: the next torque thing to look at.
+
+## Dec 24 (afternoon): `4759c3ab27` was installed (live check): earlier turn desires below 20 mph; not driven yet
 
 - `14992f50a6` was driven and "all went well" (speed control). Turn desires felt worse: StarPilot 7.1.5 wants a .6 turn forecast before a
   signal counts below 20 mph. 27 turns on Dec 24: hint 0.3 s (median) before the wheel turned, after it on 7, never on 1 (old

@@ -45,7 +45,9 @@ Mode with lane centering and acceleration assist. Chill Mode and Dynamic Experim
 Frankie brings them up. His model choices and settings come from the handoff or from the logs, never guessed. He favors
 balanced overall behavior.
 
-- **Angle first.** The truck steers on angle (~78 % of lateral time); torque is only the hand-over / fallback path.
+- **Torque for now (Frankie, Dec 25, 2026).** On the StarPilot port torque feels a lot smoother to him, so tune torque (Stock torque mode,
+  FM Max) until full-frame models come out; then he retries angle. The "Angle first" rule below is on hold until then.
+- **Angle first (on hold).** The truck steers on angle (~78 % of lateral time); torque is only the hand-over / fallback path.
   Tune and analyse the angle path (curvature -> angle command -> EPS) first. Angle tuners from other forks
   (StarPilot, AviatorPilot) are directly relevant.
 - **Tune around Crumbly Cheddar (Frankie, Dec 18: he gave up on Chronos and the Kronos variants); never suggest
