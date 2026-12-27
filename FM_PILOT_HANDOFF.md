@@ -39,14 +39,25 @@ same morning, angle steering on, Turn Desire on with a 20 mph limit).
   25 mph). No dropped frames, 35.5 ms per frame (Crumbly 27.6). The residual head's tanh was removed in v1.2's graph, so no clamp.
 - Unverified: different turns per model, no A/B on the same frames (needs the foveated warp in the replay tool + video).
 
-## Dec 27: `1328a1b982` INSTALLED (live check 11:36 AM): turn hint repeat OFF again; not driven yet
+## Dec 27 (noon): `210cb36d65` installed (Blendful added, OFF; Lane Centering ON); turn regression found
+
+- **Turn regression = the StarPilot 7.1.5 sync `f49a8d2814` (Dec 23 evening).** Before it a signal below 20 mph sent the turn desire at once (31 of 31 turns within
+  0.3 s); after it `signal_desire` waits for the model's own forecast (18 of 49 on Dec 24). Truck started 11 of 24 turns before, 10 of 49 on Dec 24.
+- Proposed, waiting for Frankie's go-ahead: (1) no forecast needed below 20 mph on the R1 Gen 1 (replay: 53 of 56 turns within 0.3 s, 39 with today's
+  code); (2) stop latch bug: steering is off at a standstill, so `signal_desire` returns before its standstill handling and the hold can stay latched.
+  Keep a "turn already started" check. Later ideas: 1.0 m/s curvature floor at a crawl (StarPilot 2.5, AP 1.0).
+- Turn Assist: turned off Dec 21 by "Prep My Vehicle for Tuning"; Frankie turned it back on Dec 27 11:43. It does little on the Rivian (mostly less
+  resistance when he adds steering); not why turns stopped starting. Restore only this one, don't switch the preparation off.
+- Not holding through: no build change explains it; the model asks for less curvature than tight corners need, on every build.
+- Blendful: Driving Controls > Lane Centering > Use Blendful instead; `Blendful`, `BlendfulMinSpeedMps` (5.0). Lane Centering wins when both are 1. Runs in
+  controlsd; logged in `starpilotLateralState.blendful`. Not driven. Review scripts (keep off GitHub, GPS): `~/fm-scratch/dec27-turn-review`.
+
+## Dec 27: `1328a1b982` was installed 11:36 AM: turn hint repeat OFF again
 
 - He drove `24e6722658` (repeat on) once, 11:21-11:26 AM (route 3e, logs in `~/fm-logs/sp-dec27`): it "wasn't initiating turns"; he asked for the repeat off.
 - He feels a multi-day regression: turns don't start and don't hold through; torque was good "a few days ago". Constant since Dec 21, so ruled out:
-  latAccelFactor 2.8 / friction 0.07 (learner never valid); learned delay 0.28-0.30 s since Dec 23. Suspect, unproven: on Dec 21, same build and model, route 02
+  latAccelFactor 2.8 / friction 0.07 (learner never valid); learned delay 0.28-0.30 s since Dec 23. Suspected then (since refuted, see above): on Dec 21, same build and model, route 02
   (Turn Assist ON, AP extended tune) started 9 of 10 turns itself, route 05 (Turn Assist OFF, FM Max) 4 of 11; Turn Assist has been off since. Data: `~/fm-scratch/dec27-params`.
-- In progress: independent review of that drive (`~/fm-scratch/dec27-turn-review`); Blendful port as an alternative to Lane Centering, only one on at a
-  time (branch `fm-sp/blendful`, worktree `~/fm-sp-blendful`, local, not pushed).
 
 ## Dec 27: `24e6722658` was installed 11:20 AM: turn hint repeat on
 
