@@ -1221,7 +1221,7 @@ class FeatureSettingsOwner:
                                   "Lane Centering off."),
                    replace(self._lane_speed_row(allowed, parked and allowed, BLENDFUL_MIN_SPEED_KEY, "Blendful minimum speed"),
                            reason="Blendful lets go of the lane lines below this speed. The rest of this page is for Lane Centering, " +
-                                  "except Pause on signal, which works for both."),
+                                  "except Pause on signal, which works for both. Below 20 mph Blendful always lets go for a signal."),
                    replace(self._bool_row("LaneCenteringPauseOnSignal", "Pause on signal", allowed and "1" in (lane_enabled, blendful_enabled)),
                            default_reset_available=allowed and parked and self._value("LaneCenteringPauseOnSignal")[2] and
                            self._value("LaneCenteringPauseOnSignal")[0] in ("0", "1")),

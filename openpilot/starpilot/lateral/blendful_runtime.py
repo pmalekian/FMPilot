@@ -15,6 +15,7 @@ from openpilot.common.params import UnknownKeyName
 from openpilot.common.realtime import DT_CTRL
 from openpilot.starpilot.lateral.blendful import FADE_JERK, MIN_SPEED, MIN_SPEED_LOWEST, RELEASE_JERK, Blendful, lane_view, slew
 from openpilot.starpilot.lateral.lane_centering import LaneCenteringSettings
+from openpilot.starpilot.lateral.signal_turn import LOW_SPEED_MPS
 from openpilot.starpilot.saved_source import read_saved
 
 KEY = 'Blendful'
@@ -90,7 +91,7 @@ class BlendfulHost:
     self.model_ns = 0
     self.stale_s = 0.0
 
-  def _hold(self, model, *, signal: bool, maneuver: bool, turning: bool) -> str:
+  def _hold(self, model, v_ego: float, *, signal: bool, maneuver: bool, turning: bool) -> str:
     """Why Blendful may not act now, although it is chosen and steering is on."""
     if maneuver:
       return 'maneuver'
@@ -98,7 +99,8 @@ class BlendfulHost:
       return 'lane_change'
     if turning:
       return 'turn_assist'
-    if signal and self.settings.pause_on_signal:
+    # Below 20 mph a signal is a turn: AdventurePilot's turn desire makes Blendful let go there whatever the setting
+    if signal and (self.settings.pause_on_signal or v_ego < LOW_SPEED_MPS):
       return 'turn_signal'
     desire = model.meta.desireState
     if len(desire) > int(log.Desire.turnRight) and desire[int(log.Desire.turnLeft)] + desire[int(log.Desire.turnRight)] > TURN_DESIRE_PROB:
@@ -146,7 +148,7 @@ class BlendfulHost:
       self.stale_s = 0.0
       if model_ns != self.model_ns:
         self.model_ns = model_ns
-        hold = self._hold(model, signal=signal, maneuver=maneuver, turning=turning)
+        hold = self._hold(model, v_ego, signal=signal, maneuver=maneuver, turning=turning)
         view = None if hold else lane_view(model)
         curvature = float(model.action.desiredCurvature)
         if not math.isfinite(curvature):

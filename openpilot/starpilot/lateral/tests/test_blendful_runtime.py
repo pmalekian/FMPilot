@@ -123,6 +123,14 @@ def test_signal_pause_can_be_turned_off_but_a_turn_still_counts():
   assert drive.run(6.0, signal=True, model=road(turn=0.9))[-1] == pytest.approx(0.0, abs=1e-4)
 
 
+def test_a_signal_below_20_mph_always_lets_go():
+  drive = Drive(pause_on_signal=False)
+  drive.run(6.0, v=8.0)
+  assert drive.host.correction > 0.0
+  drive.run(6.0, v=8.0, signal=True)
+  assert drive.host.correction == pytest.approx(0.0, abs=1e-4) and drive.host.reason == "turn_signal"
+
+
 def test_each_engagement_starts_from_zero():
   drive = Drive()
   drive.run(6.0)
