@@ -39,7 +39,13 @@ same morning, angle steering on, Turn Desire on with a 20 mph limit).
   25 mph). No dropped frames, 35.5 ms per frame (Crumbly 27.6). The residual head's tanh was removed in v1.2's graph, so no clamp.
 - Unverified: different turns per model, no A/B on the same frames (needs the foveated warp in the replay tool + video).
 
-## Dec 27: `24e6722658` INSTALLED (live check 11:20 AM): turn hint repeat ON; not driven yet
+## Dec 27: `1328a1b982` INSTALLED (live check 11:36 AM): turn hint repeat OFF again; not driven yet
+
+- He drove `24e6722658` (repeat on) once, 11:21-11:26 AM (route 3e, logs in `~/fm-logs/sp-dec27`): it "wasn't initiating turns"; he asked for the repeat off.
+- In progress: independent review of that drive (`~/fm-scratch/dec27-turn-review`); Blendful port as an alternative to Lane Centering, only one on at a
+  time (branch `fm-sp/blendful`, worktree `~/fm-sp-blendful`, local, not pushed).
+
+## Dec 27: `24e6722658` was installed 11:20 AM: turn hint repeat on
 
 - Frankie asked for it. Only change from `1d3371a3d2`: `REPEAT_HINT = True` (below 20 mph, R1 Gen 1: again every 3 s until the turn starts).
   Still a code constant; add a toggle with the next slow install.
@@ -54,7 +60,7 @@ same morning, angle steering on, Turn Desire on with a 20 mph limit).
   as the afternoon; cause unproven. On some turns the desire came fast and the model still asked for little curvature.
 - New: below 20 mph (R1 Gen 1) the model leaning the other way (> .2) no longer blocks the signaled turn; it still needs .1 for the
   signaled side. Replayed on 23 turns of Dec 24: 0.1-1.3 s earlier on 6, no change on 17. It also hints earlier on signals that end in < 50 deg (2 of 4).
-- **Hint repeat was built OFF (on since Dec 27)** (`REPEAT_HINT` in `openpilot/starpilot/navigation/intent.py`): again every 3 s until the turn starts. A code
+- **Hint repeat was built OFF (on for one drive Dec 27)** (`REPEAT_HINT` in `openpilot/starpilot/navigation/intent.py`): again every 3 s until the turn starts. A code
   constant, no toggle: a new param key forces a full rebuild, so add the toggle with the next slow install. Don't turn it on without his go-ahead.
 - Torque reached ~70-90 % of the commanded curvature early in those turns: the next torque thing to look at.
 
