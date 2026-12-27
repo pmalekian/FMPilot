@@ -46,7 +46,12 @@ DESCRIPTIONS = {
   'lane_change:close_gap_seconds': 'Sets following time while Close lane-change gap is active. Higher values leave more space.',
   'lane_change:reset': 'Restores the default lane-change assistance, signal timing, pace and gap settings.',
   'LaneCentering': 'Uses detected lane lines to help keep the vehicle centered in its lane.',
-  'LaneCenteringPauseOnSignal': 'Pauses lane-centering correction while a turn signal is on.',
+  'Blendful': ('Another lane centering, from AdventurePilot, to use instead of Lane Centering. It blends the driving-model path with ' +
+    'the lane lines by how clear they are, and lets go when they are unclear or the model drives around something. ' +
+    'Only one can be on: turning one on turns the other off, and it takes over smoothly while driving.'),
+  'BlendfulMinSpeedMps': ('Blendful lets go of the lane lines below this speed. 11 mph (18 km/h) is normal. ' +
+    'Lower keeps it centering in slow traffic.'),
+  'LaneCenteringPauseOnSignal': 'Pauses lane-centering correction while a turn signal is on. Also applies to Blendful.',
   'LaneCenteringMinSpeedEnabled': 'Only add lane centering above a chosen speed. Normal steering assistance stays available below it.',
   'LaneCenteringMinSpeedMps': 'Lane centering fades in above this speed. The setting applies on all roads.',
   'LaneCenterOffset': 'Moves the lane-centering target left or right of the detected lane center.',

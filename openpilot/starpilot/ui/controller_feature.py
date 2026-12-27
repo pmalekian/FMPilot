@@ -6,6 +6,7 @@ from dataclasses import replace
 import math
 import json
 
+from openpilot.starpilot.lateral.blendful_runtime import KEY as BLENDFUL_KEY, LANE_CENTERING_KEY
 from openpilot.starpilot.lateral.controller_selection import (
   DOCUMENT_KEY, LEARNING_OFF_KEY, MAX_DOCUMENT_BYTES, ControllerMode, policy_for, replace_mode, selection_from_bytes, torque_choice_cp,
 )
@@ -28,7 +29,7 @@ TUNING_GUIDANCE = ("StarPilot's torque controller can provide higher low-speed s
                    "Join the StarPilot Discord and open a tuning request: https://firestar.link/discord")
 SETUP_ACTION = 'torque_prepare_firestar'
 SETUP_QUESTION = 'Change tuning preparation? Turning it off restores your previous steering preferences.'
-SETUP_DEFAULTS = {'TurnAssist': b'0', LEARNING_OFF_KEY: b'1', 'LaneCentering': b'0',
+SETUP_DEFAULTS = {'TurnAssist': b'0', LEARNING_OFF_KEY: b'1', 'LaneCentering': b'0', BLENDFUL_KEY: b'0',
                   'LaneCenterOffset': b'0.0', 'LaneCenteringE2EAuthority': b'0.5', 'LaneCenteringPauseOnSignal': b'1'}
 SETUP_LIMITS = {**dict.fromkeys(SETUP_DEFAULTS, 128), LEARNING_PREFERENCES_KEY: LEARNING_PREFERENCES_LIMIT,
                 LANE_CHANGE_KEY: LANE_CHANGE_LIMIT, DOCUMENT_KEY: MAX_DOCUMENT_BYTES}
@@ -98,10 +99,11 @@ class ControllerFeature:
     from openpilot.starpilot.ui.tuning_preparation import KEY as JOURNAL_KEY, LIMIT, decode
     limits = SETUP_LIMITS
     journal_raw, readable = read_saved(self.params, JOURNAL_KEY, LIMIT)
-    legacy_limits = {key: limit for key, limit in limits.items() if key != LEARNING_PREFERENCES_KEY}
     # Existing preparations restore the exact keys they originally journaled.
-    if readable and journal_raw is not None and isinstance(decode(journal_raw, legacy_limits), dict):
-      limits = legacy_limits
+    for added in ((LEARNING_PREFERENCES_KEY, BLENDFUL_KEY), (LEARNING_PREFERENCES_KEY,), (BLENDFUL_KEY,)):
+      legacy_limits = {key: limit for key, limit in SETUP_LIMITS.items() if key not in added}
+      if readable and journal_raw is not None and isinstance(decode(journal_raw, legacy_limits), dict):
+        limits = legacy_limits
     sources = {}
     for key, limit in limits.items():
       raw, readable = read_saved(self.params, key, limit)
@@ -172,8 +174,12 @@ class ControllerFeature:
     def authorized():
       return (self.authority('parked_preferences') and self.authority('preferences') and
               self.vehicle_fingerprint() == request.vehicle_fingerprint and self.capability() == capability)
-    return transition(self.params, str(CP.carFingerprint), sources, desired, request.expected,
+    done = transition(self.params, str(CP.carFingerprint), sources, desired, request.expected,
                       request.value == 'On', authorized)
+    # Blendful picked during the preparation and Lane Centering restored by turning it off: Lane Centering goes first.
+    if done and all(read_saved(self.params, key, 8) == (b'1', True) for key in (LANE_CENTERING_KEY, BLENDFUL_KEY)):
+      self.params.put_bool(BLENDFUL_KEY, False, block=True)
+    return done
 
   def row(self) -> FeatureRow | None:
     CP = self.vehicle_params()

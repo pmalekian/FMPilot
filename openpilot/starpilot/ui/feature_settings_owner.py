@@ -22,6 +22,7 @@ from typing import Any
 import json
 import math
 from openpilot.starpilot.lateral.pause import KEYS as LATERAL_PAUSE_KEYS
+from openpilot.starpilot.lateral.blendful_runtime import EXCLUSIVE as LANE_EXCLUSIVE, KEY as BLENDFUL_KEY, MIN_SPEED_KEY as BLENDFUL_MIN_SPEED_KEY
 from openpilot.starpilot.lateral.lane_centering import STRENGTH_BASELINE, STRENGTH_MAX
 
 from opendbc.car.structs import car
@@ -132,7 +133,8 @@ AOL_LEGACY_THRESHOLD = "PauseAOLOnBrake"
 TORQUE_NUMBERS = LEGACY_KEYS
 LANE_LIVE_KEYS = frozenset(("LaneCentering", "LaneCenteringPauseOnSignal", "LaneCenterOffset",
                             "LaneCenteringE2EAuthority", "LaneCenteringStrength",
-                            "LaneCenteringMinSpeedEnabled", "LaneCenteringMinSpeedMps"))
+                            "LaneCenteringMinSpeedEnabled", "LaneCenteringMinSpeedMps",
+                            BLENDFUL_KEY, BLENDFUL_MIN_SPEED_KEY))
 CURVE_KEYS = frozenset((CURVE_MASTER_KEY, CURVE_NO_LEAD_KEY))
 CURVE_PAGE_KEYS = CURVE_KEYS | {"ShowCSCStatus", GENTLE_KEY}
 
@@ -751,11 +753,12 @@ class FeatureSettingsOwner:
                       default_value=default_value, level=level,
                       reason="Invalid saved value" if not valid else "" if allowed else "Unavailable with the current vehicle or feature settings")
 
-  def _lane_speed_row(self, allowed: bool, parked: bool) -> FeatureRow:
+  def _lane_speed_row(self, allowed: bool, parked: bool, key: str = "LaneCenteringMinSpeedMps",
+                      label: str = "Minimum centering speed") -> FeatureRow:
     units, raw_units, valid = self._value("IsMetric")
     valid = valid and units in ("0", "1") and self._readable("IsMetric")
     scale, unit = (3.6, "km/h") if units == "1" else (1 / MPH_TO_MPS, "mph")
-    row = self._number_row("LaneCenteringMinSpeedMps", "Minimum centering speed", allowed and valid,
+    row = self._number_row(key, label, allowed and valid,
                            scale=scale, unit=unit, level=SettingLevel.ADVANCED)
     low, high = math.ceil(row.minimum), math.floor(row.maximum)
     return replace(row, minimum=low, maximum=high, step=1 if row.step else 0,
@@ -1207,8 +1210,19 @@ class FeatureSettingsOwner:
       strength_supported = runtime_supported(self.vehicle_params())
       allowed = strength_supported and ((configurable and lateral_context) or (not parked and self.authority("lane_live")))
       lane_enabled, _, _ = self._value("LaneCentering")
-      rows.extend((self._bool_row("LaneCentering", "Enable Lane Centering", allowed),
-                   replace(self._bool_row("LaneCenteringPauseOnSignal", "Pause on signal", allowed and lane_enabled == "1"),
+      blendful_enabled, _, _ = self._value(BLENDFUL_KEY)
+      rows.extend((self._bool_row("LaneCentering", "Enable Lane Centering", allowed,
+                                  "Turning this on turns Blendful off." if blendful_enabled == "1" else ""),
+                   self._bool_row(BLENDFUL_KEY, "Use Blendful instead", allowed,
+                                  "Not acting: Lane Centering is on too and goes first. Turn Lane Centering off to use Blendful."
+                                  if blendful_enabled == lane_enabled == "1" else
+                                  "Another lane centering, from AdventurePilot. It blends the model's path with the lane lines and lets go when " +
+                                  "the lines are unclear or the model drives around something. Only one can be on: turning this on turns " +
+                                  "Lane Centering off."),
+                   replace(self._lane_speed_row(allowed, parked and allowed, BLENDFUL_MIN_SPEED_KEY, "Blendful minimum speed"),
+                           reason="Blendful lets go of the lane lines below this speed. The rest of this page is for Lane Centering, " +
+                                  "except Pause on signal, which works for both."),
+                   replace(self._bool_row("LaneCenteringPauseOnSignal", "Pause on signal", allowed and "1" in (lane_enabled, blendful_enabled)),
                            default_reset_available=allowed and parked and self._value("LaneCenteringPauseOnSignal")[2] and
                            self._value("LaneCenteringPauseOnSignal")[0] in ("0", "1")),
                    replace(self._bool_row("LaneCenteringMinSpeedEnabled", "Use minimum speed", allowed and lane_enabled == "1",
@@ -1633,7 +1647,7 @@ class FeatureSettingsOwner:
       elif key in LANE_LIVE_KEYS and not self.authority("lane"):
         group = "lane_live"
       else:
-        group = "lane" if key.startswith("LaneCenter") else "long" if long_key else "slc"
+        group = "lane" if key in LANE_LIVE_KEYS else "long" if long_key else "slc"
     else:
       return False
     try:
@@ -1671,6 +1685,7 @@ class FeatureSettingsOwner:
         if not runtime_supported(self.vehicle_params()):
           return False
       if (key in ("LaneCenteringPauseOnSignal", "LaneCenteringMinSpeedEnabled") and self._value("LaneCentering")[0] != "1" and
+          not (key == "LaneCenteringPauseOnSignal" and self._value(BLENDFUL_KEY)[0] == "1") and
           not (reset_default and request.value == ("On" if self._default(key) == "1" else "Off"))):
         return False
       if key == "ForceStopDistanceOffset" and self._value("ForceStops")[0] != "1" and not (reset_default and float(request.value) == float(self._default(key))):
@@ -1806,13 +1821,16 @@ class FeatureSettingsOwner:
           number = max(low, number * STRENGTH_BASELINE / 100)
         elif key == "LaneCenteringE2EAuthority":
           number /= 100
-        elif key == "LaneCenteringMinSpeedMps":
-          row = self._lane_speed_row(self._value("LaneCentering")[0] == "1" and self._value("LaneCenteringMinSpeedEnabled")[0] == "1",
-                                     reset_default)
+        elif key in ("LaneCenteringMinSpeedMps", BLENDFUL_MIN_SPEED_KEY):
+          row = (self._lane_speed_row(True, reset_default, key) if key == BLENDFUL_MIN_SPEED_KEY else
+                 self._lane_speed_row(self._value("LaneCentering")[0] == "1" and self._value("LaneCenteringMinSpeedEnabled")[0] == "1",
+                                      reset_default))
           if (request.dependencies != row.dependencies or request.display_unit != row.display_unit or
               not number.is_integer() or not row.minimum <= number <= row.maximum):
             return False
-          if request.value == row.default_value and (row.available or row.default_reset_available):
+          at_default = request.value == row.default_value or (key == BLENDFUL_MIN_SPEED_KEY and row.default_value is not None and
+                                                              number == float(row.default_value))  # Galaxy sends "11.0"
+          if at_default and (row.available or row.default_reset_available):
             number = float(self._default(key))
           elif row.available:
             number = number / 3.6 if row.unit == "km/h" else number * MPH_TO_MPS
@@ -1897,6 +1915,12 @@ class FeatureSettingsOwner:
         return result.committed and result.verified
       if source_key in BOOL_DEFAULTS:
         self.params.put_bool(source_key, encoded == "1", block=True)
+        # FM Pilot: Lane Centering or Blendful, never both. On first, so a drive never sees both off between the writes
+        # and the one letting go does it smoothly; controlsd lets only one act either way.
+        other = LANE_EXCLUSIVE.get(source_key)
+        if other is not None and encoded == "1" and self._raw(other) not in (None, b"0"):
+          self.params.put_bool(other, False, block=True)
+          return self._raw(other) == b"0"
       elif source_key in (*ADVANCE_KEYS, 'SLCConfirmation', PEDAL_OVERRIDE_KEY, VISION_MINIMUM_KEY):
         self.params.put(source_key, int(encoded), block=True)
       elif source_key == AOL_THRESHOLD:

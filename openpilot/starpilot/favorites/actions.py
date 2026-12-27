@@ -27,12 +27,12 @@ CYCLE_PERSONALITY = "__starpilot_controller_action__:cycle_driving_personality"
 # Saved preference shortcuts retain the current owner's authority and dependencies.
 FEATURE_KEYS = {
   "slc": ("SpeedLimitController", "ShowSpeedLimits", "SLCConfirmation"),
-  "lane": ("LaneCentering", "LaneCenteringPauseOnSignal"),
+  "lane": ("LaneCentering", "Blendful", "LaneCenteringPauseOnSignal"),
   "curve": ("CurveSpeedController", "CurveSpeedControllerNoLead", "ShowCSCStatus"),
   "aol": ("AlwaysOnLateral", "NostalgiaMode"),
   "profiles": ("CustomPersonalities",),
 }
-ACTION_LABELS = {"SLCConfirmation": "Change Limit Confirmation Mode"}
+ACTION_LABELS = {"SLCConfirmation": "Change Limit Confirmation Mode", "Blendful": "Blendful Lane Centering"}
 # Slots saved with a retired visibility key stay assigned and read as unavailable.
 APPEARANCE_KEYS = ("DriverCamera", "StockConfidenceBallWidget", "HideLeadMarker", "LeadInfo", "SignalMetrics", "BlindSpotMetrics",
                    "CameraView")
