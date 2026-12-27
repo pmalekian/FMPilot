@@ -351,9 +351,9 @@ def repeat_hints(tmp_path, monkeypatch, *, enabled=True, seconds=7., gen2=False,
   return edges, frames
 
 
-def test_hint_repeat_is_on():
+def test_hint_repeat_is_off():
   from openpilot.starpilot.navigation.intent import REPEAT_HINT
-  assert REPEAT_HINT is True
+  assert REPEAT_HINT is False
 
 
 def test_hint_repeats_until_the_turn_starts(tmp_path, monkeypatch):
