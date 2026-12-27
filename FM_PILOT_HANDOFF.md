@@ -39,11 +39,17 @@ same morning, angle steering on, Turn Desire on with a 20 mph limit).
   25 mph). No dropped frames, 35.5 ms per frame (Crumbly 27.6). The residual head's tanh was removed in v1.2's graph, so no clamp.
 - Unverified: different turns per model, no A/B on the same frames (needs the foveated warp in the replay tool + video).
 
-## Dec 27 (noon): `210cb36d65` installed (Blendful added, OFF; Lane Centering ON); turn regression found
+## Dec 27 (17:53): `8f006686f7` INSTALLED (live check): turn hint fixes; not driven yet
+
+- `RIVIAN_LOW_SPEED_CONFIDENCE = 0` (below 20 mph the signal alone hints the turn, R1 Gen 1) and the stop latch fix (new hint after a stop unless the
+  turn is 60 deg round). Replay of 29 turns (Dec 24b + 27): hint within 0.3 s on 28, 21 before. Watch: signals that aren't turns (pulling over).
+- Settings: Stock torque, FM Max, Scarab, Turn Assist ON, Lane Centering ON, Blendful OFF, repeat OFF. Compare turn starts and hold-through on the next drive.
+
+## Dec 27 (noon): `210cb36d65` was installed (Blendful added, OFF; Lane Centering ON); turn regression found
 
 - **Turn regression = the StarPilot 7.1.5 sync `f49a8d2814` (Dec 23 evening).** Before it a signal below 20 mph sent the turn desire at once (31 of 31 turns within
   0.3 s); after it `signal_desire` waits for the model's own forecast (18 of 49 on Dec 24). Truck started 11 of 24 turns before, 10 of 49 on Dec 24.
-- BUILT, NOT INSTALLED: `8f006686f7` on `fm-sp/turn-hint` (fast-forward of `fm-sp/dual-angle`; not pushed there, so the comma cannot pick it up). Waiting for his OK to install: (1) no forecast needed below 20 mph on the R1 Gen 1 (replay: 53 of 56 turns within 0.3 s, 39 with today's
+- Fixes (installed 17:53, above): (1) no forecast needed below 20 mph on the R1 Gen 1 (replay: 53 of 56 turns within 0.3 s, 39 with today's
   code); (2) stop latch bug: steering is off at a standstill, so `signal_desire` returns before its standstill handling and the hold can stay latched.
   Keep a "turn already started" check. Later ideas: 1.0 m/s curvature floor at a crawl (StarPilot 2.5, AP 1.0).
 - Turn Assist: turned off Dec 21 by "Prep My Vehicle for Tuning"; Frankie turned it back on Dec 27 11:43. It does little on the Rivian (mostly less
