@@ -10,9 +10,10 @@ CONFIRM_NS = 100_000_000
 MAX_SPEED_MPS = 14.
 CONFIDENCE = .6
 LOW_SPEED_MPS = 20 * CV.MPH_TO_MS
-# FM Pilot, Rivian R1 Gen 1 below 20 mph. The model often reaches .6 only once the wheel is turning: over 27 turns on Dec 24
-# (2026) the hint came 0.3 s (median) before the wheel, after it on 7, never on 1. At .1 it comes 1.8 s before, after it on 1.
-RIVIAN_LOW_SPEED_CONFIDENCE = .1
+# FM Pilot, Rivian R1 Gen 1 below 20 mph: the signal alone asks for the turn, as before StarPilot 7.1.5. Waiting for the
+# model to forecast it first, the hint came within .3 s of the signal on 18 of 49 turns (Dec 24, 2026) instead of 31 of 31.
+# The lane-change forecast, blind spot, stop and lane-change checks stay.
+RIVIAN_LOW_SPEED_CONFIDENCE = 0.
 
 
 def low_speed_confidence(cp) -> float:

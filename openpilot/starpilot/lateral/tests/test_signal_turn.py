@@ -267,7 +267,7 @@ def test_signal_waits_for_stop_then_fresh_departure_forecast(tmp_path):
     owner.signal_model.observe(sm, model, model_ns=now, now_ns=now, now_boot_ns=now + OFFSET, valid=True, enabled=True)
 
 
-# FM Pilot: the Rivian R1 Gen 1 takes a weaker forecast below 20 mph (signal_turn.py low_speed_confidence)
+# FM Pilot: on the Rivian R1 Gen 1 the signal alone hints a turn below 20 mph (signal_turn.py low_speed_confidence)
 def rivian_evidence(gen2=False):
   from opendbc.car.rivian.tests.test_fm_angle_harness import car_params
   from openpilot.starpilot.lateral.signal_turn import low_speed_confidence
@@ -285,14 +285,14 @@ def hinted(evidence, probability, speed, direction=-1, **fields):
 
 
 @pytest.mark.parametrize('direction', [-1, 1])
-@pytest.mark.parametrize('speed, probability, hint', [(4., .15, True), (8.9, .15, True), (8.9, .05, False), (9., .15, False), (9., .65, True)])
-def test_rivian_hint_takes_a_weak_forecast_below_20_mph_only(speed, probability, hint, direction):
+@pytest.mark.parametrize('speed, probability, hint', [(4., .15, True), (8.9, .15, True), (8.9, .05, True), (8.9, 0., True), (9., .15, False), (9., .65, True)])
+def test_rivian_hint_needs_no_forecast_below_20_mph_only(speed, probability, hint, direction):
   assert hinted(rivian_evidence(), probability, speed, direction)[0] is hint
   assert hinted(SignalTurnEvidence(), probability, speed, direction)[0] is (probability >= .6)
   assert hinted(rivian_evidence(gen2=True), probability, speed, direction)[0] is (probability >= .6)
 
 
-def test_rivian_weak_forecast_keeps_the_other_checks():
+def test_rivian_hint_keeps_the_other_checks():
   assert not hinted(rivian_evidence(), .3, 6., blindspot=True)[0]
   assert not hinted(rivian_evidence(), .3, 6., desire=log.Desire.laneChangeLeft)[0]
   # it hints a turn, but only the full confidence takes a pending lane change away
@@ -302,7 +302,7 @@ def test_rivian_weak_forecast_keeps_the_other_checks():
 
 def test_turn_intent_uses_it_for_the_rivian(tmp_path):
   from opendbc.car.rivian.tests.test_fm_angle_harness import car_params
-  assert TurnIntent(Params(str(tmp_path)), car_params(0)).signal_model.low_speed_confidence == .1
+  assert TurnIntent(Params(str(tmp_path)), car_params(0)).signal_model.low_speed_confidence == 0.
   assert TurnIntent().signal_model.low_speed_confidence == .6
 
 
@@ -322,7 +322,7 @@ def test_rivian_signal_picks_the_side_below_20_mph(direction):
     return evidence.current(sm, now, now_boot_ns=now + OFFSET), override
   assert run(rivian_evidence(), .15, .7, 6.) == (True, False)
   assert run(rivian_evidence(), .65, .3, 6.) == (True, False)  # hints, but takes no lane change away
-  assert not run(rivian_evidence(), .05, .9, 6.)[0]  # no sign of the signaled turn at all
+  assert run(rivian_evidence(), 0., .9, 6.) == (True, False)
   assert not run(rivian_evidence(), .65, .3, 9.5)[0]
   assert not run(rivian_evidence(gen2=True), .65, .3, 6.)[0]
   assert not run(SignalTurnEvidence(), .65, .3, 6.)[0]
@@ -365,3 +365,34 @@ def test_hint_repeats_until_the_turn_starts(tmp_path, monkeypatch):
   assert len(repeat_hints(tmp_path, monkeypatch, angle=lambda t: 45.)[0]) == 1
   # turned about 50 deg, then straight again with the signal still on: no second turn
   assert len(repeat_hints(tmp_path, monkeypatch, angle=lambda t: 120. if .5 < t < 4.5 else 0.)[0]) == 1
+
+
+@pytest.mark.parametrize('turned, expected', [(False, 1), (True, 0)])
+def test_rivian_stop_never_holds_the_next_hint_off(tmp_path, turned, expected):
+  """The Rivian doesn't steer at a standstill, and the stop request is still on when it moves off."""
+  from opendbc.car.rivian.tests.test_fm_angle_harness import car_params
+  params = Params(str(tmp_path))
+  params.put_bool(TURN_INITIATION_KEY, True, block=True)
+  owner = TurnIntent(params, car_params(0))
+  owner.guidance.sample(BASE - 1)
+  after = []
+  previous = log.Desire.none
+  for tick in range(300):
+    sm, now, model = frame(tick, -1)
+    t = tick / 20
+    stopped = 6. <= t < 10.
+    car, plan = sm['carState'], sm['longitudinalPlan']
+    car.vEgo, car.aEgo, car.standstill = (0., 0., True) if stopped else (5., 0., False)
+    car.steeringAngleDeg = 200. if turned and 1. < t < 5. else 0.
+    sm['carControl'] = NS(latActive=not stopped)
+    plan.shouldStop, plan.speeds = 5. <= t < 10.5, [car.vEgo, 5.]
+    model.meta.desirePrediction = forecast(log.Desire.turnLeft, 0.)
+    with patch('openpilot.starpilot.lateral.signal_turn.boottime_ns', return_value=now + OFFSET):
+      selected = owner.select(sm, now, log.Desire.none, supported=True, model_stop=False)
+    owner.signal_model.observe(sm, model, model_ns=now, now_ns=now, now_boot_ns=now + OFFSET, valid=True, enabled=True)
+    if t >= 6. and selected != log.Desire.none and previous == log.Desire.none:
+      after.append(t)
+    assert not (stopped and selected != log.Desire.none)
+    previous = selected
+  assert len(after) == expected
+  assert not after or 10.5 <= after[0] < 11.

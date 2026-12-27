@@ -22,6 +22,7 @@ REPEAT_NS = 3_000_000_000
 REPEAT_MAX_ANGLE = 30.  # deg of wheel; more than this and the turn is under way
 TURN_STARTED_ANGLE = 150.  # deg, latched for the rest of the signal
 TURN_STARTED_HEADING = math.radians(30.)  # toward the signal, latched too
+TURN_DONE_HEADING = math.radians(60.)  # this far round, a stop with the signal still on asks for no second turn
 STOP_LEFT_MPS = 3.  # faster than this after a stop, a new stop request is a new approach
 
 
@@ -201,8 +202,9 @@ class TurnIntent:
     self.signal_model = SignalTurnEvidence(low_speed_confidence(cp))
     self.signal_hint = None
     self.hint_active = False
-    self.repeat_geometry = ((cp.steerRatio, cp.wheelbase) if REPEAT_HINT and low_speed_confidence(cp) < CONFIDENCE and
-                            cp.steerRatio > 0 and cp.wheelbase > 0 else None)
+    self.turn_geometry = ((cp.steerRatio, cp.wheelbase) if low_speed_confidence(cp) < CONFIDENCE and
+                          cp.steerRatio > 0 and cp.wheelbase > 0 else None)
+    self.repeat_hint = REPEAT_HINT
     self.repeat_key = None
     self.repeat_started = False
     self.repeat_heading = 0.
@@ -267,7 +269,7 @@ class TurnIntent:
 
   def update_repeat(self, cs, now_ns: int):
     """Latch that this signal's turn has started, so finishing it with the signal still on asks for no second one."""
-    if self.repeat_geometry is None:
+    if self.turn_geometry is None:
       return
     key = None if cs.leftBlinker == cs.rightBlinker else bool(cs.leftBlinker)
     if key != self.repeat_key:
@@ -276,14 +278,14 @@ class TurnIntent:
       return
     dt = min(max(0, now_ns - self.repeat_ns) * 1e-9, .1)
     self.repeat_ns = now_ns
-    ratio, wheelbase = self.repeat_geometry
+    ratio, wheelbase = self.turn_geometry
     yaw_rate = cs.vEgo * math.tan(math.radians(cs.steeringAngleDeg) / ratio) / wheelbase  # positive left, like the angle
     self.repeat_heading += (yaw_rate if key else -yaw_rate) * dt
     if self.repeat_heading > TURN_STARTED_HEADING or abs(cs.steeringAngleDeg) > TURN_STARTED_ANGLE:
       self.repeat_started = True
 
   def repeat_due(self, cs, now_ns: int) -> bool:
-    return bool(self.repeat_geometry is not None and not self.repeat_started and cs.vEgo < LOW_SPEED_MPS and
+    return bool(self.repeat_hint and self.turn_geometry is not None and not self.repeat_started and cs.vEgo < LOW_SPEED_MPS and
                 abs(cs.steeringAngleDeg) < REPEAT_MAX_ANGLE and now_ns - self.hint_ns >= REPEAT_NS)
 
   def signal_desire(self, sm, now_ns, current_desire, *, supported, model_stop, departure=None, continuing=False):
@@ -293,6 +295,12 @@ class TurnIntent:
       cs, cc, device, plan = (sm[name] for name in ('carState', 'carControl', 'deviceState', 'longitudinalPlan'))
       signaling = bool(cs.leftBlinker or cs.rightBlinker)
       self.update_repeat(cs, now_ns)
+      if self.turn_geometry is not None and signaling and cs.standstill and cs.canValid and not cs.canTimeout:
+        # FM Pilot: before the checks below, because the Rivian doesn't steer at a standstill. Missing the stop, a stop
+        # request still on when steering came back held the hint off for the rest of the signal.
+        if self.repeat_heading < TURN_DONE_HEADING:
+          self.signal_hint = None
+        self.signal_stop_hold, self.signal_stop_completed = False, True
       if (not supported or not self.steering_capable or not self.automatic_turn_enabled or
           current_desire != log.Desire.none or not cc.latActive or
           not cs.canValid or cs.canTimeout or str(cs.gearShifter) != 'drive' or
@@ -323,7 +331,7 @@ class TurnIntent:
               self.signal_stop_hold = False
             else:
               self.departure_sample = departure
-      if not signaling or cs.standstill:
+      if not signaling or (cs.standstill and self.repeat_heading < TURN_DONE_HEADING):
         self.signal_hint = None
       if not signaling:
         self.signal_stop_hold = self.signal_stop_completed = False
