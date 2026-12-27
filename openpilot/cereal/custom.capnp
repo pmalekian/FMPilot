@@ -920,6 +920,28 @@ struct StarPilotLateralState @0xc2243c65e0340384 {
   feedbackConsumption @11 :FeedbackConsumption;
   trackingApplication @12 :LiveTrackingApplication;
   torqueTuning @13 :TorqueTuning;
+  # FM Pilot: Blendful, the alternative to laneCentering (openpilot/starpilot/lateral/blendful_runtime.py). Not set
+  # while Blendful is off.
+  blendful @14 :Blendful;
+
+  struct Blendful {
+    version @0 :UInt16;
+    modelMonoTime @1 :UInt64;        # the modelV2 it last used
+    selected @2 :Bool;               # chosen, and Lane Centering is off
+    active @3 :Bool;
+    reason @4 :Text;                 # why it does or doesn't act
+    targetCorrection @5 :Float32;    # 1/m, positive right: Blendful's own output, once per model frame
+    requestedCorrection @6 :Float32; # 1/m, what controlsd asked for: the target, or a release
+    appliedCorrection @7 :Float32;   # 1/m, the command with Blendful minus the one without it, both limited
+    trust @8 :Float32;               # 0-1, how much it follows the lane lines
+    goingAround @9 :Bool;            # the model is avoiding something, so it lets go
+    leftProb @10 :Float32;
+    rightProb @11 :Float32;
+    laneWidth @12 :Float32;          # m
+    usualOffset @13 :Float32;        # m, where the model usually drives from the lane center
+    modelCurvature @14 :Float32;     # 1/m, the model's curvature it corrects
+    minimumSpeed @15 :Float32;       # m/s
+  }
 
   struct TorqueTuning {
     version @0 :UInt16;

@@ -191,7 +191,7 @@ def test_additive_applied_tuning_preserves_defaults_and_incumbent_relay(historic
 
 @pytest.mark.parametrize(('before', 'after'), [
   ('torqueTuning @13 :TorqueTuning;', 'torqueTuning @13 :LaneCentering;'),
-  ('torqueTuning @13 :TorqueTuning;', 'torqueTuning @13 :TorqueTuning; unreviewed @14 :Bool;'),
+  ('torqueTuning @13 :TorqueTuning;', 'torqueTuning @13 :TorqueTuning; unreviewed @15 :Bool;'),
   ('factor @1 :Float64;', 'factor @1 :Float32;'),
   ('version @0 :UInt16;', 'version @0 :UInt16 = 1;'),
   ('learned @5 :Bool;', 'learned @5 :Bool; unreviewed @6 :Bool;'),

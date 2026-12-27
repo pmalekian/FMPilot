@@ -157,6 +157,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"LaneCenterOffset", {PERSISTENT, FLOAT, "0.0"}},
     {"LaneCenteringE2EAuthority", {PERSISTENT, FLOAT, "0.5"}},
     {"LaneCenteringStrength", {PERSISTENT, FLOAT, "1.5"}},
+    {"Blendful", {PERSISTENT, BOOL, "0"}},  // FM Pilot: the alternative to LaneCentering, never both
+    {"BlendfulMinSpeedMps", {PERSISTENT, FLOAT, "5.0"}},  // 0.3 to 5.0
     {"UnidenConfig", {PERSISTENT | DONT_LOG, JSON}},
     {"StarPortEnabled", {PERSISTENT | DONT_LOG, BOOL, "0"}},
     {"AdvancedLateralTune", {PERSISTENT, BOOL}},

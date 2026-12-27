@@ -54,11 +54,13 @@ from openpilot.starpilot.aol.runtime import (
 )
 from openpilot.starpilot.aol.transition_diagnostic import TransitionDiagnostic
 from openpilot.starpilot.aol.vehicle import policy_for as axis_policy_for, ordinary_axis_request_allowed, allow_lateral_onset
+from openpilot.starpilot.lateral.blendful_runtime import BlendfulHost, write_state as write_blendful_state
 from openpilot.starpilot.lateral.lane_centering import (
   LaneCenteringController,
   LaneCenteringInput,
   LaneCenteringRequest,
   LaneCenteringResult,
+  LaneCenteringSettings,
 )
 from openpilot.starpilot.car.toyota.prius_path import reconcile_prius_path
 from openpilot.starpilot.lateral.lane_feedback import feedback_message
@@ -267,6 +269,11 @@ class Controls:
     self.lane_centering_host = LaneCenteringHost(
       self.params, settings_reader=(lambda: preferences.current.lane_centering) if preferences is not None else None,
     ) if lane_runtime_supported(self.CP) else None
+    # FM Pilot: Blendful, the alternative to Lane Centering. It never acts while Lane Centering is on.
+    self.blendful_host = BlendfulHost(
+      self.params, settings_reader=(lambda: preferences.current.blendful) if preferences is not None else None,
+    ) if self.lane_centering_host is not None else None
+    self.blendful_applied = 0.0
     self.torque_host = (
       TorqueHost(self.params, self.CP, allow_learning=(self.torque_learning_allowed if self.lateral_controller_selection.policy is not None else None))
       if torque_runtime_enabled(self.CP, self.params)
@@ -824,6 +831,7 @@ class Controls:
         actuator_delay_s=lat_delay,
       )
     lane_base_curvature = new_desired_curvature
+    previous_lane_result = getattr(self, 'last_lane_centering_result', None)
     self.lane_centering_applied = 0.0
     self.lane_centering_inactive_reason = 'inactive'
     self.last_lane_centering_result = None
@@ -833,6 +841,33 @@ class Controls:
       lane_centering = self.lane_centering_host.sample(self.sm, now_ns=now_ns, lateral_active=CC.latActive, longitudinal_active=CC.longActive)
       if lane_centering is None:
         self.lane_centering_inactive_reason = self.lane_centering_host.last_refusal
+    blendful_correction = 0.0
+    blendful_host = getattr(self, 'blendful_host', None)
+    if blendful_host is not None:
+      lane_settings = (lane_centering.settings if isinstance(lane_centering, LaneCenteringRequest) else
+                       self.lane_centering_host.settings if self.lane_centering_host is not None else LaneCenteringSettings())
+      turn_unlock, turn_assist = self.turn_unlock, self.model_turn_assist
+      blendful_correction = blendful_host.update(
+        model_v2,
+        now_ns=int(self.sm.logMonoTime['carState']) if replay else time.monotonic_ns(),
+        model_ns=int(self.sm.logMonoTime['modelV2']),
+        lane_centering=lane_settings,
+        # its standing correction; lane_centering_applied only holds what one tick's rate limit lets through
+        lane_applied=previous_lane_result.correction if previous_lane_result is not None else 0.0,
+        v_ego=v_ego,
+        lateral_active=CC.latActive,
+        inputs_valid=bool(model_checks_ok and CS.canValid and not CS.canTimeout),
+        signal=bool(CS.leftBlinker or CS.rightBlinker),
+        maneuver=bool(self.sm.valid['lateralManeuverPlan']),
+        # the low-speed turn helpers own the curvature then
+        turning=bool(turn_admitted or resume_turn or turn_unlock.departure or turn_unlock.resume_count or
+                     assist_ready and (turn_assist.twitch_guard_armed or turn_assist.turn_hold_curvature != 0.0)),
+      )
+      if blendful_host.releasing and lane_centering is not None:
+        lane_centering = None
+        self.lane_centering_inactive_reason = 'blendful_releasing'
+      if blendful_correction != 0.0:
+        new_desired_curvature += blendful_correction
     if lane_centering is None:
       self.lane_centering_controller.reset()
     elif not isinstance(lane_centering, LaneCenteringRequest):
@@ -891,6 +926,14 @@ class Controls:
         self.desired_curvature = guarded
         curvature_limited = True
       self.lane_centering_applied = self.desired_curvature - baseline_curvature
+    if blendful_correction != 0.0:
+      # Logged only: the command against the same limits run without Blendful since it started
+      previous_baseline = previous_curvature - self.blendful_applied
+      baseline_curvature, _ = clip_curvature(v_ego, previous_baseline, limit_rate(v_ego, previous_baseline, lane_base_curvature, factor),
+                                            lp.roll, absolute_lat_accel_limit=accel_limit)
+      self.blendful_applied = self.desired_curvature - baseline_curvature
+    else:
+      self.blendful_applied = 0.0
     actuators.curvature = self.desired_curvature
     if cycle_timing is not None:
       cycle_timing.mark()
@@ -1177,6 +1220,9 @@ class Controls:
       valid=bool(CS.canValid and self.sm.all_checks(['modelV2'])),
       inactive_reason=getattr(self, 'lane_centering_inactive_reason', 'inactive'),
     )
+    blendful_host = getattr(self, 'blendful_host', None)
+    if blendful_host is not None:
+      write_blendful_state(feedback.starpilotLateralState, blendful_host, self.blendful_applied if CC.latActive else 0.0)
     from openpilot.starpilot.lateral.applied_tuning import write_applied_tuning
     write_applied_tuning(feedback.starpilotLateralState, self.LaC, getattr(self, 'torque_host', None))
     automatic = getattr(self, 'global_learning', None)
