@@ -43,7 +43,7 @@ same morning, angle steering on, Turn Desire on with a 20 mph limit).
 
 - **Turn regression = the StarPilot 7.1.5 sync `f49a8d2814` (Dec 23 evening).** Before it a signal below 20 mph sent the turn desire at once (31 of 31 turns within
   0.3 s); after it `signal_desire` waits for the model's own forecast (18 of 49 on Dec 24). Truck started 11 of 24 turns before, 10 of 49 on Dec 24.
-- Proposed, waiting for Frankie's go-ahead: (1) no forecast needed below 20 mph on the R1 Gen 1 (replay: 53 of 56 turns within 0.3 s, 39 with today's
+- BUILT, NOT INSTALLED: `8f006686f7` on `fm-sp/turn-hint` (fast-forward of `fm-sp/dual-angle`; not pushed there, so the comma cannot pick it up). Waiting for his OK to install: (1) no forecast needed below 20 mph on the R1 Gen 1 (replay: 53 of 56 turns within 0.3 s, 39 with today's
   code); (2) stop latch bug: steering is off at a standstill, so `signal_desire` returns before its standstill handling and the hold can stay latched.
   Keep a "turn already started" check. Later ideas: 1.0 m/s curvature floor at a crawl (StarPilot 2.5, AP 1.0).
 - Turn Assist: turned off Dec 21 by "Prep My Vehicle for Tuning"; Frankie turned it back on Dec 27 11:43. It does little on the Rivian (mostly less
