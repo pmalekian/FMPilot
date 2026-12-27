@@ -149,6 +149,8 @@ class TestCatalogRunner(unittest.TestCase):
       fill_pose_msg(pose_msg, parsed, 10, 0, 123, True)
       self.assertEqual(driving_msg.drivingModelData.frameId, 10)
       self.assertEqual(len(model_msg.modelV2.leadsV3), 3)
+      for i, line in enumerate(model_msg.modelV2.laneLines):  # FM Pilot: Blendful reads the current lane's
+        np.testing.assert_allclose(line.yStd, parsed["lane_lines_stds"][0, i, :, 0] if i in (1, 2) else [], rtol=1e-6)
       self.assertTrue(pose_msg.valid)
 
   def test_missing_desire_state_uses_original_publisher_fallback(self):

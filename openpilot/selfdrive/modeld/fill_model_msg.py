@@ -123,6 +123,9 @@ def fill_model_msg(msg: capnp._DynamicStructBuilder, net_output_data: dict[str, 
   for i in range(4):
     lane_line = lane_lines[i]
     fill_xyzt(lane_line, LINE_T_IDXS, ModelConstants.X_IDXS, net_output_data['lane_lines'][0,i,:,0], net_output_data['lane_lines'][0,i,:,1])
+    if i in (1, 2):
+      # FM Pilot: Blendful weighs the current lane's lines by their uncertainty along the road (laneLineStds is at 0 m only)
+      lane_line.yStd = net_output_data['lane_lines_stds'][0,i,:,0].tolist()
   modelV2.laneLineStds = net_output_data['lane_lines_stds'][0,:,0,0].tolist()
   modelV2.laneLineProbs = net_output_data['lane_lines_prob'][0,1::2].tolist()
 
