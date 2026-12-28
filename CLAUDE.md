@@ -71,6 +71,8 @@ balanced overall behavior.
   base model or last known-good build on the same logs and settings. Name the baseline, report regressions, and say
   what remains unverified.
 - New features are off by default unless he says otherwise.
+- **Everything built gets its own toggle (Frankie, Dec 28, 2026):** a param with a row in the comma's settings and Galaxy, read live when safe,
+  never a code constant. A new param key means a slow install: say so, don't skip the toggle.
 
 ## This machine
 
