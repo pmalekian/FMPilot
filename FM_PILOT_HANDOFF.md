@@ -43,7 +43,7 @@ same morning, angle steering on, Turn Desire on with a 20 mph limit).
 
 - `RIVIAN_LOW_SPEED_CONFIDENCE = 0` (below 20 mph the signal alone hints the turn, R1 Gen 1) and the stop latch fix (new hint after a stop unless the
   turn is 60 deg round). Replay of 29 turns (Dec 24b + 27): hint within 0.3 s on 28, 21 before. Watch: signals that aren't turns (pulling over).
-- Settings: Stock torque, FM Max, Scarab, Turn Assist ON, Lane Centering ON, Blendful OFF, repeat OFF. Compare turn starts and hold-through on the next drive.
+- Settings: Stock torque, FM Max, Scarab, Turn Assist ON, Lane Centering ON, Blendful OFF (its minimum speed set to 0.6 m/s at his request), repeat OFF. Compare turn starts and hold-through on the next drive.
 
 ## Dec 27 (noon): `210cb36d65` was installed (Blendful added, OFF; Lane Centering ON); turn regression found
 
