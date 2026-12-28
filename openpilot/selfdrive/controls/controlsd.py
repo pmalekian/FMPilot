@@ -22,9 +22,11 @@ from opendbc.car.toyota import radar_filter
 from opendbc.car.toyota.values import CAR as TOYOTA_CAR, ToyotaFlags
 from opendbc.car.subaru.values import CAR as SUBARU_CAR, FROGGER_ANGLE_SIBLINGS
 from opendbc.car.tesla.values import TeslaSafetyFlags
+from opendbc.car.tesla.preap.aol import no_pedal_acc_qualified
 from opendbc.car.vehicle_model import VehicleModel
 from openpilot.selfdrive.controls.lib.drive_helpers import clip_curvature
 from openpilot.selfdrive.controls.lib.highway_correction_gain import HighwayCorrectionGain, read_gain
+from openpilot.selfdrive.controls.lib.latcontrol_angle import STEER_ANGLE_SATURATION_THRESHOLD
 from openpilot.selfdrive.controls.lib.latcontrol import LatControl
 from openpilot.selfdrive.controls.lib.latcontrol_torque import LatControlTorque
 from openpilot.selfdrive.controls.lib.lateral_controller_factory import create_lateral_controller
@@ -52,11 +54,13 @@ from openpilot.starpilot.aol.runtime import (
 )
 from openpilot.starpilot.aol.transition_diagnostic import TransitionDiagnostic
 from openpilot.starpilot.aol.vehicle import policy_for as axis_policy_for, ordinary_axis_request_allowed, allow_lateral_onset
+from openpilot.starpilot.lateral.blendful_runtime import BlendfulHost, write_state as write_blendful_state
 from openpilot.starpilot.lateral.lane_centering import (
   LaneCenteringController,
   LaneCenteringInput,
   LaneCenteringRequest,
   LaneCenteringResult,
+  LaneCenteringSettings,
 )
 from openpilot.starpilot.car.toyota.prius_path import reconcile_prius_path
 from openpilot.starpilot.lateral.lane_feedback import feedback_message
@@ -107,6 +111,21 @@ def _update_subaru_line_visibility(prev_vis: bool | None, timer: float, prob: fl
 TESLA_PEDAL_HANDOFF_NS = 30_000_000
 
 
+def cruise_cancel_requested(cp, cs, cc):
+  if not cs.cruiseState.enabled:
+    return False
+  if not cc.enabled:
+    return True
+  if cp.pcmCruise:
+    return False
+  # Pre-AP pedal-less ACC adjusts the factory cruise setpoint, so it needs cruise running.
+  if cp.brand != 'tesla' or not no_pedal_acc_qualified(cp):
+    return True
+  return (not (cc.longActive or cs.gasPressed) or not cs.canValid or cs.canTimeout or
+          cs.gearShifter != car.CarState.GearShifter.drive or cs.doorOpen or cs.seatbeltUnlatched or cs.brakePressed or
+          cs.accFaulted or cs.steeringDisengage or cs.steerFaultPermanent or cs.steerFaultTemporary)
+
+
 def tesla_pedal_long_active(pedal_commands: bool, enabled: bool, long_active: bool, gas_pressed: bool, brake_pressed: bool,
                             selfdrive_enabled: bool, events, was_active: bool = False) -> bool:
   """Only a gas override may carry a longitudinal request under the pedal."""
@@ -136,6 +155,10 @@ def _ioniq6_highway_damping(cp, mode: ControllerMode) -> bool:
 
 
 class Controls:
+  # FM Pilot: set for the Rivian "Torque + angle" mode in __init__
+  rivian_torque_angle = False
+  rivian_angle_steer_limited = False
+
   def __init__(self, *, predict_lane_clearance: bool = False) -> None:
     if type(predict_lane_clearance) is not bool:
       raise TypeError("Invalid lane-clearance selection")
@@ -150,8 +173,10 @@ class Controls:
     self.volkswagen_smoothing = ControlSmoothing(self.CP)
     from openpilot.starpilot.car.hyundai.model_smoothing import seconds as kona_smoothing
     from openpilot.starpilot.car.gm.model_smoothing import seconds as bolt_smoothing
+    from openpilot.starpilot.car.tesla.model_smoothing import seconds as preap_smoothing
     self.kona_smoothing = kona_smoothing(self.CP)
     self.bolt_smoothing = bolt_smoothing(self.CP)
+    self.preap_smoothing = preap_smoothing(self.CP)
 
     self.CI = interfaces[self.CP.carFingerprint](self.CP)
     self.hyundai_lateral_fault = LateralFaultLatch(self.CP.carFingerprint)
@@ -244,6 +269,11 @@ class Controls:
     self.lane_centering_host = LaneCenteringHost(
       self.params, settings_reader=(lambda: preferences.current.lane_centering) if preferences is not None else None,
     ) if lane_runtime_supported(self.CP) else None
+    # FM Pilot: Blendful, the alternative to Lane Centering. It never acts while Lane Centering is on.
+    self.blendful_host = BlendfulHost(
+      self.params, settings_reader=(lambda: preferences.current.blendful) if preferences is not None else None,
+    ) if self.lane_centering_host is not None else None
+    self.blendful_applied = 0.0
     self.torque_host = (
       TorqueHost(self.params, self.CP, allow_learning=(self.torque_learning_allowed if self.lateral_controller_selection.policy is not None else None))
       if torque_runtime_enabled(self.CP, self.params)
@@ -264,6 +294,15 @@ class Controls:
     self.LoC = LongControl(self.CP, startup_preferences=self.vehicle_startup_preferences,
                            developer_tuning=read_tuning(self.params, self.CP))
     self.VM = VehicleModel(self.CP)
+    # FM Pilot (Rivian dual-intercept harness, "Torque + angle"): openpilot runs its torque controller and the car code
+    # steers by angle, so hand the car code openpilot's angle for the desired curvature (the angle controller's formula)
+    from opendbc.car.rivian.values import RivianFlags
+    self.rivian_torque_angle = bool(self.CP.brand == 'rivian' and self.CP.flags & RivianFlags.STEER_TORQUE_ANGLE and
+                                    self.CP.steerControlType == car.CarParams.SteerControlType.torque)
+    if self.rivian_torque_angle:
+      from opendbc.car.rivian.angle_steer import AngleSaturation
+      self.rivian_angle_saturation = AngleSaturation(VehicleModel(self.CP))
+    self.rivian_angle_steer_limited = False
     self.LaC: LatControl
     self.LaC = create_lateral_controller(
       self.CP, self.CI, DT_CTRL, mode=self.lateral_controller_selection.mode, turn_assist=self.vehicle_startup_preferences.turn_assist
@@ -705,7 +744,8 @@ class Controls:
       lateral_active=CC.latActive, curvature=self.curvature)
     automatic_turn = self.turn_initiation_preferences.sample(lane_policy_now_ns,
       signaling=bool(CS.leftBlinker or CS.rightBlinker), maneuver_active=lane_change_active)
-    turn_ready = self.turn_unlock.permits(unlocked=unlocked or self.turn_unlock.slow_turn, automatic=automatic_turn,
+    resume_turn = self.turn_unlock.slow_turn or self.turn_unlock.measured_turn
+    turn_ready = self.turn_unlock.permits(unlocked=unlocked or resume_turn, automatic=automatic_turn,
       lateral_ready=CC.latActive and not CS.steeringPressed and self.sm.all_checks(['modelV2', 'longitudinalPlan']),
       stopping=model_action.shouldStop or long_plan.shouldStop, driver_braking=CS.brakePressed,
       blindspot=CS.leftBlindspot if direction < 0 else CS.rightBlindspot)
@@ -726,7 +766,7 @@ class Controls:
                       rolling and not self.sm.valid['lateralManeuverPlan']))
     # Keep the dedicated crawl hold separate from the shared rolling ramp.
     turn_admitted = turn_admitted and not self.turn_unlock.rolling_turn
-    if self.turn_unlock.slow_turn or self.turn_unlock.resume_count:
+    if resume_turn or self.turn_unlock.resume_count:
       new_desired_curvature = self.turn_unlock.resume_curvature(
         CS, model_v2, new_desired_curvature,
         admitted=bool(turn_ready and automatic_turn and self.vehicle_startup_preferences.turn_assist and
@@ -756,12 +796,13 @@ class Controls:
     from openpilot.starpilot.car.subaru.smoothing import seconds as subaru_smooth_seconds, control_maximum
 
     lat_delay = (self.sm["lateralDelay"].lateralDelay + LAT_SMOOTH_SECONDS + subaru_smooth_seconds(v_ego, control_maximum(self)) +
-                 kona_tau + getattr(self, "bolt_smoothing", 0.))
+                 kona_tau + getattr(self, "bolt_smoothing", 0.) + getattr(self, "preap_smoothing", 0.))
     if getattr(self, "volkswagen_smoothing", None) is not None:
       lat_delay += self.volkswagen_smoothing.seconds(int(self.sm.logMonoTime["modelV2"]), time.monotonic_ns())
       if isinstance(self.LaC, LatControlTorque) and self.LaC.chronos_response is not None:
-        self.LaC.chronos_active = (self.volkswagen_smoothing.chronos_active and not model_v2.big and
-                                           model_checks_ok)
+        valid_small = not model_v2.big and model_checks_ok
+        self.LaC.chronos_active = self.volkswagen_smoothing.chronos_active and valid_small
+        self.LaC.ch3_active = self.volkswagen_smoothing.ch3_active and valid_small
 
     if self.highway_smoothing_supported:
       preferences = getattr(self, "live_steering_preferences", None)
@@ -786,10 +827,11 @@ class Controls:
           or self.sm.valid['lateralManeuverPlan']
         ),
         predicted=predicted,
-        steering_limited=self.steer_limited_by_safety,
+        steering_limited=self.rivian_angle_steer_limited if self.rivian_torque_angle else self.steer_limited_by_safety,
         actuator_delay_s=lat_delay,
       )
     lane_base_curvature = new_desired_curvature
+    previous_lane_result = getattr(self, 'last_lane_centering_result', None)
     self.lane_centering_applied = 0.0
     self.lane_centering_inactive_reason = 'inactive'
     self.last_lane_centering_result = None
@@ -799,6 +841,33 @@ class Controls:
       lane_centering = self.lane_centering_host.sample(self.sm, now_ns=now_ns, lateral_active=CC.latActive, longitudinal_active=CC.longActive)
       if lane_centering is None:
         self.lane_centering_inactive_reason = self.lane_centering_host.last_refusal
+    blendful_correction = 0.0
+    blendful_host = getattr(self, 'blendful_host', None)
+    if blendful_host is not None:
+      lane_settings = (lane_centering.settings if isinstance(lane_centering, LaneCenteringRequest) else
+                       self.lane_centering_host.settings if self.lane_centering_host is not None else LaneCenteringSettings())
+      turn_unlock, turn_assist = self.turn_unlock, self.model_turn_assist
+      blendful_correction = blendful_host.update(
+        model_v2,
+        now_ns=int(self.sm.logMonoTime['carState']) if replay else time.monotonic_ns(),
+        model_ns=int(self.sm.logMonoTime['modelV2']),
+        lane_centering=lane_settings,
+        # its standing correction; lane_centering_applied only holds what one tick's rate limit lets through
+        lane_applied=previous_lane_result.correction if previous_lane_result is not None else 0.0,
+        v_ego=v_ego,
+        lateral_active=CC.latActive,
+        inputs_valid=bool(model_checks_ok and CS.canValid and not CS.canTimeout),
+        signal=bool(CS.leftBlinker or CS.rightBlinker),
+        maneuver=bool(self.sm.valid['lateralManeuverPlan']),
+        # the low-speed turn helpers own the curvature then
+        turning=bool(turn_admitted or resume_turn or turn_unlock.departure or turn_unlock.resume_count or
+                     assist_ready and (turn_assist.twitch_guard_armed or turn_assist.turn_hold_curvature != 0.0)),
+      )
+      if blendful_host.releasing and lane_centering is not None:
+        lane_centering = None
+        self.lane_centering_inactive_reason = 'blendful_releasing'
+      if blendful_correction != 0.0:
+        new_desired_curvature += blendful_correction
     if lane_centering is None:
       self.lane_centering_controller.reset()
     elif not isinstance(lane_centering, LaneCenteringRequest):
@@ -857,6 +926,14 @@ class Controls:
         self.desired_curvature = guarded
         curvature_limited = True
       self.lane_centering_applied = self.desired_curvature - baseline_curvature
+    if blendful_correction != 0.0:
+      # Logged only: the command against the same limits run without Blendful since it started
+      previous_baseline = previous_curvature - self.blendful_applied
+      baseline_curvature, _ = clip_curvature(v_ego, previous_baseline, limit_rate(v_ego, previous_baseline, lane_base_curvature, factor),
+                                            lp.roll, absolute_lat_accel_limit=accel_limit)
+      self.blendful_applied = self.desired_curvature - baseline_curvature
+    else:
+      self.blendful_applied = 0.0
     actuators.curvature = self.desired_curvature
     if cycle_timing is not None:
       cycle_timing.mark()
@@ -910,6 +987,12 @@ class Controls:
       actuators.curvature = float(lateral_output)
     else:
       actuators.steeringAngleDeg = float(lateral_output)
+    if self.rivian_torque_angle:
+      actuators.steeringAngleDeg = float(math.degrees(self.VM.get_steer_from_curvature(-self.desired_curvature, CS.vEgo, lp.roll)) +
+                                         lp.angleOffsetDeg)
+      if self.rivian_angle_saturation.update(CC.latActive, actuators.steeringAngleDeg, self.sm['carOutput'].actuatorsOutput.steeringAngleDeg,
+                                             self.desired_curvature * CS.vEgo ** 2, CS.vEgoRaw, curvature_limited):
+        lac_log.saturated = True
     # Ensure no NaNs/Infs
     for p in ACTUATOR_FIELDS:
       attr = getattr(actuators, p)
@@ -999,7 +1082,7 @@ class Controls:
     cruise = CC.cruiseControl
     cruise_state = CS.cruiseState
     cruise.override = CC.enabled and not CC.longActive and self.CP.openpilotLongitudinalControl
-    cruise.cancel = cruise_state.enabled and (not CC.enabled or not self.CP.pcmCruise)
+    cruise.cancel = cruise_cancel_requested(self.CP, CS, CC)
     cruise.resume = CC.enabled and cruise_state.standstill and not self.sm['longitudinalPlan'].shouldStop
     if self.LoC.extension is not None:
       cruise.resume = self.LoC.extension.qualify_resume(
@@ -1074,9 +1157,15 @@ class Controls:
         )
       else:
         self.steer_limited_by_safety = abs(CC.actuators.torque - CO.actuatorsOutput.torque) > 1e-2
+        if self.rivian_torque_angle:
+          # The torque controller is always "limited" while the angle steers, which switched Highway Smoothing off. There,
+          # the angle that was sent says whether the request is being held back, as for an angle car.
+          self.rivian_angle_steer_limited = (
+            self.steer_limited_by_safety if CO.actuatorsOutput.torqueOutputCan != 0 else
+            abs(CC.actuators.steeringAngleDeg - CO.actuatorsOutput.steeringAngleDeg) > STEER_ANGLE_SATURATION_THRESHOLD)
 
     else:
-      self.steer_limited_by_safety = False
+      self.steer_limited_by_safety = self.rivian_angle_steer_limited = False
 
     # TODO: both controlsState and carControl valids should be set by
     #       sm.all_checks(), but this creates a circular dependency
@@ -1131,6 +1220,9 @@ class Controls:
       valid=bool(CS.canValid and self.sm.all_checks(['modelV2'])),
       inactive_reason=getattr(self, 'lane_centering_inactive_reason', 'inactive'),
     )
+    blendful_host = getattr(self, 'blendful_host', None)
+    if blendful_host is not None:
+      write_blendful_state(feedback.starpilotLateralState, blendful_host, self.blendful_applied if CC.latActive else 0.0)
     from openpilot.starpilot.lateral.applied_tuning import write_applied_tuning
     write_applied_tuning(feedback.starpilotLateralState, self.LaC, getattr(self, 'torque_host', None))
     automatic = getattr(self, 'global_learning', None)

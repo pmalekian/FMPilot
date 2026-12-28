@@ -140,7 +140,12 @@ class TorqueEstimator(ParameterEstimator):
     if CP.lateralTuning.which() == 'torque':
       a = CP.lateralTuning.torque.friction
       b = CP.lateralTuning.torque.latAccelFactor
-    return (CP.carFingerprint, CP.lateralTuning.which(), a, b, version)
+    key = (CP.carFingerprint, CP.lateralTuning.which(), a, b, version)
+    if CP.brand == 'rivian':
+      # FM Pilot: the learned values are per torque tune and steering mode
+      from opendbc.car.rivian.values import torque_learning_flags
+      key += (torque_learning_flags(CP),)
+    return key
 
   def reset(self):
     self.resets += 1.0

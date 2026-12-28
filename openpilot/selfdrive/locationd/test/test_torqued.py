@@ -50,3 +50,29 @@ class TestTorqued(OpenpilotTestCase):
 
     msg = est.get_msg()
     assert msg.lateralTorqueParameters.calPerc == 100
+
+  def test_rivian_values_are_restored_only_for_the_same_tune_and_steering_mode(self):
+    # FM Pilot: a normalized torque is a different steering force in each torque tune
+    from opendbc.car.rivian.tests.test_fm_angle_harness import car_params
+    from openpilot.common.params import Params
+    from openpilot.starpilot.schema_cache import put_cache
+    params = Params()
+    learned = TorqueEstimator(car_params(0, 1).as_reader())
+    learned.filtered_params['latAccelFactor'].x *= 1.1
+    learned.filtered_params['frictionCoefficient'].x *= 0.9
+    msg = learned.get_msg()
+    msg.lateralTorqueParameters.valid = True
+    for mode, tune in ((0, 1), (0, 0), (0, 2), (0, 3), (1, 1), (2, 1)):
+      put_cache(params, "LiveTorqueParameters", msg, block=True)
+      put_cache(params, "CarParamsPrevRoute", car_params(0, 1), block=True)
+      restored = TorqueEstimator(car_params(mode, tune).as_reader())
+      factor = restored.filtered_params['latAccelFactor'].x
+      if (mode, tune) == (0, 1):
+        self.assertAlmostEqual(factor, learned.filtered_params['latAccelFactor'].x, places=5)
+      else:
+        self.assertEqual(factor, restored.offline_latAccelFactor, (mode, tune))
+
+  def test_other_cars_keep_their_restore_key(self):
+    cp = car.CarParams.new_message(brand='toyota', carFingerprint='X', flags=1 << 11)
+    cp.lateralTuning.init('torque')
+    self.assertEqual(TorqueEstimator.get_restore_key(cp, 1), ('X', 'torque', 0.0, 0.0, 1))

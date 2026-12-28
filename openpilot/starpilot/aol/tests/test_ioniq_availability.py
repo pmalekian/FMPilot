@@ -10,6 +10,7 @@ from openpilot.selfdrive.selfdrived.selfdrived import SelfdriveD
 from openpilot.selfdrive.selfdrived.alertmanager import AlertManager
 from openpilot.selfdrive.selfdrived.events import Events, ET
 from openpilot.selfdrive.selfdrived.state import StateMachine
+from openpilot.starpilot.aol.panda_slots import mirror_config
 from openpilot.starpilot.aol.runtime import AxisDecision, current_native
 from openpilot.starpilot.aol.wire import IntentState, PandaSlot, SafetyState, encode_intent, encode_safety
 
@@ -269,13 +270,15 @@ class IoniqAuthorityFixture(unittest.TestCase):
       if intent_message is not None:
         intent = intent_message
       assert cp is not None
+      # FM Pilot: the Rivian red panda's mirror config is last but is never the owner
+      owner_index = 0 if mirror_config(cp, len(cp.safetyConfigs) - 1) else len(cp.safetyConfigs) - 1
       native = messaging.new_message('aolSafetyWire', 0, valid=native_valid, logMonoTime=now)
       native.aolSafetyWire = encode_safety(SafetyState(1, True, now, now + 200_000_000,
-        int(cp.safetyConfigs[-1].safetyModel.raw), cp.safetyConfigs[-1].safetyParam,
+        int(cp.safetyConfigs[owner_index].safetyModel.raw), cp.safetyConfigs[owner_index].safetyParam,
         allowed, (full_op or native_request_long is True) and long_allowed, native_request_lat,
         full_op if native_request_long is None else native_request_long, 'authority-panda', sd.aol_session_id,
         now if genuine_events else 0, tuple(
-          PandaSlot(index, 'authority-panda' if index == len(cp.safetyConfigs) - 1 else f'silent-panda-{index}',
+          PandaSlot(index, 'authority-panda' if index == owner_index else f'silent-panda-{index}',
                     int(config.safetyModel.raw), config.safetyParam,
                     cp.alternativeExperience, panda_controls_allowed, panda_fault, False,
                     1 if relay_fault else 0)

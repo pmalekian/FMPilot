@@ -1,5 +1,5 @@
 """Saved screen gestures for a detected Tesla Vehicle CAN connection."""
-from openpilot.starpilot.drive_state.tesla_park import PARAM as PARK_KEY, supported as park_supported
+from openpilot.starpilot.drive_state.tesla_park import PARAM as PARK_KEY, rivian_supported, supported as park_supported
 from openpilot.starpilot.saved_document import commit_exact
 from openpilot.starpilot.saved_source import read_saved
 from openpilot.starpilot.ui.feature_settings_state import FeatureRow
@@ -14,6 +14,9 @@ ROWS = (
   (PARK_KEY, 'Go Offroad in Park',
    'Switch to Offroad after 3 seconds in Park with driving controls disengaged. Shift to Reverse or Drive to return to Auto.'),
 )
+# FM Pilot: the Rivian's own wait (drive_state/tesla_park.py)
+RIVIAN_PARK_REASON = ('Switch to Offroad after 10 seconds in Park with driving controls disengaged. Shift out of Park to return ' +
+                      'to Auto; StarPilot needs a few seconds to start again.')
 
 
 class TeslaScreenFeature:
@@ -39,6 +42,8 @@ class TeslaScreenFeature:
       capability = self.capability(key)
       if capability is None:
         continue
+      if key == PARK_KEY and rivian_supported(self.vehicle_params()):
+        reason = RIVIAN_PARK_REASON
       raw, readable = read_saved(self.params, key, 8)
       valid = readable and raw in (None, b'0', b'1')
       rows.append(FeatureRow(key, label, ('On' if raw == b'1' else 'Off') if valid else 'Invalid saved choice',

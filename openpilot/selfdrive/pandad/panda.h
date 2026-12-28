@@ -57,6 +57,13 @@ public:
 
   bool connected();
   bool comms_healthy();
+  // FM Pilot: the Rivian harness's external red panda stopped answering. It is dropped (every later transfer returns at
+  // once) and the internal panda carries on; pandad resets it and reconnects when the car is off.
+  std::atomic<bool> lost = false;
+  health_t last_health{};
+  void set_default_timeout(unsigned int timeout_ms) { handle->set_default_timeout(timeout_ms); }
+  void mark_lost();
+  void reset_device() { handle->reset_device(); }
   std::string hw_serial();
 
   // Static functions
@@ -66,7 +73,7 @@ public:
   cereal::PandaState::PandaType get_hw_type();
   void set_safety_model(cereal::CarParams::SafetyModel safety_model, uint16_t safety_param=0U);
   void set_alternative_experience(uint16_t alternative_experience);
-  std::string serial_read(double deadline_ms);
+  std::string serial_read(double deadline_ms, bool comma_three = false);
   void set_uart_baud(int uart, int rate);
   void set_fan_speed(uint16_t fan_speed);
   uint16_t get_fan_speed();
@@ -94,6 +101,7 @@ public:
 
 protected:
   // for unit tests
+  void adopt(std::unique_ptr<PandaCommsHandle> comms) { handle = std::move(comms); }
   uint8_t receive_buffer[RECV_SIZE + sizeof(can_header) + 64];
   uint32_t receive_buffer_size = 0;
 

@@ -67,6 +67,10 @@ class VehicleStartupPreferences:
   toyota_unlock_doors: bool = False
   gm_cancel_remap: bool = False
   vw_stock_long: bool = field(default=False, kw_only=True)
+  # FM Pilot: Rivian steering mode and torque tune (car/rivian/steering_settings.py)
+  rivian_steer_mode: int = field(default=0, kw_only=True)
+  rivian_torque_tune: int = field(default=0, kw_only=True)
+  rivian_stalk_steering: bool = field(default=False, kw_only=True)
 
   @classmethod
   def read(cls, params, *, enabled: bool):
@@ -137,7 +141,13 @@ class VehicleStartupPreferences:
     # (experimental, so not on release branches).
     speed_sync = bool(enabled and readable and safe in (None, b"0") and
                       read_saved(params, "IsReleaseBranch", 8) in ((None, True), (b"0", True)))
+    from openpilot.starpilot.car.rivian import steering_settings as rivian_steering
+    rivian_allowed = bool(enabled and readable and safe in (None, b"0"))
+    rivian_mode, rivian_tune = (rivian_steering.read(params) if rivian_allowed
+                                else (rivian_steering.DEFAULT_STEER_MODE, rivian_steering.DEFAULT_TORQUE_TUNE))
+    rivian_stalk = rivian_allowed and rivian_steering.read_stalk_steering(params)
     return cls(controller_selection=controller_selection, controller_enabled=controller_enabled, vw_stock_long=vw_stock_long,
+               rivian_steer_mode=rivian_mode, rivian_torque_tune=rivian_tune, rivian_stalk_steering=rivian_stalk,
                subaru_smoothing=smoothing, subaru_avh_startup=bool(enabled and readable and safe in (None, b"0") and
                     read_saved(params, "IsReleaseBranch", 8) in ((None, True), (b"0", True)) and
                     read_saved(params, "SubaruAvhStartup", 8) == (b"1", True)),
@@ -219,6 +229,8 @@ class VehicleStartupPreferences:
       prepare_disable_longitudinal(cp, True)
 
   def prepare(self, cp, *, fingerprints=None):
+    from opendbc.car.rivian.steering_config import apply_steering_settings
+    cp = apply_steering_settings(cp, self.rivian_steer_mode, self.rivian_torque_tune, self.rivian_stalk_steering)
     from opendbc.car.volkswagen.meb_modes import prepare_stock as prepare_meb_stock
     prepare_meb_stock(cp, self.disable_bolt_long or self.vw_stock_long)
     from opendbc.car.hyundai.software_cruise import prepare as prepare_hyundai_software_cruise

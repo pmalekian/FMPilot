@@ -149,6 +149,8 @@ class TestCatalogRunner(unittest.TestCase):
       fill_pose_msg(pose_msg, parsed, 10, 0, 123, True)
       self.assertEqual(driving_msg.drivingModelData.frameId, 10)
       self.assertEqual(len(model_msg.modelV2.leadsV3), 3)
+      for i, line in enumerate(model_msg.modelV2.laneLines):  # FM Pilot: Blendful reads the current lane's
+        np.testing.assert_allclose(line.yStd, parsed["lane_lines_stds"][0, i, :, 0] if i in (1, 2) else [], rtol=1e-6)
       self.assertTrue(pose_msg.valid)
 
   def test_missing_desire_state_uses_original_publisher_fallback(self):
@@ -304,6 +306,33 @@ class TestCatalogRunner(unittest.TestCase):
       np.testing.assert_array_equal(runner.npy["behavior_cond"], [[1.0]])
       runner.run(frames, transforms, {"desire_pulse": np.zeros(8, dtype=np.float32), "behavior_cond": np.array([0.5])})
       np.testing.assert_array_equal(runner.npy["behavior_cond"], [[0.5]])
+
+  def test_verified_load_fills_the_personality_inputs_its_manifest_describes(self):
+    from openpilot.starpilot.models.receipt import artifact_digest, artifact_identity
+    from openpilot.starpilot.models.tests.test_personality_inputs import DEFAULT_SMALL, ENTRY, THUBAN, write_catalog
+
+    def load(entries):
+      with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        path = root / "model.pkl"
+        path.write_bytes(b"trusted compiled artifact")
+        write_catalog(root, entries)
+        fixture = artifact_fixture()
+        fixture["metadata"]["model"]["input_shapes"]["longitudinal_personality"] = (1, 3)
+        with patch("openpilot.starpilot.models.runner.load_oob", return_value=fixture):
+          return load_verified_model(8, 8, path, "v15", False, DEFAULT_SMALL, artifact_digest(path, artifact_identity(path)), root=root)[0]
+
+    with Context(DEV="CPU:LLVM"):
+      runner = load([THUBAN])
+      self.assertEqual(runner.personality_inputs, (ENTRY,))
+      frames = {name: np.zeros(runner.frame_buf_size, dtype=np.uint8) for name in runner.vision_input_names}
+      transforms = dict.fromkeys(runner.vision_input_names, np.eye(3, dtype=np.float32))
+      inputs = {"desire_pulse": np.zeros(8, dtype=np.float32)}
+      runner.run(frames, transforms, inputs)
+      np.testing.assert_array_equal(runner.npy["longitudinal_personality"], [[0, 0, 0]])
+      runner.run(frames, transforms, inputs | {"longitudinal_personality": np.array([[0, 1, 0]])})
+      np.testing.assert_array_equal(runner.npy["longitudinal_personality"], [[0, 1, 0]])
+      self.assertEqual(load([{"id": "longitudinal"}]).personality_inputs, ())
 
   def test_verified_load_rejects_changed_bytes_before_deserialization(self):
     from openpilot.starpilot.models.receipt import artifact_digest, artifact_identity

@@ -50,6 +50,23 @@ def usb_host_connected() -> bool:
     return False
 
 
+# FM Pilot: a panda on USB (the Rivian dual-intercept harness's red panda, a longitudinal kit's black panda); app and
+# bootstub product ids, comma's vendor id and the old one an outdated panda still uses. From FM Pilot / AdventurePilot
+# 7e2b7c9e0.
+PANDA_USB_IDS = ((0x3801, 0xDDCC), (0x3801, 0xDDEE), (0xBBAA, 0xDDCC), (0xBBAA, 0xDDEE))
+
+
+def panda_on_usb() -> bool:
+  """Whether a panda is enumerated on USB. Then a cable on the USB-C port isn't a chestnut on its way."""
+  try:
+    for d in USB_DEVICES_PATH.glob("*"):
+      if (read_int(d / "idVendor", 16), read_int(d / "idProduct", 16)) in PANDA_USB_IDS:
+        return True
+  except OSError:
+    pass
+  return False
+
+
 def usb_devices() -> list[Path]:
   try:
     devices = (d for d in USB_DEVICES_PATH.glob("*") if (d / "idVendor").exists())

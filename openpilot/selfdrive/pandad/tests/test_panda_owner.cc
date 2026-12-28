@@ -143,7 +143,85 @@ void test_actual_config_slots_and_owner_handle(cereal::CarParams::SafetyModel mo
   PandaSafety single({&primary}); CHECK(single.aolOwner() == &primary);
 }
 
+// FM Pilot: the Rivian dual-intercept harness's red panda as pandas[1]: its mirror-only config (rivian, exactly
+// SECONDARY_TX) never owns AOL, and with a single config (stock torque mode) it is SILENT and passive
+void test_fm_rivian_mirror_panda() {
+  using Mode = cereal::CarParams::SafetyModel;
+  const std::string prefix = "test-panda-owner-mirror-" + std::to_string(getpid());
+  const char *old = getenv("OPENPILOT_PREFIX");
+  const std::string old_prefix = old ? old : "";
+  setenv("OPENPILOT_PREFIX", prefix.c_str(), 1);
+  Params params;
+  struct Restore {
+    Params &params;
+    std::string old;
+    ~Restore() {
+      for (auto key : {"CarParams", "FirmwareQueryDone", "ControlsReady", "ObdMultiplexingChanged"}) params.remove(key);
+      if (old.empty()) unsetenv("OPENPILOT_PREFIX"); else setenv("OPENPILOT_PREFIX", old.c_str(), 1);
+    }
+  } restore{params, old_prefix};
+  auto internal_handle = std::make_unique<OwnerHandle>("internal");
+  auto red_handle = std::make_unique<OwnerHandle>("red");
+  auto *internal = internal_handle.get(); auto *red = red_handle.get();
+  OwnerPanda primary(std::move(internal_handle), 0), mirror(std::move(red_handle), 4);
+  std::vector<Panda *> pandas{&primary, &mirror};
+  params.putBool("FirmwareQueryDone", true); params.putBool("ControlsReady", true);
+  auto configure = [&](std::vector<std::pair<Mode, uint16_t>> configs) {
+    capnp::MallocMessageBuilder message;
+    auto cp = message.initRoot<cereal::CarParams>();
+    cp.setAlternativeExperience(32);
+    auto slots = cp.initSafetyConfigs(configs.size());
+    for (size_t i = 0; i < configs.size(); ++i) {
+      slots[i].setSafetyModel(configs[i].first); slots[i].setSafetyParam(configs[i].second);
+    }
+    auto words = capnp::messageToFlatArray(message);
+    auto bytes = words.asBytes();
+    params.put("CarParams", reinterpret_cast<const char *>(bytes.begin()), bytes.size());
+    auto safety = std::make_unique<PandaSafety>(pandas);
+    safety->configureSafetyMode(true);
+    return safety;
+  };
+
+  // angle modes: [rivian with the internal panda's bits, rivian SECONDARY_TX]
+  for (uint16_t word : {4U, 5U, 12U, 29U}) {
+    auto safety = configure({{Mode::RIVIAN, word}, {Mode::RIVIAN, 2U}});
+    CHECK(red->health.safety_mode_pkt == (uint8_t)Mode::RIVIAN && red->health.safety_param_pkt == 2U);
+    CHECK(safety->aolOwner() == &primary);
+    CHECK(safety->aolStatusMatches(&primary, internal->aol));
+    CHECK(!safety->aolStatusMatches(&mirror, red->aol));
+    red->health.flags_pkt |= HEALTH_FLAG_CONTROLS_ALLOWED;  // its controls-allowed state doesn't matter
+    CHECK(safety->aolOwner() == &primary);
+    red->health.flags_pkt = 0;
+    red->health.safety_param_pkt = 6U;  // but its config must be what CarParams says
+    CHECK(safety->aolOwner() == nullptr);
+    red->health.safety_param_pkt = 2U;
+    red->health.safety_mode_pkt = (uint8_t)Mode::NO_OUTPUT;
+    CHECK(safety->aolOwner() == nullptr);
+    red->health.safety_mode_pkt = (uint8_t)Mode::RIVIAN;
+    CHECK(safety->aolOwner() == &primary);
+  }
+  // only slot 1 can be the mirror, and only with exactly SECONDARY_TX: otherwise two owners, no AOL
+  CHECK(configure({{Mode::RIVIAN, 2U}, {Mode::RIVIAN, 4U}})->aolOwner() == nullptr);
+  CHECK(configure({{Mode::RIVIAN, 4U}, {Mode::RIVIAN, 3U}})->aolOwner() == nullptr);
+  CHECK(configure({{Mode::RIVIAN, 4U}, {Mode::FORD, 2U}})->aolOwner() == nullptr);
+
+  // stock torque mode: one config, the red panda is SILENT (relay off) and passive
+  {
+    auto safety = configure({{Mode::RIVIAN, 0U}});
+    CHECK(red->health.safety_mode_pkt == (uint8_t)Mode::SILENT && red->health.safety_param_pkt == 0U);
+    CHECK(safety->aolOwner() == &primary);
+    CHECK(safety->aolStatusMatches(&primary, internal->aol));
+    red->health.safety_mode_pkt = (uint8_t)Mode::NO_OUTPUT;  // pandad keeps its buses live with NO_OUTPUT
+    CHECK(safety->aolOwner() == &primary);
+    red->health.flags_pkt |= HEALTH_FLAG_CONTROLS_ALLOWED;
+    CHECK(safety->aolOwner() == nullptr);
+    red->health.flags_pkt = 0;
+  }
+  CHECK(red->requests.empty());
+}
+
 void test_registered_owners() {
+  test_fm_rivian_mirror_panda();
   test_actual_config_slots_and_owner_handle(cereal::CarParams::SafetyModel::HYUNDAI_CANFD, 0x809);
   for (uint16_t word : {0U, 1U, 2U, 3U, 8U, 9U, 10U, 11U, 12U, 13U}) {
     for (uint16_t bp : {0U, 0x4000U}) {

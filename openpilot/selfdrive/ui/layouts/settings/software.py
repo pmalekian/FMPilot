@@ -65,7 +65,7 @@ class SoftwareLayout(Widget):
     self._onroad_label = ListItem(lambda: tr("Updates are only downloaded while the car is off."), action_item=None)
     self._auto_updates_toggle = toggle_item(
       lambda: tr("Automatic Updates"),
-      lambda: tr("Download and install while parked. Restarts automatically."),
+      lambda: tr("Download while parked. Installs at the next restart."),
       initial_state=automatic_downloads(ui_state.params) is True, callback=self._on_auto_updates_toggle,
       enabled=ui_state.is_offroad,
     )

@@ -6,6 +6,8 @@ if GetOption('extras') or any(target.startswith('openpilot/selfdrive/pandad/test
     usb_test = env.Object('tests/panda_usb_test.o', 'panda_usb.cc')
     env.Program('tests/test_panda_usb', ['tests/test_panda_usb.cc', usb_test], LIBS=[common, 'pthread'])
   env.Program('tests/test_aol_protocol', ['tests/test_aol_protocol.cc'])
+  # Rivian sendcan keepalive (AdventurePilot 63e562857), header only
+  env.Program('tests/test_rivian_keepalive', ['tests/test_rivian_keepalive.cc'])
   env.Program('tests/test_aol_wire', ['tests/test_aol_wire.cc'], LIBS=[messaging, 'capnp', 'kj'])
   env.Program('tests/test_panda_faults', ['tests/test_panda_faults.cc'], LIBS=[messaging, 'capnp', 'kj'])
   # Compose producer freshness, session negotiation and native ACK wire contracts.
@@ -32,6 +34,13 @@ if arch != "Darwin":
       '-Wl,--wrap=_ZN9PubMaster4sendEPKcR14MessageBuilder',
     ])
     power_test.Program('tests/test_peripheral_state', ['tests/test_peripheral_state.cc', power_test.Object('tests/peripheral_panda_safety.o', 'panda_safety.cc')], LIBS=[panda] + libs)
+
+  # FM Pilot: the external red panda's ignition and PANDAD_IGNORE_SERIALS, on the actual publisher
+  if GetOption('extras') or any(target.startswith('openpilot/selfdrive/pandad/tests/test_fm_external_panda') for target in COMMAND_LINE_TARGETS):
+    external_test = env.Clone()
+    external_test.Append(LINKFLAGS=['-Wl,--wrap=_ZN9PubMaster4sendEPKcR14MessageBuilder'])
+    external_test.Program('tests/test_fm_external_panda', ['tests/test_fm_external_panda.cc',
+                          external_test.Object('tests/fm_external_panda_safety.o', 'panda_safety.cc')], LIBS=[panda] + libs)
 
   if GetOption('extras') or any(target.startswith('openpilot/selfdrive/pandad/tests/test_preap_pedal_startup') for target in COMMAND_LINE_TARGETS):
     env.Program('tests/test_preap_pedal_startup', ['tests/test_preap_pedal_startup.cc', env.Object('tests/preap_panda_safety.o', 'panda_safety.cc')], LIBS=[panda] + libs + ['dl'])

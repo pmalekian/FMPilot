@@ -42,6 +42,25 @@ qualification. This module derives from the lane-centering work introduced by
 jc01rho in `9f1066ce8380a2602beaf5d43fdb38ee6ec2dcbe`; the applicable MIT notice
 is retained in the repository LICENSE.
 
+## Blendful (FM Pilot)
+
+Blendful is an alternative to Lane Centering, from sunnypilot / AdventurePilot by James Vecellio-Grant
+(Discountchubbs), MIT. `blendful.py` holds its math, unchanged; `blendful_runtime.py` decides when it may act.
+Settings: `Blendful` (off by default) and `BlendfulMinSpeedMps` (0.3 to 5.0 m/s, default 5.0).
+
+It runs in controlsd at the point where Lane Centering is added, before the lane-change smoothing and the
+native curvature limiter, so one process decides which of the two acts. Lane Centering wins when both
+settings are on. The settings owner saves the other one Off when either is turned on. Switching while
+driving is rate limited: the correction in use goes to zero before the other one starts.
+
+It fits the curvature correction to the model's own curvature once per model frame, from the two lines of the
+current lane, their per-point standard deviations (`modelV2.laneLines[1..2].yStd`) and the model's path.
+It lets go below its minimum speed, with a turn signal on (`LaneCenteringPauseOnSignal`), during lane changes,
+turn desires, lateral maneuvers and while the low-speed turn helpers own the curvature. Lane offset, strength,
+model path preference and Lane Centering's minimum speed don't apply to it, and unlike Lane Centering it keeps
+its correction while the driver's hands are on the wheel, as in AdventurePilot. Its state is logged in
+`starpilotLateralState.blendful`.
+
 ## Automatic lane changes
 
 The ordinary lane-change path requires a driver nudge. The saved Auto option

@@ -95,6 +95,11 @@ struct StarPilotCarControl @0x81c2f05a394cf4af {
       activeDirection @2 :Text;
     }
     version @12 :UInt16;
+    source @13 :Text;
+    observationMonoTime @14 :UInt64;
+    distanceKnown @15 :Bool;
+    totalsKnown @16 :Bool;
+    phoneCardState @17 :Text;  # Display only. Empty for the normal maneuver card.
   }
 
   phoneGps @3 :StarPilotCarState.Gps;  # sourceMonoTime is comma receive time minus the phone's fix age
@@ -915,6 +920,28 @@ struct StarPilotLateralState @0xc2243c65e0340384 {
   feedbackConsumption @11 :FeedbackConsumption;
   trackingApplication @12 :LiveTrackingApplication;
   torqueTuning @13 :TorqueTuning;
+  # FM Pilot: Blendful, the alternative to laneCentering (openpilot/starpilot/lateral/blendful_runtime.py). Not set
+  # while Blendful is off.
+  blendful @14 :Blendful;
+
+  struct Blendful {
+    version @0 :UInt16;
+    modelMonoTime @1 :UInt64;        # the modelV2 it last used
+    selected @2 :Bool;               # chosen, and Lane Centering is off
+    active @3 :Bool;
+    reason @4 :Text;                 # why it does or doesn't act
+    targetCorrection @5 :Float32;    # 1/m, positive right: Blendful's own output, once per model frame
+    requestedCorrection @6 :Float32; # 1/m, what controlsd asked for: the target, or a release
+    appliedCorrection @7 :Float32;   # 1/m, the command with Blendful minus the one without it, both limited
+    trust @8 :Float32;               # 0-1, how much it follows the lane lines
+    goingAround @9 :Bool;            # the model is avoiding something, so it lets go
+    leftProb @10 :Float32;
+    rightProb @11 :Float32;
+    laneWidth @12 :Float32;          # m
+    usualOffset @13 :Float32;        # m, where the model usually drives from the lane center
+    modelCurvature @14 :Float32;     # 1/m, the model's curvature it corrects
+    minimumSpeed @15 :Float32;       # m/s
+  }
 
   struct TorqueTuning {
     version @0 :UInt16;
@@ -1040,6 +1067,7 @@ struct AolAxisState @0xfc6241ed8877b611 {
     # Inventory shares the wire's CLOCK_MONOTONIC observed/expiry lease.
     sourcePandaStatesMonoTime @14 :UInt64;
     pandaInventory @15 :List(PandaSlot);
+    teslaCoopTakeover @16 :Bool;
 
     struct PandaSlot {
       slotIndex @0 :UInt16;
@@ -1245,6 +1273,21 @@ struct MapdOut @0xa4f1eb3323f5f582 {
   previewBoundaryId @36 :Text;
   previewWayId @37 :Int64;
 
+  # Optional local junction geometry from the matched road and the same GPS fix.
+  # Corroboration only: not a route, turn legality, or control authority.
+  navigationBranches @38 :List(NavigationBranch);
+
+  struct NavigationBranch {
+    wayId @0 :Int64;
+    junctionLatitude @1 :Float64;
+    junctionLongitude @2 :Float64;
+    distanceMeters @3 :Float32;
+    angleDegrees @4 :Float32;  # Negative left, positive right, zero straight.
+    roadName @5 :Text;
+    highwayClass @6 :HighwayClass;
+    exitNumber @7 :Text;  # Signed exit at the ramp entry, when known.
+  }
+
   enum SampleStatus {
     unknown @0;
     noGps @1;
@@ -1259,6 +1302,7 @@ struct MapdOut @0xa4f1eb3323f5f582 {
     internal @1;
     external @2;
     car @3;
+    phone @4;  # Galaxy companion app fix, sparse and late
   }
 
   enum RoadContext @0xabefa88b9563dbae {

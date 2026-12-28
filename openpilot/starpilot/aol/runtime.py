@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 from opendbc.car.structs import car
 from openpilot.starpilot.aol.panda_faults import blocking_fault_mask
+from openpilot.starpilot.aol.panda_slots import mirror_config, passive_model
 from openpilot.starpilot.aol.vehicle import native_admission_key, native_matches_cp, native_profile_supported
 from openpilot.starpilot.aol.wire import INTENT_SERVICE, SAFETY_SERVICE, IntentState, decode_intent, decode_safety
 
@@ -78,28 +79,36 @@ def native_inventory_matches_cp(state, CP) -> bool:
   inventory qualification. Multi-Panda admission requires coherent production v2
   with the exact configuration and one owner.
   The source PandaStates stamp is BOOTTIME provenance, never a monotonic lease.
+  FM Pilot (panda_slots.py): a slot beyond the config list must be passive, and
+  the Rivian red panda's mirror config is matched but is never the owner.
   """
   if not state.pandaInventory:
     return state.sourcePandaStatesMonoTime == 0 and len(CP.safetyConfigs) == 1
   try:
     slots = state.pandaInventory
     configs = CP.safetyConfigs
-    if state.sourcePandaStatesMonoTime <= 0 or not 1 <= len(slots) <= 2 or len(slots) != len(configs):
+    if state.sourcePandaStatesMonoTime <= 0 or not 1 <= len(slots) <= 2 or not 1 <= len(configs) <= len(slots):
       return False
     serials = [slot.hardwareSerial for slot in slots]
     if any(not serial for serial in serials) or len(set(serials)) != len(serials):
       return False
     owners = []
-    for index, (slot, config) in enumerate(zip(slots, configs, strict=True)):
+    for index, slot in enumerate(slots):
       if slot.safetyRxChecksInvalid or slot.heartbeatLost or blocking_fault_mask(slot.faults, CP):
         return False
-      if (slot.slotIndex != index or slot.safetyModel != int(config.safetyModel.raw) or
-          slot.safetyParam != int(config.safetyParam) or slot.alternativeExperience != int(CP.alternativeExperience)):
+      if slot.slotIndex != index or slot.alternativeExperience != int(CP.alternativeExperience):
         return False
-      if str(config.safetyModel) in ('silent', 'noOutput'):
+      if index >= len(configs):
+        if not passive_model(slot.safetyModel) or slot.safetyParam != 0 or slot.controlsAllowed:
+          return False
+        continue
+      config = configs[index]
+      if slot.safetyModel != int(config.safetyModel.raw) or slot.safetyParam != int(config.safetyParam):
+        return False
+      if passive_model(config.safetyModel):
         if slot.safetyParam != 0 or slot.controlsAllowed:
           return False
-      else:
+      elif not mirror_config(CP, index):
         owners.append(slot)
     return bool(len(owners) == 1 and owners[0].hardwareSerial == state.pandaSerial and
                 owners[0].safetyModel == state.safetyModel and owners[0].safetyParam == state.safetyParam)

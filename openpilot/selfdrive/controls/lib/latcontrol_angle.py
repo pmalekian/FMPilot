@@ -18,7 +18,8 @@ class LatControlAngle(LatControl):
     # Accord on the angle-loop EPS: the EPS angle loop lags 0.3-0.6 s, so a raw angle-error rule flags ordinary turn
     # entries; its carcontroller limits the setpoint itself (lateral accel/jerk, error clip), so use carOutput instead
     self.is_accord_angle_loop = CP.brand == "honda" and bool(CP.flags & HondaFlags.EPS_ANGLE_LOOP_FW)
-    self.use_steer_limited_by_safety = CP.brand in ("tesla", "hyundai") or self.is_accord_angle_loop
+    # FM Pilot: the Rivian's angle mode (dual-intercept harness) limits lateral accel / jerk in its car controller too
+    self.use_steer_limited_by_safety = CP.brand in ("tesla", "hyundai", "rivian") or self.is_accord_angle_loop
     self.is_accord = CP.carFingerprint == HONDA_CAR.HONDA_ACCORD
 
   def update(self, active, CS, VM, params, steer_limited_by_safety, desired_curvature, curvature_limited, lat_delay):

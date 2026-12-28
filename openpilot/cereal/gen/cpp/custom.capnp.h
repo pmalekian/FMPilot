@@ -263,6 +263,7 @@ enum class Status_f187d96cea4f09df: uint16_t {
 };
 CAPNP_DECLARE_ENUM(Status, f187d96cea4f09df);
 CAPNP_DECLARE_SCHEMA(c2243c65e0340384);
+CAPNP_DECLARE_SCHEMA(ae79c6fc2a888913);
 CAPNP_DECLARE_SCHEMA(a92d1325b855c382);
 CAPNP_DECLARE_SCHEMA(88f71f4263677d19);
 CAPNP_DECLARE_SCHEMA(c5693d5da66b60b6);
@@ -369,6 +370,7 @@ enum class MapdInputType_859f26628fc24358: uint16_t {
 };
 CAPNP_DECLARE_ENUM(MapdInputType, 859f26628fc24358);
 CAPNP_DECLARE_SCHEMA(a4f1eb3323f5f582);
+CAPNP_DECLARE_SCHEMA(e6800c25a9de24f2);
 CAPNP_DECLARE_SCHEMA(965a7a6975ef2b9e);
 enum class SampleStatus_965a7a6975ef2b9e: uint16_t {
   UNKNOWN,
@@ -385,6 +387,7 @@ enum class GpsSource_f2b4452cefd6d128: uint16_t {
   INTERNAL,
   EXTERNAL,
   CAR,
+  PHONE,
 };
 CAPNP_DECLARE_ENUM(GpsSource, f2b4452cefd6d128);
 CAPNP_DECLARE_SCHEMA(abefa88b9563dbae);
@@ -514,7 +517,7 @@ struct StarPilotCarControl::Navigation {
   struct Lane;
 
   struct _capnpPrivate {
-    CAPNP_DECLARE_STRUCT_HEADER(83e5f5472aa434b0, 4, 7)
+    CAPNP_DECLARE_STRUCT_HEADER(83e5f5472aa434b0, 5, 9)
     #if !CAPNP_LITE
     static constexpr ::capnp::_::RawBrandedSchema const* brand() { return &schema->defaultBrand; }
     #endif  // !CAPNP_LITE
@@ -1267,12 +1270,28 @@ struct StarPilotLateralState {
   class Reader;
   class Builder;
   class Pipeline;
+  struct Blendful;
   struct TorqueTuning;
   struct LaneCentering;
   struct FeedbackConsumption;
 
   struct _capnpPrivate {
-    CAPNP_DECLARE_STRUCT_HEADER(c2243c65e0340384, 4, 6)
+    CAPNP_DECLARE_STRUCT_HEADER(c2243c65e0340384, 4, 7)
+    #if !CAPNP_LITE
+    static constexpr ::capnp::_::RawBrandedSchema const* brand() { return &schema->defaultBrand; }
+    #endif  // !CAPNP_LITE
+  };
+};
+
+struct StarPilotLateralState::Blendful {
+  Blendful() = delete;
+
+  class Reader;
+  class Builder;
+  class Pipeline;
+
+  struct _capnpPrivate {
+    CAPNP_DECLARE_STRUCT_HEADER(ae79c6fc2a888913, 7, 1)
     #if !CAPNP_LITE
     static constexpr ::capnp::_::RawBrandedSchema const* brand() { return &schema->defaultBrand; }
     #endif  // !CAPNP_LITE
@@ -1530,6 +1549,7 @@ struct MapdOut {
   class Reader;
   class Builder;
   class Pipeline;
+  struct NavigationBranch;
   typedef ::capnp::schemas::SampleStatus_965a7a6975ef2b9e SampleStatus;
 
   typedef ::capnp::schemas::GpsSource_f2b4452cefd6d128 GpsSource;
@@ -1542,7 +1562,22 @@ struct MapdOut {
 
 
   struct _capnpPrivate {
-    CAPNP_DECLARE_STRUCT_HEADER(a4f1eb3323f5f582, 16, 7)
+    CAPNP_DECLARE_STRUCT_HEADER(a4f1eb3323f5f582, 16, 8)
+    #if !CAPNP_LITE
+    static constexpr ::capnp::_::RawBrandedSchema const* brand() { return &schema->defaultBrand; }
+    #endif  // !CAPNP_LITE
+  };
+};
+
+struct MapdOut::NavigationBranch {
+  NavigationBranch() = delete;
+
+  class Reader;
+  class Builder;
+  class Pipeline;
+
+  struct _capnpPrivate {
+    CAPNP_DECLARE_STRUCT_HEADER(e6800c25a9de24f2, 5, 2)
     #if !CAPNP_LITE
     static constexpr ::capnp::_::RawBrandedSchema const* brand() { return &schema->defaultBrand; }
     #endif  // !CAPNP_LITE
@@ -2272,6 +2307,18 @@ public:
 
   inline  ::uint16_t getVersion() const;
 
+  inline bool hasSource() const;
+  inline  ::capnp::Text::Reader getSource() const;
+
+  inline  ::uint64_t getObservationMonoTime() const;
+
+  inline bool getDistanceKnown() const;
+
+  inline bool getTotalsKnown() const;
+
+  inline bool hasPhoneCardState() const;
+  inline  ::capnp::Text::Reader getPhoneCardState() const;
+
 private:
   ::capnp::_::StructReader _reader;
   template <typename, ::capnp::Kind>
@@ -2366,6 +2413,29 @@ public:
 
   inline  ::uint16_t getVersion();
   inline void setVersion( ::uint16_t value);
+
+  inline bool hasSource();
+  inline  ::capnp::Text::Builder getSource();
+  inline void setSource( ::capnp::Text::Reader value);
+  inline  ::capnp::Text::Builder initSource(unsigned int size);
+  inline void adoptSource(::capnp::Orphan< ::capnp::Text>&& value);
+  inline ::capnp::Orphan< ::capnp::Text> disownSource();
+
+  inline  ::uint64_t getObservationMonoTime();
+  inline void setObservationMonoTime( ::uint64_t value);
+
+  inline bool getDistanceKnown();
+  inline void setDistanceKnown(bool value);
+
+  inline bool getTotalsKnown();
+  inline void setTotalsKnown(bool value);
+
+  inline bool hasPhoneCardState();
+  inline  ::capnp::Text::Builder getPhoneCardState();
+  inline void setPhoneCardState( ::capnp::Text::Reader value);
+  inline  ::capnp::Text::Builder initPhoneCardState(unsigned int size);
+  inline void adoptPhoneCardState(::capnp::Orphan< ::capnp::Text>&& value);
+  inline ::capnp::Orphan< ::capnp::Text> disownPhoneCardState();
 
 private:
   ::capnp::_::StructBuilder _builder;
@@ -9145,6 +9215,9 @@ public:
   inline bool hasTorqueTuning() const;
   inline  ::cereal::StarPilotLateralState::TorqueTuning::Reader getTorqueTuning() const;
 
+  inline bool hasBlendful() const;
+  inline  ::cereal::StarPilotLateralState::Blendful::Reader getBlendful() const;
+
 private:
   ::capnp::_::StructReader _reader;
   template <typename, ::capnp::Kind>
@@ -9239,6 +9312,13 @@ public:
   inline void adoptTorqueTuning(::capnp::Orphan< ::cereal::StarPilotLateralState::TorqueTuning>&& value);
   inline ::capnp::Orphan< ::cereal::StarPilotLateralState::TorqueTuning> disownTorqueTuning();
 
+  inline bool hasBlendful();
+  inline  ::cereal::StarPilotLateralState::Blendful::Builder getBlendful();
+  inline void setBlendful( ::cereal::StarPilotLateralState::Blendful::Reader value);
+  inline  ::cereal::StarPilotLateralState::Blendful::Builder initBlendful();
+  inline void adoptBlendful(::capnp::Orphan< ::cereal::StarPilotLateralState::Blendful>&& value);
+  inline ::capnp::Orphan< ::cereal::StarPilotLateralState::Blendful> disownBlendful();
+
 private:
   ::capnp::_::StructBuilder _builder;
   template <typename, ::capnp::Kind>
@@ -9263,6 +9343,163 @@ public:
   inline  ::cereal::StarPilotLateralState::FeedbackConsumption::Pipeline getFeedbackConsumption();
   inline  ::cereal::LiveTrackingApplication::Pipeline getTrackingApplication();
   inline  ::cereal::StarPilotLateralState::TorqueTuning::Pipeline getTorqueTuning();
+  inline  ::cereal::StarPilotLateralState::Blendful::Pipeline getBlendful();
+private:
+  ::capnp::AnyPointer::Pipeline _typeless;
+  friend class ::capnp::PipelineHook;
+  template <typename, ::capnp::Kind>
+  friend struct ::capnp::ToDynamic_;
+};
+#endif  // !CAPNP_LITE
+
+class StarPilotLateralState::Blendful::Reader {
+public:
+  typedef Blendful Reads;
+
+  Reader() = default;
+  inline explicit Reader(::capnp::_::StructReader base): _reader(base) {}
+
+  inline ::capnp::MessageSize totalSize() const {
+    return _reader.totalSize().asPublic();
+  }
+
+#if !CAPNP_LITE
+  inline ::kj::StringTree toString() const {
+    return ::capnp::_::structString(_reader, *_capnpPrivate::brand());
+  }
+#endif  // !CAPNP_LITE
+
+  inline  ::uint16_t getVersion() const;
+
+  inline  ::uint64_t getModelMonoTime() const;
+
+  inline bool getSelected() const;
+
+  inline bool getActive() const;
+
+  inline bool hasReason() const;
+  inline  ::capnp::Text::Reader getReason() const;
+
+  inline float getTargetCorrection() const;
+
+  inline float getRequestedCorrection() const;
+
+  inline float getAppliedCorrection() const;
+
+  inline float getTrust() const;
+
+  inline bool getGoingAround() const;
+
+  inline float getLeftProb() const;
+
+  inline float getRightProb() const;
+
+  inline float getLaneWidth() const;
+
+  inline float getUsualOffset() const;
+
+  inline float getModelCurvature() const;
+
+  inline float getMinimumSpeed() const;
+
+private:
+  ::capnp::_::StructReader _reader;
+  template <typename, ::capnp::Kind>
+  friend struct ::capnp::ToDynamic_;
+  template <typename, ::capnp::Kind>
+  friend struct ::capnp::_::PointerHelpers;
+  template <typename, ::capnp::Kind>
+  friend struct ::capnp::List;
+  friend class ::capnp::MessageBuilder;
+  friend class ::capnp::Orphanage;
+};
+
+class StarPilotLateralState::Blendful::Builder {
+public:
+  typedef Blendful Builds;
+
+  Builder() = delete;  // Deleted to discourage incorrect usage.
+                       // You can explicitly initialize to nullptr instead.
+  inline Builder(decltype(nullptr)) {}
+  inline explicit Builder(::capnp::_::StructBuilder base): _builder(base) {}
+  inline operator Reader() const { return Reader(_builder.asReader()); }
+  inline Reader asReader() const { return *this; }
+
+  inline ::capnp::MessageSize totalSize() const { return asReader().totalSize(); }
+#if !CAPNP_LITE
+  inline ::kj::StringTree toString() const { return asReader().toString(); }
+#endif  // !CAPNP_LITE
+
+  inline  ::uint16_t getVersion();
+  inline void setVersion( ::uint16_t value);
+
+  inline  ::uint64_t getModelMonoTime();
+  inline void setModelMonoTime( ::uint64_t value);
+
+  inline bool getSelected();
+  inline void setSelected(bool value);
+
+  inline bool getActive();
+  inline void setActive(bool value);
+
+  inline bool hasReason();
+  inline  ::capnp::Text::Builder getReason();
+  inline void setReason( ::capnp::Text::Reader value);
+  inline  ::capnp::Text::Builder initReason(unsigned int size);
+  inline void adoptReason(::capnp::Orphan< ::capnp::Text>&& value);
+  inline ::capnp::Orphan< ::capnp::Text> disownReason();
+
+  inline float getTargetCorrection();
+  inline void setTargetCorrection(float value);
+
+  inline float getRequestedCorrection();
+  inline void setRequestedCorrection(float value);
+
+  inline float getAppliedCorrection();
+  inline void setAppliedCorrection(float value);
+
+  inline float getTrust();
+  inline void setTrust(float value);
+
+  inline bool getGoingAround();
+  inline void setGoingAround(bool value);
+
+  inline float getLeftProb();
+  inline void setLeftProb(float value);
+
+  inline float getRightProb();
+  inline void setRightProb(float value);
+
+  inline float getLaneWidth();
+  inline void setLaneWidth(float value);
+
+  inline float getUsualOffset();
+  inline void setUsualOffset(float value);
+
+  inline float getModelCurvature();
+  inline void setModelCurvature(float value);
+
+  inline float getMinimumSpeed();
+  inline void setMinimumSpeed(float value);
+
+private:
+  ::capnp::_::StructBuilder _builder;
+  template <typename, ::capnp::Kind>
+  friend struct ::capnp::ToDynamic_;
+  friend class ::capnp::Orphanage;
+  template <typename, ::capnp::Kind>
+  friend struct ::capnp::_::PointerHelpers;
+};
+
+#if !CAPNP_LITE
+class StarPilotLateralState::Blendful::Pipeline {
+public:
+  typedef Blendful Pipelines;
+
+  inline Pipeline(decltype(nullptr)): _typeless(nullptr) {}
+  inline explicit Pipeline(::capnp::AnyPointer::Pipeline&& typeless)
+      : _typeless(kj::mv(typeless)) {}
+
 private:
   ::capnp::AnyPointer::Pipeline _typeless;
   friend class ::capnp::PipelineHook;
@@ -10048,6 +10285,8 @@ public:
   inline bool hasPandaInventory() const;
   inline  ::capnp::List< ::cereal::AolAxisState::SafetyWire::PandaSlot,  ::capnp::Kind::STRUCT>::Reader getPandaInventory() const;
 
+  inline bool getTeslaCoopTakeover() const;
+
 private:
   ::capnp::_::StructReader _reader;
   template <typename, ::capnp::Kind>
@@ -10135,6 +10374,9 @@ public:
   inline  ::capnp::List< ::cereal::AolAxisState::SafetyWire::PandaSlot,  ::capnp::Kind::STRUCT>::Builder initPandaInventory(unsigned int size);
   inline void adoptPandaInventory(::capnp::Orphan< ::capnp::List< ::cereal::AolAxisState::SafetyWire::PandaSlot,  ::capnp::Kind::STRUCT>>&& value);
   inline ::capnp::Orphan< ::capnp::List< ::cereal::AolAxisState::SafetyWire::PandaSlot,  ::capnp::Kind::STRUCT>> disownPandaInventory();
+
+  inline bool getTeslaCoopTakeover();
+  inline void setTeslaCoopTakeover(bool value);
 
 private:
   ::capnp::_::StructBuilder _builder;
@@ -11264,6 +11506,9 @@ public:
 
   inline  ::int64_t getPreviewWayId() const;
 
+  inline bool hasNavigationBranches() const;
+  inline  ::capnp::List< ::cereal::MapdOut::NavigationBranch,  ::capnp::Kind::STRUCT>::Reader getNavigationBranches() const;
+
 private:
   ::capnp::_::StructReader _reader;
   template <typename, ::capnp::Kind>
@@ -11434,6 +11679,13 @@ public:
   inline  ::int64_t getPreviewWayId();
   inline void setPreviewWayId( ::int64_t value);
 
+  inline bool hasNavigationBranches();
+  inline  ::capnp::List< ::cereal::MapdOut::NavigationBranch,  ::capnp::Kind::STRUCT>::Builder getNavigationBranches();
+  inline void setNavigationBranches( ::capnp::List< ::cereal::MapdOut::NavigationBranch,  ::capnp::Kind::STRUCT>::Reader value);
+  inline  ::capnp::List< ::cereal::MapdOut::NavigationBranch,  ::capnp::Kind::STRUCT>::Builder initNavigationBranches(unsigned int size);
+  inline void adoptNavigationBranches(::capnp::Orphan< ::capnp::List< ::cereal::MapdOut::NavigationBranch,  ::capnp::Kind::STRUCT>>&& value);
+  inline ::capnp::Orphan< ::capnp::List< ::cereal::MapdOut::NavigationBranch,  ::capnp::Kind::STRUCT>> disownNavigationBranches();
+
 private:
   ::capnp::_::StructBuilder _builder;
   template <typename, ::capnp::Kind>
@@ -11447,6 +11699,127 @@ private:
 class MapdOut::Pipeline {
 public:
   typedef MapdOut Pipelines;
+
+  inline Pipeline(decltype(nullptr)): _typeless(nullptr) {}
+  inline explicit Pipeline(::capnp::AnyPointer::Pipeline&& typeless)
+      : _typeless(kj::mv(typeless)) {}
+
+private:
+  ::capnp::AnyPointer::Pipeline _typeless;
+  friend class ::capnp::PipelineHook;
+  template <typename, ::capnp::Kind>
+  friend struct ::capnp::ToDynamic_;
+};
+#endif  // !CAPNP_LITE
+
+class MapdOut::NavigationBranch::Reader {
+public:
+  typedef NavigationBranch Reads;
+
+  Reader() = default;
+  inline explicit Reader(::capnp::_::StructReader base): _reader(base) {}
+
+  inline ::capnp::MessageSize totalSize() const {
+    return _reader.totalSize().asPublic();
+  }
+
+#if !CAPNP_LITE
+  inline ::kj::StringTree toString() const {
+    return ::capnp::_::structString(_reader, *_capnpPrivate::brand());
+  }
+#endif  // !CAPNP_LITE
+
+  inline  ::int64_t getWayId() const;
+
+  inline double getJunctionLatitude() const;
+
+  inline double getJunctionLongitude() const;
+
+  inline float getDistanceMeters() const;
+
+  inline float getAngleDegrees() const;
+
+  inline bool hasRoadName() const;
+  inline  ::capnp::Text::Reader getRoadName() const;
+
+  inline  ::cereal::MapdOut::HighwayClass getHighwayClass() const;
+
+  inline bool hasExitNumber() const;
+  inline  ::capnp::Text::Reader getExitNumber() const;
+
+private:
+  ::capnp::_::StructReader _reader;
+  template <typename, ::capnp::Kind>
+  friend struct ::capnp::ToDynamic_;
+  template <typename, ::capnp::Kind>
+  friend struct ::capnp::_::PointerHelpers;
+  template <typename, ::capnp::Kind>
+  friend struct ::capnp::List;
+  friend class ::capnp::MessageBuilder;
+  friend class ::capnp::Orphanage;
+};
+
+class MapdOut::NavigationBranch::Builder {
+public:
+  typedef NavigationBranch Builds;
+
+  Builder() = delete;  // Deleted to discourage incorrect usage.
+                       // You can explicitly initialize to nullptr instead.
+  inline Builder(decltype(nullptr)) {}
+  inline explicit Builder(::capnp::_::StructBuilder base): _builder(base) {}
+  inline operator Reader() const { return Reader(_builder.asReader()); }
+  inline Reader asReader() const { return *this; }
+
+  inline ::capnp::MessageSize totalSize() const { return asReader().totalSize(); }
+#if !CAPNP_LITE
+  inline ::kj::StringTree toString() const { return asReader().toString(); }
+#endif  // !CAPNP_LITE
+
+  inline  ::int64_t getWayId();
+  inline void setWayId( ::int64_t value);
+
+  inline double getJunctionLatitude();
+  inline void setJunctionLatitude(double value);
+
+  inline double getJunctionLongitude();
+  inline void setJunctionLongitude(double value);
+
+  inline float getDistanceMeters();
+  inline void setDistanceMeters(float value);
+
+  inline float getAngleDegrees();
+  inline void setAngleDegrees(float value);
+
+  inline bool hasRoadName();
+  inline  ::capnp::Text::Builder getRoadName();
+  inline void setRoadName( ::capnp::Text::Reader value);
+  inline  ::capnp::Text::Builder initRoadName(unsigned int size);
+  inline void adoptRoadName(::capnp::Orphan< ::capnp::Text>&& value);
+  inline ::capnp::Orphan< ::capnp::Text> disownRoadName();
+
+  inline  ::cereal::MapdOut::HighwayClass getHighwayClass();
+  inline void setHighwayClass( ::cereal::MapdOut::HighwayClass value);
+
+  inline bool hasExitNumber();
+  inline  ::capnp::Text::Builder getExitNumber();
+  inline void setExitNumber( ::capnp::Text::Reader value);
+  inline  ::capnp::Text::Builder initExitNumber(unsigned int size);
+  inline void adoptExitNumber(::capnp::Orphan< ::capnp::Text>&& value);
+  inline ::capnp::Orphan< ::capnp::Text> disownExitNumber();
+
+private:
+  ::capnp::_::StructBuilder _builder;
+  template <typename, ::capnp::Kind>
+  friend struct ::capnp::ToDynamic_;
+  friend class ::capnp::Orphanage;
+  template <typename, ::capnp::Kind>
+  friend struct ::capnp::_::PointerHelpers;
+};
+
+#if !CAPNP_LITE
+class MapdOut::NavigationBranch::Pipeline {
+public:
+  typedef NavigationBranch Pipelines;
 
   inline Pipeline(decltype(nullptr)): _typeless(nullptr) {}
   inline explicit Pipeline(::capnp::AnyPointer::Pipeline&& typeless)
@@ -16190,6 +16563,116 @@ inline  ::uint16_t StarPilotCarControl::Navigation::Builder::getVersion() {
 inline void StarPilotCarControl::Navigation::Builder::setVersion( ::uint16_t value) {
   _builder.setDataField< ::uint16_t>(
       ::capnp::bounded<9>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool StarPilotCarControl::Navigation::Reader::hasSource() const {
+  return !_reader.getPointerField(
+      ::capnp::bounded<7>() * ::capnp::POINTERS).isNull();
+}
+inline bool StarPilotCarControl::Navigation::Builder::hasSource() {
+  return !_builder.getPointerField(
+      ::capnp::bounded<7>() * ::capnp::POINTERS).isNull();
+}
+inline  ::capnp::Text::Reader StarPilotCarControl::Navigation::Reader::getSource() const {
+  return ::capnp::_::PointerHelpers< ::capnp::Text>::get(_reader.getPointerField(
+      ::capnp::bounded<7>() * ::capnp::POINTERS));
+}
+inline  ::capnp::Text::Builder StarPilotCarControl::Navigation::Builder::getSource() {
+  return ::capnp::_::PointerHelpers< ::capnp::Text>::get(_builder.getPointerField(
+      ::capnp::bounded<7>() * ::capnp::POINTERS));
+}
+inline void StarPilotCarControl::Navigation::Builder::setSource( ::capnp::Text::Reader value) {
+  ::capnp::_::PointerHelpers< ::capnp::Text>::set(_builder.getPointerField(
+      ::capnp::bounded<7>() * ::capnp::POINTERS), value);
+}
+inline  ::capnp::Text::Builder StarPilotCarControl::Navigation::Builder::initSource(unsigned int size) {
+  return ::capnp::_::PointerHelpers< ::capnp::Text>::init(_builder.getPointerField(
+      ::capnp::bounded<7>() * ::capnp::POINTERS), size);
+}
+inline void StarPilotCarControl::Navigation::Builder::adoptSource(
+    ::capnp::Orphan< ::capnp::Text>&& value) {
+  ::capnp::_::PointerHelpers< ::capnp::Text>::adopt(_builder.getPointerField(
+      ::capnp::bounded<7>() * ::capnp::POINTERS), kj::mv(value));
+}
+inline ::capnp::Orphan< ::capnp::Text> StarPilotCarControl::Navigation::Builder::disownSource() {
+  return ::capnp::_::PointerHelpers< ::capnp::Text>::disown(_builder.getPointerField(
+      ::capnp::bounded<7>() * ::capnp::POINTERS));
+}
+
+inline  ::uint64_t StarPilotCarControl::Navigation::Reader::getObservationMonoTime() const {
+  return _reader.getDataField< ::uint64_t>(
+      ::capnp::bounded<4>() * ::capnp::ELEMENTS);
+}
+
+inline  ::uint64_t StarPilotCarControl::Navigation::Builder::getObservationMonoTime() {
+  return _builder.getDataField< ::uint64_t>(
+      ::capnp::bounded<4>() * ::capnp::ELEMENTS);
+}
+inline void StarPilotCarControl::Navigation::Builder::setObservationMonoTime( ::uint64_t value) {
+  _builder.setDataField< ::uint64_t>(
+      ::capnp::bounded<4>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool StarPilotCarControl::Navigation::Reader::getDistanceKnown() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<130>() * ::capnp::ELEMENTS);
+}
+
+inline bool StarPilotCarControl::Navigation::Builder::getDistanceKnown() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<130>() * ::capnp::ELEMENTS);
+}
+inline void StarPilotCarControl::Navigation::Builder::setDistanceKnown(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<130>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool StarPilotCarControl::Navigation::Reader::getTotalsKnown() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<131>() * ::capnp::ELEMENTS);
+}
+
+inline bool StarPilotCarControl::Navigation::Builder::getTotalsKnown() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<131>() * ::capnp::ELEMENTS);
+}
+inline void StarPilotCarControl::Navigation::Builder::setTotalsKnown(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<131>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool StarPilotCarControl::Navigation::Reader::hasPhoneCardState() const {
+  return !_reader.getPointerField(
+      ::capnp::bounded<8>() * ::capnp::POINTERS).isNull();
+}
+inline bool StarPilotCarControl::Navigation::Builder::hasPhoneCardState() {
+  return !_builder.getPointerField(
+      ::capnp::bounded<8>() * ::capnp::POINTERS).isNull();
+}
+inline  ::capnp::Text::Reader StarPilotCarControl::Navigation::Reader::getPhoneCardState() const {
+  return ::capnp::_::PointerHelpers< ::capnp::Text>::get(_reader.getPointerField(
+      ::capnp::bounded<8>() * ::capnp::POINTERS));
+}
+inline  ::capnp::Text::Builder StarPilotCarControl::Navigation::Builder::getPhoneCardState() {
+  return ::capnp::_::PointerHelpers< ::capnp::Text>::get(_builder.getPointerField(
+      ::capnp::bounded<8>() * ::capnp::POINTERS));
+}
+inline void StarPilotCarControl::Navigation::Builder::setPhoneCardState( ::capnp::Text::Reader value) {
+  ::capnp::_::PointerHelpers< ::capnp::Text>::set(_builder.getPointerField(
+      ::capnp::bounded<8>() * ::capnp::POINTERS), value);
+}
+inline  ::capnp::Text::Builder StarPilotCarControl::Navigation::Builder::initPhoneCardState(unsigned int size) {
+  return ::capnp::_::PointerHelpers< ::capnp::Text>::init(_builder.getPointerField(
+      ::capnp::bounded<8>() * ::capnp::POINTERS), size);
+}
+inline void StarPilotCarControl::Navigation::Builder::adoptPhoneCardState(
+    ::capnp::Orphan< ::capnp::Text>&& value) {
+  ::capnp::_::PointerHelpers< ::capnp::Text>::adopt(_builder.getPointerField(
+      ::capnp::bounded<8>() * ::capnp::POINTERS), kj::mv(value));
+}
+inline ::capnp::Orphan< ::capnp::Text> StarPilotCarControl::Navigation::Builder::disownPhoneCardState() {
+  return ::capnp::_::PointerHelpers< ::capnp::Text>::disown(_builder.getPointerField(
+      ::capnp::bounded<8>() * ::capnp::POINTERS));
 }
 
 inline double StarPilotCarControl::Navigation::Coordinate::Reader::getLatitude() const {
@@ -27300,6 +27783,289 @@ inline ::capnp::Orphan< ::cereal::StarPilotLateralState::TorqueTuning> StarPilot
       ::capnp::bounded<5>() * ::capnp::POINTERS));
 }
 
+inline bool StarPilotLateralState::Reader::hasBlendful() const {
+  return !_reader.getPointerField(
+      ::capnp::bounded<6>() * ::capnp::POINTERS).isNull();
+}
+inline bool StarPilotLateralState::Builder::hasBlendful() {
+  return !_builder.getPointerField(
+      ::capnp::bounded<6>() * ::capnp::POINTERS).isNull();
+}
+inline  ::cereal::StarPilotLateralState::Blendful::Reader StarPilotLateralState::Reader::getBlendful() const {
+  return ::capnp::_::PointerHelpers< ::cereal::StarPilotLateralState::Blendful>::get(_reader.getPointerField(
+      ::capnp::bounded<6>() * ::capnp::POINTERS));
+}
+inline  ::cereal::StarPilotLateralState::Blendful::Builder StarPilotLateralState::Builder::getBlendful() {
+  return ::capnp::_::PointerHelpers< ::cereal::StarPilotLateralState::Blendful>::get(_builder.getPointerField(
+      ::capnp::bounded<6>() * ::capnp::POINTERS));
+}
+#if !CAPNP_LITE
+inline  ::cereal::StarPilotLateralState::Blendful::Pipeline StarPilotLateralState::Pipeline::getBlendful() {
+  return  ::cereal::StarPilotLateralState::Blendful::Pipeline(_typeless.getPointerField(6));
+}
+#endif  // !CAPNP_LITE
+inline void StarPilotLateralState::Builder::setBlendful( ::cereal::StarPilotLateralState::Blendful::Reader value) {
+  ::capnp::_::PointerHelpers< ::cereal::StarPilotLateralState::Blendful>::set(_builder.getPointerField(
+      ::capnp::bounded<6>() * ::capnp::POINTERS), value);
+}
+inline  ::cereal::StarPilotLateralState::Blendful::Builder StarPilotLateralState::Builder::initBlendful() {
+  return ::capnp::_::PointerHelpers< ::cereal::StarPilotLateralState::Blendful>::init(_builder.getPointerField(
+      ::capnp::bounded<6>() * ::capnp::POINTERS));
+}
+inline void StarPilotLateralState::Builder::adoptBlendful(
+    ::capnp::Orphan< ::cereal::StarPilotLateralState::Blendful>&& value) {
+  ::capnp::_::PointerHelpers< ::cereal::StarPilotLateralState::Blendful>::adopt(_builder.getPointerField(
+      ::capnp::bounded<6>() * ::capnp::POINTERS), kj::mv(value));
+}
+inline ::capnp::Orphan< ::cereal::StarPilotLateralState::Blendful> StarPilotLateralState::Builder::disownBlendful() {
+  return ::capnp::_::PointerHelpers< ::cereal::StarPilotLateralState::Blendful>::disown(_builder.getPointerField(
+      ::capnp::bounded<6>() * ::capnp::POINTERS));
+}
+
+inline  ::uint16_t StarPilotLateralState::Blendful::Reader::getVersion() const {
+  return _reader.getDataField< ::uint16_t>(
+      ::capnp::bounded<0>() * ::capnp::ELEMENTS);
+}
+
+inline  ::uint16_t StarPilotLateralState::Blendful::Builder::getVersion() {
+  return _builder.getDataField< ::uint16_t>(
+      ::capnp::bounded<0>() * ::capnp::ELEMENTS);
+}
+inline void StarPilotLateralState::Blendful::Builder::setVersion( ::uint16_t value) {
+  _builder.setDataField< ::uint16_t>(
+      ::capnp::bounded<0>() * ::capnp::ELEMENTS, value);
+}
+
+inline  ::uint64_t StarPilotLateralState::Blendful::Reader::getModelMonoTime() const {
+  return _reader.getDataField< ::uint64_t>(
+      ::capnp::bounded<1>() * ::capnp::ELEMENTS);
+}
+
+inline  ::uint64_t StarPilotLateralState::Blendful::Builder::getModelMonoTime() {
+  return _builder.getDataField< ::uint64_t>(
+      ::capnp::bounded<1>() * ::capnp::ELEMENTS);
+}
+inline void StarPilotLateralState::Blendful::Builder::setModelMonoTime( ::uint64_t value) {
+  _builder.setDataField< ::uint64_t>(
+      ::capnp::bounded<1>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool StarPilotLateralState::Blendful::Reader::getSelected() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<16>() * ::capnp::ELEMENTS);
+}
+
+inline bool StarPilotLateralState::Blendful::Builder::getSelected() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<16>() * ::capnp::ELEMENTS);
+}
+inline void StarPilotLateralState::Blendful::Builder::setSelected(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<16>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool StarPilotLateralState::Blendful::Reader::getActive() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<17>() * ::capnp::ELEMENTS);
+}
+
+inline bool StarPilotLateralState::Blendful::Builder::getActive() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<17>() * ::capnp::ELEMENTS);
+}
+inline void StarPilotLateralState::Blendful::Builder::setActive(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<17>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool StarPilotLateralState::Blendful::Reader::hasReason() const {
+  return !_reader.getPointerField(
+      ::capnp::bounded<0>() * ::capnp::POINTERS).isNull();
+}
+inline bool StarPilotLateralState::Blendful::Builder::hasReason() {
+  return !_builder.getPointerField(
+      ::capnp::bounded<0>() * ::capnp::POINTERS).isNull();
+}
+inline  ::capnp::Text::Reader StarPilotLateralState::Blendful::Reader::getReason() const {
+  return ::capnp::_::PointerHelpers< ::capnp::Text>::get(_reader.getPointerField(
+      ::capnp::bounded<0>() * ::capnp::POINTERS));
+}
+inline  ::capnp::Text::Builder StarPilotLateralState::Blendful::Builder::getReason() {
+  return ::capnp::_::PointerHelpers< ::capnp::Text>::get(_builder.getPointerField(
+      ::capnp::bounded<0>() * ::capnp::POINTERS));
+}
+inline void StarPilotLateralState::Blendful::Builder::setReason( ::capnp::Text::Reader value) {
+  ::capnp::_::PointerHelpers< ::capnp::Text>::set(_builder.getPointerField(
+      ::capnp::bounded<0>() * ::capnp::POINTERS), value);
+}
+inline  ::capnp::Text::Builder StarPilotLateralState::Blendful::Builder::initReason(unsigned int size) {
+  return ::capnp::_::PointerHelpers< ::capnp::Text>::init(_builder.getPointerField(
+      ::capnp::bounded<0>() * ::capnp::POINTERS), size);
+}
+inline void StarPilotLateralState::Blendful::Builder::adoptReason(
+    ::capnp::Orphan< ::capnp::Text>&& value) {
+  ::capnp::_::PointerHelpers< ::capnp::Text>::adopt(_builder.getPointerField(
+      ::capnp::bounded<0>() * ::capnp::POINTERS), kj::mv(value));
+}
+inline ::capnp::Orphan< ::capnp::Text> StarPilotLateralState::Blendful::Builder::disownReason() {
+  return ::capnp::_::PointerHelpers< ::capnp::Text>::disown(_builder.getPointerField(
+      ::capnp::bounded<0>() * ::capnp::POINTERS));
+}
+
+inline float StarPilotLateralState::Blendful::Reader::getTargetCorrection() const {
+  return _reader.getDataField<float>(
+      ::capnp::bounded<1>() * ::capnp::ELEMENTS);
+}
+
+inline float StarPilotLateralState::Blendful::Builder::getTargetCorrection() {
+  return _builder.getDataField<float>(
+      ::capnp::bounded<1>() * ::capnp::ELEMENTS);
+}
+inline void StarPilotLateralState::Blendful::Builder::setTargetCorrection(float value) {
+  _builder.setDataField<float>(
+      ::capnp::bounded<1>() * ::capnp::ELEMENTS, value);
+}
+
+inline float StarPilotLateralState::Blendful::Reader::getRequestedCorrection() const {
+  return _reader.getDataField<float>(
+      ::capnp::bounded<4>() * ::capnp::ELEMENTS);
+}
+
+inline float StarPilotLateralState::Blendful::Builder::getRequestedCorrection() {
+  return _builder.getDataField<float>(
+      ::capnp::bounded<4>() * ::capnp::ELEMENTS);
+}
+inline void StarPilotLateralState::Blendful::Builder::setRequestedCorrection(float value) {
+  _builder.setDataField<float>(
+      ::capnp::bounded<4>() * ::capnp::ELEMENTS, value);
+}
+
+inline float StarPilotLateralState::Blendful::Reader::getAppliedCorrection() const {
+  return _reader.getDataField<float>(
+      ::capnp::bounded<5>() * ::capnp::ELEMENTS);
+}
+
+inline float StarPilotLateralState::Blendful::Builder::getAppliedCorrection() {
+  return _builder.getDataField<float>(
+      ::capnp::bounded<5>() * ::capnp::ELEMENTS);
+}
+inline void StarPilotLateralState::Blendful::Builder::setAppliedCorrection(float value) {
+  _builder.setDataField<float>(
+      ::capnp::bounded<5>() * ::capnp::ELEMENTS, value);
+}
+
+inline float StarPilotLateralState::Blendful::Reader::getTrust() const {
+  return _reader.getDataField<float>(
+      ::capnp::bounded<6>() * ::capnp::ELEMENTS);
+}
+
+inline float StarPilotLateralState::Blendful::Builder::getTrust() {
+  return _builder.getDataField<float>(
+      ::capnp::bounded<6>() * ::capnp::ELEMENTS);
+}
+inline void StarPilotLateralState::Blendful::Builder::setTrust(float value) {
+  _builder.setDataField<float>(
+      ::capnp::bounded<6>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool StarPilotLateralState::Blendful::Reader::getGoingAround() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<18>() * ::capnp::ELEMENTS);
+}
+
+inline bool StarPilotLateralState::Blendful::Builder::getGoingAround() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<18>() * ::capnp::ELEMENTS);
+}
+inline void StarPilotLateralState::Blendful::Builder::setGoingAround(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<18>() * ::capnp::ELEMENTS, value);
+}
+
+inline float StarPilotLateralState::Blendful::Reader::getLeftProb() const {
+  return _reader.getDataField<float>(
+      ::capnp::bounded<7>() * ::capnp::ELEMENTS);
+}
+
+inline float StarPilotLateralState::Blendful::Builder::getLeftProb() {
+  return _builder.getDataField<float>(
+      ::capnp::bounded<7>() * ::capnp::ELEMENTS);
+}
+inline void StarPilotLateralState::Blendful::Builder::setLeftProb(float value) {
+  _builder.setDataField<float>(
+      ::capnp::bounded<7>() * ::capnp::ELEMENTS, value);
+}
+
+inline float StarPilotLateralState::Blendful::Reader::getRightProb() const {
+  return _reader.getDataField<float>(
+      ::capnp::bounded<8>() * ::capnp::ELEMENTS);
+}
+
+inline float StarPilotLateralState::Blendful::Builder::getRightProb() {
+  return _builder.getDataField<float>(
+      ::capnp::bounded<8>() * ::capnp::ELEMENTS);
+}
+inline void StarPilotLateralState::Blendful::Builder::setRightProb(float value) {
+  _builder.setDataField<float>(
+      ::capnp::bounded<8>() * ::capnp::ELEMENTS, value);
+}
+
+inline float StarPilotLateralState::Blendful::Reader::getLaneWidth() const {
+  return _reader.getDataField<float>(
+      ::capnp::bounded<9>() * ::capnp::ELEMENTS);
+}
+
+inline float StarPilotLateralState::Blendful::Builder::getLaneWidth() {
+  return _builder.getDataField<float>(
+      ::capnp::bounded<9>() * ::capnp::ELEMENTS);
+}
+inline void StarPilotLateralState::Blendful::Builder::setLaneWidth(float value) {
+  _builder.setDataField<float>(
+      ::capnp::bounded<9>() * ::capnp::ELEMENTS, value);
+}
+
+inline float StarPilotLateralState::Blendful::Reader::getUsualOffset() const {
+  return _reader.getDataField<float>(
+      ::capnp::bounded<10>() * ::capnp::ELEMENTS);
+}
+
+inline float StarPilotLateralState::Blendful::Builder::getUsualOffset() {
+  return _builder.getDataField<float>(
+      ::capnp::bounded<10>() * ::capnp::ELEMENTS);
+}
+inline void StarPilotLateralState::Blendful::Builder::setUsualOffset(float value) {
+  _builder.setDataField<float>(
+      ::capnp::bounded<10>() * ::capnp::ELEMENTS, value);
+}
+
+inline float StarPilotLateralState::Blendful::Reader::getModelCurvature() const {
+  return _reader.getDataField<float>(
+      ::capnp::bounded<11>() * ::capnp::ELEMENTS);
+}
+
+inline float StarPilotLateralState::Blendful::Builder::getModelCurvature() {
+  return _builder.getDataField<float>(
+      ::capnp::bounded<11>() * ::capnp::ELEMENTS);
+}
+inline void StarPilotLateralState::Blendful::Builder::setModelCurvature(float value) {
+  _builder.setDataField<float>(
+      ::capnp::bounded<11>() * ::capnp::ELEMENTS, value);
+}
+
+inline float StarPilotLateralState::Blendful::Reader::getMinimumSpeed() const {
+  return _reader.getDataField<float>(
+      ::capnp::bounded<12>() * ::capnp::ELEMENTS);
+}
+
+inline float StarPilotLateralState::Blendful::Builder::getMinimumSpeed() {
+  return _builder.getDataField<float>(
+      ::capnp::bounded<12>() * ::capnp::ELEMENTS);
+}
+inline void StarPilotLateralState::Blendful::Builder::setMinimumSpeed(float value) {
+  _builder.setDataField<float>(
+      ::capnp::bounded<12>() * ::capnp::ELEMENTS, value);
+}
+
 inline  ::uint16_t StarPilotLateralState::TorqueTuning::Reader::getVersion() const {
   return _reader.getDataField< ::uint16_t>(
       ::capnp::bounded<0>() * ::capnp::ELEMENTS);
@@ -28684,6 +29450,20 @@ inline void AolAxisState::SafetyWire::Builder::adoptPandaInventory(
 inline ::capnp::Orphan< ::capnp::List< ::cereal::AolAxisState::SafetyWire::PandaSlot,  ::capnp::Kind::STRUCT>> AolAxisState::SafetyWire::Builder::disownPandaInventory() {
   return ::capnp::_::PointerHelpers< ::capnp::List< ::cereal::AolAxisState::SafetyWire::PandaSlot,  ::capnp::Kind::STRUCT>>::disown(_builder.getPointerField(
       ::capnp::bounded<2>() * ::capnp::POINTERS));
+}
+
+inline bool AolAxisState::SafetyWire::Reader::getTeslaCoopTakeover() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<13>() * ::capnp::ELEMENTS);
+}
+
+inline bool AolAxisState::SafetyWire::Builder::getTeslaCoopTakeover() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<13>() * ::capnp::ELEMENTS);
+}
+inline void AolAxisState::SafetyWire::Builder::setTeslaCoopTakeover(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<13>() * ::capnp::ELEMENTS, value);
 }
 
 inline  ::uint16_t AolAxisState::SafetyWire::PandaSlot::Reader::getSlotIndex() const {
@@ -30450,6 +31230,192 @@ inline  ::int64_t MapdOut::Builder::getPreviewWayId() {
 inline void MapdOut::Builder::setPreviewWayId( ::int64_t value) {
   _builder.setDataField< ::int64_t>(
       ::capnp::bounded<15>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool MapdOut::Reader::hasNavigationBranches() const {
+  return !_reader.getPointerField(
+      ::capnp::bounded<7>() * ::capnp::POINTERS).isNull();
+}
+inline bool MapdOut::Builder::hasNavigationBranches() {
+  return !_builder.getPointerField(
+      ::capnp::bounded<7>() * ::capnp::POINTERS).isNull();
+}
+inline  ::capnp::List< ::cereal::MapdOut::NavigationBranch,  ::capnp::Kind::STRUCT>::Reader MapdOut::Reader::getNavigationBranches() const {
+  return ::capnp::_::PointerHelpers< ::capnp::List< ::cereal::MapdOut::NavigationBranch,  ::capnp::Kind::STRUCT>>::get(_reader.getPointerField(
+      ::capnp::bounded<7>() * ::capnp::POINTERS));
+}
+inline  ::capnp::List< ::cereal::MapdOut::NavigationBranch,  ::capnp::Kind::STRUCT>::Builder MapdOut::Builder::getNavigationBranches() {
+  return ::capnp::_::PointerHelpers< ::capnp::List< ::cereal::MapdOut::NavigationBranch,  ::capnp::Kind::STRUCT>>::get(_builder.getPointerField(
+      ::capnp::bounded<7>() * ::capnp::POINTERS));
+}
+inline void MapdOut::Builder::setNavigationBranches( ::capnp::List< ::cereal::MapdOut::NavigationBranch,  ::capnp::Kind::STRUCT>::Reader value) {
+  ::capnp::_::PointerHelpers< ::capnp::List< ::cereal::MapdOut::NavigationBranch,  ::capnp::Kind::STRUCT>>::set(_builder.getPointerField(
+      ::capnp::bounded<7>() * ::capnp::POINTERS), value);
+}
+inline  ::capnp::List< ::cereal::MapdOut::NavigationBranch,  ::capnp::Kind::STRUCT>::Builder MapdOut::Builder::initNavigationBranches(unsigned int size) {
+  return ::capnp::_::PointerHelpers< ::capnp::List< ::cereal::MapdOut::NavigationBranch,  ::capnp::Kind::STRUCT>>::init(_builder.getPointerField(
+      ::capnp::bounded<7>() * ::capnp::POINTERS), size);
+}
+inline void MapdOut::Builder::adoptNavigationBranches(
+    ::capnp::Orphan< ::capnp::List< ::cereal::MapdOut::NavigationBranch,  ::capnp::Kind::STRUCT>>&& value) {
+  ::capnp::_::PointerHelpers< ::capnp::List< ::cereal::MapdOut::NavigationBranch,  ::capnp::Kind::STRUCT>>::adopt(_builder.getPointerField(
+      ::capnp::bounded<7>() * ::capnp::POINTERS), kj::mv(value));
+}
+inline ::capnp::Orphan< ::capnp::List< ::cereal::MapdOut::NavigationBranch,  ::capnp::Kind::STRUCT>> MapdOut::Builder::disownNavigationBranches() {
+  return ::capnp::_::PointerHelpers< ::capnp::List< ::cereal::MapdOut::NavigationBranch,  ::capnp::Kind::STRUCT>>::disown(_builder.getPointerField(
+      ::capnp::bounded<7>() * ::capnp::POINTERS));
+}
+
+inline  ::int64_t MapdOut::NavigationBranch::Reader::getWayId() const {
+  return _reader.getDataField< ::int64_t>(
+      ::capnp::bounded<0>() * ::capnp::ELEMENTS);
+}
+
+inline  ::int64_t MapdOut::NavigationBranch::Builder::getWayId() {
+  return _builder.getDataField< ::int64_t>(
+      ::capnp::bounded<0>() * ::capnp::ELEMENTS);
+}
+inline void MapdOut::NavigationBranch::Builder::setWayId( ::int64_t value) {
+  _builder.setDataField< ::int64_t>(
+      ::capnp::bounded<0>() * ::capnp::ELEMENTS, value);
+}
+
+inline double MapdOut::NavigationBranch::Reader::getJunctionLatitude() const {
+  return _reader.getDataField<double>(
+      ::capnp::bounded<1>() * ::capnp::ELEMENTS);
+}
+
+inline double MapdOut::NavigationBranch::Builder::getJunctionLatitude() {
+  return _builder.getDataField<double>(
+      ::capnp::bounded<1>() * ::capnp::ELEMENTS);
+}
+inline void MapdOut::NavigationBranch::Builder::setJunctionLatitude(double value) {
+  _builder.setDataField<double>(
+      ::capnp::bounded<1>() * ::capnp::ELEMENTS, value);
+}
+
+inline double MapdOut::NavigationBranch::Reader::getJunctionLongitude() const {
+  return _reader.getDataField<double>(
+      ::capnp::bounded<2>() * ::capnp::ELEMENTS);
+}
+
+inline double MapdOut::NavigationBranch::Builder::getJunctionLongitude() {
+  return _builder.getDataField<double>(
+      ::capnp::bounded<2>() * ::capnp::ELEMENTS);
+}
+inline void MapdOut::NavigationBranch::Builder::setJunctionLongitude(double value) {
+  _builder.setDataField<double>(
+      ::capnp::bounded<2>() * ::capnp::ELEMENTS, value);
+}
+
+inline float MapdOut::NavigationBranch::Reader::getDistanceMeters() const {
+  return _reader.getDataField<float>(
+      ::capnp::bounded<6>() * ::capnp::ELEMENTS);
+}
+
+inline float MapdOut::NavigationBranch::Builder::getDistanceMeters() {
+  return _builder.getDataField<float>(
+      ::capnp::bounded<6>() * ::capnp::ELEMENTS);
+}
+inline void MapdOut::NavigationBranch::Builder::setDistanceMeters(float value) {
+  _builder.setDataField<float>(
+      ::capnp::bounded<6>() * ::capnp::ELEMENTS, value);
+}
+
+inline float MapdOut::NavigationBranch::Reader::getAngleDegrees() const {
+  return _reader.getDataField<float>(
+      ::capnp::bounded<7>() * ::capnp::ELEMENTS);
+}
+
+inline float MapdOut::NavigationBranch::Builder::getAngleDegrees() {
+  return _builder.getDataField<float>(
+      ::capnp::bounded<7>() * ::capnp::ELEMENTS);
+}
+inline void MapdOut::NavigationBranch::Builder::setAngleDegrees(float value) {
+  _builder.setDataField<float>(
+      ::capnp::bounded<7>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool MapdOut::NavigationBranch::Reader::hasRoadName() const {
+  return !_reader.getPointerField(
+      ::capnp::bounded<0>() * ::capnp::POINTERS).isNull();
+}
+inline bool MapdOut::NavigationBranch::Builder::hasRoadName() {
+  return !_builder.getPointerField(
+      ::capnp::bounded<0>() * ::capnp::POINTERS).isNull();
+}
+inline  ::capnp::Text::Reader MapdOut::NavigationBranch::Reader::getRoadName() const {
+  return ::capnp::_::PointerHelpers< ::capnp::Text>::get(_reader.getPointerField(
+      ::capnp::bounded<0>() * ::capnp::POINTERS));
+}
+inline  ::capnp::Text::Builder MapdOut::NavigationBranch::Builder::getRoadName() {
+  return ::capnp::_::PointerHelpers< ::capnp::Text>::get(_builder.getPointerField(
+      ::capnp::bounded<0>() * ::capnp::POINTERS));
+}
+inline void MapdOut::NavigationBranch::Builder::setRoadName( ::capnp::Text::Reader value) {
+  ::capnp::_::PointerHelpers< ::capnp::Text>::set(_builder.getPointerField(
+      ::capnp::bounded<0>() * ::capnp::POINTERS), value);
+}
+inline  ::capnp::Text::Builder MapdOut::NavigationBranch::Builder::initRoadName(unsigned int size) {
+  return ::capnp::_::PointerHelpers< ::capnp::Text>::init(_builder.getPointerField(
+      ::capnp::bounded<0>() * ::capnp::POINTERS), size);
+}
+inline void MapdOut::NavigationBranch::Builder::adoptRoadName(
+    ::capnp::Orphan< ::capnp::Text>&& value) {
+  ::capnp::_::PointerHelpers< ::capnp::Text>::adopt(_builder.getPointerField(
+      ::capnp::bounded<0>() * ::capnp::POINTERS), kj::mv(value));
+}
+inline ::capnp::Orphan< ::capnp::Text> MapdOut::NavigationBranch::Builder::disownRoadName() {
+  return ::capnp::_::PointerHelpers< ::capnp::Text>::disown(_builder.getPointerField(
+      ::capnp::bounded<0>() * ::capnp::POINTERS));
+}
+
+inline  ::cereal::MapdOut::HighwayClass MapdOut::NavigationBranch::Reader::getHighwayClass() const {
+  return _reader.getDataField< ::cereal::MapdOut::HighwayClass>(
+      ::capnp::bounded<16>() * ::capnp::ELEMENTS);
+}
+
+inline  ::cereal::MapdOut::HighwayClass MapdOut::NavigationBranch::Builder::getHighwayClass() {
+  return _builder.getDataField< ::cereal::MapdOut::HighwayClass>(
+      ::capnp::bounded<16>() * ::capnp::ELEMENTS);
+}
+inline void MapdOut::NavigationBranch::Builder::setHighwayClass( ::cereal::MapdOut::HighwayClass value) {
+  _builder.setDataField< ::cereal::MapdOut::HighwayClass>(
+      ::capnp::bounded<16>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool MapdOut::NavigationBranch::Reader::hasExitNumber() const {
+  return !_reader.getPointerField(
+      ::capnp::bounded<1>() * ::capnp::POINTERS).isNull();
+}
+inline bool MapdOut::NavigationBranch::Builder::hasExitNumber() {
+  return !_builder.getPointerField(
+      ::capnp::bounded<1>() * ::capnp::POINTERS).isNull();
+}
+inline  ::capnp::Text::Reader MapdOut::NavigationBranch::Reader::getExitNumber() const {
+  return ::capnp::_::PointerHelpers< ::capnp::Text>::get(_reader.getPointerField(
+      ::capnp::bounded<1>() * ::capnp::POINTERS));
+}
+inline  ::capnp::Text::Builder MapdOut::NavigationBranch::Builder::getExitNumber() {
+  return ::capnp::_::PointerHelpers< ::capnp::Text>::get(_builder.getPointerField(
+      ::capnp::bounded<1>() * ::capnp::POINTERS));
+}
+inline void MapdOut::NavigationBranch::Builder::setExitNumber( ::capnp::Text::Reader value) {
+  ::capnp::_::PointerHelpers< ::capnp::Text>::set(_builder.getPointerField(
+      ::capnp::bounded<1>() * ::capnp::POINTERS), value);
+}
+inline  ::capnp::Text::Builder MapdOut::NavigationBranch::Builder::initExitNumber(unsigned int size) {
+  return ::capnp::_::PointerHelpers< ::capnp::Text>::init(_builder.getPointerField(
+      ::capnp::bounded<1>() * ::capnp::POINTERS), size);
+}
+inline void MapdOut::NavigationBranch::Builder::adoptExitNumber(
+    ::capnp::Orphan< ::capnp::Text>&& value) {
+  ::capnp::_::PointerHelpers< ::capnp::Text>::adopt(_builder.getPointerField(
+      ::capnp::bounded<1>() * ::capnp::POINTERS), kj::mv(value));
+}
+inline ::capnp::Orphan< ::capnp::Text> MapdOut::NavigationBranch::Builder::disownExitNumber() {
+  return ::capnp::_::PointerHelpers< ::capnp::Text>::disown(_builder.getPointerField(
+      ::capnp::bounded<1>() * ::capnp::POINTERS));
 }
 
 inline  ::uint16_t LearningControlEvidence::Reader::getVersion() const {

@@ -25,6 +25,9 @@ public:
   virtual int bulk_read(unsigned char endpoint, unsigned char *data, int length, unsigned int timeout=TIMEOUT) = 0;
   virtual void cleanup() = 0;
   virtual int read_debug(unsigned char *data, uint16_t length, double deadline_ms) { return -1; }
+  // FM Pilot: for an external panda that must not hold up the internal one (Panda::lost)
+  virtual void set_default_timeout(unsigned int timeout_ms) {}
+  virtual void reset_device() {}
 };
 
 template <typename SpiFactory, typename UsbFactory>
@@ -49,8 +52,11 @@ public:
   int bulk_read(unsigned char endpoint, unsigned char *data, int length, unsigned int timeout=TIMEOUT) override;
   void cleanup() override;
   int read_debug(unsigned char *data, uint16_t length, double deadline_ms) override;
+  void set_default_timeout(unsigned int timeout_ms) override { default_timeout_ms = timeout_ms; }
+  void reset_device() override;
   static std::vector<std::string> list();
 private:
+  std::atomic<unsigned int> default_timeout_ms = 500;
   libusb_context *ctx = nullptr;
   libusb_device_handle *dev_handle = nullptr;
   std::recursive_mutex hw_lock;

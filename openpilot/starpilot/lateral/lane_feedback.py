@@ -34,6 +34,12 @@ def direction(sm, now_ns: int, after_frame: int) -> int:
           not 0 < stamp <= now_ns or now_ns - stamp > MAX_AGE_NS):
         return 0
       clocks[service] = stamp
+    if (blendful := getattr(sm[SERVICE], 'blendful', None)) is not None and blendful.version == 1:  # FM Pilot: only one of the two acts
+      applied = float(blendful.appliedCorrection)
+      if not sm['carControl'].latActive or not math.isfinite(applied):
+        return 0
+      if applied != 0.0:
+        return (applied > DIRECTION_EPSILON) - (applied < -DIRECTION_EPSILON)
     state = sm[SERVICE].laneCentering
     requested, applied = float(state.requestedCorrection), float(state.appliedCorrection)
     if (state.version != 1 or not state.lateralActive or not sm['carControl'].latActive or

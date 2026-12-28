@@ -13,12 +13,13 @@ import importlib
 from openpilot.starpilot.lateral.learning_preferences import read_preference, KEY as PREFERENCE_KEY
 from openpilot.starpilot.lateral.torque_settings import DOCUMENT_KEY, LEGACY_KEYS, MAX_DOCUMENT_BYTES, parse_document, interpret_legacy
 from openpilot.starpilot.saved_source import read_saved
+from openpilot.starpilot.aol.panda_slots import authority_config, configured_pandas
 
 REVISION = 'actual-controller-registry-v2'
 
 
 @cache
-def implementation_revision(controller_type, interface_type, *, vin_compatible=False):
+def implementation_revision(controller_type, interface_type, *, vin_compatible=False, optimized_gm=False):
   """Selected steering semantics; startup only, never Controls.tick."""
   from openpilot.starpilot.flm.native_primitives import native_identity
   from openpilot.starpilot.flm.steering_compatibility import revision
@@ -33,7 +34,7 @@ def implementation_revision(controller_type, interface_type, *, vin_compatible=F
     previous = known_vin_revision(here.parents[2], controller, interface, names, native)
     if previous is not None:
       return previous
-  return revision(here.parents[2], controller, interface, names, native)
+  return revision(here.parents[2], controller, interface, names, native, optimized_gm=optimized_gm)
 
 
 SOURCE_LEASE_NS = 500_000_000
@@ -139,11 +140,13 @@ def current_authority(sm, cp, *, now_ns, required):
         and sm.freq_ok['pandaStates']
         and 0 <= now_ns - int(round(sm.recv_time['pandaStates'] * 1e9)) <= 1_000_000_000
       )
-      pandas = sm['pandaStates']
-      if len(pandas) != len(cp.safetyConfigs):
-        healthy = False
+      # FM Pilot (aol/panda_slots.py): a panda beyond the config list must be passive, and the Rivian red panda's
+      # mirror config never grants controls
+      pairs = configured_pandas(cp, sm['pandaStates'])
+      if pairs is None:
+        healthy, pairs = False, []
       active = 0
-      for panda, config in zip(pandas, cp.safetyConfigs, strict=True):
+      for index, panda, config in pairs:
         healthy &= bool(
           panda.safetyModel == config.safetyModel
           and panda.safetyParam == config.safetyParam
@@ -152,7 +155,7 @@ def current_authority(sm, cp, *, now_ns, required):
           and not panda.heartbeatLost
           and not panda.faults
         )
-        if str(config.safetyModel) not in ('silent', 'noOutput'):
+        if authority_config(cp, index):
           active += 1
           healthy &= bool(panda.controlsAllowed)
       allowed = bool(healthy and active >= 1)
@@ -390,7 +393,7 @@ class ControllerDescriptor:
   turn_assist: bool
 
 
-def selected_descriptor(cp, ci, controller):
+def selected_descriptor(cp, ci, controller, *, expected_baseline=None):
   """Use the registered constructor plus the object actually selected by Controls."""
   from opendbc.car.car_helpers import interfaces
   from openpilot.selfdrive.controls.lib.latcontrol_pid import LatControlPID
@@ -433,7 +436,22 @@ def selected_descriptor(cp, ci, controller):
   from opendbc.car.vin import VIN_UNKNOWN, is_valid_vin
   vin_compatible = is_valid_vin(str(cp.carVin)) and str(cp.carVin) != VIN_UNKNOWN
   implementation = implementation_revision(type(controller), type(ci), vin_compatible=vin_compatible)
-  return ControllerDescriptor(domain, mode, policy, implementation, stage, car_params_digest(cp), conversion, turn_assist)
+  descriptor = ControllerDescriptor(domain, mode, policy, implementation, stage, car_params_digest(cp), conversion, turn_assist)
+  if expected_baseline is None:
+    expected_baseline = getattr(getattr(controller, 'route_flm_scope', None), 'baseline_revision', None)
+  if expected_baseline and cp.brand == 'gm':
+    numeric = baseline_values(controller)
+    if baseline_revision(descriptor, numeric) != expected_baseline:
+      alternate = optimized_descriptor(descriptor, ci, controller)
+      if baseline_revision(alternate, numeric) == expected_baseline:
+        return alternate
+  return descriptor
+
+
+def optimized_descriptor(descriptor, ci, controller):
+  """Exact identity used by GM builds between the optimization and its compatibility review."""
+  revision = implementation_revision(type(controller), type(ci), optimized_gm=True)
+  return replace(descriptor, controller_revision=revision)
 
 
 def baseline_values(controller):
@@ -459,12 +477,14 @@ def baseline_revision(descriptor, values):
   return hashlib.sha256(repr((descriptor, tuple(values))).encode('ascii')).hexdigest()
 
 
-def compatibility_for(cp, ci, controller):
+def compatibility_for(cp, ci, controller, *, optimized_gm=False):
   """Actual selected semantics for explicit recovery; not learned qualification."""
   from openpilot.starpilot.flm.offroad_surface import ROUTE_MANIFEST_SHA256
   descriptor = selected_descriptor(cp, ci, controller)
   if descriptor is None:
     raise ValueError('Actual registered steering controller required')
+  if optimized_gm and cp.brand == 'gm':
+    descriptor = optimized_descriptor(descriptor, ci, controller)
   return {'cp_sha256': descriptor.cp_sha256, 'controller_revision': descriptor.controller_revision,
           'baseline_revision': baseline_revision(descriptor, baseline_values(controller)),
           'controller_mode': descriptor.controller_mode, 'controller_domain': descriptor.domain,

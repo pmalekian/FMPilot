@@ -205,4 +205,5 @@ def test_gas_override_keeps_longitudinal_interface_through_cruise_engagement():
     _, values, _ = rig.apply(rig.request(lat=False, long=long, enabled=active))
     msg = values['ACM_longitudinalRequest']
     assert bool(msg['ACM_longInterfaceEnable']) == active
-    assert msg['ACM_AccelerationRequest'] == (0.5 if long else 0)
+    # FM Pilot: plus AdventurePilot's drag compensation (~0.11 m/s^2 at this rig's 18 m/s)
+    assert msg['ACM_AccelerationRequest'] == (pytest.approx(0.61, abs=.01) if long else 0)

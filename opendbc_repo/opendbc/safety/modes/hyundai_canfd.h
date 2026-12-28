@@ -243,7 +243,7 @@ static bool hyundai_canfd_fwd_hook(int bus, int addr) {
       if ((bus == 2) && ((addr == 0x110) || (addr == 0x362))) {
         blocked = hyundai_ev9_long_aol ? (((hyundai_ev9_long_aol_permission_mask() & 1U) != 0U) && hyundai_ordinary_angle_owner_current()) :
                   (controls_allowed && aol_rx_healthy() && vehicle_moving && hyundai_ordinary_angle_drive &&
-                   !hyundai_ordinary_angle_eps_fault && !brake_pressed && !gas_pressed);
+                   !hyundai_ordinary_angle_eps_fault && !brake_pressed && (!gas_pressed || hyundai_canfd_wind_long));
       }
       // Original EV9 LONG replaces ADAS radar-track forwarding onto ECAN.
       blocked |= !hyundai_canfd_wind_long && (bus == 0) && (addr >= 0x3A5) && (addr <= 0x3C4);
@@ -1390,7 +1390,7 @@ static bool hyundai_canfd_tx_hook_valid(const CANPacket_t *msg) {
             tx &= (hyundai_ev9_long_aol_permission_mask() & 1U) != 0U;
           } else {
             tx &= (controls_allowed && vehicle_moving && hyundai_ordinary_angle_drive &&
-                 !hyundai_ordinary_angle_eps_fault && !brake_pressed && !gas_pressed);
+                 !hyundai_ordinary_angle_eps_fault && !brake_pressed && (!gas_pressed || hyundai_canfd_wind_long));
           }
         }
       }
@@ -1508,7 +1508,7 @@ static bool hyundai_canfd_tx_hook_valid(const CANPacket_t *msg) {
     if (msg->addr == 0x362U) {
       tx &= hyundai_ev9_long_aol ? (((hyundai_ev9_long_aol_permission_mask() & 1U) != 0U) && hyundai_ordinary_angle_owner_current()) :
             (controls_allowed && aol_rx_healthy() && vehicle_moving && hyundai_ordinary_angle_drive &&
-             !hyundai_ordinary_angle_eps_fault && !brake_pressed && !gas_pressed);
+             !hyundai_ordinary_angle_eps_fault && !brake_pressed && (!gas_pressed || hyundai_canfd_wind_long));
     }
     if ((msg->addr != 0x730U) && (msg->addr != 0x1CFU)) {
       const unsigned int len = GET_LEN(msg);
@@ -2018,7 +2018,8 @@ static safety_config hyundai_canfd_init_validated(uint16_t supplied_param) {
   const bool pe_long_requested = false;
 #endif
 #ifdef ALLOW_DEBUG
-  const bool wind_long_requested = (param == HYUNDAI_EV6_HDA2_VOACC_PARAM) && (alternative_experience == 0);
+  const bool wind_long_requested = (param == HYUNDAI_EV6_HDA2_VOACC_PARAM) &&
+                                    (((unsigned int)alternative_experience == 0U) || ((unsigned int)alternative_experience == 32U));
   const bool ccnc_long_requested = ev9_long_requested || pe_long_requested || wind_long_requested;
 #else
   const bool wind_long_requested = false;
@@ -2916,7 +2917,7 @@ static safety_config hyundai_canfd_init_validated(uint16_t supplied_param) {
     // Keep the LONG RX/TX catalogs. Stock-SCC RX and lateral-only policy cannot own this ECU.
     hyundai_ev9_long_aol = true;
     hyundai_angle_aol_enabled = true;
-    hyundai_angle_aol_fault_mask = pe_long_requested ? 7U : 2U;
+    hyundai_angle_aol_fault_mask = (pe_long_requested || wind_long_requested) ? 7U : 2U;
     aol_ioniq6_long = true;
     static const AolSafetyPolicy ev9_combined_policy = {
       .reset = aol_ioniq6_reset,
@@ -3102,7 +3103,7 @@ static safety_config hyundai_canfd_init(uint16_t supplied_param) {
                               (param == 0x8815U) || (param == 0x8895U);
     const bool wind_profile_valid = (param != HYUNDAI_EV6_HDA2_VOACC_PARAM)
 #ifdef ALLOW_DEBUG
-                                    || (alternative_experience == 0)
+                                    || ((unsigned int)alternative_experience == 0U) || ((unsigned int)alternative_experience == 32U)
 #endif
                                     ;
     if (kona_profile_valid && sportage_profile_valid && valid && marker_valid && wind_profile_valid) {

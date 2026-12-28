@@ -5,6 +5,7 @@ from openpilot.cereal import log
 from opendbc.car import structs
 from opendbc.car.hyundai.canfd_owner import config_index as hyundai_canfd_config_index
 from opendbc.car.hyundai.captured_adrv_startup import CapturedADRVStartup
+from openpilot.starpilot.aol.panda_slots import configured_pandas
 from openpilot.starpilot.longitudinal.ioniq6_start import eligible as ioniq6_long_eligible
 
 
@@ -75,14 +76,15 @@ def panda_identity_current(self):
   now, boot = time.monotonic_ns(), time.clock_gettime_ns(time.CLOCK_BOOTTIME)
   sm = self.sm
   stamp, receipt = int(sm.logMonoTime['pandaStates']), int(sm.recv_time['pandaStates'] * 1e9)
-  pandas = sm['pandaStates']
+  # FM Pilot: a panda beyond the config list must be passive (the Rivian red panda in stock torque mode)
+  pairs = configured_pandas(self.CP, sm['pandaStates'])
   return bool(sm.seen['pandaStates'] and sm.valid['pandaStates'] and sm.alive['pandaStates'] and
               0 < stamp <= boot and boot - stamp <= 300_000_000 and
               0 < receipt <= now and now - receipt <= 300_000_000 and
-              len(pandas) == len(self.CP.safetyConfigs) and
+              pairs is not None and
               all(ps.safetyModel == cfg.safetyModel and ps.safetyParam == cfg.safetyParam and
                   ps.alternativeExperience == self.CP.alternativeExperience
-                  for ps, cfg in zip(pandas, self.CP.safetyConfigs, strict=True)))
+                  for _, ps, cfg in pairs))
 
 
 def startup_panda_configured(self, *, inactive_keepalive=False):

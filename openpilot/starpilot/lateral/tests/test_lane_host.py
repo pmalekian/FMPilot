@@ -81,6 +81,7 @@ def probe(output, reference_method=None):
     control.turn_initiation_preferences = TurnInitiationPreference(control.params)
     control.torque_host = None  # Explicit feature-off state for the manually constructed Controls fixture.
     control.torque_learning_allowed = False
+    control.rivian_torque_angle = False
     control.longitudinal_inputs.gm_start_enabled = False
     control.longitudinal_inputs.gm_volt_enabled = False
     control.longitudinal_inputs.toyota_sienna_replay = False
