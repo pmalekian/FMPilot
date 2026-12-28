@@ -351,9 +351,9 @@ def repeat_hints(tmp_path, monkeypatch, *, enabled=True, seconds=7., gen2=False,
   return edges, frames
 
 
-def test_hint_repeat_is_off():
+def test_hint_repeat_is_on():
   from openpilot.starpilot.navigation.intent import REPEAT_HINT
-  assert REPEAT_HINT is False
+  assert REPEAT_HINT is True
 
 
 def test_hint_repeats_until_the_turn_starts(tmp_path, monkeypatch):
@@ -374,6 +374,7 @@ def test_rivian_stop_never_holds_the_next_hint_off(tmp_path, turned, expected):
   params = Params(str(tmp_path))
   params.put_bool(TURN_INITIATION_KEY, True, block=True)
   owner = TurnIntent(params, car_params(0))
+  owner.repeat_hint = False  # only the hint after the stop
   owner.guidance.sample(BASE - 1)
   after = []
   previous = log.Desire.none

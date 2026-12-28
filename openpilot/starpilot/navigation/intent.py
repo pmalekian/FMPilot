@@ -16,8 +16,8 @@ NAVIGATION_BRAKE_MAGNITUDE = 1.0
 TARGET_MPH = {'uturn': 5., 'sharpLeft': 10., 'sharpRight': 10., 'left': 14., 'right': 14.}
 LEFT, RIGHT = ('left', 'sharpLeft'), ('right', 'sharpRight')
 # FM Pilot, Rivian R1 Gen 1 below 20 mph: send the signal hint again until the turn starts (EVPilot / AdventurePilot's
-# turn repeat). Off again since Dec 27, 2026, after one drive (Frankie).
-REPEAT_HINT = False
+# turn repeat). On since Dec 28, 2026 (Frankie).
+REPEAT_HINT = True
 REPEAT_NS = 3_000_000_000
 REPEAT_MAX_ANGLE = 30.  # deg of wheel; more than this and the turn is under way
 TURN_STARTED_ANGLE = 150.  # deg, latched for the rest of the signal
