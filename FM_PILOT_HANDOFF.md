@@ -39,7 +39,16 @@ same morning, angle steering on, Turn Desire on with a 20 mph limit).
   25 mph). No dropped frames, 35.5 ms per frame (Crumbly 27.6). The residual head's tanh was removed in v1.2's graph, so no clamp.
 - Unverified: different turns per model, no A/B on the same frames (needs the foveated warp in the replay tool + video).
 
-## Dec 27 (17:53): `8f006686f7` INSTALLED (live check): turn hint fixes; not driven yet
+## Dec 28 (8:57 AM): `947265cb71` INSTALLED (live check): desire repeat ON; Blendful ON, Lane Centering OFF; not driven yet
+
+- Only change from `8f006686f7`: `REPEAT_HINT = True` (below 20 mph, every 3 s until the turn starts). Blendful minimum speed 0.6 m/s, Turn Assist ON.
+- **Built, tested, NOT installed (his call: no time for a slow install):** `546ad3b68f` on `fm-sp/turn-toggles` (worktree `~/fm-sp-blendful`): toggles
+  Desire Repeat (`TurnHintRepeat`, default off) and Turn Desire on Signal (`TurnHintOnSignal`, default on), Steering & Torque page + Galaxy, live.
+  Fast-forward of `fm-sp/dual-angle`; pushing it there makes it available to the comma, so only push with his OK. New param keys = slow
+  install (~6-10 min). After installing set `TurnHintRepeat=1` so the repeat stays on.
+- Drives of Dec 27 evening / Dec 28 morning on `8f006686f7` (routes 42-47 or so) are not analysed yet.
+
+## Dec 27 (17:53): `8f006686f7` was installed: turn hint fixes
 
 - `RIVIAN_LOW_SPEED_CONFIDENCE = 0` (below 20 mph the signal alone hints the turn, R1 Gen 1) and the stop latch fix (new hint after a stop unless the
   turn is 60 deg round). Replay of 29 turns (Dec 24b + 27): hint within 0.3 s on 28, 21 before. Watch: signals that aren't turns (pulling over).
