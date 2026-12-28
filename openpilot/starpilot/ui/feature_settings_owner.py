@@ -32,6 +32,7 @@ from openpilot.starpilot.longitudinal.accel_profile import A_CRUISE_MAX_VALS_TRA
 from openpilot.starpilot.longitudinal.profile_runtime import TRAFFIC_CRUISE_BRAKE_MAGNITUDE
 from openpilot.starpilot.longitudinal.lead_approach_runtime import KEY as LEAD_APPROACH_KEY
 from openpilot.starpilot.longitudinal.lead_sensitivity import KEY as LEAD_SENSITIVITY_KEY
+from openpilot.starpilot.lateral.turn_hint_preferences import ON_SIGNAL_KEY as TURN_HINT_ON_SIGNAL_KEY, REPEAT_KEY as TURN_HINT_REPEAT_KEY
 from openpilot.starpilot.longitudinal.lead_takeoff_preferences import KEY as LEAD_TAKEOFF_KEY
 from openpilot.starpilot.longitudinal.encouragement import BOOST_DEFAULT_PERCENT, BOOST_KEYS, BOOST_STRENGTH_KEYS, KEY as NUDGE_KEY, MAX_BOOST_PERCENT
 from openpilot.starpilot.longitudinal.downhill_coast import KEY as DOWNHILL_KEY, SURPLUS_KEY
@@ -113,7 +114,7 @@ from openpilot.starpilot.controllers.toyota_cruise import capability as toyota_c
 
 
 GLOBAL_BOOL_PREFERENCES = frozenset((LEAD_APPROACH_KEY, LEAD_TAKEOFF_KEY, LEAD_SENSITIVITY_KEY, NUDGE_KEY, LOW_SPEED_CRUISE_ON_SET,
-                                     "DisengageOnAccelerator", AGGRESSIVE_COOLING_KEY))
+                                     "DisengageOnAccelerator", AGGRESSIVE_COOLING_KEY, TURN_HINT_ON_SIGNAL_KEY, TURN_HINT_REPEAT_KEY))
 
 
 def cooling_available() -> bool:
@@ -1073,6 +1074,16 @@ class FeatureSettingsOwner:
       rows.append(self.lane_changes.guidance_row(parked))
       from openpilot.starpilot.lateral.controller_selection import turn_assist_supported
       cp = self.vehicle_params()
+      from openpilot.starpilot.lateral.signal_turn import CONFIDENCE, low_speed_confidence
+      if low_speed_confidence(cp) < CONFIDENCE:  # FM Pilot: Rivian R1 Gen 1
+        automatic = self._value("AutomaticTurnInitiation")[0] == "1"
+        needs = "" if automatic else " Needs Automatic Turn Initiation on."
+        rows.append(self._bool_row(TURN_HINT_ON_SIGNAL_KEY, "Turn Desire on Signal", self.authority("preferences"),
+                                   reason="Below 20 mph, signaling tells the model to turn right away. Off waits until the model expects the " +
+                                          "turn by itself. Changes apply from the next signal." + needs))
+        rows.append(self._bool_row(TURN_HINT_REPEAT_KEY, "Desire Repeat", self.authority("preferences"),
+                                   reason="Below 20 mph, tells the model to turn again every 3 seconds while you signal, until the turn starts. " +
+                                          "Changes apply from the next signal." + needs))
       if cp is not None and turn_assist_supported(cp):
         rows.append(self._turn_assist_row(configurable))
       if self._highway_smoothing_capability() is not None:

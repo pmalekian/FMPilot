@@ -12,7 +12,7 @@ CONFIDENCE = .6
 LOW_SPEED_MPS = 20 * CV.MPH_TO_MS
 # FM Pilot, Rivian R1 Gen 1 below 20 mph: the signal alone asks for the turn, as before StarPilot 7.1.5. Waiting for the
 # model to forecast it first, the hint came within .3 s of the signal on 18 of 49 turns (Dec 24, 2026) instead of 31 of 31.
-# The lane-change forecast, blind spot, stop and lane-change checks stay.
+# TurnHintOnSignal off goes back to the forecast (turn_hint_preferences.py). The lane-change forecast, blind spot, stop and lane-change checks stay.
 RIVIAN_LOW_SPEED_CONFIDENCE = 0.
 
 

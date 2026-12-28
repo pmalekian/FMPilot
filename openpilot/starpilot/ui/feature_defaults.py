@@ -5,6 +5,7 @@ from openpilot.starpilot.curve_speed.preferences import GENTLE_KEY, MASTER_KEY a
 from openpilot.starpilot.lateral.blendful import MIN_SPEED as BLENDFUL_MIN_SPEED, MIN_SPEED_LOWEST as BLENDFUL_MIN_SPEED_LOWEST
 from openpilot.starpilot.lateral.blendful_runtime import KEY as BLENDFUL_KEY, MIN_SPEED_KEY as BLENDFUL_MIN_SPEED_KEY
 from openpilot.starpilot.lateral.lane_centering import MAX_MIN_SPEED, MIN_SPEED, STRENGTH_MAX
+from openpilot.starpilot.lateral.turn_hint_preferences import ON_SIGNAL_KEY as TURN_HINT_ON_SIGNAL_KEY, REPEAT_KEY as TURN_HINT_REPEAT_KEY
 from openpilot.starpilot.longitudinal.downhill_coast import KEY as DOWNHILL_KEY, SURPLUS_KEY, MAX_SURPLUS_MPH
 from openpilot.starpilot.longitudinal.encouragement import BOOST_KEYS, BOOST_STRENGTH_KEYS, MAX_BOOST_PERCENT, KEY as NUDGE_KEY
 from openpilot.starpilot.longitudinal.lead_approach_runtime import KEY as LEAD_APPROACH_KEY
@@ -41,6 +42,7 @@ BOOL_DEFAULTS = {
   LEAD_APPROACH_KEY: False,
   LEAD_TAKEOFF_KEY: False,
   LEAD_SENSITIVITY_KEY: False,
+  TURN_HINT_ON_SIGNAL_KEY: True, TURN_HINT_REPEAT_KEY: False,
   DOWNHILL_KEY: False,
   NUDGE_KEY: True,
   LOW_SPEED_CRUISE_ON_SET: False,

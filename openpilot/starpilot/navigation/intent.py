@@ -15,9 +15,8 @@ MAX_AGE_NS = 2_500_000_000
 NAVIGATION_BRAKE_MAGNITUDE = 1.0
 TARGET_MPH = {'uturn': 5., 'sharpLeft': 10., 'sharpRight': 10., 'left': 14., 'right': 14.}
 LEFT, RIGHT = ('left', 'sharpLeft'), ('right', 'sharpRight')
-# FM Pilot, Rivian R1 Gen 1 below 20 mph: send the signal hint again until the turn starts (EVPilot / AdventurePilot's
-# turn repeat). On since Dec 28, 2026 (Frankie).
-REPEAT_HINT = True
+# FM Pilot, Rivian R1 Gen 1 below 20 mph, TurnHintRepeat (off by default): send the signal hint again until the turn starts
+# (EVPilot / AdventurePilot's turn repeat).
 REPEAT_NS = 3_000_000_000
 REPEAT_MAX_ANGLE = 30.  # deg of wheel; more than this and the turn is under way
 TURN_STARTED_ANGLE = 150.  # deg, latched for the rest of the signal
@@ -204,7 +203,12 @@ class TurnIntent:
     self.hint_active = False
     self.turn_geometry = ((cp.steerRatio, cp.wheelbase) if low_speed_confidence(cp) < CONFIDENCE and
                           cp.steerRatio > 0 and cp.wheelbase > 0 else None)
-    self.repeat_hint = REPEAT_HINT
+    from openpilot.starpilot.lateral.turn_hint_preferences import TurnHintPreference
+    self.hint_preference = TurnHintPreference(params) if self.turn_geometry is not None else None
+    self.on_signal_confidence = self.signal_model.low_speed_confidence
+    self.repeat_hint = False
+    if self.hint_preference is not None:
+      self.apply_hint_settings(self.hint_preference.settings)
     self.repeat_key = None
     self.repeat_started = False
     self.repeat_heading = 0.
@@ -220,6 +224,8 @@ class TurnIntent:
     try:
       cs = sm['carState']
       signaling = bool(cs.leftBlinker or cs.rightBlinker)
+      if self.hint_preference is not None:
+        self.apply_hint_settings(self.hint_preference.sample(now_ns, signaling=signaling))
       preferred = self.guidance.sample(now_ns, signaling=signaling,
                                        maneuver_active=current_desire != log.Desire.none) if self.guidance is not None else False
     except (AttributeError, KeyError, TypeError):
@@ -266,6 +272,10 @@ class TurnIntent:
       return selected
     return self.signal_desire(sm, now_ns, current_desire, supported=supported, model_stop=model_stop, departure=departure,
                               continuing=continuing)
+
+  def apply_hint_settings(self, settings):
+    self.signal_model.low_speed_confidence = self.on_signal_confidence if settings.on_signal else CONFIDENCE
+    self.repeat_hint = settings.repeat
 
   def update_repeat(self, cs, now_ns: int):
     """Latch that this signal's turn has started, so finishing it with the signal still on asks for no second one."""

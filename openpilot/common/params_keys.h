@@ -238,6 +238,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"LongitudinalDeveloperPreferences", {PERSISTENT, JSON, ""}},
     {"TurnAssist", {PERSISTENT, BOOL, "1"}},
     {"AutomaticTurnInitiation", {PERSISTENT, BOOL, "0"}},
+    {"TurnHintOnSignal", {PERSISTENT, BOOL, "1"}},  // FM Pilot, Rivian R1 Gen 1 below 20 mph
+    {"TurnHintRepeat", {PERSISTENT, BOOL, "0"}},  // FM Pilot, same
     {"HighwaySmoothingDefaultApplied", {PERSISTENT, BOOL}},
     {"HighwaySmoothingZeroDefaultApplied", {PERSISTENT, BOOL}},
     {"HighwaySmoothingLevel", {PERSISTENT, FLOAT, "10.0"}},

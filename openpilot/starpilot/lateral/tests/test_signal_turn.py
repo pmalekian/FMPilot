@@ -328,18 +328,19 @@ def test_rivian_signal_picks_the_side_below_20_mph(direction):
   assert not run(SignalTurnEvidence(), .65, .3, 6.)[0]
 
 
-def repeat_hints(tmp_path, monkeypatch, *, enabled=True, seconds=7., gen2=False, angle=lambda t: 0., speed=5.):
+def repeat_hints(tmp_path, monkeypatch, *, enabled=True, switch_at=None, seconds=7., gen2=False, angle=lambda t: 0., speed=5.):
   """Times of the hint's rising edges, and how many frames had it."""
   from opendbc.car.rivian.tests.test_fm_angle_harness import car_params
-  from openpilot.starpilot.navigation import intent
-  monkeypatch.setattr(intent, 'REPEAT_HINT', enabled)
   params = Params(str(tmp_path))
   params.put_bool(TURN_INITIATION_KEY, True, block=True)
+  params.put_bool('TurnHintRepeat', enabled, block=True)
   owner = TurnIntent(params, car_params(0, gen2=gen2))
   owner.guidance.sample(BASE - 1)
   monkeypatch.setattr(owner.signal_model, 'current', lambda sm, now: True)
   edges, frames, previous = [], 0, log.Desire.none
   for tick in range(int(seconds * 20)):
+    if switch_at is not None and tick == round(switch_at * 20):
+      params.put_bool('TurnHintRepeat', not enabled, block=True)
     sm, now, _ = frame(tick, -1)
     sm['carState'].vEgo, sm['carState'].aEgo, sm['carState'].steeringAngleDeg = speed, 0., angle(tick / 20)
     sm['longitudinalPlan'].speeds = [speed, speed]
@@ -351,13 +352,28 @@ def repeat_hints(tmp_path, monkeypatch, *, enabled=True, seconds=7., gen2=False,
   return edges, frames
 
 
-def test_hint_repeat_is_on():
-  from openpilot.starpilot.navigation.intent import REPEAT_HINT
-  assert REPEAT_HINT is True
+def test_hint_toggles_apply_from_the_next_signal(tmp_path):
+  from opendbc.car.rivian.tests.test_fm_angle_harness import car_params
+  params = Params(str(tmp_path))
+  params.put_bool(TURN_INITIATION_KEY, True, block=True)
+  owner = TurnIntent(params, car_params(0))
+  assert (owner.signal_model.low_speed_confidence, owner.repeat_hint) == (0., False)  # the defaults
+  def tick(n, direction):
+    sm, now, _ = frame(n, direction)
+    owner.select(sm, now, log.Desire.none, supported=True, model_stop=False)
+    return owner.signal_model.low_speed_confidence, owner.repeat_hint
+  assert tick(0, 0) == (0., False)
+  params.put_bool('TurnHintOnSignal', False, block=True)
+  params.put_bool('TurnHintRepeat', True, block=True)
+  assert tick(40, -1) == (0., False)
+  assert tick(80, 0) == (.6, True)
+  other = TurnIntent(params, car_params(0, gen2=True))
+  assert (other.signal_model.low_speed_confidence, other.repeat_hint) == (.6, False)
 
 
 def test_hint_repeats_until_the_turn_starts(tmp_path, monkeypatch):
   assert repeat_hints(tmp_path, monkeypatch, enabled=False) == ([0.], 140)
+  assert repeat_hints(tmp_path, monkeypatch, enabled=False, switch_at=2.) == ([0.], 140)  # not during a signal
   edges, frames = repeat_hints(tmp_path, monkeypatch)
   assert edges == pytest.approx([0., 3.05, 6.1], abs=.051) and frames == 138  # one frame without it before each repeat
   assert len(repeat_hints(tmp_path, monkeypatch, gen2=True)[0]) == 1
@@ -374,7 +390,6 @@ def test_rivian_stop_never_holds_the_next_hint_off(tmp_path, turned, expected):
   params = Params(str(tmp_path))
   params.put_bool(TURN_INITIATION_KEY, True, block=True)
   owner = TurnIntent(params, car_params(0))
-  owner.repeat_hint = False  # only the hint after the stop
   owner.guidance.sample(BASE - 1)
   after = []
   previous = log.Desire.none

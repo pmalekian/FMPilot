@@ -165,6 +165,8 @@
   "TurnByTurnAutoHide:compact",
   "TurnByTurnAutoHide:large",
   "TurnByTurnPopout",
+  "TurnHintOnSignal",
+  "TurnHintRepeat",
   "TurnOffCommaScreen",
   "UseStarPilotLongitudinalPlanner",
   "UseVOACC",

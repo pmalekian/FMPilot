@@ -29,6 +29,10 @@ DESCRIPTIONS = {
   'ReduceMotion': 'Reduces interface animations for a steadier display.',
   'IsMetric': 'On displays speed and distance in kilometers; Off uses miles. Saved speed-limit offsets keep their physical values.',
   'IsRhdDetected': 'Sets the initial steering-wheel side used by driver monitoring. Applies next drive; automatic side detection continues.',
+  'TurnHintOnSignal': ('Below 20 mph, signaling tells the model to turn right away. Off waits until the model expects the turn by itself, ' +
+                       'which can start turns late.'),
+  'TurnHintRepeat': ('Below 20 mph, tells the model to turn again every 3 seconds while you signal, until the turn starts. It can turn in ' +
+                     'early if you signal well before the corner.'),
   'lane_change:automatic_turn_initiation': 'Allows the model to anticipate a signaled intersection turn.',
   'AlphaLongitudinalEnabled': ('Let StarPilot control acceleration and braking instead of factory ACC. ' +
                               'Takes effect next drive. May disable factory Automatic Emergency Braking.'),
