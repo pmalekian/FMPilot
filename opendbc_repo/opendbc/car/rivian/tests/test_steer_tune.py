@@ -1,5 +1,5 @@
 """Steering tunes (steer_tune.py): every tune the settings can produce stays inside the panda's limits for that drive,
-only torque-control trucks get one, and the controller never uses more than the panda allows."""
+and the controller never uses more than the panda allows."""
 import re
 from pathlib import Path
 from types import SimpleNamespace
@@ -25,13 +25,16 @@ def _panda_limits(name: str):
   lookup = re.search(r"\.max_torque_lookup = \{\s*\{([^}]*)\},\s*\{([^}]*)\}", block)
   xs = [float(v.strip().rstrip("f")) for v in lookup.group(1).split(",") if v.strip()]
   ys = [float(v.strip().rstrip("f")) for v in lookup.group(2).split(",") if v.strip()]
-  up = int(re.search(r"\.max_rate_up = (\d+)", block).group(1))
+  # FM Max: "fast ? 5 : 3", the slower one; test_fm_max_within_its_panda reads both
+  up = int(re.search(r"\.max_rate_up = (?:.*: )?(\d+)", block).group(1))
   down = int(re.search(r"\.max_rate_down = (\d+)", block).group(1))
   return xs, ys, up, down
 
 
 STOCK_PANDA = _panda_limits("RIVIAN_STEERING_LIMITS")
 EXTENDED_PANDA = _panda_limits("RIVIAN_EXTENDED_STEERING_LIMITS")
+FM_MAX = steer_tune.PRESETS[steer_tune.PRESET_FM_MAX]
+FM_MAX_PANDA = _panda_limits("RIVIAN_FM_MAX_STEERING_LIMITS")
 SPEEDS = np.arange(0.0, 40.0, 0.1)
 
 
@@ -40,7 +43,8 @@ def _settings(**kw):
 
 
 def _all_tunes():
-  yield from steer_tune.PRESETS.values()
+  """Every tune under the extended ceiling; FM Max has limits of its own."""
+  yield from (tune for tune in steer_tune.PRESETS.values() if not tune.fm_max)
   for low in range(0, 101, 10):
     for high in range(0, 101, 10):
       for up in range(steer_tune.DELTA_UP_RANGE[0], steer_tune.DELTA_UP_RANGE[1] + 1):
@@ -57,9 +61,9 @@ def _panda_max_torque(panda, speed):
 
 def _within(tune, panda):
   _, _, up, down = panda
-  bp, v = tune.lookup
-  software = np.round(np.interp(SPEEDS, bp, v))  # ext_controller: round(np.interp(vEgoRaw, lookup))
-  return bool(np.all(software <= _panda_max_torque(panda, SPEEDS))) and tune.delta_up <= up and tune.delta_down <= down
+  software = np.array([tune.steer_cap(v) for v in SPEEDS])  # the most ext_controller sends
+  steps = max(tune.steer_delta_up(v) for v in SPEEDS)
+  return bool(np.all(software <= _panda_max_torque(panda, SPEEDS))) and steps <= up and tune.delta_down <= down
 
 
 class TestSteerTuneLimits:
@@ -70,6 +74,16 @@ class TestSteerTuneLimits:
   def test_stock_within_stock_panda(self):
     assert _within(steer_tune.STOCK, STOCK_PANDA)
     assert steer_tune.STOCK.lookup[1] == steer_tune.STOCK_V
+
+  def test_fm_max_within_its_panda(self):
+    # its cap (past the scale at low speed) and its fast ramp, against its own limits; neither other set would hold it
+    fast, slow = re.search(r"TorqueSteeringLimits RIVIAN_FM_MAX_STEERING_LIMITS = .*?\.max_rate_up = .*?(\d+) : (\d+),", RIVIAN_H.read_text(), re.S).groups()
+    fast_below = float(re.search(r"RIVIAN_FAST_RAMP_MAX_SPEED ([\d.]+)", RIVIAN_H.read_text()).group(1))
+    assert max(FM_MAX.steer_cap(v) for v in SPEEDS) == 580
+    assert np.all(np.array([FM_MAX.steer_cap(v) for v in SPEEDS]) <= _panda_max_torque(FM_MAX_PANDA, SPEEDS))
+    assert all(FM_MAX.steer_delta_up(v) <= int(fast if v < fast_below else slow) for v in SPEEDS)
+    assert FM_MAX.delta_down <= FM_MAX_PANDA[3]
+    assert not _within(FM_MAX, STOCK_PANDA) and not _within(FM_MAX, EXTENDED_PANDA)
 
   def test_ceiling_is_reachable(self):
     # the extended panda limits are no looser than they need to be at the 13/25/27 m/s points
@@ -141,11 +155,18 @@ class TestSteerTuneSetup:
     assert not CP_SP.safetyParam & RivianSafetyFlagsSP.EXTENDED_TORQUE
     assert CP.lateralSmoothSeconds == pytest.approx(LAT_SMOOTH_SECONDS)
 
-  def test_angle_harness_never_gets_a_tune(self):
+  @pytest.mark.parametrize("preset,flag", [(0, 0), (2, RivianSafetyFlagsSP.EXTENDED_TORQUE), (4, RivianSafetyFlagsSP.FM_MAX_TORQUE)])
+  def test_angle_harness_gets_the_limits_and_keeps_its_smoothing(self, preset, flag):
     stock_cp = _get_cp(xnor_box=True)
-    CP, CP_SP = self._setup(2, xnor_box=True)
-    assert not CP_SP.safetyParam & RivianSafetyFlagsSP.EXTENDED_TORQUE
+    CP, CP_SP = self._setup(preset, xnor_box=True)
+    assert CP_SP.safetyParam & (RivianSafetyFlagsSP.EXTENDED_TORQUE | RivianSafetyFlagsSP.FM_MAX_TORQUE) == flag
     assert (CP.lateralSmoothSeconds, CP.lateralCrawlHoldSpeed) == (stock_cp.lateralSmoothSeconds, stock_cp.lateralCrawlHoldSpeed)
+
+  @pytest.mark.parametrize("preset", [1, 3])
+  def test_highway_and_custom_are_stock_on_the_angle_harness(self, preset):
+    # not offered there: the panda refuses a frame when a driver pulls against them (python steps down 5, the panda wants 7)
+    _, CP_SP = self._setup(preset, xnor_box=True, RivianSteerLowBoost=100, RivianSteerHighBoost=100, RivianSteerDeltaUp=4)
+    assert not CP_SP.safetyParam & (RivianSafetyFlagsSP.EXTENDED_TORQUE | RivianSafetyFlagsSP.FM_MAX_TORQUE)
 
   def test_other_brands_ignored(self):
     CP = structs.CarParams(brand='tesla')
@@ -174,8 +195,8 @@ class TestSteerTuneTorqueChannel:
     tune = steer_tune.PRESETS[preset]
     sent = self._ramp(tune, speed)
     steps = np.diff([0] + sent)
-    assert steps.max() <= tune.delta_up
-    assert max(sent) == round(float(np.interp(speed, *tune.lookup)))
+    assert steps.max() <= tune.steer_delta_up(speed)
+    assert max(sent) == tune.steer_scale(speed)  # the request is 1.0; FM Max's cap is past it (test_fm_max_tune.py)
 
 
 class TestSteerTuneTorqueFilter:

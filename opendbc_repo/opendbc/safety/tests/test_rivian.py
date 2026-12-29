@@ -96,13 +96,15 @@ class TestRivianSafetyBase(common.CarSafetyTest, common.VehicleSpeedSafetyTest, 
 
   # "Use enhanced Rivian MADS". Off, the panda has no MADS button, as in stock sunnypilot.
   ENHANCED_MADS = False
-  # a steering tune other than Stock (Advanced Controls): the panda allows the tunes' ceiling, torque control only
+  # a steering tune other than Stock: the panda allows the tunes' ceiling, or FM Max's own limits
   EXTENDED_TORQUE = False
+  FM_MAX_TORQUE = False
 
   @property
   def _safety_param_sp(self):  # read by the base setUp() / _reset_safety_hooks() (upstream sunnypilot)
     return (RivianSafetyFlagsSP.ENHANCED_MADS if self.ENHANCED_MADS else 0) | \
-           (RivianSafetyFlagsSP.EXTENDED_TORQUE if self.EXTENDED_TORQUE else 0)
+           (RivianSafetyFlagsSP.EXTENDED_TORQUE if self.EXTENDED_TORQUE else 0) | \
+           (RivianSafetyFlagsSP.FM_MAX_TORQUE if self.FM_MAX_TORQUE else 0)
 
   def _set_safety_param_sp(self):
     self.safety.set_current_safety_param_sp(self._safety_param_sp)
@@ -649,10 +651,110 @@ class TestRivianStockSafetyEnhancedMadsExtendedTorque(TestRivianStockSafetyExten
   ENHANCED_MADS = True
 
 
-class TestRivianAngleSafetyExtendedTorqueIgnored(TestRivianAngleSafety):
-  """The steering tunes are for torque control only: with the angle channel the flag changes nothing, and the
-  inherited torque tests hold it to the stock limits."""
+class TestRivianAngleSafetyExtendedTorque(TestRivianAngleSafety):
+  """FM Pilot: the tunes cover the angle harness's torque channel too, with the same ceiling."""
   EXTENDED_TORQUE = True
+  MAX_TORQUE_LOOKUP = EXTENDED_TORQUE_LOOKUP
+  MAX_RATE_UP = 4
+  MAX_RATE_DOWN = 7
+
+
+# FM Max. The common rate tests run at a standstill, where torque may build 5 per frame.
+FM_MAX_TORQUE_LOOKUP = [9, 25, 27], [580, 295, 275]
+
+
+class TestRivianStockSafetyFmMax(TestRivianStockSafety):
+  FM_MAX_TORQUE = True
+  MAX_TORQUE_LOOKUP = FM_MAX_TORQUE_LOOKUP
+  MAX_RATE_UP = 5
+
+
+class TestRivianAngleSafetyFmMax(TestRivianAngleSafety):
+  FM_MAX_TORQUE = True
+  MAX_TORQUE_LOOKUP = FM_MAX_TORQUE_LOOKUP
+  MAX_RATE_UP = 5
+
+
+class TestRivianAngleLongSafetyFmMax(TestRivianAngleLongSafety):
+  FM_MAX_TORQUE = True
+  MAX_TORQUE_LOOKUP = FM_MAX_TORQUE_LOOKUP
+  MAX_RATE_UP = 5
+
+
+class TestRivianTorqueTuneFlags(unittest.TestCase):
+  """The edges of each choice of limits, with and without the angle channel."""
+  STOCK, EXTENDED, FM_MAX = 0, RivianSafetyFlagsSP.EXTENDED_TORQUE, RivianSafetyFlagsSP.FM_MAX_TORQUE
+  PARAMS = (0, RivianSafetyFlags.ANGLE_CONTROL, RivianSafetyFlags.ANGLE_CONTROL | RivianSafetyFlags.LONG_CONTROL)
+
+  def _start(self, param, param_sp):
+    self.packer = common.CANPackerSafety("rivian_primary_actuator")
+    self.safety, self.counter = libsafety_py.libsafety, 0
+    self.safety.set_current_safety_param_sp(param_sp)
+    self.safety.set_safety_hooks(CarParams.SafetyModel.rivian, param)
+    self.safety.init_tests()
+
+  def _speed(self, *speeds):
+    for speed in speeds:
+      self.safety.safety_rx_hook(self.packer.make_can_msg_safety("ESP_Status", 0, {
+        "ESP_Vehicle_Speed": speed * 3.6, "ESP_Status_Counter": self.counter % 15, "ESP_Vehicle_Speed_Q": 1}))
+      self.counter += 1
+
+  def _step(self, prev, torque):
+    self.safety.set_controls_allowed(True)
+    self.safety.set_desired_torque_last(prev)
+    self.safety.set_rt_torque_last(prev)
+    return self.safety.safety_tx_hook(self.packer.make_can_msg_safety("ACM_lkaHbaCmd", 0, {"ACM_lkaStrToqReq": torque, "ACM_lkaActToi": 1}))
+
+  def _limits(self, param_sp, speed, peak, up):
+    """peak and up are allowed, one more of either is not, both ways."""
+    for param in self.PARAMS:
+      for side in (1, -1):
+        with self.subTest(param=param, param_sp=param_sp, speed=speed, side=side):
+          self._start(param, param_sp)
+          self._speed(*[speed] * common.MAX_SAMPLE_VALS)
+          self.assertTrue(self._step(side * (peak - 1), side * peak))
+          self.assertFalse(self._step(side * peak, side * (peak + 1)))
+          self.assertTrue(self._step(0, side * up))
+          self.assertFalse(self._step(0, side * (up + 1)))
+
+  def test_edges(self):
+    # peak: the lookup 1 m/s slower, plus 1, at most .max_torque
+    self._limits(self.STOCK, 5., 385, 3)
+    self._limits(self.EXTENDED, 5., 440, 4)
+    self._limits(self.EXTENDED, 13., 440, 4)
+    self._limits(self.FM_MAX, 5., 580, 5)
+    self._limits(self.FM_MAX, 10., 580, 5)
+    self._limits(self.FM_MAX, 26., 296, 3)
+    self._limits(self.FM_MAX, 35., 276, 3)
+
+  def test_both_flags_mean_stock(self):
+    for speed, peak in ((5., 385), (26., 296)):
+      self._limits(self.EXTENDED | self.FM_MAX, speed, peak, 3)
+
+  def test_fm_max_fast_ramp_ends_at_12_5(self):
+    for param in self.PARAMS:
+      with self.subTest(param=param):
+        self._start(param, self.FM_MAX)
+        self._speed(*[12.4] * common.MAX_SAMPLE_VALS)
+        self.assertTrue(self._step(0, 5))
+        # by the highest recent speed: one faster sample is enough, and it holds until that sample is gone
+        self._speed(12.6)
+        self.assertFalse(self._step(0, 4))
+        self.assertTrue(self._step(0, 3))
+        self._speed(*[12.4] * (common.MAX_SAMPLE_VALS - 1))
+        self.assertFalse(self._step(0, 4))
+        self._speed(12.4)
+        self.assertTrue(self._step(0, 5))
+
+  def test_fm_max_comes_down_5_for_the_driver(self):
+    # with the driver pulling hard against it, torque must drop by 5 each frame; stock and FM Max alike
+    for param in self.PARAMS:
+      with self.subTest(param=param):
+        self._start(param, self.FM_MAX)
+        self._speed(*[5.] * common.MAX_SAMPLE_VALS)
+        self.safety.set_torque_driver(-600, -600)
+        self.assertTrue(self._step(400, 395))
+        self.assertFalse(self._step(400, 396))
 
 
 class TestRivianExtendedTorqueBoundary(TestRivianStockSafety):
