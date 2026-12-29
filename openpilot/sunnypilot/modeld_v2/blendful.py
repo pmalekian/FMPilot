@@ -3,9 +3,15 @@ Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
+
+FM Pilot: settable minimum speed (FM_BlendfulMinSpeed) and, only while it is below AdventurePilot's 5 m/s, two extra rules
+for letting go (low_speed_release). Both from FM Pilot's StarPilot port (blendful.py, blendful_runtime.py; 0922dbd172, 210cb36d6).
 """
+import math
+
 import numpy as np
 
+from openpilot.common.constants import CV
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.realtime import DT_MDL
 from openpilot.sunnypilot.modeld_v2.constants import ModelConstants
@@ -14,15 +20,41 @@ LANE_WIDTH_DEFAULT = 3.6  # m
 LANE_WIDTH_CLIP = (2.8, 4.5)  # m
 LOOKAHEAD_TIME = 1.5  # s
 MIN_LOOKAHEAD = 10.0  # m
-MIN_SPEED = 5.0  # m/s
+MIN_SPEED = 5.0  # m/s, the default and the highest setting
+MIN_SPEED_LOWEST = 0.3  # m/s, the lowest setting
+SIGNAL_RELEASE_SPEED = 20 * CV.MPH_TO_MS  # m/s, below this a turn signal is a turn
+TURN_DESIRE_PROB = 0.5
 LINE_STD = (0.2, 0.6)
 POINT_STD = 0.1
 YIELD = (0.2, 0.45)
 X_IDXS = np.array(ModelConstants.X_IDXS)
 
 
+def clamp_min_speed(value) -> float:
+  """A usable minimum speed in m/s: MIN_SPEED_LOWEST to MIN_SPEED, or MIN_SPEED if the value is not a finite number."""
+  try:
+    speed = float(value)
+  except (TypeError, ValueError, OverflowError):
+    return MIN_SPEED
+  return min(max(speed, MIN_SPEED_LOWEST), MIN_SPEED) if math.isfinite(speed) else MIN_SPEED
+
+
+def low_speed_release(min_speed: float, v_ego: float, left_blinker: bool, right_blinker: bool, turn_desire_prob: float) -> bool:
+  """Whether Blendful must let go (active=False) because the car is turning. Always False at the default minimum speed.
+
+  turn_desire_prob is the model's own turn prediction for this frame, P(turnLeft) + P(turnRight): the parsed (softmaxed)
+  model_output['desire_state'][0] at log.Desire.turnLeft (1) and log.Desire.turnRight (2), published as
+  modelV2.meta.desireState. It is not the desire fed to the model, nor desire_pred (the forecast). Pass 0.0 if the model has none.
+  """
+  if not min_speed < MIN_SPEED:
+    return False
+  signal = left_blinker or right_blinker
+  return bool((signal and v_ego < SIGNAL_RELEASE_SPEED) or turn_desire_prob > TURN_DESIRE_PROB)
+
+
 class Blendful:
-  def __init__(self):
+  def __init__(self, min_speed: float = MIN_SPEED):
+    self.set_min_speed(min_speed)
     self.lane_width = FirstOrderFilter(LANE_WIDTH_DEFAULT, 10.0, DT_MDL, initialized=False)
     self.line_gone = FirstOrderFilter(np.zeros(2), 2.0, DT_MDL)
     self.line_probs_slow = FirstOrderFilter(np.zeros(2), 3.0, DT_MDL)
@@ -39,14 +71,17 @@ class Blendful:
     self.smooth = 0.0 # smooths the correction target below .53 lat accel
     self.curvature = 0.0
 
+  def set_min_speed(self, value) -> None:
+    self.min_speed = clamp_min_speed(value)
+
   def update(self, model_output: dict[str, np.ndarray], v_ego: float, active: bool, model_curvature: float, enabled: bool = True) -> float:
     self.l_prob = self.r_prob = 0.0
     self.model_curvature = model_curvature
     if not enabled:
       if self.curvature or self.trust:
-        self.__init__()
+        self.__init__(self.min_speed)
       return 0.0
-    fading = not active or v_ego < MIN_SPEED
+    fading = not active or v_ego < self.min_speed
     if fading:
       self.trust = self.line_trust = 0.0
       self.usual_offset.initialized = False
