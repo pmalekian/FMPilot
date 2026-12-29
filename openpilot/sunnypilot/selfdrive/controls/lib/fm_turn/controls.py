@@ -1,0 +1,94 @@
+"""
+Turn Assist in controlsd: the curvature ramps (T2) on the requested curvature, and when the torque assist (T1) may act.
+
+Ported from StarPilot via FM Pilot's StarPilot port 546ad3b68: selfdrive/controls/controlsd.py state_control. Its Model Turn
+Assist never ran on the Rivian and is left out.
+
+Copyright (c) 2018, Comma.ai, Inc.
+Copyright (c) 2026, firestar5683 and StarPilot contributors
+SPDX-License-Identifier: MIT
+"""
+import math
+import time
+
+from opendbc.car import structs
+from openpilot.cereal import log
+from openpilot.common.constants import CV
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.helpers import CURVATURE_HOLD_CONFIRM_MIN, rolling_lat_active
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.prefs import TurnAssistPreference, TurnInitiationPreference
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.torque_turn_assist import create_turn_assist
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.turn_unlock import TurnUnlock
+
+ROLLING_SPEED = 0.1 * CV.MPH_TO_MS
+GearShifter = structs.CarState.GearShifter
+
+
+class TurnAssistControl:
+  """Every frame: update_curvature() on the request, then prepare() just before the torque controller runs. FM_TurnAssist turns both
+  on; the ramps also need FM_TurnHint. Does nothing on a car the assist doesn't support.
+
+  Curvature is positive right. The state runs with the settings off too, so switching one on finds it as StarPilot would."""
+
+  def __init__(self, cp, params):
+    get_bool = lambda key: params.get(key, return_default=True)  # noqa: E731
+    self.torque_assist = create_turn_assist(cp)
+    self.assist_preference = TurnAssistPreference(get_bool, cp)
+    self.hint_preference = TurnInitiationPreference(get_bool)
+    self.rolling_speed = max(ROLLING_SPEED, cp.minSteerSpeed)
+    self.unlock = TurnUnlock()
+    self.enabled = False
+    self.admitted = False  # T1: a turn from a crawl, not the rolling kind
+    self.direction = 0  # of the turn signal
+    self.added = 0.0  # for logs
+
+  def update_curvature(self, sm, lat_active: bool, measured: float, requested: float) -> float:
+    """requested: the model's or the maneuver plan's, before anything else changes it."""
+    if self.torque_assist is None:
+      return requested
+    cs, model, plan = sm['carState'], sm['modelV2'], sm['longitudinalPlan']
+    unlock = self.unlock
+    lat_active = rolling_lat_active(lat_active, cs)
+    signaling = bool(cs.leftBlinker or cs.rightBlinker)
+    lane_change = model.meta.laneChangeState != log.LaneChangeState.off
+    now_ns = time.monotonic_ns()
+    self.enabled = self.assist_preference.sample(now_ns, signaling=signaling, maneuver_active=lane_change)
+    automatic = self.hint_preference.sample(now_ns, signaling=signaling, maneuver_active=lane_change)
+
+    self.direction = direction = int(cs.rightBlinker) - int(cs.leftBlinker)
+    valid = bool(cs.canValid and not cs.canTimeout and sm.all_checks(['carState']) and not cs.steerFaultTemporary and
+                 not cs.steerFaultPermanent and cs.gearShifter in (GearShifter.drive, GearShifter.low))
+    if not valid:
+      unlock.reset()
+    driver_confirmed = bool(direction and not cs.standstill and cs.steeringPressed and cs.steeringTorque * direction < 0 and
+                            measured * direction > CURVATURE_HOLD_CONFIRM_MIN)
+    unlocked = unlock.sample(cs, valid=valid, driver_confirmed=driver_confirmed, lateral_active=lat_active, curvature=measured)
+    resuming = unlock.slow_turn or unlock.measured_turn
+    ready = unlock.permits(unlocked=unlocked or resuming, automatic=automatic,
+                           lateral_ready=lat_active and not cs.steeringPressed and sm.all_checks(['modelV2', 'longitudinalPlan']),
+                           stopping=model.action.shouldStop or plan.shouldStop, driver_braking=cs.brakePressed,
+                           blindspot=cs.leftBlindspot if direction < 0 else cs.rightBlindspot)
+    ramps = bool(automatic and self.enabled and math.isfinite(cs.vEgo) and cs.vEgo > self.rolling_speed and not sm.valid['lateralManeuverPlan'])
+
+    curvature = requested
+    if unlock.departure:
+      curvature = unlock.departure_curvature(cs, model, curvature, admitted=bool(ready and unlocked and ramps))
+    if resuming or unlock.resume_count:
+      # only on the model's own request: not on top of the departure ramp
+      curvature = unlock.resume_curvature(cs, model, curvature, admitted=bool(ready and ramps and curvature == model.action.desiredCurvature))
+    self.admitted = bool(ready and unlocked and not unlock.rolling_turn)
+    self.added = curvature - requested
+    return curvature
+
+  def prepare(self, lac, desired_curvature: float) -> None:
+    """desired_curvature: the final request, as the torque controller gets it."""
+    if self.torque_assist is None:
+      return
+    lac.turn_assist = self.torque_assist if self.enabled else None
+    lac.turn_assist_maneuver = self.admitted and self.direction * desired_curvature > 0.0
+    lac.turn_assist_torque = 0.0
+
+  def log_fields(self, lac) -> dict:
+    """carControlSP, after the torque controller ran. All 0 with Turn Assist off."""
+    if not self.enabled:
+      return {}
+    return {'fmTurnTorque': float(lac.turn_assist_torque), 'fmTurnCurvature': float(self.added), 'fmTurnUnlock': self.unlock.state}

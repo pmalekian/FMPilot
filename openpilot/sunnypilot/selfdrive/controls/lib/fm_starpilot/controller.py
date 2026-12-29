@@ -25,6 +25,7 @@ from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.pid import PIDController
 from openpilot.selfdrive.controls.lib.latcontrol_torque import LatControlTorque
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_starpilot import stock_hooks
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.torque_turn_assist import apply_turn_assist
 
 VERSION = 2
 
@@ -80,7 +81,6 @@ class LatControlTorqueStarPilot(LatControlTorque):
     self.headroom_weight = 0.0
 
     self.turn_assist = turn_assist
-    self.turn_assist_maneuver = False
 
   @property
   def fm_headroom(self) -> float:
@@ -158,8 +158,7 @@ class LatControlTorqueStarPilot(LatControlTorque):
     pid_log.error = float(error)
     output_lataccel = self.pid.update(pid_log.error, speed=v_ego, feedforward=ff, freeze_integrator=freeze_integrator)  # the log rounds to float32
     output_torque = self.torque_from_lateral_accel(output_lataccel, self.torque_params)
-    if self.turn_assist is not None and self.turn_assist_maneuver:
-      output_torque = self.turn_assist.apply(CS, VM, params, desired_curvature, output_torque, self.steer_max)
+    output_torque = apply_turn_assist(self, CS, VM, params, desired_curvature, output_torque)
     output_torque = float(np.clip(output_torque, -self.steer_max, self.steer_max))
 
     pid_log.p, pid_log.i, pid_log.d, pid_log.f = map(float, (self.pid.p, self.pid.i, self.pid.d, self.pid.f))

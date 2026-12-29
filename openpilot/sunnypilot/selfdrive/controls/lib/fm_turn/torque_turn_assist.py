@@ -178,6 +178,10 @@ def create_turn_assist(cp):
 
 
 def apply_turn_assist(parent, cs, vm, params, curvature, output):
-  if parent.turn_assist is None or not getattr(parent, "turn_assist_maneuver", False):
+  """The torque controllers' call, on their internal output (positive right) before their own limit. controlsd sets the controller's
+  turn_assist, turn_assist_maneuver and turn_assist_torque every frame (controls.py)."""
+  if parent.turn_assist is None or not parent.turn_assist_maneuver:
     return output
-  return parent.turn_assist.apply(cs, vm, params, curvature, output, parent.steer_max)
+  assisted = parent.turn_assist.apply(cs, vm, params, curvature, output, parent.steer_max)
+  parent.turn_assist_torque = output - assisted  # for logs, positive left
+  return assisted

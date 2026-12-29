@@ -10,6 +10,7 @@ from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.selfdrive.controls.lib.latcontrol import LatControl
 from openpilot.common.pid import PIDController
 
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.torque_turn_assist import apply_turn_assist
 from openpilot.sunnypilot.selfdrive.controls.lib.latcontrol_torque_ext import LatControlTorqueExt
 
 # At higher speeds (25+mph) we can assume:
@@ -53,6 +54,10 @@ class LatControlTorque(LatControl):
     # FM Pilot: the largest torque request by speed. FM Max allows more than 1.0 at low speed, every other tune and car is 1.0
     self.steer_headroom = controller_headroom(CP, CP_SP)
     self.steer_headroom_weight = 0.0
+    # FM Pilot: Turn Assist's low-speed torque (fm_turn.controls), None = off. Set by controlsd every frame
+    self.turn_assist = None
+    self.turn_assist_maneuver = False
+    self.turn_assist_torque = 0.0
 
   def update_torque_parameters(self, latAccelFactor, latAccelOffset, friction):
     self.torque_params.latAccelFactor = latAccelFactor
@@ -126,6 +131,7 @@ class LatControlTorque(LatControl):
       pid_log, output_torque = self.extension.update(CS, VM, self.pid, params, ff, pid_log, setpoint, measurement, calibrated_pose, roll_compensation,
                                                      future_desired_lateral_accel, measurement, lateral_accel_deadzone, gravity_adjusted_future_lateral_accel,
                                                      desired_curvature, measured_curvature, steer_limited_by_safety, output_torque)
+      output_torque = apply_turn_assist(self, CS, VM, params, desired_curvature, output_torque)
 
       pid_log.active = True
       pid_log.p = float(self.pid.p)

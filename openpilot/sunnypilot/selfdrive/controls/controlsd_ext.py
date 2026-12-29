@@ -20,6 +20,7 @@ from openpilot.sunnypilot.modeld_v2.modeld_base import ModelStateBase
 from openpilot.sunnypilot.selfdrive.controls.lib.blinker_pause_lateral import BlinkerPauseLateral
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_starpilot.controller import LatControlTorqueStarPilot
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_starpilot.values import SurfaceValues
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.controls import TurnAssistControl
 from openpilot.sunnypilot.selfdrive.controls.lib.lane_centering import LaneCenteringController
 from openpilot.sunnypilot.selfdrive.controls.lib.latcontrol_torque_v0 import LatControlTorque as LatControlTorqueV0
 from openpilot.sunnypilot.selfdrive.controls.lib.rivian_offtrack import RivianOfftrack
@@ -59,6 +60,7 @@ class ControlsExt(ModelStateBase):
         lac = LatControlTorqueV0(self.CP, self.CP_SP, CI, dt)
 
     self.fm_values_status = self.apply_steer_values(lac)
+    self.turn_assist = TurnAssistControl(self.CP, self.params)
     return lac
 
   def apply_steer_values(self, lac) -> str:
@@ -162,6 +164,7 @@ class ControlsExt(ModelStateBase):
       'fmValuesStatus': self.fm_values_status,
       'fmValuesActive': self.fm_values_status == 'applied' and self.LaC.fm_values_active,
       'fmTorqueHeadroom': float(self.LaC.steer_max),
+      **self.turn_assist.log_fields(self.LaC),
     }
 
   @staticmethod
