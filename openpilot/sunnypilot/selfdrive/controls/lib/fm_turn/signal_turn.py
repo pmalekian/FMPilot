@@ -11,7 +11,7 @@ import math
 
 from openpilot.cereal import log
 from openpilot.common.constants import CV
-from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.helpers import boottime_ns, rivian_gen1
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.helpers import boottime_ns, rivian_gen1, rolling_lat_active
 
 MAX_AGE_NS = 150_000_000
 CONFIRM_NS = 100_000_000
@@ -50,7 +50,7 @@ class SignalTurnEvidence:
             not drive <= received <= now_ns <= received + age):
           return None
       direction = -1 if car.leftBlinker and not car.rightBlinker else 1 if car.rightBlinker and not car.leftBlinker else 0
-      if (not device.started or not control.latActive or not car.canValid or car.canTimeout or car.standstill or
+      if (not device.started or not rolling_lat_active(control.latActive, car) or not car.canValid or car.canTimeout or car.standstill or
           car.steerFaultTemporary or car.steerFaultPermanent or str(car.gearShifter) != 'drive' or not direction or
           (car.leftBlindspot and direction == -1) or (car.rightBlindspot and direction == 1) or
           not math.isfinite(car.vEgo) or not .1 < car.vEgo < MAX_SPEED_MPS or

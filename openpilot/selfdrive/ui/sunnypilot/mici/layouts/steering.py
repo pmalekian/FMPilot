@@ -134,7 +134,8 @@ class SteeringLayoutMici(NavScroller):
     turn_assist = ParamToggleRow(tr("turn assist"), "FM_TurnAssist",
                                  description=tr("Extra steering help in low-speed turns you signal for.\nWorks best with automatic turn initiation on."))
     self._turn_hint = ParamToggleRow(tr("automatic turn initiation"), "FM_TurnHint",
-                                     description=tr("Tells the driving model you are turning when you signal."))
+                                     description=tr("Tells the driving model you are turning when you signal.\n" +
+                                                    "Turning this on turns off lane turn desires."))
     on_signal = ParamToggleRow(tr("signal picks the side"), "FM_TurnHintOnSignal",
                                description=tr("Below 20 mph (32 km/h), your turn signal alone picks the turn direction."))
     repeat = ParamToggleRow(tr("repeat turn hint"), "FM_TurnHintRepeat",

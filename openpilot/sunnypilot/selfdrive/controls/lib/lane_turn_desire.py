@@ -21,10 +21,15 @@ class LaneTurnController:
     self.params = Params()
     self.lane_turn_value = float(self.params.get("LaneTurnValue", return_default=True)) * CV.MPH_TO_MS
     self.param_read_counter = 0
-    self.enabled = self.params.get_bool("LaneTurnDesire")
+    self.enabled = self.read_enabled()
+
+  def read_enabled(self) -> bool:
+    # FM Pilot: the turn hint wins when both are on. This one sets the desire at once, without the hint's checks, and the hint never
+    # replaces a desire that is set. The UI also keeps only one of them on (ui_state.py)
+    return self.params.get_bool("LaneTurnDesire") and not self.params.get_bool("FM_TurnHint")
 
   def read_params(self):
-    self.enabled = self.params.get_bool("LaneTurnDesire")
+    self.enabled = self.read_enabled()
     value = float(self.params.get("LaneTurnValue", return_default=True)) * CV.MPH_TO_MS
     self.lane_turn_value = min(float(LANE_CHANGE_SPEED_MIN), value)
 

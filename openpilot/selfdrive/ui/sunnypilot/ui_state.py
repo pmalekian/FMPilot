@@ -34,6 +34,16 @@ def lane_centering_blendful_loser(lane_centering: bool, blendful: bool, prev_lan
   return "LaneCenteringEnabled"
 
 
+def lane_turn_hint_loser(lane_turn: bool, turn_hint: bool, prev_lane_turn: bool, prev_turn_hint: bool) -> str | None:
+  """FM Pilot: Lane Turn Desire and the turn hint (Automatic Turn Initiation) both tell the model about a signaled turn, so only one
+  may be on. The one switched on most recently wins; if neither can be told apart, the hint wins, as it does in modeld."""
+  if not (lane_turn and turn_hint):
+    return None
+  if lane_turn and not prev_lane_turn and prev_turn_hint:
+    return "FM_TurnHint"
+  return "LaneTurnDesire"
+
+
 class OnroadTimerStatus(Enum):
   NONE = 0
   PAUSE = 1
@@ -47,6 +57,8 @@ class UIStateSP:
   chestnut_active: bool | None
   chestnut_loading: bool
   is_offroad: Callable[[], bool]
+  _prev_lane_turn: bool = False
+  _prev_turn_hint: bool = False
 
   def __init__(self):
     self.params = Params()
@@ -256,11 +268,22 @@ class UIStateSP:
     self._prev_lane_centering = lane_centering
     self._prev_blendful = blendful
 
+  def _enforce_lane_turn_hint(self) -> None:
+    lane_turn = self.params.get_bool("LaneTurnDesire")
+    turn_hint = self.params.get_bool("FM_TurnHint")
+    loser = lane_turn_hint_loser(lane_turn, turn_hint, self._prev_lane_turn, self._prev_turn_hint)
+    if loser is not None:
+      self.params.put_bool(loser, False, block=True)
+      self.params.put("ParamsVersion", (self.params.get("ParamsVersion") or 0) + 1, block=True)  # tells the Sunnylink page
+    self._prev_lane_turn = lane_turn and loser != "LaneTurnDesire"
+    self._prev_turn_hint = turn_hint and loser != "FM_TurnHint"
+
   def _enforce_constraints(self) -> None:
     has_long = self.has_longitudinal_control
     CP = self.CP
 
     self._enforce_lane_centering_blendful()
+    self._enforce_lane_turn_hint()
 
     if CP is not None:
       if self.params.get_bool("EnforceTorqueControl") and self.params.get_bool("NeuralNetworkLateralControl"):

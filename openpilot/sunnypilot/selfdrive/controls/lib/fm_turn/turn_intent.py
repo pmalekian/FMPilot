@@ -13,7 +13,9 @@ from enum import IntEnum
 
 from openpilot.cereal import log
 from openpilot.common.constants import CV
-from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.helpers import STOP_HOLD_MAX_SPEED, is_rivian, steering_capable
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.helpers import (
+  STOP_HOLD_MAX_SPEED, is_rivian, paired_clocks_ns, rolling_lat_active, steering_capable,
+)
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.prefs import TurnHintPreference, TurnInitiationPreference
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.signal_turn import CONFIDENCE, LOW_SPEED_MPS, SignalTurnEvidence, low_speed_confidence
 
@@ -96,6 +98,18 @@ class TurnIntent:
       enabled=bool(supported and self.steering_capable and self.automatic_turn_enabled),
       clock_skew_ns=clock_skew_ns, lane_change_state=lane_change_state)
 
+  def observe_sent(self, sm, modelv2_send, *, supported, lane_change_state) -> bool:
+    """observe() for modeld: the modelV2 message about to go out, at the current time."""
+    now_ns, boot_ns, skew_ns = paired_clocks_ns()
+    return self.observe(sm, modelv2_send.modelV2, model_ns=int(modelv2_send.logMonoTime), now_ns=now_ns, now_boot_ns=boot_ns,
+                        valid=bool(modelv2_send.valid), supported=supported, clock_skew_ns=skew_ns, lane_change_state=lane_change_state)
+
+  def fill_log(self, msg, desire) -> None:
+    """The fmTurnHint fields of modelDataV2SP. desire: what select() returned for this frame."""
+    msg.fmTurnHint = int(desire) if self.hint_active else 0
+    msg.fmTurnHintReason = int(self.hint_reason)
+    msg.fmTurnHintRepeats = self.hint_repeats
+
   def apply_hint_settings(self, settings):
     self.signal_model.low_speed_confidence = self.on_signal_confidence if settings.on_signal else CONFIDENCE
     self.repeat_hint = settings.repeat
@@ -137,8 +151,11 @@ class TurnIntent:
         if self.repeat_heading < TURN_DONE_HEADING:
           self.signal_hint = None
         self.signal_stop_hold, self.signal_stop_completed = False, True
+      lat_active = rolling_lat_active(cc.latActive, cs)
+      if cc.latActive and not lat_active and cs.leftBlinker != cs.rightBlinker:
+        self.hint_reason = TurnHintReason.STOP
       if (not supported or not self.steering_capable or not self.automatic_turn_enabled or
-          current_desire != log.Desire.none or not cc.latActive or
+          current_desire != log.Desire.none or not lat_active or
           not cs.canValid or cs.canTimeout or str(cs.gearShifter) != 'drive' or
           not math.isfinite(cs.vEgo) or (cs.vEgo >= 20 * CV.MPH_TO_MS and cs.steeringPressed) or
           not device.started):

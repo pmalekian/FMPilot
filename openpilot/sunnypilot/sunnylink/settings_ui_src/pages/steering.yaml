@@ -727,7 +727,7 @@ sections:
   - key: FM_TurnHint
     widget: toggle
     title: 'Rivian: Automatic Turn Initiation'
-    description: Tells the driving model that a turn is coming when your turn signal is on. Can be changed while driving. A change applies once no turn signal is on. Turning it off applies at once.
+    description: Tells the driving model that a turn is coming when your turn signal is on. Can be changed while driving. A change applies once no turn signal is on. Turning it off applies at once. Turning this on turns off Use Lane Turn Desires.
     visibility:
     - {type: capability, field: brand, equals: rivian}
     sub_items:

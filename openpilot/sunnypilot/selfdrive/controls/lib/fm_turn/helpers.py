@@ -22,6 +22,14 @@ CURVATURE_HOLD_RELEASE_SPEED = 10.0 * CV.MPH_TO_MS
 CURVATURE_HOLD_SWEPT_EXIT = 0.9
 CURVATURE_HOLD_CONFIRM_MIN = 0.003
 STOP_HOLD_MAX_SPEED = 2.5
+STANDSTILL_SPEED = 0.3  # m/s, controlsd's limit for a car without a minimum steering speed (the Rivian)
+
+
+def rolling_lat_active(lat_active: bool, cs) -> bool:
+  """latActive as Turn Assist knew it on StarPilot: off at a standstill and up to 0.3 m/s. The Rivian doesn't set steerAtStandstill
+  there, so controlsd dropped latActive at every stop. AdventurePilot's angle harness sets it and keeps lateral on; without the
+  harness this changes nothing. T1, T2 and T3 all go by this."""
+  return bool(lat_active and not (abs(cs.vEgo) <= STANDSTILL_SPEED or cs.standstill))
 
 
 def is_rivian(cp) -> bool:
