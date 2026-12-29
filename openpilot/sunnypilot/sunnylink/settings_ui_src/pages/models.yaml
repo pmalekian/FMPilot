@@ -17,6 +17,17 @@ sections:
     description: Adds a gentle nudge toward lane center on top of the model's own steering, stronger when lane lines are clear. Yields around obstacles. Not available with the Default model. Turning this on turns off Lane Centering.
     enablement:
       - $ref: '#/macros/custom_model'
+  - key: FM_BlendfulMinSpeed
+    widget: multiple_button
+    title: Blendful Minimum Speed
+    description: Blendful acts above this speed. 5.0 m/s (11 mph) is stock. At 0.6 m/s (1.3 mph) it also acts at low speed, and lets go for turn signals below 20 mph and when the model turns. With the Rivian angle harness it can only act below 3 m/s with Crawl Hold off.
+    options:
+    - {value: 5.0, label: 5.0 m/s (stock)}
+    - {value: 0.6, label: 0.6 m/s}
+    visibility:
+    - {type: param, key: Blendful, equals: true}
+    enablement:
+    - $ref: '#/macros/custom_model'
   - key: LaneTurnDesire
     widget: toggle
     title: Use Lane Turn Desires

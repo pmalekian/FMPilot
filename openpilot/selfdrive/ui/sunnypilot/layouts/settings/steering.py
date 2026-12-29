@@ -11,9 +11,10 @@ from opendbc.car.rivian.values import RivianFlags
 from opendbc.sunnypilot.car.rivian.values import angle_min_speed_max, migrate_angle_min_speed
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.multilang import tr
-from openpilot.system.ui.sunnypilot.widgets.list_view import toggle_item_sp, simple_button_item_sp, option_item_sp, LineSeparatorSP
+from openpilot.system.ui.sunnypilot.widgets.list_view import multiple_button_item_sp, toggle_item_sp, simple_button_item_sp, option_item_sp, LineSeparatorSP
 from openpilot.system.ui.widgets.scroller_tici import Scroller
 from openpilot.system.ui.widgets import Widget
+from openpilot.selfdrive.ui.sunnypilot.layouts.settings.steering_sub_layouts.fm_steer_values_settings import FMSteerValuesSettingsLayout
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.steering_sub_layouts.lane_centering_settings import LaneCenteringSettingsLayout
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.steering_sub_layouts.lane_change_settings import LaneChangeSettingsLayout
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.steering_sub_layouts.mads_settings import MadsSettingsLayout
@@ -21,11 +22,14 @@ from openpilot.selfdrive.ui.sunnypilot.layouts.settings.steering_sub_layouts.riv
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.steering_sub_layouts.torque_settings import TorqueSettingsLayout
 
 
-ENABLE_ANGLE_STEERING_DESC = "{main} {note}".format(
-  main=tr("Use the Rivian angle-steering harness for hands-off lateral control. When off, steering is exclusively using torque."),
+STEERING_MODE_DESC = "{main} {note}".format(
+  main=tr("Angle (AdventurePilot): the angle-steering harness steers, and torque takes over when angle is not available. " +
+          "Torque only: steering is exclusively using torque."),
   note=tr("Takes effect after changing from OffRoad to OnRoad."),
 )
 ANGLE_STEERING_OFFROAD_ONLY = tr("Turn the vehicle off to change this setting.")
+NEXT_DRIVE_NOTE = tr("Turn the vehicle off to change this setting. It takes effect on the next drive.")
+SIGNAL_OFF_NOTE = tr("Can be changed while driving; a change applies once no turn signal is on.")
 
 LANE_CENTERING_DESC = "{main} {note}".format(
   main=tr("Keep the car in the middle of the painted lane instead of wherever the driving model chooses to sit. " +
@@ -42,6 +46,7 @@ class PanelType(IntEnum):
   TORQUE_CONTROL = 3
   LANE_CENTERING = 4
   RIVIAN_STEER_TUNE = 5
+  FM_STEER_VALUES = 6
 
 
 class SteeringLayout(Widget):
@@ -54,6 +59,7 @@ class SteeringLayout(Widget):
     self._torque_control_layout = TorqueSettingsLayout(lambda: self._set_current_panel(PanelType.STEERING))
     self._lane_centering_layout = LaneCenteringSettingsLayout(lambda: self._set_current_panel(PanelType.STEERING))
     self._rivian_steer_tune_layout = RivianSteerTuneSettingsLayout(lambda: self._set_current_panel(PanelType.STEERING))
+    self._fm_steer_values_layout = FMSteerValuesSettingsLayout(lambda: self._set_current_panel(PanelType.STEERING))
 
     items = self._initialize_items()
     self._scroller = Scroller(items, line_separator=False, spacing=0)
@@ -75,11 +81,15 @@ class SteeringLayout(Widget):
       button_width=800,
       callback=lambda: self._set_current_panel(PanelType.MADS)
     )
-    self._enable_angle_steering = toggle_item_sp(
-      title=lambda: tr("Rivian: Enable angle steering"),
-      description=ENABLE_ANGLE_STEERING_DESC,
-      param="RivianEnableAngleSteering",
+    # a bool param, so the buttons (0 angle, 1 torque only) are stored by the callback, not by the widget
+    self._steering_mode = multiple_button_item_sp(
+      title=lambda: tr("Rivian: Steering Mode"),
+      description=STEERING_MODE_DESC,
+      buttons=[lambda: tr("Angle (AdventurePilot)"), lambda: tr("Torque only")],
+      button_width=500,
+      callback=lambda index: ui_state.params.put_bool("RivianEnableAngleSteering", index == 0),
     )
+    self._read_steering_mode()
     self._angle_min_speed = option_item_sp(
       param="RivianAngleSteerMinSpeed",
       title=lambda: tr("Rivian: Always-Torque Below Speed"),
@@ -94,12 +104,71 @@ class SteeringLayout(Widget):
                            + tr("Takes effect after changing from OffRoad to OnRoad.")),
       label_callback=lambda speed: ("Off" if speed == 0 else f'{speed} km/h' if ui_state.is_metric else f'{speed} mph'),
     )
-    # Rivians on torque control (stock or longitudinal harness), with Show Advanced Controls on
     self._rivian_steer_tune_button = simple_button_item_sp(
-      button_text=lambda: tr("Rivian: Steering Tune"),
+      button_text=lambda: tr("Rivian: Torque Tune"),
       button_width=800,
       callback=lambda: self._set_current_panel(PanelType.RIVIAN_STEER_TUNE)
     )
+    self._angle_low_speed_smoothing = toggle_item_sp(
+      param="FM_AngleLowSpeedSmoothing",
+      title=lambda: tr("Rivian: Low-Speed Steering Smoothing"),
+      description=lambda: tr("AdventurePilot smooths the driving model's steering requests below about 18 mph with the angle harness, in both " +
+                             "steering modes. Turning this off removes that smoothing. ") + NEXT_DRIVE_NOTE,
+    )
+    self._angle_crawl_hold = toggle_item_sp(
+      param="FM_AngleCrawlHold",
+      title=lambda: tr("Rivian: Crawl Hold"),
+      description=lambda: tr("AdventurePilot holds the wheel steady below 3 m/s (7 mph) while the planned path is straight, in both steering " +
+                             "modes. Turning this off removes that hold. Blendful can only act below 3 m/s with this off. ") + NEXT_DRIVE_NOTE,
+    )
+    self._steer_controller = multiple_button_item_sp(
+      param="FM_SteerController",
+      title=lambda: tr("Rivian: Steering Controller"),
+      description=lambda: tr("How steering torque is calculated. Stock AdventurePilot: the standard torque controller. StarPilot Tuned: " +
+                             "StarPilot's torque controller for Rivian. The stock controller's extras (Neural Network Lateral Control, the " +
+                             "torque override and custom torque tuning) do not act while StarPilot Tuned is selected. ") + NEXT_DRIVE_NOTE,
+      buttons=[lambda: tr("Stock AdventurePilot"), lambda: tr("StarPilot Tuned")],
+      button_width=500,
+    )
+    self._steer_values_apply = toggle_item_sp(
+      param="FM_SteerValuesApply",
+      title=lambda: tr("Rivian: Apply Saved Steering Values"),
+      description=lambda: tr("Applies the saved steering values to the selected steering controller. With the stock controller they are not " +
+                             "applied while the older v0.0 Torque Control Tune Version, Neural Network Lateral Control or the Lateral Jerk " +
+                             "Torque Controller is in use. ") + NEXT_DRIVE_NOTE,
+    )
+    self._steer_values_button = simple_button_item_sp(
+      button_text=lambda: tr("Edit Steering Values"),
+      button_width=800,
+      callback=lambda: self._set_current_panel(PanelType.FM_STEER_VALUES)
+    )
+    # Turn Assist is read while driving, so its rows stay usable onroad
+    self._turn_assist = toggle_item_sp(
+      param="FM_TurnAssist",
+      title=lambda: tr("Rivian: Turn Assist"),
+      description=lambda: tr("Extra steering help at low speed in turns you signal for. Its steering ramps into and out of the turn also need " +
+                             "Automatic Turn Initiation. ") + SIGNAL_OFF_NOTE,
+    )
+    self._turn_hint = toggle_item_sp(
+      param="FM_TurnHint",
+      title=lambda: tr("Rivian: Automatic Turn Initiation"),
+      description=lambda: tr("Tells the driving model that a turn is coming when your turn signal is on. ") + SIGNAL_OFF_NOTE +
+                          " " + tr("Turning it off applies at once."),
+    )
+    self._turn_hint_on_signal = toggle_item_sp(
+      param="FM_TurnHintOnSignal",
+      title=lambda: tr("Below 20 mph the Signal Alone Picks the Side"),
+      description=lambda: tr("Below 20 mph the hint is sent for the side you signal without waiting for the driving model to expect a turn. ") +
+                          SIGNAL_OFF_NOTE,
+    )
+    self._turn_hint_repeat = toggle_item_sp(
+      param="FM_TurnHintRepeat",
+      title=lambda: tr("Repeat the Turn Hint"),
+      description=lambda: tr("Below 20 mph, sends the hint again every few seconds until the turn starts, instead of once per signal. ") + SIGNAL_OFF_NOTE,
+    )
+    self._fm_toggles = [self._angle_low_speed_smoothing, self._angle_crawl_hold, self._steer_values_apply,
+                        self._turn_assist, self._turn_hint, self._turn_hint_on_signal, self._turn_hint_repeat]
+    self._turn_assist_separator = LineSeparatorSP(40)
     self._lane_centering_toggle = toggle_item_sp(
       param="LaneCenteringEnabled",
       title=lambda: tr("Lane Centering"),
@@ -157,9 +226,19 @@ class SteeringLayout(Widget):
     items = [
       self._mads_toggle,
       self._mads_settings_button,
-      self._enable_angle_steering,
+      self._steering_mode,
       self._angle_min_speed,
       self._rivian_steer_tune_button,
+      self._angle_low_speed_smoothing,
+      self._angle_crawl_hold,
+      self._steer_controller,
+      self._steer_values_apply,
+      self._steer_values_button,
+      self._turn_assist_separator,
+      self._turn_assist,
+      self._turn_hint,
+      self._turn_hint_on_signal,
+      self._turn_hint_repeat,
       LineSeparatorSP(40),
       self._lane_centering_toggle,
       self._lane_centering_settings_button,
@@ -179,6 +258,48 @@ class SteeringLayout(Widget):
 
   def _set_current_panel(self, panel: PanelType):
     self._current_panel = panel
+    # re-read the settings when the page opens, Sunnylink may have changed them
+    if panel == PanelType.RIVIAN_STEER_TUNE:
+      self._rivian_steer_tune_layout.show_event()
+    elif panel == PanelType.FM_STEER_VALUES:
+      self._fm_steer_values_layout.show_event()
+
+  def _read_steering_mode(self):
+    angle = ui_state.params.get("RivianEnableAngleSteering", return_default=True)
+    self._steering_mode.action_item.set_selected_button(0 if angle else 1)
+
+  def _update_rivian_rows(self):
+    rivian = ui_state.CP is not None and ui_state.CP.brand == "rivian"
+    # flags are persisted in CarParamsPersistent, so readable offroad
+    angle_harness = rivian and bool(ui_state.CP.flags & RivianFlags.ANGLE_HARNESS)
+    offroad = ui_state.is_offroad()
+
+    self._steering_mode.set_visible(angle_harness)
+    if angle_harness:
+      self._steering_mode.action_item.set_enabled(offroad)
+      self._steering_mode.set_description(STEERING_MODE_DESC if offroad else "<b>" + ANGLE_STEERING_OFFROAD_ONLY + "</b><br>" + STEERING_MODE_DESC)
+    # "always torque below speed" is only relevant when angle steering is available and enabled
+    self._angle_min_speed.set_visible(angle_harness and self._steering_mode.action_item.selected_button == 0)
+    for item in (self._angle_low_speed_smoothing, self._angle_crawl_hold):
+      item.set_visible(angle_harness)
+      item.action_item.set_enabled(offroad)
+
+    for item in (self._rivian_steer_tune_button, self._steer_controller, self._steer_values_apply,
+                 self._turn_assist_separator, self._turn_assist, self._turn_hint):
+      item.set_visible(rivian)
+    if rivian:
+      # follow the params: Sunnylink can change them, and get_bool would miss the ones that default to on
+      for item in self._fm_toggles:
+        item.action_item.set_state(bool(ui_state.params.get(item.action_item.toggle.param_key, return_default=True)))
+    controller = self._steer_controller.action_item
+    controller.set_enabled(offroad)
+    if not 0 <= controller.selected_button < len(controller.buttons):
+      controller.selected_button = 0  # controlsd treats an unknown controller as Stock
+    self._steer_values_apply.action_item.set_enabled(offroad)
+    self._steer_values_button.set_visible(rivian and self._steer_values_apply.action_item.get_state())
+    turn_hint = rivian and self._turn_hint.action_item.get_state()
+    self._turn_hint_on_signal.set_visible(turn_hint)
+    self._turn_hint_repeat.set_visible(turn_hint)
 
   def _update_state(self):
     super()._update_state()
@@ -193,20 +314,7 @@ class SteeringLayout(Widget):
     self._mads_toggle.action_item.set_enabled(ui_state.is_offroad())
     self._mads_settings_button.action_item.set_enabled(ui_state.is_offroad() and self._mads_toggle.action_item.get_state())
 
-    # Rivian angle-steering master switch: only for angle-harness Rivians (flag persisted in
-    # CarParamsPersistent, so readable offroad), only changeable offroad.
-    angle_avail = ui_state.CP is not None and ui_state.CP.brand == "rivian" and bool(ui_state.CP.flags & RivianFlags.ANGLE_HARNESS)
-    self._enable_angle_steering.set_visible(angle_avail)
-    if angle_avail:
-      is_offroad = ui_state.is_offroad()
-      self._enable_angle_steering.action_item.set_enabled(is_offroad)
-      desc = ENABLE_ANGLE_STEERING_DESC if is_offroad else "<b>" + ANGLE_STEERING_OFFROAD_ONLY + "</b><br>" + ENABLE_ANGLE_STEERING_DESC
-      self._enable_angle_steering.set_description(desc)
-    # "always torque below speed" is only relevant when angle steering is available and enabled
-    self._angle_min_speed.set_visible(angle_avail and self._enable_angle_steering.action_item.get_state())
-    # steering tune: torque-control Rivians only (no angle box), behind Show Advanced Controls
-    tune_avail = ui_state.CP is not None and ui_state.CP.brand == "rivian" and not (ui_state.CP.flags & RivianFlags.ANGLE_HARNESS)
-    self._rivian_steer_tune_button.set_visible(tune_avail and ui_state.params.get_bool("ShowAdvancedControls"))
+    self._update_rivian_rows()
     # Blendful (Models menu or Sunnylink) can switch this off, so follow the param
     self._lane_centering_toggle.action_item.set_state(ui_state.params.get_bool("LaneCenteringEnabled"))
     self._lane_centering_settings_button.action_item.set_enabled(self._lane_centering_toggle.action_item.get_state())
@@ -230,6 +338,8 @@ class SteeringLayout(Widget):
       self._lane_centering_layout.render(rect)
     elif self._current_panel == PanelType.RIVIAN_STEER_TUNE:
       self._rivian_steer_tune_layout.render(rect)
+    elif self._current_panel == PanelType.FM_STEER_VALUES:
+      self._fm_steer_values_layout.render(rect)
     elif self._current_panel == PanelType.LANE_CHANGE:
       self._lane_change_settings_layout.render(rect)
     elif self._current_panel == PanelType.MADS:
@@ -247,3 +357,4 @@ class SteeringLayout(Widget):
       migrate_angle_min_speed(ui_state.params)
     self._angle_min_speed.action_item.max_value = angle_min_speed_max(ui_state.is_metric)
     self._scroller.show_event()
+    self._read_steering_mode()

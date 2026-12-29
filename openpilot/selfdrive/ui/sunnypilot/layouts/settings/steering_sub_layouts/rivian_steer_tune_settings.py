@@ -8,6 +8,7 @@ from collections.abc import Callable
 import raylib_nb as rl
 
 from opendbc.car.rivian import steer_tune
+from opendbc.car.rivian.values import RivianFlags
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.sunnypilot.widgets.list_view import multiple_button_item_sp, option_item_sp, toggle_item_sp, LineSeparatorSP
@@ -31,7 +32,7 @@ def step_label(default: int) -> Callable[[int], str]:
 
 
 class RivianSteerTuneSettingsLayout(Widget):
-  """Steering tune for Rivians on torque control (stock or longitudinal harness). See opendbc car/rivian/steer_tune.py."""
+  """Torque tune for Rivians, on any harness. See opendbc car/rivian/steer_tune.py."""
 
   def __init__(self, back_btn_callback: Callable):
     super().__init__()
@@ -44,13 +45,17 @@ class RivianSteerTuneSettingsLayout(Widget):
   def _initialize_items(self):
     self._preset = multiple_button_item_sp(
       param=steer_tune.PARAM_PRESET,
-      title=lambda: tr("Steering Tune"),
+      title=lambda: tr("Torque Tune"),
       description=lambda: (tr("Stock: the standard torque limits. ")
                            + tr("Highway: more steering torque above about 30 mph, stock below. ")
                            + tr("Aggressive: more torque at every speed, faster torque changes, and low-speed smoothing. ")
-                           + tr("Custom: set each value below. ")
+                           + tr("Custom: set each value below (needs Show Advanced Controls). ")
+                           + tr("FM Max: the most torque at low speed, fading back to stock by about 38 mph. ")
+                           + tr("With the angle harness the tune applies whenever torque steers the truck, and low-speed smoothing " +
+                                "has its own switch. ")
                            + tr("Every option stays within limits the panda enforces. ") + OFFROAD_NOTE),
-      buttons=[lambda: tr("Stock"), lambda: tr("Highway"), lambda: tr("Aggressive"), lambda: tr("Custom")],
+      buttons=[lambda: tr("Stock"), lambda: tr("Highway"), lambda: tr("Aggressive"), lambda: tr("Custom"),
+               lambda: tr("FM Max")],
       button_width=255,
     )
     self._low_boost = option_item_sp(
@@ -120,9 +125,16 @@ class RivianSteerTuneSettingsLayout(Widget):
     offroad = ui_state.is_offroad()
     self._preset.action_item.set_enabled(offroad)
     self._smoothing.action_item.set_enabled(offroad)
+    preset = self._preset.action_item
+    if not 0 <= preset.selected_button < len(preset.buttons):
+      preset.selected_button = steer_tune.PRESET_STOCK  # the car treats an unknown tune as Stock
     custom = int(ui_state.params.get(steer_tune.PARAM_PRESET, return_default=True) or 0) == steer_tune.PRESET_CUSTOM
+    custom = custom and ui_state.params.get_bool("ShowAdvancedControls")
     for item in self._custom_items:
       item.set_visible(custom)
+    # the angle harness has its own low-speed switches and ignores this one
+    angle_harness = ui_state.CP is not None and ui_state.CP.brand == "rivian" and bool(ui_state.CP.flags & RivianFlags.ANGLE_HARNESS)
+    self._smoothing.set_visible(custom and not angle_harness)
 
   def _render(self, rect):
     self._back_button.set_position(self._rect.x, self._rect.y + 20)

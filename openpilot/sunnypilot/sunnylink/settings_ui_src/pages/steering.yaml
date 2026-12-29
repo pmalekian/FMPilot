@@ -19,8 +19,10 @@ sections:
     - $ref: '#/macros/offroad'
   - key: RivianEnableAngleSteering
     widget: toggle
-    title: 'Rivian: Enable angle steering'
-    description: When off, steering is exclusively using torque.
+    title: 'Rivian: Steering Mode'
+    description: 'On: Angle (AdventurePilot), the angle-steering harness steers and torque takes over when angle is not available. Off: Torque only, steering is exclusively using torque.'
+    visibility:
+    - {type: capability, field: rivian_angle_harness, equals: true}
     needs_onroad_cycle: true
     enablement:
     - $ref: '#/macros/offroad'
@@ -40,17 +42,16 @@ sections:
     - {type: param, key: RivianEnableAngleSteering, equals: true}
   - key: RivianSteerTune
     widget: multiple_button
-    title: 'Rivian: Steering Tune'
-    description: 'For Rivians steering with torque (stock or longitudinal harness). Stock: the standard torque limits. Highway: more steering torque above about 30 mph, stock below. Aggressive: more torque at every speed, faster torque changes, and low-speed smoothing. Custom: set each value. Every option stays within limits the panda enforces.'
+    title: 'Rivian: Torque Tune'
+    description: 'Stock: the standard torque limits. Highway: more steering torque above about 30 mph, stock below. Aggressive: more torque at every speed, faster torque changes, and low-speed smoothing. Custom: set each value (needs Show Advanced Controls). FM Max: the most torque at low speed, fading back to stock by about 38 mph. With the angle harness the tune applies whenever torque steers the truck, and low-speed smoothing has its own switch. Every option stays within limits the panda enforces.'
     options:
     - {value: 0, label: Stock}
     - {value: 1, label: Highway}
     - {value: 2, label: Aggressive}
     - {value: 3, label: Custom}
+    - {value: 4, label: FM Max}
     visibility:
-    - $ref: '#/macros/advanced_only'
     - {type: capability, field: brand, equals: rivian}
-    - {type: capability, field: rivian_angle_harness, equals: false}
     needs_onroad_cycle: true
     enablement:
     - $ref: '#/macros/offroad'
@@ -64,7 +65,6 @@ sections:
     visibility:
     - $ref: '#/macros/advanced_only'
     - {type: capability, field: brand, equals: rivian}
-    - {type: capability, field: rivian_angle_harness, equals: false}
     - {type: param, key: RivianSteerTune, equals: 3}
     needs_onroad_cycle: true
     enablement:
@@ -79,7 +79,6 @@ sections:
     visibility:
     - $ref: '#/macros/advanced_only'
     - {type: capability, field: brand, equals: rivian}
-    - {type: capability, field: rivian_angle_harness, equals: false}
     - {type: param, key: RivianSteerTune, equals: 3}
     needs_onroad_cycle: true
     enablement:
@@ -94,7 +93,6 @@ sections:
     visibility:
     - $ref: '#/macros/advanced_only'
     - {type: capability, field: brand, equals: rivian}
-    - {type: capability, field: rivian_angle_harness, equals: false}
     - {type: param, key: RivianSteerTune, equals: 3}
     needs_onroad_cycle: true
     enablement:
@@ -109,7 +107,6 @@ sections:
     visibility:
     - $ref: '#/macros/advanced_only'
     - {type: capability, field: brand, equals: rivian}
-    - {type: capability, field: rivian_angle_harness, equals: false}
     - {type: param, key: RivianSteerTune, equals: 3}
     needs_onroad_cycle: true
     enablement:
@@ -194,6 +191,517 @@ sections:
       enablement:
       - $ref: '#/macros/offroad'
       - $ref: '#/macros/rivian_enhanced_mads'
+- id: rivian_steering
+  title: Rivian Steering Controller
+  description: Low-speed steering switches, steering controller and saved steering values
+  visibility:
+  - {type: capability, field: brand, equals: rivian}
+  items:
+  - key: FM_AngleLowSpeedSmoothing
+    widget: toggle
+    title: 'Rivian: Low-Speed Steering Smoothing'
+    description: AdventurePilot smooths the driving model's steering requests below about 18 mph with the angle harness, in both steering modes. Turning this off removes that smoothing.
+    visibility:
+    - {type: capability, field: brand, equals: rivian}
+    - {type: capability, field: rivian_angle_harness, equals: true}
+    needs_onroad_cycle: true
+    enablement:
+    - $ref: '#/macros/offroad'
+  - key: FM_AngleCrawlHold
+    widget: toggle
+    title: 'Rivian: Crawl Hold'
+    description: AdventurePilot holds the wheel steady below 3 m/s (7 mph) while the planned path is straight, with the angle harness, in both steering modes. Turning this off removes that hold. Blendful can only act below 3 m/s with this off.
+    visibility:
+    - {type: capability, field: brand, equals: rivian}
+    - {type: capability, field: rivian_angle_harness, equals: true}
+    needs_onroad_cycle: true
+    enablement:
+    - $ref: '#/macros/offroad'
+  - key: FM_SteerController
+    widget: multiple_button
+    title: 'Rivian: Steering Controller'
+    description: "How steering torque is calculated. Stock AdventurePilot: the standard torque controller. StarPilot Tuned: StarPilot's torque controller for Rivian. The stock controller's extras (Neural Network Lateral Control, the torque override and custom torque tuning) do not act while StarPilot Tuned is selected."
+    options:
+    - {value: 0, label: Stock AdventurePilot}
+    - {value: 1, label: StarPilot Tuned}
+    visibility:
+    - {type: capability, field: brand, equals: rivian}
+    needs_onroad_cycle: true
+    enablement:
+    - $ref: '#/macros/offroad'
+  - key: FM_SteerValuesApply
+    widget: toggle
+    title: 'Rivian: Apply Saved Steering Values'
+    description: Applies the saved steering values to the selected steering controller. With the stock controller they are not applied while the older v0.0 Torque Control Tune Version, Neural Network Lateral Control or the Lateral Jerk Torque Controller is in use.
+    visibility:
+    - {type: capability, field: brand, equals: rivian}
+    needs_onroad_cycle: true
+    enablement:
+    - $ref: '#/macros/offroad'
+  sub_panels:
+  - id: fm_steer_values
+    label: Saved Steering Values
+    trigger_key: FM_SteerValuesApply
+    trigger_condition:
+      type: param
+      key: FM_SteerValuesApply
+      equals: true
+    items:
+    # BEGIN generated by tools/generate_fm_steer_values.py, do not edit by hand
+    - key: FM_SteerVal_ff_gain_left
+      widget: option
+      title: 'Turn strength: Overall strength, right turns'
+      description: Default 0%. 0% changes nothing.
+      min: -25.0
+      max: 25.0
+      step: 0.25
+      unit: '%'
+      visibility:
+      - {type: capability, field: brand, equals: rivian}
+      - {type: param, key: FM_SteerValuesApply, equals: true}
+      needs_onroad_cycle: true
+      enablement:
+      - $ref: '#/macros/offroad'
+    - key: FM_SteerVal_ff_gain_right
+      widget: option
+      title: 'Turn strength: Overall strength, left turns'
+      description: Default 0%. 0% changes nothing.
+      min: -25.0
+      max: 25.0
+      step: 0.25
+      unit: '%'
+      visibility:
+      - {type: capability, field: brand, equals: rivian}
+      - {type: param, key: FM_SteerValuesApply, equals: true}
+      needs_onroad_cycle: true
+      enablement:
+      - $ref: '#/macros/offroad'
+    - key: FM_SteerVal_turn_in_boost_left
+      widget: option
+      title: 'Turn strength: Turn-in boost, right turns'
+      description: Default 0.5%. 0% changes nothing.
+      min: -10.0
+      max: 25.0
+      step: 0.25
+      unit: '%'
+      visibility:
+      - {type: capability, field: brand, equals: rivian}
+      - {type: param, key: FM_SteerValuesApply, equals: true}
+      needs_onroad_cycle: true
+      enablement:
+      - $ref: '#/macros/offroad'
+    - key: FM_SteerVal_turn_in_boost_right
+      widget: option
+      title: 'Turn strength: Turn-in boost, left turns'
+      description: Default 0.5%. 0% changes nothing.
+      min: -10.0
+      max: 25.0
+      step: 0.25
+      unit: '%'
+      visibility:
+      - {type: capability, field: brand, equals: rivian}
+      - {type: param, key: FM_SteerValuesApply, equals: true}
+      needs_onroad_cycle: true
+      enablement:
+      - $ref: '#/macros/offroad'
+    - key: FM_SteerVal_unwind_taper_left
+      widget: option
+      title: 'Turn strength: Unwind reduction, right turns'
+      description: Default 0.5%. 0% changes nothing.
+      min: 0.0
+      max: 25.0
+      step: 0.25
+      unit: '%'
+      visibility:
+      - {type: capability, field: brand, equals: rivian}
+      - {type: param, key: FM_SteerValuesApply, equals: true}
+      needs_onroad_cycle: true
+      enablement:
+      - $ref: '#/macros/offroad'
+    - key: FM_SteerVal_unwind_taper_right
+      widget: option
+      title: 'Turn strength: Unwind reduction, left turns'
+      description: Default 0.5%. 0% changes nothing.
+      min: 0.0
+      max: 25.0
+      step: 0.25
+      unit: '%'
+      visibility:
+      - {type: capability, field: brand, equals: rivian}
+      - {type: param, key: FM_SteerValuesApply, equals: true}
+      needs_onroad_cycle: true
+      enablement:
+      - $ref: '#/macros/offroad'
+    - key: FM_SteerVal_center_taper_max
+      widget: option
+      title: 'Near center: Softer near center, from 40 mph'
+      description: Default 0.5%. 0% changes nothing.
+      min: 0.0
+      max: 18.0
+      step: 0.25
+      unit: '%'
+      visibility:
+      - {type: capability, field: brand, equals: rivian}
+      - {type: param, key: FM_SteerValuesApply, equals: true}
+      needs_onroad_cycle: true
+      enablement:
+      - $ref: '#/macros/offroad'
+    - key: FM_SteerVal_highway_center_taper_max
+      widget: option
+      title: 'Near center: Softer near center, from 55 mph'
+      description: Default 0.5%. 0% changes nothing.
+      min: 0.0
+      max: 18.0
+      step: 0.25
+      unit: '%'
+      visibility:
+      - {type: capability, field: brand, equals: rivian}
+      - {type: param, key: FM_SteerValuesApply, equals: true}
+      needs_onroad_cycle: true
+      enablement:
+      - $ref: '#/macros/offroad'
+    - key: FM_SteerVal_center_deadband_crawl_deg
+      widget: option
+      title: 'Center deadband: Deadband at a stop'
+      description: Default 0%. 0% changes nothing. The highest value that can act also depends on the driving situation.
+      min: 0.0
+      max: 25.0
+      step: 0.25
+      unit: '%'
+      visibility:
+      - {type: capability, field: brand, equals: rivian}
+      - {type: param, key: FM_SteerValuesApply, equals: true}
+      needs_onroad_cycle: true
+      enablement:
+      - $ref: '#/macros/offroad'
+    - key: FM_SteerVal_center_deadband_low_deg
+      widget: option
+      title: 'Center deadband: Deadband at 11 mph'
+      description: Default 0%. 0% changes nothing. The highest value that can act also depends on the driving situation.
+      min: 0.0
+      max: 25.0
+      step: 0.25
+      unit: '%'
+      visibility:
+      - {type: capability, field: brand, equals: rivian}
+      - {type: param, key: FM_SteerValuesApply, equals: true}
+      needs_onroad_cycle: true
+      enablement:
+      - $ref: '#/macros/offroad'
+    - key: FM_SteerVal_center_deadband_mid_deg
+      widget: option
+      title: 'Center deadband: Deadband at 22 mph'
+      description: Default 0.5%. 0% changes nothing. The highest value that can act also depends on the driving situation.
+      min: 0.0
+      max: 25.0
+      step: 0.25
+      unit: '%'
+      visibility:
+      - {type: capability, field: brand, equals: rivian}
+      - {type: param, key: FM_SteerValuesApply, equals: true}
+      needs_onroad_cycle: true
+      enablement:
+      - $ref: '#/macros/offroad'
+    - key: FM_SteerVal_center_deadband_fast_deg
+      widget: option
+      title: 'Center deadband: Deadband at 34 mph'
+      description: Default 0.5%. 0% changes nothing. The highest value that can act also depends on the driving situation.
+      min: 0.0
+      max: 25.0
+      step: 0.25
+      unit: '%'
+      visibility:
+      - {type: capability, field: brand, equals: rivian}
+      - {type: param, key: FM_SteerValuesApply, equals: true}
+      needs_onroad_cycle: true
+      enablement:
+      - $ref: '#/macros/offroad'
+    - key: FM_SteerVal_center_deadband_highway_deg
+      widget: option
+      title: 'Center deadband: Deadband at 56 mph and up'
+      description: Default 0.5%. 0% changes nothing. The highest value that can act also depends on the driving situation.
+      min: 0.0
+      max: 25.0
+      step: 0.25
+      unit: '%'
+      visibility:
+      - {type: capability, field: brand, equals: rivian}
+      - {type: param, key: FM_SteerValuesApply, equals: true}
+      needs_onroad_cycle: true
+      enablement:
+      - $ref: '#/macros/offroad'
+    - key: FM_SteerVal_turn_in_threshold_reduction_left
+      widget: option
+      title: 'Friction threshold: Turn-in reduction, right turns'
+      description: Default 0%. 0% changes nothing.
+      min: 0.0
+      max: 25.0
+      step: 0.25
+      unit: '%'
+      visibility:
+      - {type: capability, field: brand, equals: rivian}
+      - {type: param, key: FM_SteerValuesApply, equals: true}
+      needs_onroad_cycle: true
+      enablement:
+      - $ref: '#/macros/offroad'
+    - key: FM_SteerVal_turn_in_threshold_reduction_right
+      widget: option
+      title: 'Friction threshold: Turn-in reduction, left turns'
+      description: Default 0%. 0% changes nothing.
+      min: 0.0
+      max: 25.0
+      step: 0.25
+      unit: '%'
+      visibility:
+      - {type: capability, field: brand, equals: rivian}
+      - {type: param, key: FM_SteerValuesApply, equals: true}
+      needs_onroad_cycle: true
+      enablement:
+      - $ref: '#/macros/offroad'
+    - key: FM_SteerVal_unwind_threshold_increase_left
+      widget: option
+      title: 'Friction threshold: Unwind increase, right turns'
+      description: Default 0%. 0% changes nothing.
+      min: 0.0
+      max: 25.0
+      step: 0.25
+      unit: '%'
+      visibility:
+      - {type: capability, field: brand, equals: rivian}
+      - {type: param, key: FM_SteerValuesApply, equals: true}
+      needs_onroad_cycle: true
+      enablement:
+      - $ref: '#/macros/offroad'
+    - key: FM_SteerVal_unwind_threshold_increase_right
+      widget: option
+      title: 'Friction threshold: Unwind increase, left turns'
+      description: Default 0%. 0% changes nothing.
+      min: 0.0
+      max: 25.0
+      step: 0.25
+      unit: '%'
+      visibility:
+      - {type: capability, field: brand, equals: rivian}
+      - {type: param, key: FM_SteerValuesApply, equals: true}
+      needs_onroad_cycle: true
+      enablement:
+      - $ref: '#/macros/offroad'
+    - key: FM_SteerVal_crawl_turn_in_ff_boost_left
+      widget: option
+      title: 'Low speed: Crawl turn-in boost, right turns'
+      description: Default 0%. 0% changes nothing.
+      min: 0.0
+      max: 25.0
+      step: 0.25
+      unit: '%'
+      visibility:
+      - {type: capability, field: brand, equals: rivian}
+      - {type: param, key: FM_SteerValuesApply, equals: true}
+      needs_onroad_cycle: true
+      enablement:
+      - $ref: '#/macros/offroad'
+    - key: FM_SteerVal_crawl_turn_in_ff_boost_right
+      widget: option
+      title: 'Low speed: Crawl turn-in boost, left turns'
+      description: Default 0%. 0% changes nothing.
+      min: 0.0
+      max: 25.0
+      step: 0.25
+      unit: '%'
+      visibility:
+      - {type: capability, field: brand, equals: rivian}
+      - {type: param, key: FM_SteerValuesApply, equals: true}
+      needs_onroad_cycle: true
+      enablement:
+      - $ref: '#/macros/offroad'
+    - key: FM_SteerVal_low_speed_angle_assist_max_torque
+      widget: option
+      title: 'Low speed: Wheel angle assist'
+      description: Default 0%. 0% changes nothing. The highest value that can act also depends on the driving situation.
+      min: 0.0
+      max: 25.0
+      step: 0.25
+      unit: '%'
+      visibility:
+      - {type: capability, field: brand, equals: rivian}
+      - {type: param, key: FM_SteerValuesApply, equals: true}
+      needs_onroad_cycle: true
+      enablement:
+      - $ref: '#/macros/offroad'
+    - key: FM_SteerVal_curvy_speed_min
+      widget: option
+      title: 'Curves: Unwind cut: lowest speed'
+      description: Default 0%. 0% changes nothing.
+      min: -25.0
+      max: 25.0
+      step: 0.25
+      unit: '%'
+      visibility:
+      - {type: capability, field: brand, equals: rivian}
+      - {type: param, key: FM_SteerValuesApply, equals: true}
+      needs_onroad_cycle: true
+      enablement:
+      - $ref: '#/macros/offroad'
+    - key: FM_SteerVal_curvy_speed_max
+      widget: option
+      title: 'Curves: Unwind cut: highest speed'
+      description: Default 0%. 0% changes nothing.
+      min: -25.0
+      max: 16.25
+      step: 0.25
+      unit: '%'
+      visibility:
+      - {type: capability, field: brand, equals: rivian}
+      - {type: param, key: FM_SteerValuesApply, equals: true}
+      needs_onroad_cycle: true
+      enablement:
+      - $ref: '#/macros/offroad'
+    - key: FM_SteerVal_curvy_turn_in_trim_speed_min
+      widget: option
+      title: 'Curves: Turn-in cut: lowest speed'
+      description: Default 0%. 0% changes nothing.
+      min: -25.0
+      max: 25.0
+      step: 0.25
+      unit: '%'
+      visibility:
+      - {type: capability, field: brand, equals: rivian}
+      - {type: param, key: FM_SteerValuesApply, equals: true}
+      needs_onroad_cycle: true
+      enablement:
+      - $ref: '#/macros/offroad'
+    - key: FM_SteerVal_curvy_turn_in_trim_speed_max
+      widget: option
+      title: 'Curves: Turn-in cut: highest speed'
+      description: Default 0%. 0% changes nothing.
+      min: -25.0
+      max: 21.75
+      step: 0.25
+      unit: '%'
+      visibility:
+      - {type: capability, field: brand, equals: rivian}
+      - {type: param, key: FM_SteerValuesApply, equals: true}
+      needs_onroad_cycle: true
+      enablement:
+      - $ref: '#/macros/offroad'
+    - key: FM_SteerVal_curvy_turn_in_trim_left
+      widget: option
+      title: 'Curves: Turn-in cut, right turns'
+      description: Default 0%. 0% changes nothing.
+      min: 0.0
+      max: 20.0
+      step: 0.25
+      unit: '%'
+      visibility:
+      - {type: capability, field: brand, equals: rivian}
+      - {type: param, key: FM_SteerValuesApply, equals: true}
+      needs_onroad_cycle: true
+      enablement:
+      - $ref: '#/macros/offroad'
+    - key: FM_SteerVal_curvy_turn_in_trim_right
+      widget: option
+      title: 'Curves: Turn-in cut, left turns'
+      description: Default 0%. 0% changes nothing.
+      min: 0.0
+      max: 20.0
+      step: 0.25
+      unit: '%'
+      visibility:
+      - {type: capability, field: brand, equals: rivian}
+      - {type: param, key: FM_SteerValuesApply, equals: true}
+      needs_onroad_cycle: true
+      enablement:
+      - $ref: '#/macros/offroad'
+    - key: FM_SteerVal_curvy_unwind_floor_relief_left
+      widget: option
+      title: 'Curves: Unwind cut, right turns'
+      description: Default 0%. 0% changes nothing.
+      min: 0.0
+      max: 25.0
+      step: 0.25
+      unit: '%'
+      visibility:
+      - {type: capability, field: brand, equals: rivian}
+      - {type: param, key: FM_SteerValuesApply, equals: true}
+      needs_onroad_cycle: true
+      enablement:
+      - $ref: '#/macros/offroad'
+    - key: FM_SteerVal_curvy_unwind_floor_relief_right
+      widget: option
+      title: 'Curves: Unwind cut, left turns'
+      description: Default 0%. 0% changes nothing.
+      min: 0.0
+      max: 25.0
+      step: 0.25
+      unit: '%'
+      visibility:
+      - {type: capability, field: brand, equals: rivian}
+      - {type: param, key: FM_SteerValuesApply, equals: true}
+      needs_onroad_cycle: true
+      enablement:
+      - $ref: '#/macros/offroad'
+    - key: FM_SteerVal_curvy_unwind_extra_reduction_left
+      widget: option
+      title: 'Curves: Extra unwind cut, right turns'
+      description: Default 0%. 0% changes nothing.
+      min: 0.0
+      max: 25.0
+      step: 0.25
+      unit: '%'
+      visibility:
+      - {type: capability, field: brand, equals: rivian}
+      - {type: param, key: FM_SteerValuesApply, equals: true}
+      needs_onroad_cycle: true
+      enablement:
+      - $ref: '#/macros/offroad'
+    - key: FM_SteerVal_curvy_unwind_extra_reduction_right
+      widget: option
+      title: 'Curves: Extra unwind cut, left turns'
+      description: Default 0%. 0% changes nothing.
+      min: 0.0
+      max: 25.0
+      step: 0.25
+      unit: '%'
+      visibility:
+      - {type: capability, field: brand, equals: rivian}
+      - {type: param, key: FM_SteerValuesApply, equals: true}
+      needs_onroad_cycle: true
+      enablement:
+      - $ref: '#/macros/offroad'
+    # END generated by tools/generate_fm_steer_values.py
+- id: rivian_turn_assist
+  title: Rivian Turn Assist
+  description: Help with turns you signal for
+  visibility:
+  - {type: capability, field: brand, equals: rivian}
+  items:
+  - key: FM_TurnAssist
+    widget: toggle
+    title: 'Rivian: Turn Assist'
+    description: Extra steering help at low speed in turns you signal for. Its steering ramps into and out of the turn also need Automatic Turn Initiation. Can be changed while driving. A change applies once no turn signal is on.
+    visibility:
+    - {type: capability, field: brand, equals: rivian}
+  - key: FM_TurnHint
+    widget: toggle
+    title: 'Rivian: Automatic Turn Initiation'
+    description: Tells the driving model that a turn is coming when your turn signal is on. Can be changed while driving. A change applies once no turn signal is on. Turning it off applies at once.
+    visibility:
+    - {type: capability, field: brand, equals: rivian}
+    sub_items:
+    - key: FM_TurnHintOnSignal
+      widget: toggle
+      title: Below 20 mph the Signal Alone Picks the Side
+      description: Below 20 mph the hint is sent for the side you signal without waiting for the driving model to expect a turn. A change applies once no turn signal is on.
+      visibility:
+      - {type: capability, field: brand, equals: rivian}
+      - {type: param, key: FM_TurnHint, equals: true}
+    - key: FM_TurnHintRepeat
+      widget: toggle
+      title: Repeat the Turn Hint
+      description: Below 20 mph, sends the hint again every few seconds until the turn starts, instead of once per signal. A change applies once no turn signal is on.
+      visibility:
+      - {type: capability, field: brand, equals: rivian}
+      - {type: param, key: FM_TurnHint, equals: true}
 - id: lane_centering
   title: Lane Centering
   description: Keep the car in the middle of the painted lane

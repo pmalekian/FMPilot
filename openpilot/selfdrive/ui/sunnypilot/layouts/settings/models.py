@@ -115,14 +115,28 @@ class ModelsLayout(Widget):
                              " Yields around obstacles. Not available with the Default model. Turning this on turns off Lane Centering.")
     self.blendful_toggle = toggle_item_sp(tr("Blendful (Alpha)"), self._blendful_desc, param="Blendful")
 
+    # the label shows the stored speed, so a value other than the two choices is not hidden
+    self.blendful_min_speed = option_item_sp(tr("Blendful Minimum Speed"), "FM_BlendfulMinSpeed", 0, 1,
+                                             tr("Blendful acts above this speed. 5.0 m/s (11 mph) is stock. At 0.6 m/s (1.3 mph) it also " +
+                                                "acts at low speed, and lets go for turn signals below 20 mph and when the model turns. " +
+                                                "With the Rivian angle harness it can only act below 3 m/s with Crawl Hold off."),
+                                             value_map={0: 0.6, 1: 5.0}, label_width=560,
+                                             label_callback=lambda _: self._blendful_min_speed_label())
+
     self.camera_offset = option_item_sp(tr("Adjust Camera Offset"), "CameraOffset", -35, 35,
                                         tr("Virtually shift camera's perspective to move model's center to Left(+ values) or Right (- values)"),
                                         1, None, True, "", style.BUTTON_ACTION_WIDTH, None, True,
                                         lambda v: f"{v / 100:.2f} m")
 
     self.items = [self.small_model_item, self.big_model_item, self.jetlink_item, self.cancel_download_item, self.download_item,
-                  self.refresh_item, self.clear_cache_item, self.blendful_toggle, self.lane_turn_desire_toggle, self.lane_turn_value_control,
-                  self.lagd_toggle, self.delay_control, self.camera_offset]
+                  self.refresh_item, self.clear_cache_item, self.blendful_toggle, self.blendful_min_speed, self.lane_turn_desire_toggle,
+                  self.lane_turn_value_control, self.lagd_toggle, self.delay_control, self.camera_offset]
+
+  @staticmethod
+  def _blendful_min_speed_label() -> str:
+    speed = ui_state.params.get("FM_BlendfulMinSpeed", return_default=True)
+    stock = f", {tr('stock')}" if speed == 5.0 else ""
+    return f"{speed:.1f} m/s ({speed * CV.MS_TO_MPH:.2g} mph{stock})"
 
   def _cycle_jetlink(self):
     if ui_state.is_offroad():
@@ -352,6 +366,8 @@ class ModelsLayout(Widget):
     else:
       self.blendful_toggle.action_item.set_state(False)
       self.blendful_toggle.action_item.set_enabled(False)
+
+    self.blendful_min_speed.set_visible(blendful_allowed and self.blendful_toggle.action_item.get_state())
 
     blendful_desc = self._blendful_desc if blendful_allowed else \
       f"<b>{tr('Select a non-Default model to use Blendful.')}</b><br><br>{self._blendful_desc}"
