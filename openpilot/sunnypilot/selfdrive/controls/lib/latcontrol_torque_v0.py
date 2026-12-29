@@ -75,8 +75,9 @@ class LatControlTorque(LatControl):
     if steer_max != self.steer_max:
       self.steer_max = steer_max
       self.update_limits()
-      # NNLC and the jerk-aware controller run their own PID and keep its limits themselves
-      self.extension.update_limits()
+    # NNLC and the jerk-aware controller run a PID of their own. Every frame, because NNLC only takes limits once modelV2 is there,
+    # which can be after the last change of steer_max. Without FM Max this sets the limits it already has
+    self.extension.update_limits()
 
     pid_log = log.ControlsState.LateralTorqueState.new_message()
     pid_log.version = VERSION
