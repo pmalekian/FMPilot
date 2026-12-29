@@ -235,15 +235,16 @@ static bool rivian_tx_hook(const CANPacket_t *msg) {
     .has_steer_req_tolerance = true,
   };
 
-  // FM Pilot: the FM Max v2 steering tune (Aggressive with FM Max's cap at low speed), only with its flag. Covers the
-  // two sets above: FM Max's 580 at 9 m/s and fast ramp, the extended points and rates from 25 m/s. >= software at every
+  // FM Pilot: the FM Max v2 steering tune (Aggressive with FM Max's cap at low speed), only with its flag. The larger of
+  // the two sets above at every speed, never more: FM Max's line from 9 m/s until it meets the extended one at 21.354 m/s,
+  // then the extended one. With 3 points the 25 m/s one is left out, 0.6 below the extended set there. >= software at every
   // speed: its cap is the larger of [9,17,25,27]->[580,332,295,275] and [9,13,25,27]->[440,420,325,305].
   const TorqueSteeringLimits RIVIAN_FM_MAX_V2_STEERING_LIMITS = {
     .max_torque = 580,
     .dynamic_max_torque = true,
     .max_torque_lookup = {
-      {9.f, 25.f, 27.f},
-      {580.0f, 325.0f, 305.0f},
+      {9.f, 21.354f, 27.f},
+      {580.0f, 359.9f, 305.0f},
     },
     .max_rate_up = rivian_fast_ramp ? 5 : 4,
     .max_rate_down = 7,
