@@ -4,6 +4,8 @@ Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
+import base64
+
 import numpy as np
 
 from opendbc.car.rivian import steer_tune
@@ -26,6 +28,53 @@ def torque_scale_code(CP: car.CarParams, CP_SP: custom.CarParamsSP, params: Para
   if CP.brand != 'rivian' or CP_SP is None:
     return 0
   return steer_tune.for_drive(CP_SP.safetyParam, lambda key: params.get(key, return_default=True)).scale_code
+
+
+class SavedTorqueSet:
+  """FM Pilot: where a drive's learned values are saved, one set per torque scale, so each scale picks up where it left off.
+
+  The stock scale (Stock, FM Max, every other car) uses AdventurePilot's LiveTorqueParameters, unchanged. Every other scale has an entry in one map: the
+  same message in base64, under the restore key (car, its own torque values, scale), least recently saved first. A drive changes no entry but its own;
+  past MAX_SETS the first one goes. A map or an entry that can't be read counts as not there."""
+  STOCK_PARAM = "LiveTorqueParameters"
+  MAP_PARAM = "FM_LiveTorqueParametersByScale"
+  MAX_SETS = 6  # Highway, Aggressive and four Custom curves, up to about 380 kB each
+
+  def __init__(self, params: Params, scale_code: int, restore_key: tuple):
+    self._params = params
+    self._name = "|".join(map(str, restore_key)) if scale_code else None  # None: the stock scale
+
+  def _map(self) -> dict[str, str]:
+    try:
+      sets = self._params.get(self.MAP_PARAM)
+    except Exception:
+      sets = None
+    return {name: data for name, data in sets.items() if isinstance(data, str)} if isinstance(sets, dict) else {}
+
+  def get(self) -> bytes | None:
+    if self._name is None:
+      return self._params.get(self.STOCK_PARAM)
+    try:
+      return base64.b64decode(self._map()[self._name], validate=True)
+    except (KeyError, ValueError):
+      return None
+
+  def put(self, data: bytes) -> None:
+    if self._name is None:
+      self._params.put(self.STOCK_PARAM, data)
+      return
+    sets = self._map()
+    sets.pop(self._name, None)
+    sets[self._name] = base64.b64encode(data).decode()
+    self._params.put(self.MAP_PARAM, dict(list(sets.items())[-self.MAX_SETS:]))
+
+  def remove(self) -> None:
+    if self._name is None:
+      self._params.remove(self.STOCK_PARAM)
+      return
+    sets = self._map()
+    if sets.pop(self._name, None) is not None:
+      self._params.put(self.MAP_PARAM, sets)
 
 
 class TorqueEstimatorExt:

@@ -423,6 +423,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_SteerVal_curvy_unwind_floor_relief_right", {PERSISTENT | BACKUP, FLOAT, "0"}},
     {"FM_SteerVal_curvy_unwind_extra_reduction_left", {PERSISTENT | BACKUP, FLOAT, "0"}},
     {"FM_SteerVal_curvy_unwind_extra_reduction_right", {PERSISTENT | BACKUP, FLOAT, "0"}},
+    // learned torque values of the steering tunes with another torque scale than stock (torqued); the stock scale's stay in LiveTorqueParameters
+    {"FM_LiveTorqueParametersByScale", {PERSISTENT | DONT_LOG, JSON}},
 
     // Stop Distance
     {"SPStopDistance",            {PERSISTENT | BACKUP, INT, "60"}},

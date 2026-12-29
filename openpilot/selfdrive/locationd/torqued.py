@@ -13,7 +13,7 @@ from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.locationd.helpers import PointBuckets, ParameterEstimator, PoseCalibrator, Pose
 from openpilot.sunnypilot.livedelay.helpers import get_lat_delay
-from openpilot.sunnypilot.selfdrive.locationd.torqued_ext import TorqueEstimatorExt, torque_scale_code
+from openpilot.sunnypilot.selfdrive.locationd.torqued_ext import SavedTorqueSet, TorqueEstimatorExt, torque_scale_code
 
 HISTORY = 5  # secs
 POINTS_PER_BUCKET = 1500
@@ -106,9 +106,11 @@ class TorqueEstimator(ParameterEstimator, TorqueEstimatorExt):
     # try to restore cached params
     params = Params()
     self.params = params
-    self.version = VERSION | torque_scale_code(CP, CP_SP, params) << SCALE_CODE_SHIFT
+    scale_code = torque_scale_code(CP, CP_SP, params)
+    self.version = VERSION | scale_code << SCALE_CODE_SHIFT
+    self.saved_set = SavedTorqueSet(params, scale_code, self.get_restore_key(CP, self.version))
     params_cache = params.get("CarParamsPrevRoute")
-    torque_cache = params.get("LiveTorqueParameters")
+    torque_cache = self.saved_set.get()
     if params_cache is not None and torque_cache is not None:
       try:
         with log.Event.from_bytes(torque_cache) as log_evt:
@@ -129,7 +131,7 @@ class TorqueEstimator(ParameterEstimator, TorqueEstimatorExt):
           cloudlog.info("restored torque params from cache")
       except Exception:
         cloudlog.exception("failed to restore cached torque params")
-        params.remove("LiveTorqueParameters")
+        self.saved_set.remove()
 
     self.filtered_params = {}
     for param in initial_params:
@@ -312,7 +314,7 @@ def main():
     # Cache points every 60 seconds while onroad
     if sm.frame % 240 == 0:
       msg = estimator.get_msg(valid=sm.all_checks(), with_points=True)
-      params.put("LiveTorqueParameters", msg.to_bytes())
+      estimator.saved_set.put(msg.to_bytes())
       try:
         cloudlog.event("torqued bucket fill", **estimator.get_bucket_diagnostics())
       except Exception:

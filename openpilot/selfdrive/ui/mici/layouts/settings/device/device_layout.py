@@ -162,6 +162,7 @@ class DeviceLayoutMici(NavScroller):
       params = ui_state.params
       params.remove("CalibrationParams")
       params.remove("LiveTorqueParameters")
+      params.remove("FM_LiveTorqueParametersByScale")
       params.remove("LiveParametersV2")
       params.remove("LiveDelay")
       params.put_bool("OnroadCycleRequested", True, block=True)
