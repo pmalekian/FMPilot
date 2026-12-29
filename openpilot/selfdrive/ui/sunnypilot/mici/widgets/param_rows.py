@@ -28,6 +28,7 @@ MAX_PILLS = 3  # as many as fit the height of a button
 STEP_BUTTON_SIZE = 120
 REPEAT_DELAY = 0.5  # seconds held before repeating
 REPEAT_INTERVAL = 0.1  # seconds
+DETAIL_FONT_SIZE = 24
 
 
 class ParamToggleRow(BigParamControl):
@@ -49,11 +50,35 @@ class ParamToggleRow(BigParamControl):
     self.refresh()
 
 
-class ParamChoiceRow(BigMultiToggle):
+class DetailText(BigButton):
+  """A button with small text under its value, computed by `row_detail` from the stored settings each time the row refreshes."""
+
+  def __init__(self, *args, detail: Callable[[], str] | None = None, **kwargs):
+    self._row_detail_source = detail
+    self._row_detail_label = UnifiedLabel("", DETAIL_FONT_SIZE, FontWeight.ROMAN, COMPLICATION_GREY, alignment_vertical=TextAlignmentVertical.BOTTOM)
+    super().__init__(*args, **kwargs)
+
+  @property
+  def row_detail(self) -> str:
+    return self._row_detail_label.text
+
+  def refresh_detail(self):
+    if self._row_detail_source is not None:
+      self._row_detail_label.set_text(self._row_detail_source())
+
+  def _draw_subtitle(self, rect: rl.Rectangle):
+    if self.row_detail:
+      self._row_detail_label.render(rect)
+      rect = rl.Rectangle(rect.x, rect.y, rect.width, rect.height - self._row_detail_label.get_content_height(int(rect.width)))
+    super()._draw_subtitle(rect)
+
+
+class ParamChoiceRow(DetailText, BigMultiToggle):
   """A param of any type stepped through (stored value, label) choices, one per tap. Any other stored value shows as the default."""
 
-  def __init__(self, text: str, param: str, choices: tuple[tuple[Any, str], ...], default: Any, *, description: str = ""):
-    super().__init__(text, [label for _, label in choices], description=description)
+  def __init__(self, text: str, param: str, choices: tuple[tuple[Any, str], ...], default: Any, *, detail: Callable[[], str] | None = None,
+               description: str = ""):
+    super().__init__(text, [label for _, label in choices], detail=detail, description=description)
     self._row_params = Params()
     self._row_param = param
     self._row_values = [value for value, _ in choices]
@@ -64,9 +89,15 @@ class ParamChoiceRow(BigMultiToggle):
   def _get_label_font_size(self):
     return 40
 
+  @property
+  def choice(self) -> Any:
+    """The stored value the row shows."""
+    return self._row_values[self._options.index(self.value)]
+
   def refresh(self):
     stored = self._row_params.get(self._row_param, return_default=True)
     self.set_value(self._options[self._row_values.index(stored) if stored in self._row_values else self._row_default])
+    self.refresh_detail()
 
   def show_event(self):
     super().show_event()
@@ -74,7 +105,8 @@ class ParamChoiceRow(BigMultiToggle):
 
   def _handle_mouse_release(self, mouse_pos):
     super()._handle_mouse_release(mouse_pos)
-    self._row_params.put(self._row_param, self._row_values[self._options.index(self.value)], block=True)
+    self._row_params.put(self._row_param, self.choice, block=True)
+    self.refresh_detail()
 
   def _draw_content(self, btn_y: float):
     if len(self._options) <= MAX_PILLS:
@@ -128,28 +160,31 @@ class StepButton(Widget):
       rl.draw_rectangle_rec(rl.Rectangle(x - 3, y - 20, 6, 40), color)
 
 
-class PercentRow(BigButton):
-  """A FLOAT param in percent. Tapping it opens the - / + editor."""
+class NumberRow(DetailText):
+  """An INT or FLOAT param (the type of `default`). Tapping it opens the - / + editor. `show` gives the text for a value,
+  `on_change` runs after each step."""
 
-  def __init__(self, text: str, param: str, percent_range: tuple[float, float], step: float, default: float,
-               *, title: str, description: str = ""):
-    super().__init__(text, "", description=description)
+  def __init__(self, text: str, param: str, value_range: tuple[float, float], step: float, default: float, *, title: str,
+               show: Callable[[Any], str], detail: Callable[[], str] | None = None, on_change: Callable[[], None] | None = None, description: str = ""):
+    super().__init__(text, "", detail=detail, description=description)
     self._row_params = Params()
     self._row_param = param
-    self._row_range = percent_range
+    self._row_range = value_range
     self._row_step = step
     self._row_default = default
-    self.set_click_callback(lambda: gui_app.push_widget(PercentEditor(self, title)))
+    self._row_show = show
+    self._row_on_change = on_change
+    self.set_click_callback(lambda: gui_app.push_widget(NumberEditor(self, title)))
     self.refresh()
 
   def _get_label_font_size(self):
     return 36  # two lines of label and the value
 
   @property
-  def percent(self) -> float:
+  def number(self) -> Any:
     """The stored value within the range, or the default if it is missing or not a number."""
     stored = self._row_params.get(self._row_param, return_default=True)
-    if not isinstance(stored, float) or not math.isfinite(stored):
+    if not isinstance(stored, type(self._row_default)) or not math.isfinite(stored):
       return self._row_default
     return min(max(stored, self._row_range[0]), self._row_range[1])
 
@@ -158,25 +193,37 @@ class PercentRow(BigButton):
 
   def adjust(self, sign: int):
     """One step down or up, onto a whole number of steps."""
-    steps = self.percent / self._row_step
+    steps = self.number / self._row_step
     steps = math.floor(steps + 1) if sign > 0 else math.ceil(steps - 1)
-    percent = float(min(max(steps * self._row_step, self._row_range[0]), self._row_range[1]))
-    self._row_params.put(self._row_param, percent, block=True)
+    number = type(self._row_default)(min(max(steps * self._row_step, self._row_range[0]), self._row_range[1]))
+    self._row_params.put(self._row_param, number, block=True)
     self.refresh()
+    if self._row_on_change is not None:
+      self._row_on_change()
 
   def refresh(self):
-    self._row_shown = self.percent
-    self.set_value(f"{self._row_shown:.2f} %")
+    self._row_shown = self.number
+    self.set_value(self._row_show(self._row_shown))
+    self.refresh_detail()
 
   def show_event(self):
     super().show_event()
     self.refresh()
 
 
-class PercentEditor(BigDialogBase):
-  def __init__(self, row: PercentRow, title: str):
+class PercentRow(NumberRow):
+  """A FLOAT param in percent, two decimals."""
+
+  def __init__(self, text: str, param: str, percent_range: tuple[float, float], step: float, default: float,
+               *, title: str, description: str = ""):
+    super().__init__(text, param, percent_range, step, float(default), title=title, show=lambda percent: f"{percent:.2f} %", description=description)
+
+
+class NumberEditor(BigDialogBase):
+  def __init__(self, row: NumberRow, title: str):
     super().__init__()
     self._row = row
+    self._title = title
     self._value_label = self._child(UnifiedLabel("", 54, FontWeight.BOLD, LABEL_COLOR, alignment=TextAlignment.CENTER,
                                                  alignment_vertical=TextAlignmentVertical.MIDDLE))
     self._title_label = self._child(UnifiedLabel(title, 30, FontWeight.ROMAN, COMPLICATION_GREY, alignment=TextAlignment.CENTER))
@@ -195,4 +242,5 @@ class PercentEditor(BigDialogBase):
     margin = 20 + STEP_BUTTON_SIZE
     self._value_label.set_text(self._row.value)
     self._value_label.render(rl.Rectangle(self._rect.x + margin, button_y, self._rect.width - 2 * margin, STEP_BUTTON_SIZE))
+    self._title_label.set_text(f"{self._title}\n{self._row.row_detail}" if self._row.row_detail else self._title)
     self._title_label.render(rl.Rectangle(self._rect.x + 20, self._rect.y + 168, self._rect.width - 40, self._rect.height - 168))

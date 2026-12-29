@@ -163,12 +163,8 @@ def _clip(value: int, lo: int, hi: int) -> int:
   return max(lo, min(hi, value))
 
 
-def resolve(get: Callable[[str], Any]) -> SteerTune:
-  """The tune the settings ask for, clipped to the allowed ranges. `get(key)` returns the stored value or None.
-  The panda flag (sunnypilot interfaces) and the car controller (for_drive) both come from here."""
-  preset = _int(get(PARAM_PRESET), PRESET_STOCK)
-  if preset != PRESET_CUSTOM:
-    return PRESETS.get(preset, STOCK)
+def custom(get: Callable[[str], Any]) -> SteerTune:
+  """The Custom tune as its settings stand, clipped to the allowed ranges."""
   return SteerTune(
     low_boost=_clip(_int(get(PARAM_LOW_BOOST), 0), 0, 100),
     high_boost=_clip(_int(get(PARAM_HIGH_BOOST), 0), 0, 100),
@@ -176,6 +172,13 @@ def resolve(get: Callable[[str], Any]) -> SteerTune:
     delta_down=_clip(_int(get(PARAM_DELTA_DOWN), DELTA_DOWN_RANGE[0]), *DELTA_DOWN_RANGE),
     smoothing=_bool(get(PARAM_SMOOTHING)),
   )
+
+
+def resolve(get: Callable[[str], Any]) -> SteerTune:
+  """The tune the settings ask for. `get(key)` returns the stored value or None. The panda flag (sunnypilot interfaces)
+  and the car controller (for_drive) both come from here."""
+  preset = _int(get(PARAM_PRESET), PRESET_STOCK)
+  return custom(get) if preset == PRESET_CUSTOM else PRESETS.get(preset, STOCK)
 
 
 def torque_flag(safety_param: int) -> int:

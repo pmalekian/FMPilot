@@ -6,9 +6,11 @@ See the LICENSE.md file in the root directory for more details.
 
 FM Pilot: Rivian steering settings for the comma 4. Settings opens this panel for Rivians only (is_rivian).
 """
+from opendbc.car.common.conversions import Conversions as CV
+from opendbc.car.rivian import steer_tune
 from opendbc.car.rivian.values import RivianFlags
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, GreyBigButton
-from openpilot.selfdrive.ui.sunnypilot.mici.widgets.param_rows import ParamChoiceRow, ParamToggleRow, PercentRow
+from openpilot.selfdrive.ui.sunnypilot.mici.widgets.param_rows import NumberRow, ParamChoiceRow, ParamToggleRow, PercentRow
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_starpilot import value_table
 from openpilot.system.ui.lib.application import gui_app
@@ -22,6 +24,28 @@ def is_rivian() -> bool:
 
 def has_angle_harness() -> bool:
   return ui_state.CP is not None and is_rivian() and bool(ui_state.CP.flags & RivianFlags.ANGLE_HARNESS)
+
+
+def _tune_param(key: str):
+  return ui_state.params.get(key, return_default=True)
+
+
+def tune_summary() -> str:
+  """The selected torque tune in numbers: torque at low and highway speed, step up (below / above 25 mph) and down per 10 ms."""
+  tune = steer_tune.resolve(_tune_param)
+  low, high = steer_tune.LOOKUP_BP[0], steer_tune.LOOKUP_BP[-1]
+  up = "/".join(str(step) for step in dict.fromkeys((tune.steer_delta_up(low), tune.steer_delta_up(high))))
+  summary = f"{tune.steer_scale(low)} " + tr("to") + f" {tune.steer_scale(high)}, " + tr("up") + f" {up}, " + tr("down") + f" {tune.delta_down}"
+  if tune.fm_max:
+    summary += "\n" + tr("headroom to") + f" {tune.steer_cap(low)}"
+  return summary
+
+
+def custom_torque(points: tuple[int, int]) -> str:
+  """What the Custom tune's sliders give at two of the torque curve's speeds (steer_tune.LOW_POINTS or HIGH_POINTS)."""
+  tune = steer_tune.custom(_tune_param)
+  speeds = [steer_tune.LOOKUP_BP[i] for i in points]
+  return " / ".join(str(tune.steer_cap(v)) for v in speeds) + " " + tr("at") + " " + " / ".join(f"{v * CV.MS_TO_MPH:.0f}" for v in speeds) + " mph"
 
 
 class SteerValuesLayoutMici(NavScroller):
@@ -81,25 +105,23 @@ class SteeringLayoutMici(NavScroller):
                                                  "Takes effect on the next drive."))
     assist_yield.set_enabled(ui_state.is_offroad)
 
-    torque_tune = ParamChoiceRow(tr("torque tune"), "RivianSteerTune",
-                                 ((0, tr("stock")), (1, tr("highway")), (2, tr("aggressive")), (3, tr("custom")), (4, tr("FM Max"))), 0,
-                                 description=tr("How much steering torque is allowed. Tap to step.\n" +
-                                                "Highway: more at highway speed.\n" +
-                                                "Aggressive: more at every speed, and quicker.\n" +
-                                                "Custom: set its sliders in Sunnylink.\n" +
-                                                "FM Max: the most torque at low speed, stock on the highway.\n" +
-                                                "Takes effect on the next drive."))
-    torque_tune.set_visible(lambda: not has_angle_harness())
-    # the angle harness drives a stored highway or custom as stock (steer_tune.ANGLE_HARNESS_EXCLUDED), and this row shows it so
-    torque_tune_angle = ParamChoiceRow(tr("torque tune"), "RivianSteerTune",
-                                       ((0, tr("stock")), (2, tr("aggressive")), (4, tr("FM Max"))), 0,
+    self._torque_tune = ParamChoiceRow(tr("torque tune"), steer_tune.PARAM_PRESET,
+                                       ((steer_tune.PRESET_STOCK, tr("stock")), (steer_tune.PRESET_HIGHWAY, tr("highway")),
+                                        (steer_tune.PRESET_AGGRESSIVE, tr("aggressive")), (steer_tune.PRESET_CUSTOM, tr("custom")),
+                                        (steer_tune.PRESET_FM_MAX, tr("FM Max")), (steer_tune.PRESET_FM_MAX_V2, tr("FM Max v2"))),
+                                       steer_tune.PRESET_STOCK, detail=tune_summary,
                                        description=tr("How much steering torque is allowed. Tap to step.\n" +
+                                                      "Highway: more at highway speed.\n" +
                                                       "Aggressive: more at every speed, and quicker.\n" +
-                                                      "FM Max: the most torque at low speed, stock on the highway.\n" +
+                                                      "Custom: your own, set in the four rows after this one.\n" +
+                                                      "FM Max: stock, with much more torque at low speed.\n" +
+                                                      "FM Max v2: aggressive, with much more torque at low speed.\n" +
+                                                      "Small numbers: torque at low speed to highway speed.\n" +
+                                                      "Up and down: how much it may change every 10 ms.\n" +
+                                                      "Up 5/4: 5 below 25 mph, 4 above.\n" +
                                                       "Takes effect on the next drive."))
-    torque_tune_angle.set_visible(has_angle_harness)
-    for row in (torque_tune, torque_tune_angle):
-      row.set_enabled(ui_state.is_offroad)
+    self._torque_tune.set_enabled(ui_state.is_offroad)
+    custom_rows = self._custom_tune_rows()
 
     smoothing = ParamToggleRow(tr("low-speed smoothing"), "FM_AngleLowSpeedSmoothing",
                                description=tr("AdventurePilot's steering smoothing below about 18 mph (29 km/h). On is stock.\n" +
@@ -153,8 +175,8 @@ class SteeringLayoutMici(NavScroller):
       handover_mode,
       overlap,
       assist_yield,
-      torque_tune,
-      torque_tune_angle,
+      self._torque_tune,
+      *custom_rows,
       smoothing,
       crawl_hold,
       controller,
@@ -166,3 +188,27 @@ class SteeringLayoutMici(NavScroller):
       repeat,
       low_speed_curvature,
     ])
+
+  def _custom_tune_rows(self) -> list[NumberRow]:
+    """The Custom tune's sliders, only while it is selected. Its smoothing setting is in Sunnylink: the angle harness ignores it."""
+    def row(text, param, limits, step, default, show, description, detail=None):
+      custom_row = NumberRow(text, param, limits, step, default, title=text, show=show, detail=detail, on_change=self._torque_tune.refresh,
+                             description=description + "\n" + tr("Takes effect on the next drive."))
+      custom_row.set_visible(lambda: self._torque_tune.choice == steer_tune.PRESET_CUSTOM)
+      custom_row.set_enabled(ui_state.is_offroad)
+      return custom_row
+
+    def per_frame(stock: int):
+      return lambda step: f"{step} " + tr("per 10 ms") + (" " + tr("(stock)") if step == stock else "")
+
+    boost, up, down = (0, 100), steer_tune.DELTA_UP_RANGE, steer_tune.DELTA_DOWN_RANGE
+    return [
+      row(tr("low-speed torque"), steer_tune.PARAM_LOW_BOOST, boost, 10, 0, lambda percent: f"{percent} %",
+          tr("Custom tune: torque below about 30 mph, from stock (0 %) to aggressive (100 %)."), lambda: custom_torque(steer_tune.LOW_POINTS)),
+      row(tr("highway torque"), steer_tune.PARAM_HIGH_BOOST, boost, 10, 0, lambda percent: f"{percent} %",
+          tr("Custom tune: torque above about 55 mph, from stock (0 %) to aggressive (100 %)."), lambda: custom_torque(steer_tune.HIGH_POINTS)),
+      row(tr("torque ramp up"), steer_tune.PARAM_DELTA_UP, up, 1, up[0], per_frame(up[0]),
+          tr("Custom tune: how much steering torque may build every 10 ms.")),
+      row(tr("torque ramp down"), steer_tune.PARAM_DELTA_DOWN, down, 1, down[0], per_frame(down[0]),
+          tr("Custom tune: how much steering torque may drop every 10 ms.")),
+    ]
