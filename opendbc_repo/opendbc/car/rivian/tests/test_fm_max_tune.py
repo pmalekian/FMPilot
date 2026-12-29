@@ -1,5 +1,6 @@
-"""FM Max (steer_tune.py preset 4): the numbers of the StarPilot port it comes from, what the panda must allow for it, and
-who may use it. PLAN section 3, 4.2, 6.2, 7."""
+"""FM Max and FM Max v2 (steer_tune.py presets 4 and 5): their numbers (FM Max's are the StarPilot port's), what the panda
+must allow, and who may use them. PLAN section 3, 4.2, 6.2, 7, v3 items 6 and 11."""
+import itertools
 import json
 import re
 from pathlib import Path
@@ -17,7 +18,8 @@ from opendbc.sunnypilot.car.rivian.values import RivianSafetyFlagsSP
 SP = json.loads((Path(__file__).parent / 'data' / 'sp_fm_max_tune.json').read_text())
 RIVIAN_H = Path(__file__).parents[3] / 'safety' / 'modes' / 'rivian.h'
 SPEEDS = np.arange(0.0, 45.0, 0.05)
-FM_MAX = 4
+FM_MAX, V2 = 4, 5
+EXTENDED_FLAG, FM_MAX_FLAG, V2_FLAG = FLAGS = 2, 4, 8
 
 
 def tune():
@@ -45,7 +47,7 @@ def test_known_points():
 
 def test_every_other_tune_is_untouched():
   for preset, t in steer_tune.PRESETS.items():
-    if preset == FM_MAX:
+    if preset in (FM_MAX, V2):
       continue
     for v in np.arange(0, 40, 0.5):
       assert t.steer_scale(v) == t.steer_cap(v) == round(float(np.interp(v, *t.lookup)))
@@ -54,42 +56,58 @@ def test_every_other_tune_is_untouched():
     assert getattr(t, 'delta_up_fast', None) in (None, t.delta_up)
 
 
+def test_v2_is_aggressive_with_fm_maxs_headroom():
+  v2, aggressive = steer_tune.PRESETS[V2], steer_tune.PRESETS[2]
+  assert steer_tune.PRESET_FM_MAX_V2 == V2 and RivianSafetyFlagsSP.FM_MAX_V2_TORQUE == V2_FLAG
+  assert [v2.steer_scale(v) for v in (0, 9, 13, 25, 27, 40)] == [440, 440, 420, 325, 305, 305]
+  assert [v2.steer_cap(v) for v in (0, 9, 13, 17, 25, 27, 40)] == [580, 580, 456, 388, 325, 305, 305]
+  assert v2.headroom(0.0) == v2.headroom(9.0) == pytest.approx(580 / 440) and v2.headroom(15.0) == v2.headroom(30.0) == 1.0
+  for v in np.arange(0, 45, 0.1):
+    assert v2.steer_scale(v) == aggressive.steer_scale(v)
+    assert v2.steer_cap(v) == max(aggressive.steer_cap(v), round(float(np.interp(v, (9, 17, 25, 27), (580, 332, 295, 275)))))
+    assert v2.steer_delta_up(v) == (5 if v < 25 * 0.44704 else 4)
+  assert (v2.delta_down, v2.high_angle_cap) == (7, 1.0) and v2.filtered and not tune().filtered
+
+
 def test_resolve():
-  for raw in (4, '4', b'4'):
-    assert steer_tune.resolve(_get(RivianSteerTune=raw)) == tune()
-  assert steer_tune.resolve(_get(RivianSteerTune=5)) == steer_tune.STOCK
+  for preset in (FM_MAX, V2):
+    for raw in (preset, str(preset), str(preset).encode()):
+      assert steer_tune.resolve(_get(RivianSteerTune=raw)) == steer_tune.PRESETS[preset]
+  for unknown in (6, -1, 99):
+    assert steer_tune.resolve(_get(RivianSteerTune=unknown)) == steer_tune.STOCK
 
 
-def test_controller_uses_it_only_with_its_own_panda_flag():
-  fm, extended = _get(RivianSteerTune=4), _get(RivianSteerTune=2)
-  assert steer_tune.for_controller(False, fm, fm_max_allowed=True) == tune()
-  for flags in ((False, False), (True, False), (True, True)):  # both flags: neither envelope holds the other
-    held = steer_tune.for_controller(flags[0], fm, fm_max_allowed=flags[1])
-    assert held.lookup == steer_tune.STOCK.lookup and held.steer_cap(5.0) == 385 and not held.extended and not held.fm_max, flags
-  assert steer_tune.for_controller(True, extended) == steer_tune.PRESETS[2]
-  assert not steer_tune.for_controller(True, extended, fm_max_allowed=True).extended
-  assert not steer_tune.for_controller(False, extended, fm_max_allowed=True).extended
+FLAG_OF = {1: EXTENDED_FLAG, 2: EXTENDED_FLAG, 3: EXTENDED_FLAG, FM_MAX: FM_MAX_FLAG, V2: V2_FLAG}
+SETS = [frozenset(c) for n in range(4) for c in itertools.combinations(FLAGS, n)]
 
 
+@pytest.mark.parametrize('flags', SETS, ids=lambda f: '+'.join(map(str, sorted(f))) or 'none')
+@pytest.mark.parametrize('preset', FLAG_OF)
+def test_a_tune_needs_its_own_flag_alone(preset, flags):
+  """Exactly one flag selects its limits; none, another one, or several mean stock, as in rivian.h: no set holds the others."""
+  get = _get(RivianSteerTune=preset, RivianSteerLowBoost=100, RivianSteerDeltaUp=4, RivianSteerDeltaDown=6)
+  used = steer_tune.for_controller(EXTENDED_FLAG in flags, get, fm_max_allowed=FM_MAX_FLAG in flags, fm_max_v2_allowed=V2_FLAG in flags)
+  if flags == {FLAG_OF[preset]}:
+    assert used == steer_tune.resolve(get) and used != steer_tune.STOCK
+  else:
+    assert all(used.steer_cap(v) == steer_tune.STOCK.steer_cap(v) == used.steer_scale(v) and used.steer_delta_up(v) == 3 for v in (0., 9., 12., 20., 30.))
+    assert used.delta_down == 5 and used.high_angle_cap == 0.95 and not used.filtered
+
+
+@pytest.mark.parametrize('flags', SETS, ids=lambda f: '+'.join(map(str, sorted(f))) or 'none')
 @pytest.mark.parametrize('cp', [_cp, _get_cp], ids=['dual_intercept', 'torque_harness'])
-def test_controller_headroom(cp):
+def test_controller_headroom(cp, flags):
   CP, CP_SP = cp(), structs.CarParamsSP()
-  assert {steer_tune.controller_headroom(CP, CP_SP)(v) for v in (0., 9., 30.)} == {1.0}
-  CP_SP.safetyParam = RivianSafetyFlagsSP.EXTENDED_TORQUE
-  assert steer_tune.controller_headroom(CP, CP_SP)(9.0) == 1.0
-  CP_SP.safetyParam = RivianSafetyFlagsSP.FM_MAX_TORQUE | RivianSafetyFlagsSP.ENHANCED_MADS
-  assert steer_tune.controller_headroom(CP, CP_SP)(9.0) == pytest.approx(580 / 385)
-  other = structs.CarParams(brand='toyota')
-  assert steer_tune.controller_headroom(other, CP_SP)(9.0) == 1.0
+  CP_SP.safetyParam = sum(flags) | RivianSafetyFlagsSP.ENHANCED_MADS
+  want = {frozenset({FM_MAX_FLAG}): 580 / 385, frozenset({V2_FLAG}): 580 / 440}.get(flags, 1.0)
+  headroom = steer_tune.controller_headroom(CP, CP_SP)
+  assert headroom(0.0) == headroom(9.0) == pytest.approx(want) and headroom(30.0) == 1.0
+  assert steer_tune.controller_headroom(structs.CarParams(brand='toyota'), CP_SP)(9.0) == 1.0
 
 
 # --- the panda's side: rivian.h (Stage 2 step 1) ----------------------------------------------------------------------
 def _panda_block():
-  src = RIVIAN_H.read_text()
-  for block in re.findall(r'TorqueSteeringLimits \w+ = \{(.*?)\n  \};', src, re.S):
-    if re.search(r'\.max_torque = 580\b', block):
-      return block
-  raise AssertionError('rivian.h has no 580 limits')
+  return re.search(r'TorqueSteeringLimits RIVIAN_FM_MAX_STEERING_LIMITS = \{(.*?)\n  \};', RIVIAN_H.read_text(), re.S).group(1)
 
 
 def test_panda_limits_are_the_starpilot_ports():
@@ -117,25 +135,29 @@ def test_every_request_fits_the_panda():
 # --- the torque channel (Stage 2 step 1) ------------------------------------------------------------------------------
 @pytest.mark.parametrize('speed', [2.0, 9.0, 11.0, 11.3, 13.0, 20.0, 27.0])
 @pytest.mark.parametrize('angle', [0.0, 120.0])
-def test_channel_ramps_and_settles(speed, angle):
+@pytest.mark.parametrize('preset', [FM_MAX, V2])
+def test_channel_ramps_and_settles(preset, speed, angle):
   from opendbc.car.rivian.ext_controller import ExternalController
   from opendbc.car.rivian.tests.test_harness_configs import _mock_cs
-  CP = _get_cp()
-  erc, cs = ExternalController(CP, tune()), _mock_cs(CP, v_ego=speed)
+  CP, t = _get_cp(), steer_tune.PRESETS[preset]
+  erc, cs = ExternalController(CP, t), _mock_cs(CP, v_ego=speed)
   cs.out.steeringAngleDeg = angle
   sent = []
   for _ in range(400):
-    erc.update(cs, True, SimpleNamespace(torque=tune().headroom(speed), curvature=0.0))
+    erc.update(cs, True, SimpleNamespace(torque=t.headroom(speed), curvature=0.0))
     sent.append(erc.torque_limited)
   steps = np.diff([0, *sent])
-  assert max(sent) == tune().steer_cap(speed)  # 100 % past 90 degrees too
-  assert steps.max() == (5 if speed < 25 * 0.44704 else 3)
+  assert max(sent) == t.steer_cap(speed)  # 100 % past 90 degrees too
+  assert steps.max() == (5 if speed < 25 * 0.44704 else t.delta_up)
+
+
+OVERLAP_LIMIT = {FM_MAX: 200, V2: 178}  # frames; AP's 150 for every other tune
 
 
 # --- the overlap (PLAN v3 item 6): it ends because torque holds the curve, not because time ran out -------------------
 @pytest.mark.parametrize('wheel', [30.0, 95.0, 120.0, 250.0])
 @pytest.mark.parametrize('speed', [2.0, 5.0, 8.0, 9.0, 11.1, 11.3, 12.0])
-@pytest.mark.parametrize('preset', [0, 1, 2, 4])
+@pytest.mark.parametrize('preset', [0, 1, 2, FM_MAX, V2])
 def test_overlap_reaches_its_release_point(preset, speed, wheel):
   from opendbc.car.rivian.ext_controller import TORQUE_PREARM_EXIT_FRAC, ExternalController
   from opendbc.car.rivian.tests.test_harness_configs import _mock_cs
@@ -156,11 +178,10 @@ def test_overlap_reaches_its_release_point(preset, speed, wheel):
         break
     assert erc.prearm_last_outcome == 'reached', (erc.prearm_last_outcome, erc.prearm_last_frames, erc.prearm_last_peak, erc.prearm_last_hold)
     assert erc.prearm_last_peak >= TORQUE_PREARM_EXIT_FRAC * erc.prearm_last_hold and erc.prearm_last_hold <= t.steer_cap(speed)
-    if preset != 4:
-      assert erc.prearm_last_frames < 150  # AP's limit, unchanged for the other tunes
+    assert erc.prearm_last_frames < OVERLAP_LIMIT.get(preset, 150) == erc.prearm_max_frames
 
 
-@pytest.mark.parametrize('preset', [0, 2, 4])
+@pytest.mark.parametrize('preset', [0, 2, FM_MAX, V2])
 def test_overlap_while_the_wheel_moves_through_90(preset):
   """The 2-frame releases start and stop as the wheel crosses 90 deg: anywhere in the ramp, either way, or back and forth."""
   from opendbc.car.rivian.ext_controller import ExternalController
@@ -189,5 +210,5 @@ def test_overlap_while_the_wheel_moves_through_90(preset):
             break
         assert erc.prearm_last_outcome == 'reached', (speed, name, wait, erc.prearm_last_outcome, erc.prearm_last_frames)
         worst = max(worst, (erc.prearm_last_frames, (speed, name, wait)))
-  assert worst[0] < (200 if preset == 4 else 150), worst
+  assert worst[0] < OVERLAP_LIMIT.get(preset, 150), worst
   print('slowest overlap', preset, worst)

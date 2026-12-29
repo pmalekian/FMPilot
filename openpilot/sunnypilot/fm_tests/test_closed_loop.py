@@ -5,15 +5,18 @@ truck.Truck closes the loop: the car port's CAN goes through the panda (libsafet
 refusals come back to the car port, and the wheel follows what was sent. The numbers below are the plan's, not read from
 steer_tune.py. Stock tune + stock controller against clean AdventurePilot is test_stock_equivalence.py.
 """
+import contextlib
 import json
 import os
 import shutil
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 import pytest
 
+from opendbc.car.rivian import ext_controller
 from openpilot.sunnypilot.fm_tests import drives, truck
 from openpilot.sunnypilot.fm_tests.controls_bench import ControlsBench
 
@@ -44,14 +47,16 @@ class Tune:
 STOCK_V = (385, 350, 295, 275)
 TUNES = {
   'stock': Tune({'RivianSteerTune': 0}, STOCK_V, 3),
-  'highway': Tune({'RivianSteerTune': 1}, STOCK_V, 3),  # not offered on the angle harness: a stored 1 or 3 is Stock there
+  'highway': Tune({'RivianSteerTune': 1}, (385, 350, 325, 305), 3),
   'aggressive': Tune({'RivianSteerTune': 2}, (440, 420, 325, 305), 4),
-  'custom': Tune(CUSTOM, STOCK_V, 3),
+  'custom': Tune(CUSTOM, (418, 392, 307, 287), 4),  # 60 % and 40 % of the way from stock to Aggressive
   'fm_max': Tune({'RivianSteerTune': 4}, STOCK_V, 3, high=(580, 332, 295, 275), up_fast=5),
+  'fm_max_v2': Tune({'RivianSteerTune': 5}, (440, 420, 325, 305), 4, high=(580, 332, 295, 275), up_fast=5),
 }
 CONTROLLERS = {'stock': {'FM_SteerController': 0, 'TorqueControlTune': 1.0}, 'v0': {'FM_SteerController': 0, 'TorqueControlTune': 0.0},
                'starpilot': {'FM_SteerController': 1, 'TorqueControlTune': 1.0}}
-MAIN = ('stock', 'aggressive', 'fm_max')
+MAIN = ('stock', 'aggressive', 'fm_max', 'fm_max_v2')
+FM = ('fm_max', 'fm_max_v2')
 
 
 @pytest.fixture(autouse=True)
@@ -166,31 +171,47 @@ def test_full_requests_are_never_refused(tune):
     assert np.abs(x['angle']).max() > 95 and ((x['toi'] == 0) & (x['torque_active'] > 0)).any()
 
 
+def pulled(t, speed, curvature, pull_ms, newton_metres=5.0):
+  """Settled in a curve, then the driver pulls against the torque harder and harder."""
+  t.run(200, speed=speed, curvature=curvature)
+  side = -np.sign(t.trace()['torque'][-1])
+  t.run(150, speed=speed, curvature=curvature, driver=lambda i: float(side * newton_metres * min(1.0, (i + 1) * 10 / pull_ms)), hands=True)
+  return t
+
+
 @pytest.mark.parametrize('pull_ms', [50, 100, 200, 400])
+@pytest.mark.parametrize('tune,down', [*((tune, None) for tune in TUNES), ('custom', 5), ('custom', 7)])
+def test_a_driver_pulling_against_it_is_never_refused(tune, down, pull_ms):
+  """The panda wants torque to come down at its own step once the driver pulls past the allowance: 7 on the extended limits.
+  Highway steps down 5 and Custom 5 to 7: on clean AdventurePilot that is one refused frame and all torque gone at once."""
+  chosen = {**settings(tune, mode='torque'), **({'RivianSteerDeltaDown': down} if down else {})}
+  # the panda reads the driver's torque itself: a few frames before or after the car port does
+  for speed, curvature, lag in ((8.0, 0.012, 0), (28.0, 0.002, 0), *((20.0, 0.0035, lag) for lag in (0, 1, 3, 5, -1, -3, -5))):
+    t = pulled(truck.Truck(truck.DUAL, chosen, speed=speed, driver_lag=lag), speed, curvature, pull_ms)
+    check(t, tune, f'{tune} {down} at {speed} m/s, lag {lag}')
+
+
 @pytest.mark.parametrize('tune', TUNES)
-def test_a_driver_pulling_against_it_is_never_refused(tune, pull_ms):
-  """The panda wants torque to come down at its own step once the driver pulls past the allowance. A slower step in python
-  is one refused frame and all torque gone at once: AdventurePilot's Highway and Custom, 5 against 7, which is why the
-  angle harness doesn't offer them."""
-  for speed, curvature in ((8.0, 0.012), (20.0, 0.0035)):
-    t = truck.Truck(truck.DUAL, settings(tune, mode='torque'), speed=speed)
-    t.run(200, speed=speed, curvature=curvature)
-    side = -np.sign(t.trace()['torque'][-1])
-    t.run(150, speed=speed, curvature=curvature, driver=lambda i, side=side: float(side * 5.0 * min(1.0, (i + 1) * 10 / pull_ms)), hands=True)
-    check(t, tune, f'{tune} at {speed} m/s')
-
-
-@pytest.mark.parametrize('name', ['override', 'below_speed', 'torque_only', 'torque_only_override'])
-@pytest.mark.parametrize('preset', ['highway', 'custom'])
-def test_highway_and_custom_drive_exactly_like_stock(preset, name):
-  options, extra, *_ = drives.DRIVES[name]
+def test_the_release_rule_only_acts_against_a_pulling_driver(tune):
+  """What makes Highway and Custom follow the panda's step changes nothing with the driver at 1 Nm or less, and nothing at all
+  on the other tunes. Compared with the same car port without it."""
   runs = []
-  for tune in ('stock', preset):
-    t = truck.Truck(truck.DUAL, {**settings(tune), **extra}, **options)
-    runs.append([list(t.sends) for _ in drives.drive(t, name)])
-    check(t, tune, f'{name} {tune}')
-    assert t.CP_SP.safetyParam & 6 == 0
-  assert runs[0] == runs[1]
+  for rule in (True, False):
+    with contextlib.nullcontext() if rule else mock.patch.object(ext_controller, 'panda_driver_release', lambda torque, *_: torque):
+      light, rng = truck.Truck(truck.DUAL, settings(tune, mode='torque'), speed=6.0, panda=False), np.random.default_rng(3)
+      ask = hand = 0.0
+      for i in range(1500):
+        if i % 60 == 0:
+          ask, hand = float(rng.uniform(-1.5, 1.5)), float(rng.uniform(-1, 1))
+        light.step(speed=float(np.interp(i, [0, 750, 1500], [6, 28, 6])), torque=ask, driver=hand)
+      hard = pulled(truck.Truck(truck.DUAL, settings(tune, mode='torque'), speed=20.0, panda=False), 20.0, 0.0035, 100)
+      runs.append((np.array(light.log), np.array(hard.log)))
+  assert np.array_equal(runs[0][0], runs[1][0])
+  needs_it = tune in ('highway', 'custom')
+  assert np.array_equal(runs[0][1], runs[1][1]) == (not needs_it)
+  with mock.patch.object(ext_controller, 'panda_driver_release', lambda torque, *_: torque):  # what it is there for
+    refused = pulled(truck.Truck(truck.DUAL, settings(tune, mode='torque'), speed=20.0), 20.0, 0.0035, 100).refused
+  assert bool(refused) == needs_it
 
 
 @pytest.mark.parametrize('tune', MAIN)
@@ -211,27 +232,29 @@ def test_reaches_its_cap(tune, speed):
   """The matching lower bound: each tune does deliver its cap, primary or fallback, at any wheel angle."""
   expected = TUNES[tune].cap(speed)
   t = truck.Truck(truck.DUAL, settings(tune, mode='torque'), speed=speed)
-  t.run(400, speed=speed, torque=1.6 if tune == 'fm_max' else 1.0)
+  t.run(400, speed=speed, torque=1.6 if tune in FM else 1.0)
   x = check(t, tune, tune)
-  # past 90 deg every tune but FM Max stops at 95 % (the rack is saturated there)
+  # past 90 deg every tune but the two FM Max stops at 95 % (the rack is saturated there)
   assert np.abs(x['torque']).max() >= expected - 1
   past = np.abs(x['angle']) > 91
   if past[-100:].all():
-    assert np.abs(x['torque'][-100:]).max() == pytest.approx(expected if tune == 'fm_max' else round(0.95 * expected), abs=1)
+    assert np.abs(x['torque'][-100:]).max() == pytest.approx(expected if tune in FM else round(0.95 * expected), abs=1)
 
 
-def test_both_panda_flags_mean_stock():
-  """Our code never sets both (neither envelope holds the other); python and panda agree on stock limits."""
-  t = truck.Truck(truck.DUAL, settings('fm_max', mode='torque'), speed=8.0, safety_param_sp=2 | 4)
+@pytest.mark.parametrize('flags', [2 | 4, 2 | 8, 4 | 8, 2 | 4 | 8])
+@pytest.mark.parametrize('tune', ['aggressive', 'fm_max', 'fm_max_v2'])
+def test_several_panda_flags_mean_stock(tune, flags):
+  """Our code never sets two (no set of limits holds the others); python and panda agree on stock limits."""
+  t = truck.Truck(truck.DUAL, settings(tune, mode='torque'), speed=8.0, safety_param_sp=flags)
   t.run(300, speed=8.0, torque=1.5)
-  check(t, 'stock', 'both flags')
+  check(t, 'stock', f'flags {flags}')
   assert t.panda.c.get_controls_allowed()
 
 
-@pytest.mark.parametrize('settings_, granted', [(0, 0), (1, 0), (2, 2), (3, 0), (4, 4), (9, 0)])
-def test_the_panda_gets_the_tunes_flag_on_the_angle_harness(settings_, granted):
-  t = truck.Truck(truck.DUAL, {'RivianSteerTune': settings_}, panda=False)
-  assert t.CP_SP.safetyParam & 6 == granted
+@pytest.mark.parametrize('preset,granted', [(0, 0), (1, 2), (2, 2), (3, 2), (4, 4), (5, 8), (6, 0), (9, 0)])
+def test_the_panda_gets_the_tunes_flag_on_the_angle_harness(preset, granted):
+  t = truck.Truck(truck.DUAL, {**CUSTOM, 'RivianSteerTune': preset}, panda=False)
+  assert t.CP_SP.safetyParam & 14 == granted
   # and the tune leaves the harness's own smoothing alone: that has its two switches
   assert t.CP.lateralSmoothSeconds == pytest.approx(0.4) and t.CP.lateralCrawlHoldSpeed == pytest.approx(3.0)
 

@@ -29,8 +29,8 @@ def build_ext(tune=0, change=None, dual_intercept=True, handed_in=None, nnlc=Fal
   from opendbc.sunnypilot.car.rivian.values import RivianSafetyFlagsSP
   params = set_params(**settings)
   CP, CP_SP = P.car_params(dual_intercept, change=change)
-  CP_SP.safetyParam |= {1: RivianSafetyFlagsSP.EXTENDED_TORQUE, 2: RivianSafetyFlagsSP.EXTENDED_TORQUE,
-                        4: getattr(RivianSafetyFlagsSP, 'FM_MAX_TORQUE', 4)}.get(tune, 0)
+  CP_SP.safetyParam |= {1: RivianSafetyFlagsSP.EXTENDED_TORQUE, 2: RivianSafetyFlagsSP.EXTENDED_TORQUE, 4: RivianSafetyFlagsSP.FM_MAX_TORQUE,
+                        5: RivianSafetyFlagsSP.FM_MAX_V2_TORQUE}.get(tune, 0)
   if nnlc:
     params.put_bool('NeuralNetworkLateralControl', True, block=True)
     CP_SP.neuralNetworkLateralControl.model.path = get_nn_model_path(CP)[0]

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import itertools
 import unittest
 import numpy as np
 
@@ -684,6 +685,7 @@ class TestRivianAngleLongSafetyFmMax(TestRivianAngleLongSafety):
 class TestRivianTorqueTuneFlags(unittest.TestCase):
   """The edges of each choice of limits, with and without the angle channel."""
   STOCK, EXTENDED, FM_MAX = 0, RivianSafetyFlagsSP.EXTENDED_TORQUE, RivianSafetyFlagsSP.FM_MAX_TORQUE
+  FM_MAX_V2 = RivianSafetyFlagsSP.FM_MAX_V2_TORQUE
   PARAMS = (0, RivianSafetyFlags.ANGLE_CONTROL, RivianSafetyFlags.ANGLE_CONTROL | RivianSafetyFlags.LONG_CONTROL)
 
   def _start(self, param, param_sp):
@@ -726,35 +728,40 @@ class TestRivianTorqueTuneFlags(unittest.TestCase):
     self._limits(self.FM_MAX, 10., 580, 5)
     self._limits(self.FM_MAX, 26., 296, 3)
     self._limits(self.FM_MAX, 35., 276, 3)
+    self._limits(self.FM_MAX_V2, 5., 580, 5)
+    self._limits(self.FM_MAX_V2, 10., 580, 5)
+    self._limits(self.FM_MAX_V2, 26., 326, 4)
+    self._limits(self.FM_MAX_V2, 35., 306, 4)
 
-  def test_both_flags_mean_stock(self):
-    for speed, peak in ((5., 385), (26., 296)):
-      self._limits(self.EXTENDED | self.FM_MAX, speed, peak, 3)
+  def test_two_or_more_flags_mean_stock(self):
+    for flags in (self.EXTENDED | self.FM_MAX, self.EXTENDED | self.FM_MAX_V2, self.FM_MAX | self.FM_MAX_V2, self.EXTENDED | self.FM_MAX | self.FM_MAX_V2):
+      for speed, peak in ((5., 385), (26., 296)):
+        self._limits(flags, speed, peak, 3)
 
-  def test_fm_max_fast_ramp_ends_at_12_5(self):
-    for param in self.PARAMS:
-      with self.subTest(param=param):
-        self._start(param, self.FM_MAX)
+  def test_fast_ramp_ends_at_12_5(self):
+    for param, (flag, slow) in itertools.product(self.PARAMS, ((self.FM_MAX, 3), (self.FM_MAX_V2, 4))):
+      with self.subTest(param=param, flag=flag):
+        self._start(param, flag)
         self._speed(*[12.4] * common.MAX_SAMPLE_VALS)
         self.assertTrue(self._step(0, 5))
         # by the highest recent speed: one faster sample is enough, and it holds until that sample is gone
         self._speed(12.6)
-        self.assertFalse(self._step(0, 4))
-        self.assertTrue(self._step(0, 3))
+        self.assertFalse(self._step(0, slow + 1))
+        self.assertTrue(self._step(0, slow))
         self._speed(*[12.4] * (common.MAX_SAMPLE_VALS - 1))
-        self.assertFalse(self._step(0, 4))
+        self.assertFalse(self._step(0, slow + 1))
         self._speed(12.4)
         self.assertTrue(self._step(0, 5))
 
-  def test_fm_max_comes_down_5_for_the_driver(self):
-    # with the driver pulling hard against it, torque must drop by 5 each frame; stock and FM Max alike
-    for param in self.PARAMS:
-      with self.subTest(param=param):
-        self._start(param, self.FM_MAX)
+  def test_how_fast_it_comes_down_for_the_driver(self):
+    # with the driver pulling hard against it, torque must drop by the full step each frame
+    for param, (flag, down) in itertools.product(self.PARAMS, ((self.STOCK, 5), (self.FM_MAX, 5), (self.EXTENDED, 7), (self.FM_MAX_V2, 7))):
+      with self.subTest(param=param, flag=flag):
+        self._start(param, flag)
         self._speed(*[5.] * common.MAX_SAMPLE_VALS)
         self.safety.set_torque_driver(-600, -600)
-        self.assertTrue(self._step(400, 395))
-        self.assertFalse(self._step(400, 396))
+        self.assertTrue(self._step(380, 380 - down))
+        self.assertFalse(self._step(380, 380 - down + 1))
 
 
 class TestRivianExtendedTorqueBoundary(TestRivianStockSafety):

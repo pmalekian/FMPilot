@@ -97,8 +97,9 @@ class Panda:
 
 class Truck:
   def __init__(self, harness=DUAL, settings=None, *, panda=True, alpha_long=False, alternative_experience=0, speed=10.0, angle=0.0, phase=0,
-               safety_param_sp=None, controlsd=None):
-    """controlsd: a controls_bench.ControlsBench to run the real Controls object instead of the lines repeated in step()."""
+               safety_param_sp=None, controlsd=None, driver_lag=0):
+    """controlsd: a controls_bench.ControlsBench to run the real Controls object instead of the lines repeated in step().
+    driver_lag: frames by which the car port's driver torque is older than the panda's (negative: newer)."""
     self.params = write_settings(settings or {})
     self.CP, self.CP_SP, self.ci = build_car(harness, alpha_long, alternative_experience)
     if safety_param_sp is not None:  # flags our own code never produces
@@ -118,6 +119,7 @@ class Truck:
     self.request, self.limited, self.torque_request = 0.0, False, 0.0
     self.to_card, self.reported = None, 0.0  # carControl on its way to card, and card's last actuatorsOutput.torque
     self.refused, self.log, self.integral = [], [], []
+    self.driver_lag, self.driver_seen = driver_lag, [0.0] * (abs(driver_lag) + 1)
     for _ in range(30):  # parsers and the panda see the truck before anything steers
       self.step(lat=False, cruise=False)
     self.refused.clear()
@@ -198,10 +200,12 @@ class Truck:
     ns = 1_000_000_000 + self.n * 10_000_000
     if speed is not None:
       self.speed = float(speed)
-    frames = self._can(driver=driver, hands=hands, brake=brake, gas=gas, cruise=cruise, gear=gear, eac_error=eac_error,
-                       eac=self.eac if eac is None else eac, stalk=stalk, toi_fault=toi_fault, left=left, right=right)
+    self.driver_seen = [*self.driver_seen[1:], driver]
+    seen = {'hands': hands, 'brake': brake, 'gas': gas, 'cruise': cruise, 'gear': gear, 'eac_error': eac_error, 'eac': self.eac if eac is None else eac,
+            'stalk': stalk, 'toi_fault': toi_fault, 'left': left, 'right': right}
+    frames = self._can(driver=self.driver_seen[0 if self.driver_lag > 0 else -1], **seen)
     if self.panda is not None:
-      self.panda.rx(frames, ns // 1000)
+      self.panda.rx(self._can(driver=self.driver_seen[0 if self.driver_lag < 0 else -1], **seen) if self.driver_lag else frames, ns // 1000)
     self.cs, _ = self.ci.update([(ns, frames + self.echo)])
     CS = self.cs
     standstill = abs(CS.vEgo) <= max(self.CP.minSteerSpeed, 0.3) or CS.standstill

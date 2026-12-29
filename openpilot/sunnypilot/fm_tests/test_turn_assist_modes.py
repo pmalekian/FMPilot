@@ -197,7 +197,7 @@ def turn_from_a_stop(settings, frames=900, tap=None):
 
 
 @pytest.mark.parametrize('controller', CONTROLLERS)
-@pytest.mark.parametrize('tune', [0, 2, 4])
+@pytest.mark.parametrize('tune', [0, 2, 4, 5])
 def test_the_wheel_gets_the_torque_only_when_torque_steers(tune, controller):
   settings = {'RivianSteerTune': tune, 'RivianForceTorqueSteerReq': False, **CONTROLLERS[controller]}
   angle, torque, plain = (turn_from_a_stop({**settings, **switches, 'RivianEnableAngleSteering': mode})
@@ -211,7 +211,7 @@ def test_the_wheel_gets_the_torque_only_when_torque_steers(tune, controller):
 
 
 @pytest.mark.parametrize('controller', CONTROLLERS)
-@pytest.mark.parametrize('tune', [0, 2, 4])
+@pytest.mark.parametrize('tune', [0, 2, 4, 5])
 def test_handing_an_assisted_turn_to_torque(tune, controller):
   settings = {**ON, 'RivianSteerTune': tune, 'RivianEnableAngleSteering': True, 'RivianForceTorqueSteerReq': False, **CONTROLLERS[controller]}
   x = turn_from_a_stop(settings, tap=330)

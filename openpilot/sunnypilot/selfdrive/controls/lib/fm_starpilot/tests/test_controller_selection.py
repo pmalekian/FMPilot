@@ -13,7 +13,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.fm_starpilot.tests import port_
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_starpilot.tests import seam
 from openpilot.sunnypilot.selfdrive.controls.lib.latcontrol_torque_v0 import LatControlTorque as LatControlTorqueV0
 
-FM_MAX = 4
+FM_MAX, V2 = 4, 5
 TOL = 1e-6
 
 
@@ -115,14 +115,15 @@ def test_fm_max_headroom_reaches_every_controller(settings):
   x = {k: np.zeros(n, bool if k in P.V.BOOLS else np.float32) for k in P.V.INPUTS}
   x['v_ego'][:] = x['v_ego_raw'][:] = 9.0
   x['curvature'][:], x['delay'][:], x['active'][:] = 0.1, 0.2, True  # 8.1 m/s^2 with a straight wheel: saturates
-  want = {0: 1.0, 1: 1.0, 2: 1.0, FM_MAX: 580 / 385}
+  want = {0: 1.0, 1: 1.0, 2: 1.0, FM_MAX: 580 / 385, V2: 580 / 440}
   for tune, limit in want.items():
     peak = np.abs(P.drive(*seam.build(tune=tune, **settings), x)['torque'])
     assert peak.max() == pytest.approx(limit, abs=1e-6), tune
     assert (peak <= 1.0 + (limit - 1.0) * np.minimum(np.arange(1, n + 1) * 0.01, 1.0) + 1e-6).all(), tune
   # and it comes back down with speed
   x['v_ego'][300:] = x['v_ego_raw'][300:] = 20.0
-  assert np.abs(P.drive(*seam.build(tune=FM_MAX, **settings), x)['torque'][301:]).max() <= 1.0 + 1e-6
+  for tune in (FM_MAX, V2):
+    assert np.abs(P.drive(*seam.build(tune=tune, **settings), x)['torque'][301:]).max() <= 1.0 + 1e-6
 
 
 @pytest.mark.parametrize('model_from', [0, 250], ids=['model_at_once', 'model_after_the_blend'])
@@ -136,7 +137,7 @@ def test_fm_max_headroom_reaches_nnlc(v0, model_from):
   x['curvature'][:], x['delay'][:], x['active'][:] = 0.12, 0.2, True
   model = SimpleNamespace(orientation=SimpleNamespace(x=[0.0] * 33, y=[0.0] * 33), acceleration=SimpleNamespace(y=[7.7] * 33))
   peaks = {}
-  for tune in (0, FM_MAX):
+  for tune in (0, FM_MAX, V2):
     c, CP = seam.build(tune=tune, v0=v0, nnlc=True)
     frame = iter(range(n))
 
@@ -149,7 +150,7 @@ def test_fm_max_headroom_reaches_nnlc(v0, model_from):
     assert c.extension._nnlc_enabled
     peaks[tune] = out[model_from + 150:].max()
   assert peaks[0] == pytest.approx(1.0, abs=1e-6)
-  assert peaks[FM_MAX] == pytest.approx(580 / 385, abs=1e-6)
+  assert (peaks[FM_MAX], peaks[V2]) == pytest.approx((580 / 385, 580 / 440), abs=1e-6)
 
 
 @pytest.mark.parametrize('tune', [0, FM_MAX])

@@ -78,7 +78,7 @@ def test_off_zeroes_its_own_field_only(switch, field, off):
 
 
 @pytest.mark.parametrize('angle_steering', [True, False], ids=['angle', 'torque_only'])
-@pytest.mark.parametrize('tune', [0, 1, 2, 3, 4])
+@pytest.mark.parametrize('tune', [0, 1, 2, 3, 4, 5])
 def test_whatever_the_mode_and_tune(tune, angle_steering):
   """Aggressive and Custom carry a smoothing flag of their own: on the angle harness only the switches count."""
   same = {'RivianSteerTune': tune, 'RivianSteerSmoothing': True, 'RivianEnableAngleSteering': angle_steering}

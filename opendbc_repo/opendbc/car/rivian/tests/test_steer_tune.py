@@ -36,6 +36,7 @@ EXTENDED_PANDA = _panda_limits("RIVIAN_EXTENDED_STEERING_LIMITS")
 FM_MAX = steer_tune.PRESETS[steer_tune.PRESET_FM_MAX]
 FM_MAX_PANDA = _panda_limits("RIVIAN_FM_MAX_STEERING_LIMITS")
 SPEEDS = np.arange(0.0, 40.0, 0.1)
+TUNE_FLAGS = RivianSafetyFlagsSP.EXTENDED_TORQUE | RivianSafetyFlagsSP.FM_MAX_TORQUE | RivianSafetyFlagsSP.FM_MAX_V2_TORQUE
 
 
 def _settings(**kw):
@@ -155,18 +156,22 @@ class TestSteerTuneSetup:
     assert not CP_SP.safetyParam & RivianSafetyFlagsSP.EXTENDED_TORQUE
     assert CP.lateralSmoothSeconds == pytest.approx(LAT_SMOOTH_SECONDS)
 
-  @pytest.mark.parametrize("preset,flag", [(0, 0), (2, RivianSafetyFlagsSP.EXTENDED_TORQUE), (4, RivianSafetyFlagsSP.FM_MAX_TORQUE)])
+  @pytest.mark.parametrize("preset,flag", [(0, 0), (2, RivianSafetyFlagsSP.EXTENDED_TORQUE), (4, RivianSafetyFlagsSP.FM_MAX_TORQUE),
+                                           (5, RivianSafetyFlagsSP.FM_MAX_V2_TORQUE), (6, 0)])
   def test_angle_harness_gets_the_limits_and_keeps_its_smoothing(self, preset, flag):
     stock_cp = _get_cp(xnor_box=True)
     CP, CP_SP = self._setup(preset, xnor_box=True)
-    assert CP_SP.safetyParam & (RivianSafetyFlagsSP.EXTENDED_TORQUE | RivianSafetyFlagsSP.FM_MAX_TORQUE) == flag
+    assert CP_SP.safetyParam & TUNE_FLAGS == flag
     assert (CP.lateralSmoothSeconds, CP.lateralCrawlHoldSpeed) == (stock_cp.lateralSmoothSeconds, stock_cp.lateralCrawlHoldSpeed)
 
-  @pytest.mark.parametrize("preset", [1, 3])
-  def test_highway_and_custom_are_stock_on_the_angle_harness(self, preset):
-    # not offered there: the panda refuses a frame when a driver pulls against them (python steps down 5, the panda wants 7)
-    _, CP_SP = self._setup(preset, xnor_box=True, RivianSteerLowBoost=100, RivianSteerHighBoost=100, RivianSteerDeltaUp=4)
-    assert not CP_SP.safetyParam & (RivianSafetyFlagsSP.EXTENDED_TORQUE | RivianSafetyFlagsSP.FM_MAX_TORQUE)
+  @pytest.mark.parametrize("settings", [{"RivianSteerTune": 1}, {"RivianSteerTune": 3, "RivianSteerLowBoost": 50},
+                                        {"RivianSteerTune": 3, "RivianSteerDeltaDown": 6}])
+  def test_highway_and_custom_on_the_angle_harness(self, settings):
+    # their own limits, and the harness's own smoothing whatever Custom's switch says
+    stock_cp = _get_cp(xnor_box=True)
+    CP, CP_SP = self._setup(settings.pop("RivianSteerTune"), xnor_box=True, RivianSteerSmoothing=True, **settings)
+    assert CP_SP.safetyParam & TUNE_FLAGS == RivianSafetyFlagsSP.EXTENDED_TORQUE
+    assert (CP.lateralSmoothSeconds, CP.lateralCrawlHoldSpeed) == (stock_cp.lateralSmoothSeconds, stock_cp.lateralCrawlHoldSpeed)
 
   def test_other_brands_ignored(self):
     CP = structs.CarParams(brand='tesla')
