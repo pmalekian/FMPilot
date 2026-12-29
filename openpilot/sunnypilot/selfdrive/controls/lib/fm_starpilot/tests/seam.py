@@ -22,8 +22,8 @@ def set_params(controller=STOCK, values=None, v0=False, **others):
   return params
 
 
-def build(tune=0, change=None, dual_intercept=True, handed_in=None, nnlc=False, **settings):
-  """(controller, CP) for the settings; tune is the Torque Tune, granted to the panda as card does. handed_in: what
+def build_ext(tune=0, change=None, dual_intercept=True, handed_in=None, nnlc=False, **settings):
+  """(ControlsExt, controller, CP) for the settings; tune is the Torque Tune, granted to the panda as card does. handed_in: what
   controlsd built itself, the stock torque law unless given. nnlc: Neural Network Lateral Control on, with the network
   AdventurePilot picks (the Rivian has none of its own: the closest name)."""
   from opendbc.sunnypilot.car.rivian.values import RivianSafetyFlagsSP
@@ -37,4 +37,9 @@ def build(tune=0, change=None, dual_intercept=True, handed_in=None, nnlc=False, 
   CI = P.interface(CP, CP_SP)
   ext = ControlsExt.__new__(ControlsExt)  # its __init__ waits for card's CarParamsSP
   ext.CP, ext.CP_SP, ext.params = CP, CP_SP, params
-  return ControlsExt.initialize_lateral_control(ext, handed_in or LatControlTorque(CP, CP_SP, CI, 0.01), CI, 0.01), CP
+  ext.LaC = ControlsExt.initialize_lateral_control(ext, handed_in or LatControlTorque(CP, CP_SP, CI, 0.01), CI, 0.01)
+  return ext, ext.LaC, CP
+
+
+def build(**kw):
+  return build_ext(**kw)[1:]
