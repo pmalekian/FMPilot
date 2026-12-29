@@ -119,6 +119,7 @@ def setup_interfaces(CI, CP: structs.CarParams, CP_SP: structs.CarParamsSP,
   _initialize_tesla_mads_screen_button(CP, CP_SP, params_dict)
   _initialize_rivian_enhanced_mads(CP, CP_SP, params_dict)
   _initialize_rivian_steer_tune(CP, CP_SP, params_dict)
+  _initialize_rivian_low_speed_switches(CP, params_dict)
   _initialize_radar_tracks(CP, CP_SP, can_recv, can_send)
   _initialize_stop_and_go(CP, CP_SP, params_dict)
   _initialize_toyota(CP, CP_SP, params_dict)
@@ -186,6 +187,24 @@ def _initialize_rivian_steer_tune(CP: structs.CarParams, CP_SP: structs.CarParam
     if tune.smoothing and not (CP.flags & RivianFlags.ANGLE_HARNESS):
       CP.lateralSmoothSeconds = LAT_SMOOTH_SECONDS
       CP.lateralCrawlHoldSpeed = CRAWL_HOLD_SPEED
+
+
+def _switched_off(value) -> bool:
+  # for a switch that is on by default: only a stored "off" counts, a missing or unreadable value means on
+  if isinstance(value, bytes):
+    value = value.decode(errors="replace")
+  return str(value) in ("0", "False", "false")
+
+
+def _initialize_rivian_low_speed_switches(CP: structs.CarParams, params_dict: dict[str, str]) -> None:
+  # FM Pilot: switch off the angle harness's low-speed curvature smoothing and crawl hold (car/rivian/interface.py). Both
+  # act on the one curvature request angle and torque steering share, and 0 is the value of a car that never had them (no
+  # filter, no extra delay in controlsd, no hold), so off means off in every steering path. Read once here, for the drive.
+  if CP.brand == 'rivian' and CP.flags & RivianFlags.ANGLE_HARNESS:
+    if _switched_off(params_dict.get("FM_AngleLowSpeedSmoothing")):
+      CP.lateralSmoothSeconds = 0.0
+    if _switched_off(params_dict.get("FM_AngleCrawlHold")):
+      CP.lateralCrawlHoldSpeed = 0.0
 
 
 def _initialize_radar_tracks(CP: structs.CarParams, CP_SP: structs.CarParamsSP,

@@ -120,6 +120,8 @@ def initialize_params(params) -> list[dict[str, Any]]:
   keys.extend([
     "RivianEnhancedMads",
     *RIVIAN_STEER_TUNE_PARAMS,
+    "FM_AngleLowSpeedSmoothing",
+    "FM_AngleCrawlHold",
   ])
 
   # subaru
