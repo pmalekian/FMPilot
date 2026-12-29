@@ -1,0 +1,175 @@
+{
+ "format": "starpilot-flm-tune",
+ "version": 2,
+ "createdAt": "2026-12-29T00:00:00+00:00",
+ "vehicle": "RIVIAN_R1",
+ "controllerMode": "starpilot",
+ "cpSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+ "metric": false,
+ "manual": [
+  {
+   "page": "tuning",
+   "key": "torque:surface:ff_gain_left",
+   "value": "0.0000"
+  },
+  {
+   "page": "tuning",
+   "key": "torque:surface:ff_gain_right",
+   "value": "0.0000"
+  },
+  {
+   "page": "tuning",
+   "key": "torque:surface:turn_in_boost_left",
+   "value": "0.5000"
+  },
+  {
+   "page": "tuning",
+   "key": "torque:surface:turn_in_boost_right",
+   "value": "0.5000"
+  },
+  {
+   "page": "tuning",
+   "key": "torque:surface:unwind_taper_left",
+   "value": "0.5000"
+  },
+  {
+   "page": "tuning",
+   "key": "torque:surface:unwind_taper_right",
+   "value": "0.5000"
+  },
+  {
+   "page": "tuning",
+   "key": "torque:surface:center_taper_max",
+   "value": "0.5000"
+  },
+  {
+   "page": "tuning",
+   "key": "torque:surface:highway_center_taper_max",
+   "value": "0.5000"
+  },
+  {
+   "page": "tuning",
+   "key": "torque:surface:center_deadband_crawl_deg",
+   "value": "0.0000"
+  },
+  {
+   "page": "tuning",
+   "key": "torque:surface:center_deadband_low_deg",
+   "value": "0.0000"
+  },
+  {
+   "page": "tuning",
+   "key": "torque:surface:center_deadband_mid_deg",
+   "value": "0.5000"
+  },
+  {
+   "page": "tuning",
+   "key": "torque:surface:center_deadband_fast_deg",
+   "value": "0.5000"
+  },
+  {
+   "page": "tuning",
+   "key": "torque:surface:center_deadband_highway_deg",
+   "value": "0.5000"
+  },
+  {
+   "page": "tuning",
+   "key": "torque:surface:turn_in_threshold_reduction_left",
+   "value": "0.0000"
+  },
+  {
+   "page": "tuning",
+   "key": "torque:surface:turn_in_threshold_reduction_right",
+   "value": "0.0000"
+  },
+  {
+   "page": "tuning",
+   "key": "torque:surface:unwind_threshold_increase_left",
+   "value": "0.0000"
+  },
+  {
+   "page": "tuning",
+   "key": "torque:surface:unwind_threshold_increase_right",
+   "value": "0.0000"
+  },
+  {
+   "page": "tuning",
+   "key": "torque:surface:crawl_turn_in_ff_boost_left",
+   "value": "0.0000"
+  },
+  {
+   "page": "tuning",
+   "key": "torque:surface:crawl_turn_in_ff_boost_right",
+   "value": "0.0000"
+  },
+  {
+   "page": "tuning",
+   "key": "torque:surface:low_speed_angle_assist_max_torque",
+   "value": "0.0000"
+  },
+  {
+   "page": "tuning",
+   "key": "torque:surface:curvy_speed_min",
+   "value": "0.0000"
+  },
+  {
+   "page": "tuning",
+   "key": "torque:surface:curvy_speed_max",
+   "value": "0.0000"
+  },
+  {
+   "page": "tuning",
+   "key": "torque:surface:curvy_turn_in_trim_speed_min",
+   "value": "0.0000"
+  },
+  {
+   "page": "tuning",
+   "key": "torque:surface:curvy_turn_in_trim_speed_max",
+   "value": "0.0000"
+  },
+  {
+   "page": "tuning",
+   "key": "torque:surface:curvy_turn_in_trim_left",
+   "value": "0.0000"
+  },
+  {
+   "page": "tuning",
+   "key": "torque:surface:curvy_turn_in_trim_right",
+   "value": "0.0000"
+  },
+  {
+   "page": "tuning",
+   "key": "torque:surface:curvy_unwind_floor_relief_left",
+   "value": "0.0000"
+  },
+  {
+   "page": "tuning",
+   "key": "torque:surface:curvy_unwind_floor_relief_right",
+   "value": "0.0000"
+  },
+  {
+   "page": "tuning",
+   "key": "torque:surface:curvy_unwind_extra_reduction_left",
+   "value": "0.0000"
+  },
+  {
+   "page": "tuning",
+   "key": "torque:surface:curvy_unwind_extra_reduction_right",
+   "value": "0.0000"
+  }
+ ],
+ "recovery": {
+  "compatibility": {
+   "cp_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+   "controller_revision": "0000000000000000000000000000000000000000000000000000000000000000",
+   "baseline_revision": "0000000000000000000000000000000000000000000000000000000000000000",
+   "controller_mode": "starpilot",
+   "controller_domain": "torque",
+   "manifest_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+   "settings_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "setup": null,
+  "manualProfile": "{\"automatic\":[\"turn_in_boost_left\",\"turn_in_boost_right\",\"unwind_taper_left\",\"unwind_taper_right\",\"center_taper_max\",\"highway_center_taper_max\",\"center_deadband_mid_deg\",\"center_deadband_fast_deg\",\"center_deadband_highway_deg\"],\"context\":[\"0000000000000000000000000000000000000000000000000000000000000000\",\"starpilot\",\"0000000000000000000000000000000000000000000000000000000000000000\"],\"values\":{\"center_deadband_crawl_deg\":0.0,\"center_deadband_fast_deg\":0.005,\"center_deadband_highway_deg\":0.005,\"center_deadband_low_deg\":0.0,\"center_deadband_mid_deg\":0.005,\"center_taper_max\":0.005,\"crawl_turn_in_ff_boost_left\":0.0,\"crawl_turn_in_ff_boost_right\":0.0,\"curvy_speed_max\":0.0,\"curvy_speed_min\":0.0,\"curvy_turn_in_trim_left\":0.0,\"curvy_turn_in_trim_right\":0.0,\"curvy_turn_in_trim_speed_max\":0.0,\"curvy_turn_in_trim_speed_min\":0.0,\"curvy_unwind_extra_reduction_left\":0.0,\"curvy_unwind_extra_reduction_right\":0.0,\"curvy_unwind_floor_relief_left\":0.0,\"curvy_unwind_floor_relief_right\":0.0,\"ff_gain_left\":0.0,\"ff_gain_right\":0.0,\"friction_threshold_crawl\":0.0,\"friction_threshold_fast\":0.0,\"friction_threshold_highway\":0.0,\"friction_threshold_low\":0.0,\"friction_threshold_mid\":0.0,\"highway_center_taper_max\":0.005,\"low_speed_angle_assist_max_torque\":0.0,\"turn_in_boost_left\":0.005,\"turn_in_boost_right\":0.005,\"turn_in_threshold_reduction_left\":0.0,\"turn_in_threshold_reduction_right\":0.0,\"unwind_taper_left\":0.005,\"unwind_taper_right\":0.005,\"unwind_threshold_increase_left\":0.0,\"unwind_threshold_increase_right\":0.0}}"
+ },
+ "checksum": "0000000000000000000000000000000000000000000000000000000000000000"
+}
