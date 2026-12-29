@@ -1,0 +1,62 @@
+# FM Pilot changes on top of StarPilot
+
+Branch `fm-sp/dual-angle` at `947265cb71` (Dec 28, 2026), on StarPilot testing 7.1.5 `802edc898c`. 134 files differ. Backup branch:
+`backup/starpilot-2026-12-29`. Not in it: `546ad3b68f` (`fm-sp/turn-toggles`), toggles for the two turn hint changes. Details are in each commit message.
+
+- `5e65ffb328` Rivian steering mode and torque tune settings (read at drive start)
+- `acf9e788c4` Rivian panda safety: torque tunes, angle channel, red panda mirror config
+- `e668394d78` Rivian steering mode and torque tune into CarParams at drive start
+- `78de3bc212` Rivian angle steering with overlapping hand-overs (dual-intercept harness)
+- `c966339271` Headroom for the Rivian FM Max torque tune
+- `2a601c13e5` register RivianSteerMode and RivianTorqueTune params
+- `0c17c19856` Rivian steering mode and torque tune rows in Vehicle Settings
+- `983bb08b29` Galaxy text and next-drive tracking for the Rivian steering settings
+- `1968fce756` build from source on the comma (drop StarPilot's prebuilt marker)
+- `6b266f6412` Rivian Angle + torque fallback: saturation from the car code's limiter
+- `68a978a7a4` pandad fills short Rivian sendcan gaps (AdventurePilot keepalive)
+- `482bc55921` keepalive covers the dual-intercept harness's bus-4 angle copies
+- `4bbdfa464d` pandad.py puts the comma 4's side USB-C port in host mode for the red panda
+- `06ae4356d3` external pandas never keep pandad from starting; a longitudinal kit's black panda is left alone
+- `08ab2de0e3` don't take a panda on USB for a chestnut
+- `28c14063f0` an external red panda follows the internal panda's ignition
+- `adcc393891` pandad's AOL owner check knows the Rivian red panda
+- `39537a9620` the Rivian red panda doesn't count in the controls-allowed checks
+- `3fddd8d03c` Rivian FM bits clear of StarPilot's refused legacy values
+- `8010388115` Rivian stalk steering: a stalk-up click from idle turns steering on or off
+- `5aca26ee7e` AdventurePilot's Rivian fault guards, standstill hold and drag compensation
+- `2c2ef577c5` a red panda that stops answering no longer takes the internal panda down
+- `56803f3d78` angle modes engage with Always On Lateral on
+- `481c9bac54` angle modes keep the steering latch through a rack pause
+- `12571295c4` onroad wheel is green on angle, blue on torque in the Rivian angle modes
+- `ab00654aed` angle modes steer without cruise (Always On Lateral)
+- `1378e246db` Rivian hand-back from torque to angle: drop the torque request first
+- `3a8e651855` Rivian: an angle-channel error no longer cuts torque steering
+- `32d2933810` Rivian: a real cruise set speed under openpilot longitudinal
+- `02a9db5c10` Rivian: blind spot from the truck's park-assist network
+- `ffa6a4b623` Rivian: the pedals in cruise no longer cost the steering
+- `18db39eea4` Rivian: a rack torque pause with a pedal down keeps the latch
+- `d633d8e734` Rivian: steering when cruise engages with the gas pressed (panda)
+- `e299183601` an automatic update download no longer restarts the comma by itself
+- `f884984c9b` Rivian: the first angle frame of an engagement is never refused
+- `888f14ac72` Rivian: "Torque + angle" warns when the wheel can't follow
+- `866f511486` Rivian: cap the acceleration request at 2.0 m/s2
+- `6291aadbed` learned torque values stay with their Rivian torque tune
+- `6d440dda6b` Turn Assist keeps the FM Max tune's headroom
+- `e383886dea` Highway Smoothing works while the Rivian steers by angle
+- `4310c67e3c` two test fixtures follow the Rivian port
+- `c26afdbf19` Custom Lead Sensitivity in radard (off by default)
+- `cc3385b2e8` Custom Lead Sensitivity toggle on the comma and in Galaxy
+- `100933eef3` Go Offroad in Park on the Rivian R1 Gen 1
+- `223980348c` Rivian: take out the extra slowing (AdventurePilot's accel integrator)
+- `af2b9153d4` Rivian: Add Extra Boost runs EVPilot's Set Speed Assist
+- `14992f50a6` Rivian: independent review fixes for the speed control changes
+- `4759c3ab27` Rivian: turn signals below 20 mph hint a turn earlier
+- `1d3371a3d2` Rivian: below 20 mph the signal picks the turn side; hint repeat added, off
+- `24e6722658` Rivian: turn hint repeat on
+- `1328a1b982` Rivian: turn hint repeat off again
+- `e0d141b601` modelV2 carries the lane lines' uncertainty along the road
+- `0922dbd172` Blendful, an alternative to Lane Centering (off by default)
+- `4352bea646` Blendful on the Lane Centering page, in Galaxy and in favorites
+- `210cb36d65` Blendful lets go for a turn signal below 20 mph, whatever Pause on signal says
+- `8f006686f7` Rivian: a signal below 20 mph hints the turn at once again; a stop no longer blocks it
+- `947265cb71` Rivian: turn hint repeat on

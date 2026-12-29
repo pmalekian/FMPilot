@@ -39,6 +39,16 @@ same morning, angle steering on, Turn Desire on with a 20 mph limit).
   25 mph). No dropped frames, 35.5 ms per frame (Crumbly 27.6). The residual head's tanh was removed in v1.2's graph, so no clamp.
 - Unverified: different turns per model, no A/B on the same frames (needs the foveated warp in the replay tool + video).
 
+## Dec 29: full StarPilot backup; Frankie is about to try a different fork
+
+- Backup of `947265cb71` with every setting, tune, learned value and model: comma `/data/fm-bak/starpilot-20261229/`, PC `~/fm-backups/starpilot-20261229/`
+  (private: Wi-Fi / Bluetooth data inside, never on GitHub). Code: branch `backup/starpilot-2026-12-29`. Changes over StarPilot: `FM_PILOT_STARPILOT_CHANGES.md`.
+- **Restore** (parked, truck off, Wi-Fi, >= 3 GB free): `bash /data/fm-bak/starpilot-20261229/restore.sh` on the comma (`restore.sh check` changes nothing). If the
+  comma was reset, copy the PC folder back to `/data/fm-bak/` first. It keeps the other fork's settings, then reboots; the build is slow, and AGNOS returns to
+  20.8.3 by itself if the fork changed it. `check` and the code download were tested, a real restore was not.
+- Live settings at the backup: RivianSteerMode 1 (Torque + angle), FM Max, Blendful on (0.6 m/s), Lane Centering off, Turn Assist on, Enhanced Stops on, Scarab.
+- **Check the installed fork live before assuming anything about the comma from here on.**
+
 ## Dec 28 (8:57 AM): `947265cb71` INSTALLED (live check): desire repeat ON; Blendful ON, Lane Centering OFF; not driven yet
 
 - Only change from `8f006686f7`: `REPEAT_HINT = True` (below 20 mph, every 3 s until the turn starts). Blendful minimum speed 0.6 m/s, Turn Assist ON.
