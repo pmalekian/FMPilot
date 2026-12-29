@@ -178,7 +178,7 @@ def _initialize_rivian_steer_tune(CP: structs.CarParams, CP_SP: structs.CarParam
   # here so the panda and the controller agree for the whole drive (steer_tune.py). At most one of the three panda flags:
   # the panda keeps its stock limits when more are set.
   if CP.brand == 'rivian':
-    tune = steer_tune.resolve(params_dict.get, angle_harness=bool(CP.flags & RivianFlags.ANGLE_HARNESS))
+    tune = steer_tune.resolve(params_dict.get)
     CP_SP.safetyParam |= tune.safety_flag
     # the angle harness has its own setup for these two (car/rivian/interface.py), whatever the tune says
     if tune.smoothing and not (CP.flags & RivianFlags.ANGLE_HARNESS):

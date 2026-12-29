@@ -10,7 +10,9 @@ from opendbc.car.lateral import (
   get_max_angle_delta_vm, get_max_angle_vm,
 )
 from opendbc.car.rivian.torque_rt import HIST_FRAMES, REF_AGE_FRAMES, TORQUE_RT_MAX_DELTA, TorqueRtLimiter
-from opendbc.car.rivian.steer_tune import CEILING_V, FAST_RAMP_MAX_SPEED, STOCK as STEER_TUNE_STOCK, TORQUE_FILTER_RC, SteerTune
+from opendbc.car.rivian.steer_tune import (
+  AGGRESSIVE, CEILING_V, FAST_RAMP_MAX_SPEED, STOCK as STEER_TUNE_STOCK, TORQUE_FILTER_RC, SteerTune,
+)
 from opendbc.car.rivian.values import CarControllerParams as CCP, RivianFlags
 from opendbc.car.vehicle_model import VehicleModel
 
@@ -155,6 +157,24 @@ def prearm_max_frames(tune: SteerTune) -> int:
   ramp = max(TORQUE_PREARM_EXIT_FRAC * tune.steer_cap(v) / min(tune.steer_delta_up(v), TORQUE_RT_MAX_DELTA / HIST_FRAMES)
              for v in (0.0, FAST_RAMP_MAX_SPEED))
   return math.ceil(ramp) + TORQUE_PREARM_BLIP_COST_FRAMES + TORQUE_PREARM_MARGIN_FRAMES
+
+
+def panda_driver_release(apply_torque: int, apply_torque_last: int, driver_torque: float, v_ego_raw: float) -> int:
+  """An extended tune's torque, released at the panda's step where the driver's torque forces it.
+
+  The panda (lateral.h driver_limit_check) lowers its limit by twice the driver's torque past the allowance. While the last
+  torque is over that limit, the next may be at most the larger of the limit and the last less max_rate_down, which is 7 in
+  the extended limits for every tune. apply_driver_steer_torque_limits comes down at the tune's own step: 5 on Highway, 5 to
+  7 on Custom. That is one refused frame, and all torque gone at once. This applies the panda's rule after it, on the driver
+  torque of this frame. The panda's limit is never tighter: it takes the most permissive of its last 6 driver torque samples,
+  and its cap is at or above the ceiling. So in the first frames of a pull, while the panda might still take the slower step,
+  this is already up to 2 counts a frame faster. It never acts with the driver at 1 Nm or less."""
+  ceiling = AGGRESSIVE.steer_cap(v_ego_raw)
+  driver = driver_torque * CCP.STEER_DRIVER_FACTOR
+  highest = max(ceiling + (CCP.STEER_DRIVER_ALLOWANCE + driver) * CCP.STEER_DRIVER_MULTIPLIER, 0)
+  lowest = min(-ceiling + (-CCP.STEER_DRIVER_ALLOWANCE + driver) * CCP.STEER_DRIVER_MULTIPLIER, 0)
+  return int(round(float(np.clip(apply_torque, min(apply_torque_last + AGGRESSIVE.delta_down, lowest),
+                                 max(apply_torque_last - AGGRESSIVE.delta_down, highest)))))
 
 
 class _RateBudget:
@@ -600,6 +620,8 @@ class ExternalController:
     new_torque = int(round(desired * self.tune.steer_scale(v_ego)))
     apply_torque = apply_driver_steer_torque_limits(new_torque, self.apply_torque_last,
                                                     CS.out.steeringTorque, self.torque_limits, steer_cap)
+    if self.tune.extended:
+      apply_torque = panda_driver_release(apply_torque, self.apply_torque_last, CS.out.steeringTorque, v_ego)
 
     if abs(CS.out.steeringAngleDeg) > HIGH_ANGLE_THRESHOLD_DEG:
       cap = int(round(steer_cap * self.tune.high_angle_cap))

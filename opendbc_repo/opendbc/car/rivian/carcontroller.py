@@ -72,7 +72,7 @@ class CarController(CarControllerBase, MadsCarController):
     # for this drive (sunnypilot interfaces), otherwise stock (steer_tune.py)
     tune = steer_tune.STOCK
     if self._params is not None:
-      tune = steer_tune.for_drive(CP_SP.safetyParam, lambda k: self._params.get(k, return_default=True), self.angle_harness)
+      tune = steer_tune.for_drive(CP_SP.safetyParam, lambda k: self._params.get(k, return_default=True))
     self.erc = ExternalController(CP, tune)
 
     # angle-steering hold-to-confirm toggle (angle hardware only)

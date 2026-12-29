@@ -8,12 +8,13 @@ The settings offer a preset (Stock / Highway / Aggressive / Custom / FM Max / FM
   step down         5-7      torque decrease per 10 ms frame
   smoothing         on/off   the curvature smoothing and crawl hold the angle harness uses (values.py); the angle
                     harness has its own switches for those and ignores this one
-On the angle harness Highway and Custom are not offered and drive as Stock (resolve).
 
 Every tune except the two FM Max ones stays at or below CEILING, the last limits from the 2026 R1T tuning work (p90-sized low/mid
 cap, highway floored at stock + 10 %, rates 4/7). Going past stock sets RivianSafetyFlagsSP.EXTENDED_TORQUE, and the
 panda then allows exactly the ceiling (rivian.h RIVIAN_EXTENDED_STEERING_LIMITS); without the flag it keeps the stock limits,
-and so does the controller (for_drive), whatever the settings say.
+and so does the controller (for_drive), whatever the settings say. The panda's step down is always the ceiling's 7
+there: once the driver's torque lowers its limit it refuses a slower release, so ext_controller releases at 7 in that case
+(panda_driver_release) while a tune with a step down of 5 or 6 keeps its own step everywhere else.
 
 FM Max has its own panda flag, RivianSafetyFlagsSP.FM_MAX_TORQUE, and its own panda limits; it is not an extended tune.
 It keeps the stock scale (what a request of 1.0 means, so the loop gain below saturation is stock) and raises only the
@@ -45,10 +46,6 @@ PARAM_SMOOTHING = "RivianSteerSmoothing"
 PARAMS = (PARAM_PRESET, PARAM_LOW_BOOST, PARAM_HIGH_BOOST, PARAM_DELTA_UP, PARAM_DELTA_DOWN, PARAM_SMOOTHING)
 
 PRESET_STOCK, PRESET_HIGHWAY, PRESET_AGGRESSIVE, PRESET_CUSTOM, PRESET_FM_MAX, PRESET_FM_MAX_V2 = 0, 1, 2, 3, 4, 5
-# Not on the angle harness. These two can step down 5 or 6 a frame, but once the driver's torque lowers the limit the
-# panda's extended limits want the full 7: it refuses the frame when the driver fights the wheel hard. Aggressive steps
-# down 7 and FM Max has its own panda limits.
-ANGLE_HARNESS_EXCLUDED = (PRESET_HIGHWAY, PRESET_CUSTOM)
 
 LOOKUP_BP = tuple(CarControllerParams.STEER_MAX_LOOKUP[0])  # 9, 13, 25, 27 m/s
 STOCK_V = tuple(CarControllerParams.STEER_MAX_LOOKUP[1])    # 385, 350, 295, 275
@@ -166,12 +163,10 @@ def _clip(value: int, lo: int, hi: int) -> int:
   return max(lo, min(hi, value))
 
 
-def resolve(get: Callable[[str], Any], angle_harness: bool = False) -> SteerTune:
+def resolve(get: Callable[[str], Any]) -> SteerTune:
   """The tune the settings ask for, clipped to the allowed ranges. `get(key)` returns the stored value or None.
   The panda flag (sunnypilot interfaces) and the car controller (for_drive) both come from here."""
   preset = _int(get(PARAM_PRESET), PRESET_STOCK)
-  if angle_harness and preset in ANGLE_HARNESS_EXCLUDED:
-    return STOCK
   if preset != PRESET_CUSTOM:
     return PRESETS.get(preset, STOCK)
   return SteerTune(
@@ -190,22 +185,22 @@ def torque_flag(safety_param: int) -> int:
   return 0 if flags & (flags - 1) else flags
 
 
-def for_drive(safety_param: int, get: Callable[[str], Any] | None, angle_harness: bool = False) -> SteerTune:
+def for_drive(safety_param: int, get: Callable[[str], Any] | None) -> SteerTune:
   """The tune for a drive with this sunnypilot safety param (CP_SP.safetyParam): the settings' only when the panda has that
   tune's limits, otherwise stock torque and rates (the panda would refuse anything more)."""
   if get is None:
     return STOCK
-  tune = resolve(get, angle_harness)
+  tune = resolve(get)
   if tune.safety_flag and tune.safety_flag != torque_flag(safety_param):
     return SteerTune(smoothing=tune.smoothing)
   return tune
 
 
 def for_controller(extended_allowed: bool, get: Callable[[str], Any] | None, fm_max_allowed: bool = False,
-                   angle_harness: bool = False, fm_max_v2_allowed: bool = False) -> SteerTune:
+                   fm_max_v2_allowed: bool = False) -> SteerTune:
   """for_drive with the panda's flags given one by one."""
   return for_drive(RivianSafetyFlagsSP.EXTENDED_TORQUE * bool(extended_allowed) | RivianSafetyFlagsSP.FM_MAX_TORQUE * bool(fm_max_allowed) |
-                   RivianSafetyFlagsSP.FM_MAX_V2_TORQUE * bool(fm_max_v2_allowed), get, angle_harness)
+                   RivianSafetyFlagsSP.FM_MAX_V2_TORQUE * bool(fm_max_v2_allowed), get)
 
 
 def controller_headroom(CP: structs.CarParams, CP_SP: structs.CarParamsSP) -> Callable[[float], float]:
