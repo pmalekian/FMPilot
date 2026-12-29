@@ -4,6 +4,7 @@ from collections import deque
 
 from openpilot.cereal import log
 from opendbc.car.lateral import get_friction
+from opendbc.car.rivian.steer_tune import controller_headroom
 from openpilot.common.constants import ACCELERATION_DUE_TO_GRAVITY
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.selfdrive.controls.lib.latcontrol import LatControl
@@ -49,6 +50,9 @@ class LatControlTorque(LatControl):
     self.measurement_rate_filter = FirstOrderFilter(0.0, 1 / (2 * np.pi * LP_FILTER_CUTOFF_HZ), self.dt)
 
     self.extension = LatControlTorqueExt(self, CP, CP_SP, CI)
+    # FM Pilot: the largest torque request by speed. FM Max allows more than 1.0 at low speed, every other tune and car is 1.0
+    self.steer_headroom = controller_headroom(CP, CP_SP)
+    self.steer_headroom_weight = 0.0
 
   def update_torque_parameters(self, latAccelFactor, latAccelOffset, friction):
     self.torque_params.latAccelFactor = latAccelFactor
@@ -64,6 +68,15 @@ class LatControlTorque(LatControl):
     # Override torque params from extension
     if self.extension.update_override_torque_params(self.torque_params):
       self.update_limits()
+
+    # FM Pilot: the headroom blends in over the first second and follows the speed the car code takes its cap from
+    self.steer_headroom_weight = min(self.steer_headroom_weight + self.dt, 1.0)
+    steer_max = 1.0 + (self.steer_headroom(CS.vEgoRaw) - 1.0) * self.steer_headroom_weight
+    if steer_max != self.steer_max:
+      self.steer_max = steer_max
+      self.update_limits()
+      # NNLC and the jerk-aware controller run their own PID and keep its limits themselves
+      self.extension.update_limits()
 
     pid_log = log.ControlsState.LateralTorqueState.new_message()
     pid_log.version = VERSION

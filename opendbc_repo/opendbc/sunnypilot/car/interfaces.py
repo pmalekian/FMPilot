@@ -173,13 +173,17 @@ def _initialize_rivian_enhanced_mads(CP: structs.CarParams, CP_SP: structs.CarPa
 
 def _initialize_rivian_steer_tune(CP: structs.CarParams, CP_SP: structs.CarParamsSP,
                                   params_dict: dict[str, str]) -> None:
-  # Steering tune (Advanced Controls), torque control only: the angle harness keeps its own limits and smoothing.
-  # Read once here so the panda and the controller agree for the whole drive (steer_tune.py).
-  if CP.brand == 'rivian' and not (CP.flags & RivianFlags.ANGLE_HARNESS):
+  # Steering tune: the torque channel's limits on any harness, the angle harness's fallback torque included. Read once
+  # here so the panda and the controller agree for the whole drive (steer_tune.py). At most one of the two panda flags:
+  # the panda keeps its stock limits when both are set.
+  if CP.brand == 'rivian':
     tune = steer_tune.resolve(params_dict.get)
-    if tune.extended:
+    if tune.fm_max:
+      CP_SP.safetyParam |= RivianSafetyFlagsSP.FM_MAX_TORQUE
+    elif tune.extended:
       CP_SP.safetyParam |= RivianSafetyFlagsSP.EXTENDED_TORQUE
-    if tune.smoothing:
+    # the angle harness has its own setup for these two (car/rivian/interface.py), whatever the tune says
+    if tune.smoothing and not (CP.flags & RivianFlags.ANGLE_HARNESS):
       CP.lateralSmoothSeconds = LAT_SMOOTH_SECONDS
       CP.lateralCrawlHoldSpeed = CRAWL_HOLD_SPEED
 

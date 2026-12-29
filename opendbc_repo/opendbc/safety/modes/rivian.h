@@ -7,9 +7,10 @@
 // the front-object network. With SECONDARY_TX that panda may send nothing but the matching copies of
 // ACM_SteeringControl (0x110) and ACM_Status (0x100), with the angle inside the absolute range. No check there depends
 // on that panda's own state, so the two streams can't diverge: a frame the internal panda refuses never reaches the
-// EPAS on the primary network, and the EPAS doesn't act on an angle that only one network carries. The internal
-// panda's rules (every config without SECONDARY_TX) are AdventurePilot's, unchanged. From FM Pilot c6f282951
-// (714707148, fm-dev-sync-a 15e7eeec), after AdventurePilot's archived unified-4h (Jul 2026, MIT).
+// EPAS on the primary network, and the EPAS doesn't act on an angle that only one network carries. From FM Pilot
+// c6f282951 (714707148, fm-dev-sync-a 15e7eeec), after AdventurePilot's archived unified-4h (Jul 2026, MIT).
+// The internal panda's rules (every config without SECONDARY_TX) are AdventurePilot's, except for the torque limits of
+// the steering tunes: the extended ones also with the angle channel, and FM Max's.
 #define RIVIAN_MAX_ANGLE_CAN 5000  // 500 deg, the EPAS's own limit at low speed
 static bool rivian_secondary_tx = false;
 
@@ -59,9 +60,11 @@ static uint32_t rivian_compute_checksum(const CANPacket_t *msg) {
 static uint8_t rivian_prev_user_adas_request = 0U;
 // "Use enhanced Rivian MADS" setting. Off, MADS here is stock: no stalk MADS toggle.
 static bool rivian_enhanced_mads = false;
-// Extended torque limits: the driver picked a steering tune other than Stock (Advanced Controls). Only a truck on
-// torque control can have it; with the angle channel it is ignored and the torque limits stay stock.
+// Torque limits for the steering tune the driver picked, on any harness: with the angle channel they cover its torque
+// fallback. Extended: Highway, Aggressive or Custom past stock. FM Max: its own limits (FM Pilot). Neither: stock.
 static bool rivian_extended_torque = false;
+static bool rivian_fm_max_torque = false;
+#define RIVIAN_FAST_RAMP_MAX_SPEED 12.5f  // m/s, FM Max: torque may build faster below this (car code: 25 mph, 11.2 m/s)
 
 static bool rivian_get_quality_flag_valid(const CANPacket_t *msg) {
   bool valid = false;
@@ -206,6 +209,30 @@ static bool rivian_tx_hook(const CANPacket_t *msg) {
     .has_steer_req_tolerance = true,
   };
 
+  // FM Pilot: the FM Max steering tune, only with its flag. Envelope around the car code's cap
+  // [9,17,25,27]->[580,332,295,275] (steer_tune.py): >= software at every speed. The faster ramp goes by the highest
+  // recent speed, so a speed rising past the limit gets the normal ramp right away. Everything else matches the stock
+  // limits. From FM Pilot's StarPilot port and fm-dev-sync-a; the envelope's shape is from AdventurePilot 5270cbba.
+  const bool rivian_fast_ramp = vehicle_speed_ms(safety.vehicle_speed.max) < RIVIAN_FAST_RAMP_MAX_SPEED;
+  const TorqueSteeringLimits RIVIAN_FM_MAX_STEERING_LIMITS = {
+    .max_torque = 580,
+    .dynamic_max_torque = true,
+    .max_torque_lookup = {
+      {9.f, 25.f, 27.f},
+      {580.0f, 295.0f, 275.0f},
+    },
+    .max_rate_up = rivian_fast_ramp ? 5 : 3,
+    .max_rate_down = 5,
+    .max_rt_delta = 125,
+    .driver_torque_multiplier = 2,
+    .driver_torque_allowance = 100,
+    .type = TorqueDriverLimited,
+    .min_valid_request_frames = 89,
+    .max_invalid_request_frames = 2,
+    .min_valid_request_rt_interval = 810000,
+    .has_steer_req_tolerance = true,
+  };
+
   const LongitudinalLimits RIVIAN_LONG_LIMITS = {
     .max_accel = 200,
     .min_accel = -350,
@@ -235,6 +262,8 @@ static bool rivian_tx_hook(const CANPacket_t *msg) {
     bool violation;
     if (rivian_extended_torque) {
       violation = steer_torque_cmd_checks(desired_torque, steer_req, RIVIAN_EXTENDED_STEERING_LIMITS);
+    } else if (rivian_fm_max_torque) {
+      violation = steer_torque_cmd_checks(desired_torque, steer_req, RIVIAN_FM_MAX_STEERING_LIMITS);
     } else {
       violation = steer_torque_cmd_checks(desired_torque, steer_req, RIVIAN_STEERING_LIMITS);
     }
@@ -318,8 +347,13 @@ static safety_config rivian_init(uint16_t param) {
   const bool rivian_angle = GET_FLAG(param, FLAG_RIVIAN_ANGLE_CONTROL);
 
   // sunnypilot param, read on release pandas too (the tune is a driver setting, not a development toggle)
+  // openpilot never sets both: neither envelope contains the other, so both set means stock limits
   const uint16_t RIVIAN_PARAM_SP_EXTENDED_TORQUE = 2;
-  rivian_extended_torque = GET_FLAG(safety_setup.current_safety_param_sp, RIVIAN_PARAM_SP_EXTENDED_TORQUE) && !rivian_angle;
+  const uint16_t RIVIAN_PARAM_SP_FM_MAX_TORQUE = 4;
+  const bool rivian_extended_flag = GET_FLAG(safety_setup.current_safety_param_sp, RIVIAN_PARAM_SP_EXTENDED_TORQUE);
+  const bool rivian_fm_max_flag = GET_FLAG(safety_setup.current_safety_param_sp, RIVIAN_PARAM_SP_FM_MAX_TORQUE);
+  rivian_extended_torque = rivian_extended_flag && !rivian_fm_max_flag;
+  rivian_fm_max_torque = rivian_fm_max_flag && !rivian_extended_flag;
 
   // Deliberately asymmetric: openpilot longitudinal stays behind ALLOW_DEBUG (alpha long is a development-only
   // toggle, as upstream), while the angle channel above is read on release pandas too.

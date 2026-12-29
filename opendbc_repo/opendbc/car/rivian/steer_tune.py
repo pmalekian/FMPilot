@@ -166,8 +166,9 @@ def for_controller(extended_allowed: bool, get: Callable[[str], Any] | None, fm_
 
 def controller_headroom(CP: structs.CarParams, CP_SP: structs.CarParamsSP) -> Callable[[float], float]:
   """The largest torque request by vEgoRaw for this drive's torque controller: FM Max's headroom when card set its panda
-  flag, 1.0 at every speed otherwise."""
-  if (CP.brand == 'rivian' and CP.steerControlType == structs.CarParams.SteerControlType.torque and
-      CP_SP.safetyParam & RivianSafetyFlagsSP.FM_MAX_TORQUE):
-    return PRESETS[PRESET_FM_MAX].headroom
+  flag alone, 1.0 at every speed otherwise (both flags set mean stock limits, as in for_controller and the panda)."""
+  if CP.brand == 'rivian' and CP.steerControlType == structs.CarParams.SteerControlType.torque:
+    flags = CP_SP.safetyParam & (RivianSafetyFlagsSP.EXTENDED_TORQUE | RivianSafetyFlagsSP.FM_MAX_TORQUE)
+    if flags == RivianSafetyFlagsSP.FM_MAX_TORQUE:
+      return PRESETS[PRESET_FM_MAX].headroom
   return lambda v_ego_raw: 1.0

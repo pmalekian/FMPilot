@@ -68,12 +68,13 @@ class CarController(CarControllerBase, MadsCarController):
     except Exception:
       self._params = None
 
-    # steering tune (Advanced Controls), torque control only: the settings' torque cap and rates only when card set
-    # the panda's extended limits for this drive (sunnypilot interfaces), otherwise stock (steer_tune.py)
+    # steering tune, on any harness: the settings' torque cap and rates only when card set the panda's limits for them
+    # for this drive (sunnypilot interfaces), otherwise stock (steer_tune.py)
     tune = steer_tune.STOCK
-    if not self.angle_harness and self._params is not None:
+    if self._params is not None:
       extended = bool(CP_SP.safetyParam & RivianSafetyFlagsSP.EXTENDED_TORQUE)
-      tune = steer_tune.for_controller(extended, lambda k: self._params.get(k, return_default=True))
+      fm_max = bool(CP_SP.safetyParam & RivianSafetyFlagsSP.FM_MAX_TORQUE)
+      tune = steer_tune.for_controller(extended, lambda k: self._params.get(k, return_default=True), fm_max_allowed=fm_max)
     self.erc = ExternalController(CP, tune)
 
     # angle-steering hold-to-confirm toggle (angle hardware only)
@@ -113,7 +114,9 @@ class CarController(CarControllerBase, MadsCarController):
     actuators = CC.actuators
     can_sends = []
 
-    steer_max = round(float(np.interp(CS.out.vEgoRaw, *self.erc.torque_limits.STEER_MAX_LOOKUP)))
+    # what a request of 1.0 means: normalizes the reported torque below. Never the cap: with FM Max the two differ, and
+    # openpilot must read back the request it made
+    steer_scale = self.erc.tune.steer_scale(CS.out.vEgoRaw)
 
     # Rivian angle-steering hold-to-confirm toggle (angle hardware only). The state machine reads the
     # capacitive-touch hands-on signal + current channel from the ExternalController (prior frame), sets
@@ -132,7 +135,7 @@ class CarController(CarControllerBase, MadsCarController):
       # below the configured speed, pin torque even in angle mode (0 = off). Latched with a small
       # single-sided hysteresis band; pushed to the ExternalController before erc.update() so the channel sees it now.
       if self._angle_min_speed_ms > 0.0:
-        # deliberately vEgo (filtered actual speed), unlike steer_max / the ext_controller firmware
+        # deliberately vEgo (filtered actual speed), unlike steer_scale / the ext_controller firmware
         # envelopes which stay on vEgoRaw (those model EPAS/panda behaviour keyed to raw wheel speed).
         # vEgo matches the "true speed" display, is immune to cluster offset, and is correct on
         # branches with no wheel-speed correction. Do not "harmonize" back to vEgoRaw.
@@ -309,7 +312,7 @@ class CarController(CarControllerBase, MadsCarController):
     # the torque channel is idle while the angle channel steers, and reporting the applied 0 is the
     # whole of the integrator freeze (see the comment above).
     reported_torque = self.erc.torque_cmd if self.angle_harness else self.erc.torque_limited
-    new_actuators.torque = reported_torque / steer_max
+    new_actuators.torque = reported_torque / steer_scale
     new_actuators.torqueOutputCan = reported_torque
     if self.angle_harness:
       # the angle channel's applied angle, for the angle-mode log. Angle hardware only: on a base

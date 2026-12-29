@@ -9,8 +9,8 @@ from opendbc.car.lateral import (
   apply_driver_steer_torque_limits, common_fault_avoidance,
   get_max_angle_delta_vm, get_max_angle_vm,
 )
-from opendbc.car.rivian.torque_rt import TorqueRtLimiter
-from opendbc.car.rivian.steer_tune import STOCK as STEER_TUNE_STOCK, TORQUE_FILTER_RC, SteerTune
+from opendbc.car.rivian.torque_rt import HIST_FRAMES, REF_AGE_FRAMES, TORQUE_RT_MAX_DELTA, TorqueRtLimiter
+from opendbc.car.rivian.steer_tune import CEILING_V, FAST_RAMP_MAX_SPEED, STOCK as STEER_TUNE_STOCK, TORQUE_FILTER_RC, SteerTune
 from opendbc.car.rivian.values import CarControllerParams as CCP, RivianFlags
 from opendbc.car.vehicle_model import VehicleModel
 
@@ -73,10 +73,9 @@ TOI_DROPOUT_WARN_FRAMES = 70     # still not taking torque this long after the r
 TOI_DROPOUT_WARN_HOLD_FRAMES = 300  # keep the warning up at least this long: it turns lateral off, which ends the torque
                                     # stint and would clear it the next frame (route 4440a486580ed7c6/00000038, 20 ms)
 
-# Above this wheel angle the rack is saturated >75% of the time (route data); cap output so the
-# controller can recover from saturation faster when geometry eases
+# Above this wheel angle the rack is saturated >75% of the time (route data); cap output to the tune's
+# high_angle_cap so the controller can recover from saturation faster when geometry eases
 HIGH_ANGLE_THRESHOLD_DEG = 90
-HIGH_ANGLE_CAP_FRAC = 0.95
 
 # angle-channel saturation warning: sustained frames where the model's commanded angle exceeds the
 # deliverable envelope (tighter of the EPAS absolute limit and the VM lateral-accel limit) while
@@ -91,6 +90,7 @@ ANGLE_SAT_FRAMES = 30           # ~0.3 s sustained before warning (100 Hz loop)
 # cannot warm-start it. Instead keep the EPAS angle servo holding the wheel (angle stays active) while
 # torque ramps underneath it, then release angle once torque can carry the load. Without this the wheel
 # is unsupported for the whole ramp and unwinds, then the ramping torque overshoots (the lateral jerk).
+# The numbers here are the stock tune's; prearm_max_frames sizes the frame cap for a tune with a higher torque cap.
 #
 # Exit is by TORQUE ACHIEVED, not wall-clock: release angle once |apply_torque| reaches
 # TORQUE_PREARM_EXIT_FRAC of the torque that holds the current curve. That fraction is relative, so it
@@ -106,6 +106,11 @@ TORQUE_PREARM_MIN_HOLD = 20       # below this |hold torque| there is nothing to
 TORQUE_PREARM_MAX_FRAMES = 150    # ~1.5s absolute backstop only; healthy ramps exit on EXIT_FRAC first
 TORQUE_PREARM_STALL_FRAMES = 12   # consecutive no-new-peak frames that mark the torque ramp as stalled
 TORQUE_PREARM_ABORT_LOCKOUT = 50  # frames to stay on angle after a stalled handoff before re-attempting
+# FM Pilot: what a tune past the extended ceiling (FM Max) needs on top of its bare ramp. A TOI blip (wheel past 90 deg)
+# sends 2 frames without torque and then holds the ramp: for REF_AGE_FRAMES the real-time limiter stays within its delta
+# of the oldest torque the panda may still hold as its reference.
+TORQUE_PREARM_BLIP_COST_FRAMES = TOI_BLIP_FRAMES + REF_AGE_FRAMES
+TORQUE_PREARM_MARGIN_FRAMES = 24
 
 
 def apply_steer_angle_limits_vm(apply_angle: float, apply_angle_last: float, v_ego_raw: float, steering_angle: float,
@@ -139,6 +144,18 @@ def apply_steer_angle_limits_vm(apply_angle: float, apply_angle_last: float, v_e
   return float(np.clip(new_apply_angle, -limits.ANGLE_LIMITS.STEER_ANGLE_MAX, limits.ANGLE_LIMITS.STEER_ANGLE_MAX))
 
 
+def prearm_max_frames(tune: SteerTune) -> int:
+  """The overlap's frame cap: AdventurePilot's for every tune at or under the extended ceiling. FM Max ramps to a higher
+  torque and would run into that before it can carry the wheel, so its cap is its slowest full ramp (torque builds at
+  the tune's step or the real-time limiter's average, whichever is slower), one blip and a margin: 200 frames."""
+  if tune.steer_cap(0.0) <= max(CEILING_V):
+    return TORQUE_PREARM_MAX_FRAMES
+  # the cap only falls with speed, so each of the two steps is slowest at the lowest speed it is used at
+  ramp = max(TORQUE_PREARM_EXIT_FRAC * tune.steer_cap(v) / min(tune.steer_delta_up(v), TORQUE_RT_MAX_DELTA / HIST_FRAMES)
+             for v in (0.0, FAST_RAMP_MAX_SPEED))
+  return math.ceil(ramp) + TORQUE_PREARM_BLIP_COST_FRAMES + TORQUE_PREARM_MARGIN_FRAMES
+
+
 class _RateBudget:
   # sliding-window budget for the EPAS rate limit; history is CAN-quantized to 0.1 deg
   WINDOW_USER_FRAMES = 16
@@ -164,12 +181,13 @@ def get_safety_CP():
 class ExternalController:
   def __init__(self, CP, tune: SteerTune = STEER_TUNE_STOCK):
     self.CP = CP
-    # torque cap and rates for the torque channel: the steering tune (steer_tune.py), stock unless the driver picked
-    # one and the panda has the extended limits for this drive. Driver-override limits always stay stock. The angle
-    # limiters below keep CCP.
+    # scale, cap and rates for the torque channel, primary steering and every fallback from angle alike: the steering
+    # tune (steer_tune.py), stock unless the driver picked one and the panda has its limits for this drive. The scale,
+    # the cap and the step up go by speed, so _update_torque takes them from the tune every frame. Driver-override
+    # limits always stay stock. The angle limiters below keep CCP.
     self.tune = tune
+    self.prearm_max_frames = prearm_max_frames(tune)
     self.torque_limits = SimpleNamespace(
-      STEER_MAX=max(tune.lookup[1]), STEER_MAX_LOOKUP=tune.lookup,
       STEER_DELTA_UP=tune.delta_up, STEER_DELTA_DOWN=tune.delta_down,
       STEER_DRIVER_ALLOWANCE=CCP.STEER_DRIVER_ALLOWANCE, STEER_DRIVER_MULTIPLIER=CCP.STEER_DRIVER_MULTIPLIER,
       STEER_DRIVER_FACTOR=CCP.STEER_DRIVER_FACTOR)
@@ -248,6 +266,7 @@ class ExternalController:
     self.toi_angle_limit_counter = 0
     self.toi_act_cmd = False     # sent into ACM_lkaActToi, low for 2 frames during a blip
     self.rt_limiter = TorqueRtLimiter()  # keeps requests inside the panda's real-time check
+    self.rt_limited = False      # the real-time limiter held this frame's torque back
     self.torque_refused = False  # the panda refused a torque frame: it has zeroed its torque memory
     # releasing the TOI request to clear a latched EPAS ToiFlt
     self.toi_fault_frames = 0
@@ -368,8 +387,9 @@ class ExternalController:
       # decide whether to overlap (prearm) or switch immediately
       epas_holding = CS.eac_status == 2
       driver_took_over = self.hands_on and CS.out.steeringPressed
-      steer_max = round(float(np.interp(CS.out.vEgoRaw, *self.torque_limits.STEER_MAX_LOOKUP)))
-      hold_target = abs(int(round(float(actuators.torque) * steer_max)))
+      # openpilot sizes a request past 1.0 (FM Max) from a slightly older speed, so it can land just over the cap
+      hold_target = min(abs(int(round(float(actuators.torque) * self.tune.steer_scale(CS.out.vEgoRaw)))),
+                        self.tune.steer_cap(CS.out.vEgoRaw))
       if not epas_holding or driver_took_over or hold_target < TORQUE_PREARM_MIN_HOLD:
         # EPAS not holding (nothing to lose), driver already steering, or a near-straight wheel: switch now
         self.torque_active = True
@@ -391,8 +411,11 @@ class ExternalController:
         # healthy ramp regardless of curve sharpness (relative threshold), not the frame cap.
         self.torque_active = True
         self._end_prearm("reached", hold_target)
-      elif self.prearm_frames >= TORQUE_PREARM_MAX_FRAMES:
-        # absolute backstop (~1.5s): cannot hold both channels forever. If the ramp stalled below the
+      elif (self.prearm_frames >= self.prearm_max_frames or
+            (self.prearm_frames >= TORQUE_PREARM_MAX_FRAMES and stalled and not self.rt_limited)):
+        # absolute backstop (~1.5s): cannot hold both channels forever. A tune with a longer frame cap (FM Max)
+        # still aborts a stalled ramp from the same ~1.5s on; only a ramp that is still building, or that the
+        # real-time limiter holds after a TOI blip, gets the extra frames. If the ramp stalled below the
         # hold torque, releasing angle now would reproduce the jerk, so ABORT back to angle (the servo
         # keeps holding the wheel) and lock out re-entry briefly; otherwise complete the switch. A stall
         # on a real curve should be rare (driver override is handled above).
@@ -556,6 +579,7 @@ class ExternalController:
       self.toi_act_cmd = False
       self.toi_angle_limit_counter = 0
       self.rt_limiter.reset()
+      self.rt_limited = False
       self.toi_fault_frames = 0
       self.toi_clear_frames = 0
       self.toi_clear_cooldown = 0
@@ -565,19 +589,22 @@ class ExternalController:
       return
 
     v_ego = CS.out.vEgoRaw
-    steer_max = round(float(np.interp(v_ego, *self.torque_limits.STEER_MAX_LOOKUP)))
+    steer_cap = self.tune.steer_cap(v_ego)
+    self.torque_limits.STEER_DELTA_UP = self.tune.steer_delta_up(v_ego)
     desired = float(actuators.torque)
     if self.torque_filter is not None:
       self.torque_filter.update_alpha(float(np.interp(v_ego, *TORQUE_FILTER_RC)))
       desired = self.torque_filter.update(desired)
-    new_torque = int(round(desired * steer_max))
+    new_torque = int(round(desired * self.tune.steer_scale(v_ego)))
     apply_torque = apply_driver_steer_torque_limits(new_torque, self.apply_torque_last,
-                                                    CS.out.steeringTorque, self.torque_limits, steer_max)
+                                                    CS.out.steeringTorque, self.torque_limits, steer_cap)
 
     if abs(CS.out.steeringAngleDeg) > HIGH_ANGLE_THRESHOLD_DEG:
-      cap = int(round(steer_max * HIGH_ANGLE_CAP_FRAC))
+      cap = int(round(steer_cap * self.tune.high_angle_cap))
       apply_torque = max(-cap, min(cap, apply_torque))
+    rate_limited_torque = apply_torque
     apply_torque = self.rt_limiter.limit(apply_torque)
+    self.rt_limited = apply_torque != rate_limited_torque
     # dev reports this limited value in carOutput even on blip frames (the wire carries 0);
     # base trucks must match dev, so it survives the blip here
     self.torque_limited = apply_torque
