@@ -178,7 +178,7 @@ def _initialize_rivian_steer_tune(CP: structs.CarParams, CP_SP: structs.CarParam
   # here so the panda and the controller agree for the whole drive (steer_tune.py). At most one of the two panda flags:
   # the panda keeps its stock limits when both are set.
   if CP.brand == 'rivian':
-    tune = steer_tune.resolve(params_dict.get)
+    tune = steer_tune.resolve(params_dict.get, angle_harness=bool(CP.flags & RivianFlags.ANGLE_HARNESS))
     if tune.fm_max:
       CP_SP.safetyParam |= RivianSafetyFlagsSP.FM_MAX_TORQUE
     elif tune.extended:

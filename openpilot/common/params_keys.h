@@ -367,7 +367,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"RivianAngleSteerPhase",           {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, INT,  "0"}},
     {"RivianAngleSaturated",            {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, BOOL, "0"}},
     {"RivianOfftrackCompensationEnabled", {PERSISTENT | BACKUP, BOOL, "0"}},
-    // steering tune, torque control only (opendbc car/rivian/steer_tune.py): 0 Stock, 1 Highway, 2 Aggressive, 3 Custom, 4 FM Max
+    // torque limits whenever torque steers, on any harness (opendbc car/rivian/steer_tune.py): 0 Stock, 1 Highway, 2 Aggressive,
+    // 3 Custom, 4 FM Max. Highway and Custom are not offered on the angle harness: a stored 1 or 3 drives as Stock there
     {"RivianSteerTune",                 {PERSISTENT | BACKUP, INT,  "0"}},
     {"RivianSteerLowBoost",             {PERSISTENT | BACKUP, INT,  "0"}},
     {"RivianSteerHighBoost",            {PERSISTENT | BACKUP, INT,  "0"}},

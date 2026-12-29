@@ -76,12 +76,18 @@ sections:
   - key: RivianSteerTune
     widget: multiple_button
     title: 'Rivian: Torque Tune'
-    description: 'Stock: the standard torque limits. Highway: more steering torque above about 30 mph, stock below. Aggressive: more torque at every speed, faster torque changes, and low-speed smoothing. Custom: set each value (needs Show Advanced Controls). FM Max: the most torque at low speed, fading back to stock by about 38 mph. With the angle harness the tune applies whenever torque steers the truck, and low-speed smoothing has its own switch. Every option stays within limits the panda enforces.'
+    description: 'Stock: the standard torque limits. Highway: more steering torque above about 30 mph, stock below. Aggressive: more torque at every speed, faster torque changes, and low-speed smoothing. Custom: set each value (needs Show Advanced Controls). FM Max: the most torque at low speed, fading back to stock by about 38 mph. With the angle harness the tune applies whenever torque steers the truck, low-speed smoothing has its own switch, and Highway and Custom are not available: if one is stored, the truck drives with Stock. Every option stays within limits the panda enforces.'
     options:
     - {value: 0, label: Stock}
-    - {value: 1, label: Highway}
+    - value: 1
+      label: Highway
+      enablement:
+      - {type: capability, field: rivian_angle_harness, equals: false}
     - {value: 2, label: Aggressive}
-    - {value: 3, label: Custom}
+    - value: 3
+      label: Custom
+      enablement:
+      - {type: capability, field: rivian_angle_harness, equals: false}
     - {value: 4, label: FM Max}
     visibility:
     - {type: capability, field: brand, equals: rivian}
@@ -98,6 +104,7 @@ sections:
     visibility:
     - $ref: '#/macros/advanced_only'
     - {type: capability, field: brand, equals: rivian}
+    - {type: capability, field: rivian_angle_harness, equals: false}
     - {type: param, key: RivianSteerTune, equals: 3}
     needs_onroad_cycle: true
     enablement:
@@ -112,6 +119,7 @@ sections:
     visibility:
     - $ref: '#/macros/advanced_only'
     - {type: capability, field: brand, equals: rivian}
+    - {type: capability, field: rivian_angle_harness, equals: false}
     - {type: param, key: RivianSteerTune, equals: 3}
     needs_onroad_cycle: true
     enablement:
@@ -126,6 +134,7 @@ sections:
     visibility:
     - $ref: '#/macros/advanced_only'
     - {type: capability, field: brand, equals: rivian}
+    - {type: capability, field: rivian_angle_harness, equals: false}
     - {type: param, key: RivianSteerTune, equals: 3}
     needs_onroad_cycle: true
     enablement:
@@ -140,6 +149,7 @@ sections:
     visibility:
     - $ref: '#/macros/advanced_only'
     - {type: capability, field: brand, equals: rivian}
+    - {type: capability, field: rivian_angle_harness, equals: false}
     - {type: param, key: RivianSteerTune, equals: 3}
     needs_onroad_cycle: true
     enablement:

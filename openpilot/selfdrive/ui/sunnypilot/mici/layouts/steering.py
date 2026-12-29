@@ -88,7 +88,17 @@ class SteeringLayoutMici(NavScroller):
                                                 "Custom: set its sliders in Sunnylink.\n" +
                                                 "FM Max: the most torque at low speed, stock on the highway.\n" +
                                                 "Takes effect on the next drive."))
-    torque_tune.set_enabled(ui_state.is_offroad)
+    torque_tune.set_visible(lambda: not has_angle_harness())
+    # the angle harness drives a stored highway or custom as stock (steer_tune.ANGLE_HARNESS_EXCLUDED), and this row shows it so
+    torque_tune_angle = ParamChoiceRow(tr("torque tune"), "RivianSteerTune",
+                                       ((0, tr("stock")), (2, tr("aggressive")), (4, tr("FM Max"))), 0,
+                                       description=tr("How much steering torque is allowed. Tap to step.\n" +
+                                                      "Aggressive: more at every speed, and quicker.\n" +
+                                                      "FM Max: the most torque at low speed, stock on the highway.\n" +
+                                                      "Takes effect on the next drive."))
+    torque_tune_angle.set_visible(has_angle_harness)
+    for row in (torque_tune, torque_tune_angle):
+      row.set_enabled(ui_state.is_offroad)
 
     smoothing = ParamToggleRow(tr("low-speed smoothing"), "FM_AngleLowSpeedSmoothing",
                                description=tr("AdventurePilot's steering smoothing below about 18 mph (29 km/h). On is stock.\n" +
@@ -136,6 +146,7 @@ class SteeringLayoutMici(NavScroller):
       overlap,
       assist_yield,
       torque_tune,
+      torque_tune_angle,
       smoothing,
       crawl_hold,
       controller,

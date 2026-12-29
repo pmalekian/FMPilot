@@ -74,7 +74,8 @@ class CarController(CarControllerBase, MadsCarController):
     if self._params is not None:
       extended = bool(CP_SP.safetyParam & RivianSafetyFlagsSP.EXTENDED_TORQUE)
       fm_max = bool(CP_SP.safetyParam & RivianSafetyFlagsSP.FM_MAX_TORQUE)
-      tune = steer_tune.for_controller(extended, lambda k: self._params.get(k, return_default=True), fm_max_allowed=fm_max)
+      tune = steer_tune.for_controller(extended, lambda k: self._params.get(k, return_default=True), fm_max_allowed=fm_max,
+                                       angle_harness=self.angle_harness)
     self.erc = ExternalController(CP, tune)
 
     # angle-steering hold-to-confirm toggle (angle hardware only)

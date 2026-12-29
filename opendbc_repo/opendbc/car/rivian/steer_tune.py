@@ -8,6 +8,7 @@ The settings offer a preset (Stock / Highway / Aggressive / Custom / FM Max). Cu
   step down         5-7      torque decrease per 10 ms frame
   smoothing         on/off   the curvature smoothing and crawl hold the angle harness uses (values.py); the angle
                     harness has its own switches for those and ignores this one
+On the angle harness Highway and Custom are not offered and drive as Stock (resolve).
 
 Every tune except FM Max stays at or below CEILING, the last limits from the 2026 R1T tuning work (p90-sized low/mid
 cap, highway floored at stock + 10 %, rates 4/7). Going past stock sets RivianSafetyFlagsSP.EXTENDED_TORQUE, and the
@@ -41,6 +42,10 @@ PARAM_SMOOTHING = "RivianSteerSmoothing"
 PARAMS = (PARAM_PRESET, PARAM_LOW_BOOST, PARAM_HIGH_BOOST, PARAM_DELTA_UP, PARAM_DELTA_DOWN, PARAM_SMOOTHING)
 
 PRESET_STOCK, PRESET_HIGHWAY, PRESET_AGGRESSIVE, PRESET_CUSTOM, PRESET_FM_MAX = 0, 1, 2, 3, 4
+# Not on the angle harness. These two can step down 5 or 6 a frame, but once the driver's torque lowers the limit the
+# panda's extended limits want the full 7: it refuses the frame when the driver fights the wheel hard. Aggressive steps
+# down 7 and FM Max has its own panda limits.
+ANGLE_HARNESS_EXCLUDED = (PRESET_HIGHWAY, PRESET_CUSTOM)
 
 LOOKUP_BP = tuple(CarControllerParams.STEER_MAX_LOOKUP[0])  # 9, 13, 25, 27 m/s
 STOCK_V = tuple(CarControllerParams.STEER_MAX_LOOKUP[1])    # 385, 350, 295, 275
@@ -137,9 +142,12 @@ def _clip(value: int, lo: int, hi: int) -> int:
   return max(lo, min(hi, value))
 
 
-def resolve(get: Callable[[str], Any]) -> SteerTune:
-  """The tune the settings ask for, clipped to the allowed ranges. `get(key)` returns the stored value or None."""
+def resolve(get: Callable[[str], Any], angle_harness: bool = False) -> SteerTune:
+  """The tune the settings ask for, clipped to the allowed ranges. `get(key)` returns the stored value or None.
+  The panda flag (sunnypilot interfaces) and the car controller (for_controller) both come from here."""
   preset = _int(get(PARAM_PRESET), PRESET_STOCK)
+  if angle_harness and preset in ANGLE_HARNESS_EXCLUDED:
+    return STOCK
   if preset != PRESET_CUSTOM:
     return PRESETS.get(preset, STOCK)
   return SteerTune(
@@ -151,13 +159,14 @@ def resolve(get: Callable[[str], Any]) -> SteerTune:
   )
 
 
-def for_controller(extended_allowed: bool, get: Callable[[str], Any] | None, fm_max_allowed: bool = False) -> SteerTune:
+def for_controller(extended_allowed: bool, get: Callable[[str], Any] | None, fm_max_allowed: bool = False,
+                   angle_harness: bool = False) -> SteerTune:
   """The tune the controller may use: the settings' only when the panda has that tune's limits for this drive, otherwise
   stock torque and rates (the panda would refuse anything more). The panda uses its stock limits when both flags are
   set, so that is stock here too."""
   if get is None:
     return STOCK
-  tune = resolve(get)
+  tune = resolve(get, angle_harness)
   both = extended_allowed and fm_max_allowed
   if (tune.extended and (both or not extended_allowed)) or (tune.fm_max and (both or not fm_max_allowed)):
     return SteerTune(smoothing=tune.smoothing)
