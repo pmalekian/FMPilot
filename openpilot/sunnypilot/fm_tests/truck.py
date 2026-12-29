@@ -97,13 +97,15 @@ class Panda:
 
 class Truck:
   def __init__(self, harness=DUAL, settings=None, *, panda=True, alpha_long=False, alternative_experience=0, speed=10.0, angle=0.0, phase=0,
-               safety_param_sp=None):
+               safety_param_sp=None, controlsd=None):
+    """controlsd: a controls_bench.ControlsBench to run the real Controls object instead of the lines repeated in step()."""
     self.params = write_settings(settings or {})
     self.CP, self.CP_SP, self.ci = build_car(harness, alpha_long, alternative_experience)
     if safety_param_sp is not None:  # flags our own code never produces
       self.CP_SP.safetyParam = safety_param_sp
       self.ci = interfaces[CAR.RIVIAN_R1](self.CP, self.CP_SP)
-    self.lac = build_controller(self.CP, self.CP_SP, self.ci)
+    self.controlsd = controlsd
+    self.lac = build_controller(self.CP, self.CP_SP, self.ci) if controlsd is None else controlsd.controls.LaC
     self.vm, self.packer = VehicleModel(self.CP.as_reader()), CANPacker('rivian_primary_actuator')
     self.panda = Panda(self.CP, self.CP_SP) if panda else None
     self.erc = self.ci.CC.erc
@@ -123,9 +125,10 @@ class Truck:
     self.integral.clear()
 
   # --- the truck ------------------------------------------------------------------------------------------------------
-  def _can(self, *, driver, hands, brake, gas, cruise, gear, eac_error, eac, stalk, toi_fault):
+  def _can(self, *, driver, hands, brake, gas, cruise, gear, eac_error, eac, stalk, toi_fault, left, right):
     c = self.n % 15
     door = dict.fromkeys(('RearDriverDoor', 'FrontPassengerDoor', 'DriverDoor', 'RearPassengerDoor'), 2)
+    door |= {'TurnLightLeft': int(left), 'TurnLightRight': int(right)}
     kph = self.speed * 3.6
     msgs = [
       ('ESP_Status', 0, {'ESP_Status_Counter': c, 'ESP_Vehicle_Speed': kph, 'ESP_Vehicle_Speed_Q': 1}),
@@ -166,19 +169,37 @@ class Truck:
       self.eac = 1
     self.toi_active = bool(self.erc.toi_act_cmd)
 
+  def _controlsd(self, CS, active, *, lat, cruise, curvature, torque, accel, published, lp):
+    """What controlsd does for steering, without its other features (test_the_bench_runs_controlsd_in_its_own_order)."""
+    self.vm.update_params(lp.stiffnessFactor, lp.steerRatio)
+    measured = -self.vm.calc_curvature(math.radians(CS.steeringAngleDeg), CS.vEgo, lp.roll)
+    self.request, curvature_limited = clip_curvature(CS.vEgo, self.request, curvature if active else measured, lp.roll)
+    if not active:
+      self.lac.reset()
+    self.torque_request, _, self.lac_log = self.lac.update(active, CS, self.vm, lp, self.limited, self.request, None, curvature_limited,
+                                                           LIVE_DELAY + get_lat_smooth_seconds(CS.vEgo, self.CP.lateralSmoothSeconds))
+    if torque is not None:
+      self.torque_request = torque
+    cc = self.to_card = structs.CarControl()
+    cc.enabled, cc.latActive, cc.longActive = bool(cruise), active, bool(cruise)
+    cc.actuators.torque, cc.actuators.curvature, cc.actuators.accel = float(self.torque_request), float(self.request), accel
+    cc.actuators.longControlState = LongState.pid
+    if lat:
+      self.limited = abs(cc.actuators.torque - published) > 1e-2
+
   # --- one 10 ms frame ------------------------------------------------------------------------------------------------
   # In the order the processes run. card reads the CAN, publishes carState with the carOutput of its PREVIOUS apply, then
   # applies the carControl controlsd made from the previous carState. controlsd computes with the limited flag it set when
   # it last published, and sets the next one from its new request against that carOutput: a request two frames older.
   def step(self, *, speed=None, curvature=0.0, driver=0.0, hands=False, brake=False, gas=False, cruise=True, gear=4, lat=True, epas_dead=False,
-           eac_error=0, eac=None, stalk=0, toi_fault=False, accel=0.0, torque=None):
-    """torque: replaces the controller's request. eac: what the rack reports instead of its own state."""
+           eac_error=0, eac=None, stalk=0, toi_fault=False, accel=0.0, torque=None, left=False, right=False, model=None, plan_stop=False):
+    """torque: replaces the controller's request. model: a whole modelV2 for the real Controls object. eac: what the rack reports instead of its own state."""
     self.n += 1
     ns = 1_000_000_000 + self.n * 10_000_000
     if speed is not None:
       self.speed = float(speed)
     frames = self._can(driver=driver, hands=hands, brake=brake, gas=gas, cruise=cruise, gear=gear, eac_error=eac_error,
-                       eac=self.eac if eac is None else eac, stalk=stalk, toi_fault=toi_fault)
+                       eac=self.eac if eac is None else eac, stalk=stalk, toi_fault=toi_fault, left=left, right=right)
     if self.panda is not None:
       self.panda.rx(frames, ns // 1000)
     self.cs, _ = self.ci.update([(ns, frames + self.echo)])
@@ -196,22 +217,13 @@ class Truck:
     self.out, sends = self.ci.apply(applied.as_reader(), cc_sp, ns)
     self.reported = self.out.torque
 
-    # controlsd
-    self.vm.update_params(lp.stiffnessFactor, lp.steerRatio)
-    measured = -self.vm.calc_curvature(math.radians(CS.steeringAngleDeg), CS.vEgo, lp.roll)
-    self.request, curvature_limited = clip_curvature(CS.vEgo, self.request, curvature if active else measured, lp.roll)
-    if not active:
-      self.lac.reset()
-    self.torque_request, _, self.lac_log = self.lac.update(active, CS, self.vm, lp, self.limited, self.request, None, curvature_limited,
-                                                           LIVE_DELAY + get_lat_smooth_seconds(CS.vEgo, self.CP.lateralSmoothSeconds))
-    if torque is not None:
-      self.torque_request = torque
-    cc = self.to_card = structs.CarControl()
-    cc.enabled, cc.latActive, cc.longActive = bool(cruise), active, bool(cruise)
-    cc.actuators.torque, cc.actuators.curvature, cc.actuators.accel = float(self.torque_request), float(self.request), accel
-    cc.actuators.longControlState = LongState.pid
-    if lat:
-      self.limited = abs(cc.actuators.torque - published) > 1e-2
+    if self.controlsd is not None:
+      cc, _ = self.controlsd.step(v=0.0, car_state=CS, model=model, curvature=curvature, lat=lat, plan_stop=plan_stop, returned=published)
+      cc.enabled = cc.longActive = bool(cruise)
+      self.to_card, active, self.limited = cc, bool(cc.latActive), self.controlsd.controls.steer_limited_by_safety
+      self.torque_request, self.request = float(cc.actuators.torque), float(cc.actuators.curvature)
+    else:
+      self._controlsd(CS, active, lat=lat, cruise=cruise, curvature=curvature, torque=torque, accel=accel, published=published, lp=lp)
 
     self.echo = []
     if self.panda is not None:

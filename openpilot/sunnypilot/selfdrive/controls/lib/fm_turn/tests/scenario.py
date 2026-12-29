@@ -224,7 +224,8 @@ class SubMaster(dict):
 
 
 def forecast(x, i):
-  """desirePrediction: 4 horizons of 8, each summing to 1."""
+  """desirePrediction: 4 horizons of 8, each summing to 1. In float32, like everything modelV2 carries: several checks sit
+  right on a scripted value."""
   left = bool(x['left'][i]) or not x['right'][i]
   turn, away, lane = float(x['turn_prob'][i]), float(x['opposite'][i]), float(x['lane_prob'][i])
   row = [0.0] * 8
@@ -232,16 +233,16 @@ def forecast(x, i):
   row[TURN_RIGHT if left else TURN_LEFT] = away * (1 - turn)
   row[LANE_LEFT if left else LANE_RIGHT] = lane * (1 - turn) * (1 - away)
   row[NONE] = 1.0 - sum(row)
-  return row * 4
+  return np.float32(row).tolist() * 4
 
 
 def plan_path(curvature, speed):
   """33 points over 10 s of the model's path: an arc, y positive right like curvature."""
   s = max(speed, 0.8) * np.linspace(0, 10, 33) + np.linspace(0, 6, 33)
   if abs(curvature) < 1e-6:
-    return s.tolist(), (0.0 * s).tolist()
+    return np.float32(s).tolist(), (0.0 * s).tolist()
   heading = np.clip(s * curvature, -1.6, 1.6)
-  return (np.sin(heading) / curvature).tolist(), ((1 - np.cos(heading)) / curvature).tolist()
+  return np.float32(np.sin(heading) / curvature).tolist(), np.float32((1 - np.cos(heading)) / curvature).tolist()
 
 
 def run(x, modules, *, turn_assist=True):
@@ -279,7 +280,7 @@ def run(x, modules, *, turn_assist=True):
       px, py = plan_path(float(x['plan_k'][i]), v)
       state = m.lane_state(bool(x['lane_change'][i]))
       model = NS(timestampEof=now + BOOT_OFFSET_NS, frameId=k + 1, position=NS(x=px, y=py),
-                 action=NS(shouldStop=bool(x['model_stop'][i]), desiredCurvature=float(x['request'][i])),
+                 action=NS(shouldStop=bool(x['model_stop'][i]), desiredCurvature=float(np.float32(x['request'][i]))),
                  meta=NS(desirePrediction=forecast(x, i), laneChangeState=state))
       sm.put('modelV2', model, now)
       out['evidence'][k] = m.observe(m.intent, sm, model, model_ns=now, now_ns=now, now_boot_ns=now + BOOT_OFFSET_NS, lane_change_state=state)

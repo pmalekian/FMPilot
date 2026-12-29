@@ -104,9 +104,10 @@ def test_stock_torque_controllers(stock, ours, law):
   np.testing.assert_array_equal(stock[f'controller/{law}'], ours[f'controller/{law}'])
 
 
-@pytest.mark.parametrize('part', ['blendful', 'desire/0', 'desire/1', 'controlsd'])
+@pytest.mark.parametrize('part', ['blendful', 'desire/0', 'desire/1', 'controlsd', 'modeld/default', 'modeld/blendful', 'modeld/lane_turn'])
 def test_model_side_and_controlsd(stock, ours, part):
-  """desire: Lane Turn Desire off and on. controlsd: curvature and torque that leave state_control, signals included."""
+  """desire: Lane Turn Desire off and on. controlsd: curvature and torque that leave state_control. modeld: the desire the
+  network gets and what modeld_v2's main loop sends. Turn signals are in all of them, so Turn Assist's hooks run, switched off."""
   np.testing.assert_array_equal(stock[part], ours[part])
 
 

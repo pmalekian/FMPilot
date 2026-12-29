@@ -22,6 +22,7 @@ sys.path[0] = str(HERE)  # truck and drives as plain modules, whichever tree is 
 
 import controls_bench
 import drives
+import modeld_bench
 import truck
 
 from opendbc.car.structs import car
@@ -151,6 +152,29 @@ def record_controlsd(out):
   out['controlsd'] = np.array(rows, dtype=np.float64)
 
 
+def record_modeld(out):
+  """modeld_v2's main loop over a drive with signals at every speed, a lane change, stops and Blendful on: what the network
+  gets as desire and what leaves modeld."""
+  n, rng = 2400, np.random.default_rng(12)
+  t = np.arange(n) / 20
+  hold = lambda choices, every: np.repeat(rng.choice(choices, n // every + 1), every)[:n]  # noqa: E731
+  v = np.interp(t, [0, 10, 25, 40, 50, 60, 64, 75, 90, 100, 120], [0, 4, 14, 26, 9, 0, 0, 5, 12, 2, 7])
+  k = 0.6 * np.sin(t / 3) / np.maximum(v, 2.5) ** 2 * (v > 0.1)
+  arc = np.maximum(v, 0.8)[:, None] * np.linspace(0, 10, 33)
+  row = np.array([0.4, 0.3, 0.1, 0.1, 0.1, 0, 0, 0])
+  x = {'v': v, 'a_ego': np.gradient(v, 0.05), 'action': 0.6 * np.sin(t / 3) + rng.normal(0, 0.05, n), 'left': hold([0, 0, 1], 80) > 0,
+       'right': hold([0, 0, 0, 1], 100) > 0, 'pressed': hold([0, 0, 1], 30) > 0, 'driver': hold([-2.0, 2.0], 30), 'brake': hold([0, 0, 0, 1], 60) > 0,
+       'left_blindspot': hold([0, 0, 0, 1], 90) > 0, 'lat': hold([1, 1, 1, 0], 120) > 0, 'plan_stop': (t > 55) & (t < 64), 'model_stop': (t > 56) & (t < 64),
+       'wheel': -np.degrees(k * 3.08 * 15.2), 'plan_x': arc, 'plan_y': k[:, None] * arc ** 2 / 2, 'desire_pred': np.tile(row, (n, 4, 1))}
+  for name, settings in (('default', {}), ('blendful', {'Blendful': True}), ('lane_turn', {'LaneTurnDesire': True})):
+    r = modeld_bench.run(x, settings, harness=truck.XNOR)
+    out[f'modeld/{name}'] = np.array([(d, m.action.desiredCurvature, m.action.shouldStop, m.meta.laneChangeState.raw, m.meta.laneChangeDirection.raw,
+                                       s.laneTurnDirection.raw, s.blendfulCurvature, g.action.desiredCurvature)
+                                      for d, m, s, g in zip(r.desire, r.model, r.sp, r.driving, strict=True)], dtype=np.float64)
+    for key in settings:
+      Params().remove(key)
+
+
 def main():
   out = {}
   record_car_params(out)
@@ -160,6 +184,7 @@ def main():
   record_blendful(out)
   record_desire(out)
   record_controlsd(out)
+  record_modeld(out)
   from opendbc.car.rivian.values import RivianFlags
   if hasattr(RivianFlags, 'DUAL_INTERCEPT'):
     record_drives(out, truck.DUAL, drives.DRIVES, 'dual')

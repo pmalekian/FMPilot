@@ -1,6 +1,9 @@
 """controlsd's real Controls object on made-up messages, without the message queue: state_control and publish, one 10 ms step
 at a time. Like truck.py it imports only what clean AdventurePilot has, so record_stock.py can run it there."""
+import contextlib
+import time
 from types import SimpleNamespace
+from unittest import mock
 
 import numpy as np
 
@@ -8,6 +11,16 @@ try:
   from openpilot.sunnypilot.fm_tests import truck
 except ImportError:  # record_stock.py in another tree: this folder's own truck.py
   import truck
+
+
+START_NS, BOOT_NS = 100_000_000_000, 5_000_000_000
+
+
+@contextlib.contextmanager
+def clock(now):
+  """now: () -> ns. What the processes read as time."""
+  with mock.patch.multiple(time, monotonic=lambda: now() * 1e-9, monotonic_ns=now, clock_gettime_ns=lambda _: now() + BOOT_NS):
+    yield
 
 
 class FakeSM(dict):
@@ -44,20 +57,35 @@ class ControlsBench:
     self.sm['lateralDelay'].lateralDelay = self.LIVE_DELAY
     self.sm['longitudinalPlan'].speeds = [10.0] * 17
 
-  def step(self, *, v, angle=0.0, curvature=0.0, pressed=False, left=False, right=False, lat=True, clip=0.4, returned=None):
-    """clip: the most torque the car port gives back, to have safety-limited stretches. returned: carOutput's torque itself."""
+  def step(self, *, v, angle=0.0, curvature=0.0, pressed=False, left=False, right=False, lat=True, clip=0.4, returned=None, car_state=None,
+           model=None, plan_stop=False):
+    """clip: the most torque the car port gives back, to have safety-limited stretches. returned: carOutput's torque itself.
+    car_state, model: whole messages, instead of the few fields above."""
     sm, c, cs = self.sm, self.controls, self.sm['carState']
     cs.vEgo = cs.vEgoRaw = float(v)
     cs.steeringAngleDeg, cs.steeringPressed, cs.canValid, cs.gearShifter = float(angle), bool(pressed), True, 'drive'
     cs.leftBlinker, cs.rightBlinker, cs.standstill = bool(left), bool(right), bool(v < 0.01)
-    sm['modelV2'].action.desiredCurvature, sm['modelV2'].frameId = float(curvature), self.i // 5
+    if car_state is not None:
+      sm['carState'] = car_state
+    if model is not None:
+      sm['modelV2'] = model
+    else:
+      sm['modelV2'].action.desiredCurvature, sm['modelV2'].frameId = float(curvature), self.i // 5
+    sm['longitudinalPlan'].shouldStop = bool(plan_stop)
     for service in sm:
-      sm.logMonoTime[service], sm.recv_frame[service] = 10 ** 10 + self.i * 10 ** 7, self.i
+      sm.logMonoTime[service], sm.recv_frame[service] = START_NS + self.i * 10 ** 7, self.i
     sm['selfdriveStateSP'].mads.available, sm['selfdriveStateSP'].mads.active = True, bool(lat)
     # carOutput arrives with carState and is what card made of the request two frames back (truck.py has the order)
     sm['carOutput'].actuatorsOutput.torque = float(np.clip(self.applied[-2], -clip, clip)) if returned is None else returned
-    CC, state = c.state_control()
-    c.publish(CC, state)
+    with clock(lambda: START_NS + self.i * 10 ** 7):
+      CC, state = c.state_control()
+      c.publish(CC, state)
+      c.get_params_sp(sm)
     self.applied.append(CC.actuators.torque)
     self.i += 1
     return CC, state
+
+  def logged(self):
+    """carControlSP of the last step."""
+    self.controls.run_ext(self.sm, self.controls.pm)
+    return self.sent['carControlSP'].carControlSP
