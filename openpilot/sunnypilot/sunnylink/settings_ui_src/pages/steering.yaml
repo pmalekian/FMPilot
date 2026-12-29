@@ -745,6 +745,14 @@ sections:
       visibility:
       - {type: capability, field: brand, equals: rivian}
       - {type: param, key: FM_TurnHint, equals: true}
+  - key: FM_StarPilotLowSpeedCurvature
+    widget: toggle
+    title: 'Rivian: StarPilot Low-Speed Curvature'
+    description: Below 5.6 mph (9 km/h) the car asks for less steering, as StarPilot does, and adds some back in a turn the driving model has planned. Off is stock AdventurePilot. Not available with the Default model. Can be changed while driving.
+    visibility:
+    - {type: capability, field: brand, equals: rivian}
+    enablement:
+    - $ref: '#/macros/custom_model'
 - id: lane_centering
   title: Lane Centering
   description: Keep the car in the middle of the painted lane

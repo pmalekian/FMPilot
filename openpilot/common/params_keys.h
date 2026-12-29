@@ -389,6 +389,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_TurnHint", {PERSISTENT | BACKUP, BOOL, "0"}},  // turn signal hint to the driving model
     {"FM_TurnHintOnSignal", {PERSISTENT | BACKUP, BOOL, "1"}},  // with FM_TurnHint: below 20 mph the signal alone picks the side
     {"FM_TurnHintRepeat", {PERSISTENT | BACKUP, BOOL, "0"}},  // with FM_TurnHint: repeat the hint
+    {"FM_StarPilotLowSpeedCurvature", {PERSISTENT | BACKUP, BOOL, "0"}},  // Rivian, modeld_v2: StarPilot's 2.5 m/s curvature floor and creep turn correction
     {"FM_SteerController", {PERSISTENT | BACKUP, INT, "0"}},  // 0 Stock AdventurePilot, 1 StarPilot Tuned
     {"FM_SteerValuesApply", {PERSISTENT | BACKUP, BOOL, "0"}},  // apply the saved steering values below to the selected controller
     // saved steering values, percent; names, bounds and labels: sunnypilot/selfdrive/controls/lib/fm_starpilot/value_table.py

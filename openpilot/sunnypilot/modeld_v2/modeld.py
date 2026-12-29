@@ -45,12 +45,14 @@ from openpilot.sunnypilot.modeld_v2.constants import ModelConstants, Plan
 from openpilot.sunnypilot.modeld_v2.meta_helper import load_meta_constants
 from openpilot.sunnypilot.modeld_v2.camera_offset_helper import CameraOffsetHelper
 from openpilot.sunnypilot.modeld_v2.light_frame import get_light_warp_matrix
+from openpilot.sunnypilot.modeld_v2.starpilot_curvature import CreepTurn, action_curvature
 from openpilot.sunnypilot.livedelay.helpers import get_lat_delay
 from openpilot.sunnypilot.modeld_v2.modeld_base import ModelStateBase
 from openpilot.sunnypilot.modeld_v2.helpers import load_model
 from openpilot.sunnypilot.modeld_v2.frame_fusion import fused_with_warp
 from openpilot.sunnypilot.modeld_v2.model_adapters import get_model_adapter
 from openpilot.sunnypilot.models.helpers import get_active_bundle
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.helpers import is_rivian
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.turn_intent import TurnIntent
 from openpilot.sunnypilot.selfdrive.controls.lib.relc import RoadEdgeLaneChangeController
 from openpilot.sunnypilot import jetlink_adapter
@@ -249,6 +251,8 @@ class ModelState(ModelStateBase):
     else:
       desired_accel = model_output['action'][0, 1]
       desired_curvature = model_output['action'][0, 0] / (max(1.0, v_ego))**2
+      if getattr(self, 'starpilot_curvature', False):  # FM Pilot: FM_StarPilotLowSpeedCurvature, set by main()
+        desired_curvature = action_curvature(model_output['action'][0, 0], v_ego)
     if blendful is not None:
       desired_curvature += blendful(desired_curvature)
 
@@ -403,6 +407,8 @@ def main(demo=False):
   blendful = Blendful()
   blendful_enabled = False
   crawl_hold = CrawlHold()
+  starpilot_curvature = False
+  creep_turn = CreepTurn()
 
   while True:
     # Keep receiving frames until we are at least 1 frame ahead of previous extra frame
@@ -449,6 +455,7 @@ def main(demo=False):
       model.PLANPLUS_CONTROL = params.get("PlanplusControl", return_default=True)
       camera_offset_helper.load_offset(params)
       blendful_enabled = params.get_bool("Blendful")
+      starpilot_curvature = is_rivian(CP) and params.get_bool("FM_StarPilotLowSpeedCurvature")
     # the car's speed-scheduled crawl smoothing (CP.lateralSmoothSeconds), as stock modeld and controlsd use;
     # the model's own `lat` override still applies when it is larger. Only post-FOF models smooth (generation >= 10).
     lat_smooth_seconds = model.LAT_SMOOTH_SECONDS
@@ -483,6 +490,7 @@ def main(demo=False):
 
     frame_drop_ratio = frames_dropped / (1 + frames_dropped)
     model.frame_drop_ratio = frame_drop_ratio   # before model.run()
+    model.starpilot_curvature = starpilot_curvature
 
     bufs = {name: buf_extra if 'big' in name else buf_main for name in model.vision_input_names}
     transforms = {name: model_transform_extra if 'big' in name else model_transform_main for name in model.vision_input_names}
@@ -545,11 +553,20 @@ def main(demo=False):
         action.desiredCurvature = crawl_hold.update(action.desiredCurvature, prev_action.desiredCurvature, v_ego,
                                                     plan_xy[:, 0], plan_xy[:, 1], CP.lateralCrawlHoldSpeed,
                                                     sm['carControl'].latActive)
+      previous_curvature = prev_action.desiredCurvature
       prev_action = action
       fill_model_msg(drivingdata_send, modelv2_send, model_output, action,
                      publish_state, meta_main.frame_id, meta_extra.frame_id, frame_id,
                      frame_drop_ratio, meta_main.timestamp_eof, model_execution_time, live_calib_seen, meta_constants)
       modelv2_send.modelV2.big = model.chestnut
+      if starpilot_curvature:
+        # On what goes out only, like StarPilot: the next frame smooths from the action without it. Its own models only, not Jetlink's
+        creep_valid = type(model) is ModelState and 'action' in model_output and modelv2_send.valid and vipc_dropped_frames == 0
+        if correction := creep_turn.update(sm, modelv2_send.modelV2, v_ego, previous_curvature, valid=creep_valid):
+          modelv2_send.modelV2.action.desiredCurvature += correction
+          drivingdata_send.drivingModelData.action.desiredCurvature = modelv2_send.modelV2.action.desiredCurvature
+      else:
+        creep_turn.reset()
 
       desire_state = modelv2_send.modelV2.meta.desireState
       l_lane_change_prob = desire_state[log.Desire.laneChangeLeft]

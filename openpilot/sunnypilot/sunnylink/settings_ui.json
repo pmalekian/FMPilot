@@ -1699,6 +1699,26 @@
                   ]
                 }
               ]
+            },
+            {
+              "key": "FM_StarPilotLowSpeedCurvature",
+              "widget": "toggle",
+              "title": "Rivian: StarPilot Low-Speed Curvature",
+              "description": "Below 5.6 mph (9 km/h) the car asks for less steering, as StarPilot does, and adds some back in a turn the driving model has planned. Off is stock AdventurePilot. Not available with the Default model. Can be changed while driving.",
+              "visibility": [
+                {
+                  "type": "capability",
+                  "field": "brand",
+                  "equals": "rivian"
+                }
+              ],
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "custom_model_active",
+                  "equals": true
+                }
+              ]
             }
           ]
         },

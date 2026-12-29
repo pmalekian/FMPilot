@@ -143,6 +143,11 @@ class SteeringLayoutMici(NavScroller):
     for row in (on_signal, repeat):
       row.set_visible(lambda: self._turn_hint.checked)
 
+    low_speed_curvature = ParamToggleRow(tr("StarPilot low-speed curvature"), "FM_StarPilotLowSpeedCurvature",
+                                         description=tr("Below 5.6 mph (9 km/h) the car asks for less steering, as StarPilot does, " +
+                                                        "and adds some back in a turn the driving model has planned.\n" +
+                                                        "Off is stock AdventurePilot.\nDoes nothing with the Default model."))
+
     self._scroller.add_widgets([
       steering_mode,
       handover_mode,
@@ -159,4 +164,5 @@ class SteeringLayoutMici(NavScroller):
       self._turn_hint,
       on_signal,
       repeat,
+      low_speed_curvature,
     ])
