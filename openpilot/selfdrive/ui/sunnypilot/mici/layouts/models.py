@@ -12,6 +12,7 @@ from openpilot.cereal import custom
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigConfirmationDialog, BigDialog
 from openpilot.sunnypilot.models.helpers import ACTIVE_BUNDLE_KEYS, get_selected_bundle
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigParamControl
+from openpilot.selfdrive.ui.sunnypilot.mici.widgets.param_rows import ParamChoiceRow
 from openpilot.selfdrive.ui.ui_state import ui_state, device
 from openpilot.selfdrive.ui.sunnypilot.model_info import (active_source, big_model_state, bundles_for_source, carrying_model,
                                                            default_model_name, model_cache_size_mb, model_info, queued_name,
@@ -104,9 +105,15 @@ class ModelsLayoutMici(NavScroller):
                                            description=tr("Adds a gentle nudge toward lane center on top of the model's own steering, stronger when " +
                                                           "lane lines are clear. Yields around obstacles. Not available with the Default model. " +
                                                           "Turning this on turns off Lane Centering."))
+    self.blendful_min_speed = ParamChoiceRow(tr("blendful min speed"), "FM_BlendfulMinSpeed",
+                                             ((5.0, tr("5.0 m/s (stock)")), (0.6, tr("0.6 m/s"))), 5.0,
+                                             description=tr("Blendful fades out below this speed.\n" +
+                                                            "5.0 m/s is 11 mph (18 km/h), 0.6 m/s is 1.3 mph (2 km/h).\n" +
+                                                            "On the angle harness, turn off crawl hold (steering) to use it below 7 mph."))
+    self.blendful_min_speed.set_visible(lambda: self.blendful_toggle._checked)
 
     self.main_items = [self.current_model_info, self.jetlink_btn, self.select_model_btn, self.cancel_download_btn, self.refresh_btn, self.clear_cache_btn,
-                       self.blendful_toggle]
+                       self.blendful_toggle, self.blendful_min_speed]
     self._scroller.add_widgets(self.main_items)
 
   @property

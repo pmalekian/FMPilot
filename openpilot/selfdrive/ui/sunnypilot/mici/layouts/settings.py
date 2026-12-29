@@ -11,6 +11,7 @@ from openpilot.selfdrive.ui.mici.widgets.button import BigCircleButton
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigConfirmationDialog, BigDialog
 from openpilot.selfdrive.ui.sunnypilot.mici.layouts.sunnylink import SunnylinkLayoutMici
 from openpilot.selfdrive.ui.sunnypilot.mici.layouts.models import ModelsLayoutMici
+from openpilot.selfdrive.ui.sunnypilot.mici.layouts.steering import SteeringLayoutMici, is_rivian
 from openpilot.selfdrive.ui.sunnypilot.mici.widgets.logo_upload_dialog import LogoUploadDialogMici
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app, FontWeight
@@ -51,6 +52,12 @@ class SettingsLayoutSP(OP.SettingsLayout):
     models_btn = SettingsBigButton(tr("models"), "", gui_app.texture("../../sunnypilot/selfdrive/assets/offroad/icon_models.png", ICON_SIZE, ICON_SIZE))
     models_btn.set_click_callback(lambda: gui_app.push_widget(models_panel))
 
+    steering_panel = SteeringLayoutMici()
+    steering_btn = SettingsBigButton(tr("steering"), "", gui_app.texture("../../sunnypilot/selfdrive/assets/offroad/icon_lateral.png",
+                                                                         ICON_SIZE, ICON_SIZE))
+    steering_btn.set_click_callback(lambda: gui_app.push_widget(steering_panel))
+    steering_btn.set_visible(is_rivian)
+
     # A fresh dialog each time, so the server is only ever started by a widget that is on screen
     logo_btn = SettingsBigButton(tr("screen saver"), "", gui_app.texture("icons_mici/settings.png", ICON_SIZE, ICON_SIZE))
     logo_btn.set_click_callback(lambda: gui_app.push_widget(LogoUploadDialogMici()))
@@ -74,6 +81,7 @@ class SettingsLayoutSP(OP.SettingsLayout):
     items.insert(1, models_btn)
     items.insert(5, sunnylink_btn)
     items.insert(6, logo_btn)
+    items.insert(1, steering_btn)  # after driving
 
     # front slots (only one ever visible at a time): exit-always-offroad, then enable-onroad
     items.insert(0, self._enable_offroad_btn_onroad)
