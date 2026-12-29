@@ -367,7 +367,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"RivianAngleSteerPhase",           {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, INT,  "0"}},
     {"RivianAngleSaturated",            {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, BOOL, "0"}},
     {"RivianOfftrackCompensationEnabled", {PERSISTENT | BACKUP, BOOL, "0"}},
-    // steering tune, torque control only (opendbc car/rivian/steer_tune.py): 0 Stock, 1 Highway, 2 Aggressive, 3 Custom
+    // steering tune, torque control only (opendbc car/rivian/steer_tune.py): 0 Stock, 1 Highway, 2 Aggressive, 3 Custom, 4 FM Max
     {"RivianSteerTune",                 {PERSISTENT | BACKUP, INT,  "0"}},
     {"RivianSteerLowBoost",             {PERSISTENT | BACKUP, INT,  "0"}},
     {"RivianSteerHighBoost",            {PERSISTENT | BACKUP, INT,  "0"}},
@@ -375,6 +375,48 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"RivianSteerDeltaDown",            {PERSISTENT | BACKUP, INT,  "5"}},
     {"RivianSteerSmoothing",            {PERSISTENT | BACKUP, BOOL, "0"}},
     {"RivianOfftrackCompensationGain", {PERSISTENT | BACKUP, FLOAT, "0.5"}},
+
+    // FM Pilot (Dec 29 port)
+    {"FM_AngleLowSpeedSmoothing", {PERSISTENT | BACKUP, BOOL, "1"}},  // angle harness: AP's low-speed curvature smoothing and its matching delay
+    {"FM_AngleCrawlHold", {PERSISTENT | BACKUP, BOOL, "1"}},  // angle harness: AP's crawl hold below 3 m/s
+    {"FM_BlendfulMinSpeed", {PERSISTENT | BACKUP, FLOAT, "5.0"}},  // m/s, 0.3 to 5.0, 5.0 = stock
+    {"FM_TurnAssist", {PERSISTENT | BACKUP, BOOL, "0"}},  // low-speed torque assist and curvature ramps in turns
+    {"FM_TurnHint", {PERSISTENT | BACKUP, BOOL, "0"}},  // turn signal hint to the driving model
+    {"FM_TurnHintOnSignal", {PERSISTENT | BACKUP, BOOL, "1"}},  // with FM_TurnHint: below 20 mph the signal alone picks the side
+    {"FM_TurnHintRepeat", {PERSISTENT | BACKUP, BOOL, "0"}},  // with FM_TurnHint: repeat the hint
+    {"FM_SteerController", {PERSISTENT | BACKUP, INT, "0"}},  // 0 Stock AdventurePilot, 1 StarPilot Tuned
+    {"FM_SteerValuesApply", {PERSISTENT | BACKUP, BOOL, "0"}},  // apply the saved steering values below to the selected controller
+    // saved steering values, percent; names, bounds and labels: sunnypilot/selfdrive/controls/lib/fm_starpilot/value_table.py
+    {"FM_SteerVal_ff_gain_left", {PERSISTENT | BACKUP, FLOAT, "0"}},
+    {"FM_SteerVal_ff_gain_right", {PERSISTENT | BACKUP, FLOAT, "0"}},
+    {"FM_SteerVal_turn_in_boost_left", {PERSISTENT | BACKUP, FLOAT, "0.5"}},
+    {"FM_SteerVal_turn_in_boost_right", {PERSISTENT | BACKUP, FLOAT, "0.5"}},
+    {"FM_SteerVal_unwind_taper_left", {PERSISTENT | BACKUP, FLOAT, "0.5"}},
+    {"FM_SteerVal_unwind_taper_right", {PERSISTENT | BACKUP, FLOAT, "0.5"}},
+    {"FM_SteerVal_center_taper_max", {PERSISTENT | BACKUP, FLOAT, "0.5"}},
+    {"FM_SteerVal_highway_center_taper_max", {PERSISTENT | BACKUP, FLOAT, "0.5"}},
+    {"FM_SteerVal_center_deadband_crawl_deg", {PERSISTENT | BACKUP, FLOAT, "0"}},
+    {"FM_SteerVal_center_deadband_low_deg", {PERSISTENT | BACKUP, FLOAT, "0"}},
+    {"FM_SteerVal_center_deadband_mid_deg", {PERSISTENT | BACKUP, FLOAT, "0.5"}},
+    {"FM_SteerVal_center_deadband_fast_deg", {PERSISTENT | BACKUP, FLOAT, "0.5"}},
+    {"FM_SteerVal_center_deadband_highway_deg", {PERSISTENT | BACKUP, FLOAT, "0.5"}},
+    {"FM_SteerVal_turn_in_threshold_reduction_left", {PERSISTENT | BACKUP, FLOAT, "0"}},
+    {"FM_SteerVal_turn_in_threshold_reduction_right", {PERSISTENT | BACKUP, FLOAT, "0"}},
+    {"FM_SteerVal_unwind_threshold_increase_left", {PERSISTENT | BACKUP, FLOAT, "0"}},
+    {"FM_SteerVal_unwind_threshold_increase_right", {PERSISTENT | BACKUP, FLOAT, "0"}},
+    {"FM_SteerVal_crawl_turn_in_ff_boost_left", {PERSISTENT | BACKUP, FLOAT, "0"}},
+    {"FM_SteerVal_crawl_turn_in_ff_boost_right", {PERSISTENT | BACKUP, FLOAT, "0"}},
+    {"FM_SteerVal_low_speed_angle_assist_max_torque", {PERSISTENT | BACKUP, FLOAT, "0"}},
+    {"FM_SteerVal_curvy_speed_min", {PERSISTENT | BACKUP, FLOAT, "0"}},
+    {"FM_SteerVal_curvy_speed_max", {PERSISTENT | BACKUP, FLOAT, "0"}},
+    {"FM_SteerVal_curvy_turn_in_trim_speed_min", {PERSISTENT | BACKUP, FLOAT, "0"}},
+    {"FM_SteerVal_curvy_turn_in_trim_speed_max", {PERSISTENT | BACKUP, FLOAT, "0"}},
+    {"FM_SteerVal_curvy_turn_in_trim_left", {PERSISTENT | BACKUP, FLOAT, "0"}},
+    {"FM_SteerVal_curvy_turn_in_trim_right", {PERSISTENT | BACKUP, FLOAT, "0"}},
+    {"FM_SteerVal_curvy_unwind_floor_relief_left", {PERSISTENT | BACKUP, FLOAT, "0"}},
+    {"FM_SteerVal_curvy_unwind_floor_relief_right", {PERSISTENT | BACKUP, FLOAT, "0"}},
+    {"FM_SteerVal_curvy_unwind_extra_reduction_left", {PERSISTENT | BACKUP, FLOAT, "0"}},
+    {"FM_SteerVal_curvy_unwind_extra_reduction_right", {PERSISTENT | BACKUP, FLOAT, "0"}},
 
     // Stop Distance
     {"SPStopDistance",            {PERSISTENT | BACKUP, INT, "60"}},

@@ -430,6 +430,28 @@ struct CarControlSP @0xa5cd762cd951a455 {
   intelligentCruiseButtonManagement @4 :IntelligentCruiseButtonManagement;
   laneCentering @5 :LaneCentering;
 
+  # FM Pilot: steering state of this frame, for logs only
+  fmSteerController @6 :FmSteerController;  # the torque controller built for this drive
+  fmValuesStatus @7 :FmValuesStatus;        # what became of the saved steering values at the start of this drive
+  fmValuesActive @8 :Bool;                  # the saved values acted this frame (no driver, safety or curvature limit in the way)
+  fmTorqueHeadroom @9 :Float32;             # the controller's steer_max, 1.0 unless the FM Max tune is on. 0 = not published
+  fmTurnTorque @10 :Float32;                # Turn Assist torque added, in the units and sign of actuators.torque (positive left)
+  fmTurnCurvature @11 :Float32;             # 1/m, Turn Assist curvature added to the request. positive is to the right
+  fmTurnUnlock @12 :UInt8;                  # Turn Assist curvature ramp: 0 idle, 1 unlocked at a crawl, 2 rolling turn, 3 turn ended
+
+  enum FmSteerController {
+    stock @0;
+    stockV0 @1;
+    starPilot @2;
+  }
+
+  enum FmValuesStatus {
+    off @0;           # the setting is off
+    applied @1;
+    refused @2;       # a bad value or a combined limit broken, so none of them are used
+    notSupported @3;  # this controller can't take them (V0, NNLC, jerk-aware)
+  }
+
   struct LaneCentering {
     active @0 :Bool;         # the lane lines passed every gate this frame
     holding @1 :Bool;        # inside the deadband, so deliberately doing nothing
@@ -525,6 +547,12 @@ struct ModelDataV2SP @0xa1680744031fdb2d {
   blendfulLeftProb @7 :Float32;
   blendfulRightProb @8 :Float32;
   blendfulLaneWidth @9 :Float32;
+
+  # FM Pilot, for logs only
+  fmTurnHint @10 :UInt8;            # turn hint sent to the model this frame, as log.Desire: 0 none, 1 turnLeft, 2 turnRight
+  fmTurnHintReason @11 :UInt8;      # why it was or wasn't sent, codes in controls/lib/fm_turn/turn_intent.py. 0 = hint off
+  fmTurnHintRepeats @12 :UInt8;     # repeats sent for this signal, the first hint not counted
+  fmBlendfulMinSpeed @13 :Float32;  # m/s, Blendful minimum speed in use. 0 = not published
 
   enum TurnDirection {
     none @0;
