@@ -86,6 +86,15 @@ class SteerTune:
     return LOOKUP_BP, tuple(v)
 
   @property
+  def scale_code(self) -> int:
+    """The scale curve as one number: 0 for stock's, a different one for every curve up to the ceiling. The learned torque
+    values are kept by it (torqued)."""
+    code = 0
+    for value, stock, ceiling in zip(self.lookup[1], STOCK_V, CEILING_V, strict=True):
+      code = code * (ceiling - stock + 1) + value - stock
+    return code
+
+  @property
   def extended(self) -> bool:
     """Needs the panda's extended limits: anything past stock torque or rates (smoothing alone does not)."""
     past_stock = self.low_boost or self.high_boost or self.delta_up != DELTA_UP_RANGE[0] or self.delta_down != DELTA_DOWN_RANGE[0]
@@ -190,7 +199,8 @@ def torque_flag(safety_param: int) -> int:
 
 def for_drive(safety_param: int, get: Callable[[str], Any] | None) -> SteerTune:
   """The tune for a drive with this sunnypilot safety param (CP_SP.safetyParam): the settings' only when the panda has that
-  tune's limits, otherwise stock torque and rates (the panda would refuse anything more)."""
+  tune's limits, otherwise stock torque and rates (the panda would refuse anything more). The car controller and the learned
+  torque values (torqued) both take it from here."""
   if get is None:
     return STOCK
   tune = resolve(get)

@@ -6,8 +6,10 @@ See the LICENSE.md file in the root directory for more details.
 """
 import numpy as np
 
+from opendbc.car.rivian import steer_tune
 from opendbc.car.structs import car
 
+from openpilot.cereal import custom
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.sunnypilot import PARAMS_UPDATE_PERIOD
@@ -15,6 +17,15 @@ from openpilot.sunnypilot import PARAMS_UPDATE_PERIOD
 RELAXED_MIN_BUCKET_POINTS = np.array([1, 200, 300, 500, 500, 300, 200, 1])
 
 ALLOWED_CARS = ['toyota', 'hyundai', 'rivian', 'honda']
+
+
+def torque_scale_code(CP: car.CarParams, CP_SP: custom.CarParamsSP, params: Params) -> int:
+  """FM Pilot: what a normalized torque of 1.0 means on this drive, as a number. A Rivian's steering tune sets it, and the learned values only
+  hold for the scale they were learned on. Taken from the same place as the car controller's tune (rivian/carcontroller.py). 0 is the stock
+  scale, every other car, and no CP_SP (offline tools)."""
+  if CP.brand != 'rivian' or CP_SP is None:
+    return 0
+  return steer_tune.for_drive(CP_SP.safetyParam, lambda key: params.get(key, return_default=True)).scale_code
 
 
 class TorqueEstimatorExt:

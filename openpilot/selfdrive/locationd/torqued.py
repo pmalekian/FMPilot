@@ -4,7 +4,7 @@ import numpy as np
 from collections import deque, defaultdict
 
 import openpilot.cereal.messaging as messaging
-from openpilot.cereal import log
+from openpilot.cereal import custom, log
 from opendbc.car.structs import car
 from openpilot.common.constants import ACCELERATION_DUE_TO_GRAVITY
 from openpilot.common.params import Params
@@ -13,7 +13,7 @@ from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.locationd.helpers import PointBuckets, ParameterEstimator, PoseCalibrator, Pose
 from openpilot.sunnypilot.livedelay.helpers import get_lat_delay
-from openpilot.sunnypilot.selfdrive.locationd.torqued_ext import TorqueEstimatorExt
+from openpilot.sunnypilot.selfdrive.locationd.torqued_ext import TorqueEstimatorExt, torque_scale_code
 
 HISTORY = 5  # secs
 POINTS_PER_BUCKET = 1500
@@ -36,6 +36,7 @@ MIN_BUCKET_POINTS = np.array([100, 300, 500, 500, 500, 500, 300, 100])
 MIN_ENGAGE_BUFFER = 2  # secs
 
 VERSION = 1  # bump this to invalidate old parameter caches
+SCALE_CODE_SHIFT = 8  # FM Pilot: the bits of `version` above VERSION hold the torque scale the values were learned on, 0 = stock
 ALLOWED_CARS = ['toyota', 'hyundai', 'rivian', 'honda', 'volkswagen']
 
 
@@ -54,7 +55,7 @@ class TorqueBuckets(PointBuckets):
 
 
 class TorqueEstimator(ParameterEstimator, TorqueEstimatorExt):
-  def __init__(self, CP, decimated=False, track_all_points=False):
+  def __init__(self, CP, decimated=False, track_all_points=False, CP_SP=None):
     ParameterEstimator.__init__(self)
     TorqueEstimatorExt.__init__(self, CP)
     self.CP = CP
@@ -105,6 +106,7 @@ class TorqueEstimator(ParameterEstimator, TorqueEstimatorExt):
     # try to restore cached params
     params = Params()
     self.params = params
+    self.version = VERSION | torque_scale_code(CP, CP_SP, params) << SCALE_CODE_SHIFT
     params_cache = params.get("CarParamsPrevRoute")
     torque_cache = params.get("LiveTorqueParameters")
     if params_cache is not None and torque_cache is not None:
@@ -113,7 +115,7 @@ class TorqueEstimator(ParameterEstimator, TorqueEstimatorExt):
           cache_ltp = log_evt.lateralTorqueParameters
         with car.CarParams.from_bytes(params_cache) as msg:
           cache_CP = msg
-        if self.get_restore_key(cache_CP, cache_ltp.version) == self.get_restore_key(CP, VERSION):
+        if self.get_restore_key(cache_CP, cache_ltp.version) == self.get_restore_key(CP, self.version):
           if cache_ltp.valid:
             initial_params = {
               'latAccelFactor': cache_ltp.latAccelFactorFiltered,
@@ -246,7 +248,7 @@ class TorqueEstimator(ParameterEstimator, TorqueEstimatorExt):
     msg = messaging.new_message('lateralTorqueParameters')
     msg.valid = valid
     lateralTorqueParameters = msg.lateralTorqueParameters
-    lateralTorqueParameters.version = VERSION
+    lateralTorqueParameters.version = self.version
     lateralTorqueParameters.useParams = self.use_params
 
     # Calculate raw estimates when possible, only update filters when enough points are gathered
@@ -289,7 +291,9 @@ def main():
   sm = messaging.SubMaster(['carControl', 'carOutput', 'carState', 'extrinsicsCalibration', 'deviceMotion', 'lateralDelay'], poll='deviceMotion')
 
   params = Params()
-  estimator = TorqueEstimator(messaging.log_from_bytes(params.get("CarParams", block=True), car.CarParams))
+  CP = messaging.log_from_bytes(params.get("CarParams", block=True), car.CarParams)
+  CP_SP = messaging.log_from_bytes(params.get("CarParamsSP", block=True), custom.CarParamsSP)
+  estimator = TorqueEstimator(CP, CP_SP=CP_SP)
 
   while True:
     sm.update()
