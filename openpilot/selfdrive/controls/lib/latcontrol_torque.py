@@ -10,6 +10,7 @@ from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.selfdrive.controls.lib.latcontrol import LatControl
 from openpilot.common.pid import PIDController
 
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_starpilot import stock_hooks
 from openpilot.sunnypilot.selfdrive.controls.lib.latcontrol_torque_ext import LatControlTorqueExt
 
 # At higher speeds (25+mph) we can assume:
@@ -53,6 +54,9 @@ class LatControlTorque(LatControl):
     # FM Pilot: the largest torque request by speed. FM Max allows more than 1.0 at low speed, every other tune and car is 1.0
     self.steer_headroom = controller_headroom(CP, CP_SP)
     self.steer_headroom_weight = 0.0
+    # FM Pilot: the saved steering values (fm_starpilot.values.SurfaceValues), None = not applied. Set by controlsd_ext
+    self.values = None
+    self.fm_values_active = False  # the values may act this frame
 
   def update_torque_parameters(self, latAccelFactor, latAccelOffset, friction):
     self.torque_params.latAccelFactor = latAccelFactor
@@ -89,6 +93,12 @@ class LatControlTorque(LatControl):
     curvature_deadzone = abs(VM.calc_curvature(math.radians(self.steering_angle_deadzone_deg), CS.vEgo, 0.0))
     lateral_accel_deadzone = curvature_deadzone * CS.vEgo ** 2
 
+    # FM Pilot: the saved steering values act at three points, only while nothing limits the torque and the driver doesn't steer
+    values = stock_hooks.frame_values(self.values, active, CS, steer_limited_by_safety, curvature_limited)
+    self.fm_values_active = values is not None
+    if values is not None:
+      lateral_accel_deadzone = stock_hooks.deadzone(values, CS.vEgo, VM, self.torque_params, lateral_accel_deadzone)
+
     delay_frames = int(np.clip(lat_delay / self.dt + 1, 1, self.lat_accel_request_buffer_len))
     expected_lateral_accel = self.lat_accel_request_buffer[-delay_frames]
     setpoint = expected_lateral_accel
@@ -101,7 +111,10 @@ class LatControlTorque(LatControl):
     ff = gravity_adjusted_future_lateral_accel
     # latAccelOffset corrects roll compensation bias from device roll misalignment relative to car roll
     ff -= self.torque_params.latAccelOffset
-    ff += get_friction(error + JERK_GAIN * desired_lateral_jerk, lateral_accel_deadzone, FRICTION_THRESHOLD, self.torque_params)
+    friction_threshold = FRICTION_THRESHOLD
+    if values is not None:
+      ff, friction_threshold = stock_hooks.feedforward(values, CS.vEgo, setpoint, desired_lateral_jerk, ff, friction_threshold)
+    ff += get_friction(error + JERK_GAIN * desired_lateral_jerk, lateral_accel_deadzone, friction_threshold, self.torque_params)
 
     if not active:
       output_torque = 0.0
@@ -130,6 +143,10 @@ class LatControlTorque(LatControl):
       pid_log.desiredLateralAccel = float(setpoint)
       pid_log.desiredLateralJerk = float(desired_lateral_jerk)
       pid_log.saturated = bool(self._check_saturation(self.steer_max - abs(output_torque) < 1e-3, CS, steer_limited_by_safety, curvature_limited))
+
+      if values is not None:
+        output_torque = stock_hooks.output(values, CS, VM, params, desired_curvature, self.torque_params, self.steer_max, output_torque)
+        pid_log.output = float(-output_torque)
 
     # TODO left is positive in this convention
     return -output_torque, 0.0, pid_log

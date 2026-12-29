@@ -10,15 +10,21 @@ import openpilot.cereal.messaging as messaging
 from openpilot.cereal import log, custom
 
 from opendbc.car import structs
+from opendbc.car.rivian.steer_tune import controller_headroom
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
+from openpilot.selfdrive.controls.lib.latcontrol_torque import LatControlTorque
 from openpilot.sunnypilot import PARAMS_UPDATE_PERIOD
 from openpilot.sunnypilot.livedelay.helpers import get_lat_delay
 from openpilot.sunnypilot.modeld_v2.modeld_base import ModelStateBase
 from openpilot.sunnypilot.selfdrive.controls.lib.blinker_pause_lateral import BlinkerPauseLateral
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_starpilot.controller import LatControlTorqueStarPilot
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_starpilot.values import SurfaceValues
 from openpilot.sunnypilot.selfdrive.controls.lib.lane_centering import LaneCenteringController
 from openpilot.sunnypilot.selfdrive.controls.lib.latcontrol_torque_v0 import LatControlTorque as LatControlTorqueV0
 from openpilot.sunnypilot.selfdrive.controls.lib.rivian_offtrack import RivianOfftrack
+
+STARPILOT_TUNED = 1  # FM_SteerController. Any other value is the stock AdventurePilot controller
 
 
 class ControlsExt(ModelStateBase):
@@ -42,9 +48,29 @@ class ControlsExt(ModelStateBase):
     self.pm_services_ext = ['carControlSP']
 
   def initialize_lateral_control(self, lac, CI, dt):
-    if self.CP.lateralTuning.which() == 'torque' and self.params.get("TorqueControlTune") == 0.0:
-      return LatControlTorqueV0(self.CP, self.CP_SP, CI, dt)
+    # The names are carControlSP.fmSteerController's
+    self.fm_steer_controller = 'stock'
+    if self.CP.lateralTuning.which() == 'torque':
+      if self.CP.brand == 'rivian' and self.params.get("FM_SteerController", return_default=True) == STARPILOT_TUNED:
+        self.fm_steer_controller = 'starPilot'
+        lac = LatControlTorqueStarPilot(self.CP, self.CP_SP, CI, dt, headroom=controller_headroom(self.CP, self.CP_SP))
+      elif self.params.get("TorqueControlTune") == 0.0:
+        self.fm_steer_controller = 'stockV0'
+        lac = LatControlTorqueV0(self.CP, self.CP_SP, CI, dt)
+
+    self.fm_values_status = self.apply_steer_values(lac)
     return lac
+
+  def apply_steer_values(self, lac) -> str:
+    """FM Pilot: gives the saved steering values to the controller, once per drive. Returns carControlSP.fmValuesStatus."""
+    if not self.params.get_bool("FM_SteerValuesApply"):
+      return 'off'
+    # They act inside the StarPilot law and AP's v1 law. V0 has no place for them, and NNLC and the jerk-aware controller replace what they
+    # change in the v1 law; the StarPilot controller runs neither.
+    if not isinstance(lac, LatControlTorque) or (self.fm_steer_controller == 'stock' and lac.extension.replaces_torque):
+      return 'notSupported'
+    lac.values, status = SurfaceValues.from_params(lambda key: self.params.get(key, return_default=True), self.CP)
+    return status
 
   def get_params_sp(self, sm: messaging.SubMaster) -> None:
     if time.monotonic() - self._param_update_time > PARAMS_UPDATE_PERIOD:
@@ -126,7 +152,17 @@ class ControlsExt(ModelStateBase):
     }
 
     return custom.CarControlSP.new_message(leadOne=self._leads[0], leadTwo=self._leads[1], mads=mads,
-                                           intelligentCruiseButtonManagement=icbm, laneCentering=lane_centering)
+                                           intelligentCruiseButtonManagement=icbm, laneCentering=lane_centering,
+                                           **self.fm_steering_log())
+
+  def fm_steering_log(self) -> dict:
+    """FM Pilot's steering fields of carControlSP for this frame, after LaC.update. For logs only."""
+    return {
+      'fmSteerController': self.fm_steer_controller,
+      'fmValuesStatus': self.fm_values_status,
+      'fmValuesActive': self.fm_values_status == 'applied' and self.LaC.fm_values_active,
+      'fmTorqueHeadroom': float(self.LaC.steer_max),
+    }
 
   @staticmethod
   def publish_ext(CC_SP: custom.CarControlSP, sm: messaging.SubMaster, pm: messaging.PubMaster) -> None:

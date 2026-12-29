@@ -263,7 +263,7 @@ sections:
   - key: FM_SteerController
     widget: multiple_button
     title: 'Rivian: Steering Controller'
-    description: "How steering torque is calculated. Stock AdventurePilot: the standard torque controller. StarPilot Tuned: StarPilot's torque controller for Rivian. The stock controller's extras (Neural Network Lateral Control, the torque override and custom torque tuning) do not act while StarPilot Tuned is selected."
+    description: "How steering torque is calculated. Stock AdventurePilot: the standard torque controller. StarPilot Tuned: StarPilot's torque controller for Rivian. Neural Network Lateral Control, the Lateral Jerk Torque Controller, Manual Real-Time Tuning and the Torque Control Tune Version do not act while StarPilot Tuned is selected."
     options:
     - {value: 0, label: Stock AdventurePilot}
     - {value: 1, label: StarPilot Tuned}
@@ -275,7 +275,7 @@ sections:
   - key: FM_SteerValuesApply
     widget: toggle
     title: 'Rivian: Apply Saved Steering Values'
-    description: Applies the saved steering values to the selected steering controller. With the stock controller they are not applied while the older v0.0 Torque Control Tune Version, Neural Network Lateral Control or the Lateral Jerk Torque Controller is in use.
+    description: Applies the saved steering values to the selected steering controller, Stock AdventurePilot or StarPilot Tuned. With the stock controller they are not applied while the older v0.0 Torque Control Tune Version, Neural Network Lateral Control or the Lateral Jerk Torque Controller is in use. None are applied when the turn strength, near center, crawl boost and curve cut values for one turn direction add up to more than 25%.
     visibility:
     - {type: capability, field: brand, equals: rivian}
     needs_onroad_cycle: true
@@ -406,7 +406,7 @@ sections:
     - key: FM_SteerVal_center_deadband_crawl_deg
       widget: option
       title: 'Center deadband: Deadband at a stop'
-      description: Default 0%. 0% changes nothing. The highest value that can act also depends on the driving situation.
+      description: Default 0%. 0% changes nothing. One set too high turns off all five at that speed. Less fits at lower speed, and over 11% never acts.
       min: 0.0
       max: 25.0
       step: 0.25
@@ -420,7 +420,7 @@ sections:
     - key: FM_SteerVal_center_deadband_low_deg
       widget: option
       title: 'Center deadband: Deadband at 11 mph'
-      description: Default 0%. 0% changes nothing. The highest value that can act also depends on the driving situation.
+      description: Default 0%. 0% changes nothing. One set too high turns off all five at that speed. Less fits at lower speed, and over 11% never acts.
       min: 0.0
       max: 25.0
       step: 0.25
@@ -434,7 +434,7 @@ sections:
     - key: FM_SteerVal_center_deadband_mid_deg
       widget: option
       title: 'Center deadband: Deadband at 22 mph'
-      description: Default 0.5%. 0% changes nothing. The highest value that can act also depends on the driving situation.
+      description: Default 0.5%. 0% changes nothing. One set too high turns off all five at that speed. Less fits at lower speed, and over 11% never acts.
       min: 0.0
       max: 25.0
       step: 0.25
@@ -448,7 +448,7 @@ sections:
     - key: FM_SteerVal_center_deadband_fast_deg
       widget: option
       title: 'Center deadband: Deadband at 34 mph'
-      description: Default 0.5%. 0% changes nothing. The highest value that can act also depends on the driving situation.
+      description: Default 0.5%. 0% changes nothing. One set too high turns off all five at that speed. Less fits at lower speed, and over 11% never acts.
       min: 0.0
       max: 25.0
       step: 0.25
@@ -462,7 +462,7 @@ sections:
     - key: FM_SteerVal_center_deadband_highway_deg
       widget: option
       title: 'Center deadband: Deadband at 56 mph and up'
-      description: Default 0.5%. 0% changes nothing. The highest value that can act also depends on the driving situation.
+      description: Default 0.5%. 0% changes nothing. One set too high turns off all five at that speed. Less fits at lower speed, and over 11% never acts.
       min: 0.0
       max: 25.0
       step: 0.25
@@ -560,7 +560,7 @@ sections:
     - key: FM_SteerVal_low_speed_angle_assist_max_torque
       widget: option
       title: 'Low speed: Wheel angle assist'
-      description: Default 0%. 0% changes nothing. The highest value that can act also depends on the driving situation.
+      description: Default 0%. 0% changes nothing. Any value above 0% can hold torque to 100% below about 17 mph, which takes away part of FM Max's extra torque.
       min: 0.0
       max: 25.0
       step: 0.25

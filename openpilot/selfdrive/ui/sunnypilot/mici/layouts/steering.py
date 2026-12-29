@@ -42,7 +42,8 @@ class SteerValuesLayoutMici(NavScroller):
     row = PercentRow(label, value.param_key, (low, high), value_table.STEP_PERCENT, value.default_percent,
                      title=f"{tr(value.group).lower()}\n{label}",
                      description=f"{tr(value.group)}: {label}.\n" +
-                                 f"{low:.2f} % to {high:.2f} %. " + tr("Default") + f" {value.default_percent:.2f} %.")
+                                 f"{low:.2f} % to {high:.2f} %. " + tr("Default") + f" {value.default_percent:.2f} %." +
+                                 (f"\n{tr(value.note)}" if value.note else ""))
     row.set_enabled(ui_state.is_offroad)
     return row
 
@@ -115,13 +116,14 @@ class SteeringLayoutMici(NavScroller):
     controller = ParamChoiceRow(tr("steering controller"), "FM_SteerController",
                                 ((0, tr("stock AdventurePilot")), (1, tr("StarPilot tuned"))), 0,
                                 description=tr("What computes the steering torque.\n" +
-                                               "The stock controller's extras do not act with StarPilot tuned.\n" +
+                                               "NNLC, jerk-aware and the V0 tune do not act with StarPilot tuned.\n" +
                                                "Takes effect on the next drive."))
     controller.set_enabled(ui_state.is_offroad)
 
     self._apply_values = ParamToggleRow(tr("apply saved values"), "FM_SteerValuesApply",
-                                        description=tr("Applies your saved steering values to the selected controller.\n" +
-                                                       "The stock controller skips them with its V0 tune, NNLC or the jerk-aware option.\n" +
+                                        description=tr("Applies your saved steering values to either steering controller.\n" +
+                                                       "Stock skips them with its V0 tune, NNLC or the jerk-aware option.\n" +
+                                                       "None apply if one turn side's strength values total over 25 %.\n" +
                                                        "Takes effect on the next drive."))
     self._apply_values.set_enabled(ui_state.is_offroad)
     values_panel = SteerValuesLayoutMici()
