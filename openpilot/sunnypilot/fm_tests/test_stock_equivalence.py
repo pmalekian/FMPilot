@@ -1,0 +1,134 @@
+"""With every option at its default this tree steers exactly like clean AdventurePilot 7176ee58a: same bytes on the bus,
+same controller output, same desires and curvature. PLAN 6.1.
+
+record_stock.py runs in its own process with an empty Params folder; the clean base was recorded the same way into
+fixtures/stock_7176ee58a.vec. FM_STOCK_TREE=<checkout of the base> records it again instead of reading the fixture.
+"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from openpilot.sunnypilot.fm_tests import drives
+
+HERE = Path(__file__).resolve().parent
+TREE = HERE.parents[2]
+DUAL_INTERCEPT, SECONDARY_TX = 4, 2
+LOG = ('speed', 'angle', 'torque', 'torque_limited', 'reported', 'angle_command', 'angle_active', 'torque_active', 'overlap', 'request', 'curvature', 'toi')
+
+
+def record(tree):
+  with tempfile.TemporaryDirectory(dir='/dev/shm' if os.path.isdir('/dev/shm') else None) as folder:
+    paths = [str(Path(tree) / p) for p in ('', 'opendbc_repo', 'msgq_repo', 'rednose_repo', 'tinygrad_repo', 'teleoprtc_repo', 'panda')]
+    env = {**os.environ, 'PYTHONPATH': ':'.join(paths), 'PARAMS_ROOT': folder + '/params', 'PYTHONDONTWRITEBYTECODE': '1'}
+    env.pop('OPENPILOT_PREFIX', None)
+    done = subprocess.run([sys.executable, str(HERE / 'record_stock.py'), folder + '/out.vec'], env=env, cwd=tree, capture_output=True, text=True, timeout=300)
+    assert done.returncode == 0, done.stderr[-3000:]
+    return read(folder + '/out.vec')
+
+
+def read(path):
+  with np.load(path) as f:
+    return {k: f[k] for k in f.files}
+
+
+@pytest.fixture(scope='module')
+def stock():
+  tree = os.environ.get('FM_STOCK_TREE')
+  return record(tree) if tree else read(HERE / 'fixtures' / 'stock_7176ee58a.vec')
+
+
+@pytest.fixture(scope='module')
+def ours():
+  return record(TREE)
+
+
+def explain(a, b, name):
+  """Where two drives part, in the numbers behind the bytes."""
+  n = min(len(a), len(b))
+  first = int(np.flatnonzero((a[:n] != b[:n]).any(axis=1))[0]) if (a[:n] != b[:n]).any() else n
+  row = {k: (float(a[first][i]), float(b[first][i])) for i, k in enumerate(LOG) if first < n and a[first][i] != b[first][i]}
+  return f'{name}: first difference at frame {first} (stock, ours): {row}'
+
+
+@pytest.mark.parametrize('name', drives.DRIVES)
+def test_dual_intercept_sends_what_ap_sends_on_its_own_angle_harness(stock, ours, name):
+  """His truck: every frame on the internal panda's buses equals the xnor angle harness on the clean base; the red panda
+  gets the 0x110 / 0x100 copies on bus 4 every frame and nothing else."""
+  for part in ('index', 'data'):
+    assert np.array_equal(stock[f'can/angle/{name}/{part}'], ours[f'can/dual/{name}/{part}']), \
+      explain(stock[f'can/angle/{name}/trace'], ours[f'can/dual/{name}/trace'], name)
+  assert np.array_equal(stock[f'can/angle/{name}/trace'], ours[f'can/dual/{name}/trace']), 'reported torque or state'
+  frames, copied = ours[f'copies/{name}']
+  assert frames == copied == drives.DRIVES[name][2]
+
+
+def test_the_drives_do_reach_every_case(stock):
+  t = {name: dict(zip(LOG, stock[f'can/angle/{name}/trace'].T, strict=True)) for name in drives.DRIVES}
+  to_torque = lambda name: int((np.diff(t[name]['torque_active']) > 0).sum())  # noqa: E731
+  to_angle = lambda name: int(((np.diff(t[name]['angle_active']) > 0) & (t[name]['torque_active'][:-1] > 0)).sum())  # noqa: E731
+  for name in ('override', 'override_highway', 'epas_dead', 'below_speed', 'below_speed_tight', 'icon_tap'):
+    assert to_torque(name) >= 1 and to_angle(name) >= 1, name
+  for name in ('late_rack', 'error_at_start'):
+    assert to_angle(name) == 1, name
+  for name in ('below_speed', 'below_speed_tight', 'icon_tap'):
+    assert t[name]['overlap'].sum() > 20, name
+  assert not t['torque_only']['angle_active'].any() and np.abs(t['torque_only']['torque']).max() == 385
+  assert np.abs(t['torque_only']['angle']).max() > 95  # past 90 deg: the 2-frame releases and the 95 % cap
+
+
+@pytest.mark.parametrize('name', ['steady', 'override', 'faults'])
+def test_plain_torque_harness(stock, ours, name):
+  for part in ('index', 'data', 'trace'):
+    assert np.array_equal(stock[f'can/torque/{name}/{part}'], ours[f'can/torque/{name}/{part}']), part
+
+
+def test_car_params(stock, ours):
+  for key in ('torque/0', 'torque/1', 'xnor/0', 'xnor/1'):
+    assert json.loads(str(stock['car/' + key])) == json.loads(str(ours['car/' + key])), key
+  for long in '01':
+    want, got = (json.loads(str(x)) for x in (stock['car/xnor/' + long], ours['car/dual/' + long]))
+    got['CP']['flags'] &= ~DUAL_INTERCEPT
+    red = got['CP']['safetyConfigs'].pop()
+    assert red['safetyParam'] == SECONDARY_TX and got == want
+
+
+@pytest.mark.parametrize('law', ['v1', 'v0'])
+def test_stock_torque_controllers(stock, ours, law):
+  assert str(stock[f'controller/{law}/class']) == str(ours[f'controller/{law}/class'])
+  np.testing.assert_array_equal(stock[f'controller/{law}'], ours[f'controller/{law}'])
+
+
+@pytest.mark.parametrize('part', ['blendful', 'desire/0', 'desire/1', 'controlsd'])
+def test_model_side_and_controlsd(stock, ours, part):
+  """desire: Lane Turn Desire off and on. controlsd: curvature and torque that leave state_control, signals included."""
+  np.testing.assert_array_equal(stock[part], ours[part])
+
+
+def test_sunnylink_settings_only_grew():
+  """No stock row disappeared or changed its param's choices, except the ones PLAN section 2 changes."""
+  from openpilot.sunnypilot.sunnylink.tools import compile_settings_ui  # noqa: F401  (the page sources stay compiled; test_compile_settings_ui checks that)
+  ours_ui = settings_rows(json.loads((TREE / 'openpilot/sunnypilot/sunnylink/settings_ui.json').read_text()))
+  stock_ui = json.loads((HERE / 'fixtures' / 'stock_settings_rows.json').read_text())
+  assert set(stock_ui) <= set(ours_ui)
+  changed = {k for k, v in stock_ui.items() if ours_ui[k] != v}
+  assert changed <= {'RivianSteerTune', 'RivianEnableAngleSteering'}, changed
+  assert ours_ui['RivianSteerTune'][:4] == stock_ui['RivianSteerTune']  # the stock tunes keep their numbers; FM Max added
+
+
+def settings_rows(node):
+  """{param key: [option values]} of every row, at any depth."""
+  rows = {}
+  if isinstance(node, dict):
+    if isinstance(node.get('key'), str) and 'widget' in node:
+      rows[node['key']] = [o.get('value') for o in node.get('options') or []]
+    node = list(node.values())
+  if isinstance(node, list):
+    for child in node:
+      rows.update(settings_rows(child))
+  return rows
