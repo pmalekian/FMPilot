@@ -4,13 +4,14 @@ Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 
-FM Pilot: settable minimum speed (FM_BlendfulMinSpeed) and, only while it is below AdventurePilot's 5 m/s, two extra rules
-for letting go (low_speed_release). Both from FM Pilot's StarPilot port (blendful.py, blendful_runtime.py; 0922dbd172, 210cb36d6).
+FM Pilot: settable minimum speed (FM_BlendfulMinSpeed) and, with FM_BlendfulTurnRelease on, two extra rules for letting go
+(low_speed_release). Both from FM Pilot's StarPilot port (blendful.py, blendful_runtime.py; 0922dbd172, 210cb36d6).
 """
 import math
 
 import numpy as np
 
+from openpilot.cereal import log
 from openpilot.common.constants import CV
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.realtime import DT_MDL
@@ -39,15 +40,18 @@ def clamp_min_speed(value) -> float:
   return min(max(speed, MIN_SPEED_LOWEST), MIN_SPEED) if math.isfinite(speed) else MIN_SPEED
 
 
-def low_speed_release(min_speed: float, v_ego: float, left_blinker: bool, right_blinker: bool, turn_desire_prob: float) -> bool:
-  """Whether Blendful must let go (active=False) because the car is turning. Always False at the default minimum speed.
+def model_turn_prob(model_output: dict[str, np.ndarray]) -> float:
+  """The model's own turn prediction for this frame, P(turnLeft) + P(turnRight), as published in modelV2.meta.desireState. Not the desire
+  fed to the model, nor desire_pred (the forecast). 0.0 if the model has none."""
+  if 'desire_state' not in model_output:
+    return 0.0
+  state = model_output['desire_state'][0].reshape(-1)
+  return float(state[log.Desire.turnLeft] + state[log.Desire.turnRight])
 
-  turn_desire_prob is the model's own turn prediction for this frame, P(turnLeft) + P(turnRight): the parsed (softmaxed)
-  model_output['desire_state'][0] at log.Desire.turnLeft (1) and log.Desire.turnRight (2), published as
-  modelV2.meta.desireState. It is not the desire fed to the model, nor desire_pred (the forecast). Pass 0.0 if the model has none.
-  """
-  if not min_speed < MIN_SPEED:
-    return False
+
+def low_speed_release(v_ego: float, left_blinker: bool, right_blinker: bool, turn_desire_prob: float) -> bool:
+  """Whether Blendful must let go (active=False) because the car is turning: any turn signal below 20 mph, or the model itself predicts a turn,
+  at any speed. Asked only with FM_BlendfulTurnRelease on, whatever the minimum speed."""
   signal = left_blinker or right_blinker
   return bool((signal and v_ego < SIGNAL_RELEASE_SPEED) or turn_desire_prob > TURN_DESIRE_PROB)
 

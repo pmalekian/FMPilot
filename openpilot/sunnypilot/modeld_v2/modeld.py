@@ -40,7 +40,7 @@ from openpilot.selfdrive.modeld.modeld import ChestnutGpuState
 
 from openpilot.sunnypilot.modeld_v2.fill_model_msg import fill_model_msg, fill_pose_msg, PublishState, get_curvature_from_output
 from openpilot.sunnypilot.modeld_v2.parse_model_outputs import Parser
-from openpilot.sunnypilot.modeld_v2.blendful import Blendful
+from openpilot.sunnypilot.modeld_v2.blendful import Blendful, low_speed_release, model_turn_prob
 from openpilot.sunnypilot.modeld_v2.constants import ModelConstants, Plan
 from openpilot.sunnypilot.modeld_v2.meta_helper import load_meta_constants
 from openpilot.sunnypilot.modeld_v2.camera_offset_helper import CameraOffsetHelper
@@ -406,6 +406,7 @@ def main(demo=False):
   turn_intent = TurnIntent(lambda key: params.get(key, return_default=True), CP)  # FM Pilot: turn signal hint, FM_TurnHint
   blendful = Blendful()
   blendful_enabled = False
+  blendful_turn_release = False
   crawl_hold = CrawlHold()
   starpilot_curvature = False
   creep_turn = CreepTurn()
@@ -455,6 +456,8 @@ def main(demo=False):
       model.PLANPLUS_CONTROL = params.get("PlanplusControl", return_default=True)
       camera_offset_helper.load_offset(params)
       blendful_enabled = params.get_bool("Blendful")
+      blendful.set_min_speed(params.get("FM_BlendfulMinSpeed", return_default=True))
+      blendful_turn_release = params.get_bool("FM_BlendfulTurnRelease")
       starpilot_curvature = is_rivian(CP) and params.get_bool("FM_StarPilotLowSpeedCurvature")
     # the car's speed-scheduled crawl smoothing (CP.lateralSmoothSeconds), as stock modeld and controlsd use;
     # the model's own `lat` override still applies when it is larger. Only post-FOF models smooth (generation >= 10).
@@ -545,6 +548,9 @@ def main(demo=False):
       if not sm['carControl'].latActive:
         prev_action.desiredCurvature = sm['controlsState'].curvature
       blendful_active = desire == log.Desire.none and DH.lane_change_state == log.LaneChangeState.off
+      if blendful_turn_release:  # FM Pilot
+        CS = sm['carState']
+        blendful_active = blendful_active and not low_speed_release(v_ego, CS.leftBlinker, CS.rightBlinker, model_turn_prob(model_output))
       action = model.get_action_from_model(model_output, prev_action, lat_action_t, long_action_t, v_ego,
                                            partial(blendful.update, model_output, v_ego, blendful_active, enabled=blendful_enabled),
                                            lat_smooth_seconds=lat_smooth_seconds)
@@ -581,6 +587,7 @@ def main(demo=False):
       mdv2sp_send.modelDataV2SP.laneTurnDirection = DH.lane_turn_direction
       turn_intent.fill_log(mdv2sp_send.modelDataV2SP, desire)
       mdv2sp_send.modelDataV2SP.blendfulCurvature = blendful.curvature
+      mdv2sp_send.modelDataV2SP.fmBlendfulMinSpeed = blendful.min_speed
       mdv2sp_send.modelDataV2SP.blendfulTrust = float(blendful.trust)
       mdv2sp_send.modelDataV2SP.modelCurvature = float(blendful.model_curvature)
       mdv2sp_send.modelDataV2SP.blendfulGoingAround = bool(blendful.going_around)
