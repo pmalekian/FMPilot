@@ -379,7 +379,11 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     // FM Pilot (Dec 29 port)
     {"FM_AngleLowSpeedSmoothing", {PERSISTENT | BACKUP, BOOL, "1"}},  // angle harness: AP's low-speed curvature smoothing and its matching delay
     {"FM_AngleCrawlHold", {PERSISTENT | BACKUP, BOOL, "1"}},  // angle harness: AP's crawl hold below 3 m/s
+    {"FM_HandoverMode", {PERSISTENT | BACKUP, INT, "0"}},  // angle harness, angle <-> torque handover: 0 Stock AdventurePilot, 1 DD-Angle, 2 EVPilot
+    {"FM_AngleTorqueOverlap", {PERSISTENT | BACKUP, BOOL, "0"}},  // angle harness: angle and torque overlap during a handover, with any handover mode
+    {"FM_AssistYield", {PERSISTENT | BACKUP, BOOL, "0"}},  // any Rivian: low-speed torque stops pulling back when the driver steers tighter into a turn
     {"FM_BlendfulMinSpeed", {PERSISTENT | BACKUP, FLOAT, "5.0"}},  // m/s, 0.3 to 5.0, 5.0 = stock
+    {"FM_BlendfulTurnRelease", {PERSISTENT | BACKUP, BOOL, "0"}},  // Blendful lets go for a turn signal below 20 mph or a turn the model predicts
     {"FM_TurnAssist", {PERSISTENT | BACKUP, BOOL, "0"}},  // low-speed torque assist and curvature ramps in turns
     {"FM_TurnHint", {PERSISTENT | BACKUP, BOOL, "0"}},  // turn signal hint to the driving model
     {"FM_TurnHintOnSignal", {PERSISTENT | BACKUP, BOOL, "1"}},  // with FM_TurnHint: below 20 mph the signal alone picks the side

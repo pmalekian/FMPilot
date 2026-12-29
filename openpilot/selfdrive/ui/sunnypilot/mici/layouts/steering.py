@@ -59,6 +59,27 @@ class SteeringLayoutMici(NavScroller):
     steering_mode.set_visible(has_angle_harness)
     steering_mode.set_enabled(ui_state.is_offroad)
 
+    handover_mode = ParamChoiceRow(tr("handover mode"), "FM_HandoverMode",
+                                   ((0, tr("stock AdventurePilot")), (1, tr("DD-Angle")), (2, tr("EVPilot"))), 0,
+                                   description=tr("How steering passes between angle and torque.\n" +
+                                                  "DD-Angle: the handover logic of DeliciousDairy's DD-Angle-Fix fork.\n" +
+                                                  "EVPilot: its hands-on detection and shorter return to angle, but no return " +
+                                                  "while the wheel is moving or being pushed.\n" +
+                                                  "Takes effect on the next drive."))
+    overlap = ParamToggleRow(tr("angle-torque overlap"), "FM_AngleTorqueOverlap",
+                             description=tr("Angle and torque overlap during a handover instead of a hard switch.\n" +
+                                            "Works with any handover mode.\n" +
+                                            "Takes effect on the next drive."))
+    for row in (handover_mode, overlap):
+      row.set_visible(has_angle_harness)
+      row.set_enabled(ui_state.is_offroad)
+
+    assist_yield = ParamToggleRow(tr("assist yield"), "FM_AssistYield",
+                                  description=tr("Below about 20 mph (32 km/h), when you steer tighter into a turn than the car wants, " +
+                                                 "its steering torque stops pulling back.\n" +
+                                                 "Takes effect on the next drive."))
+    assist_yield.set_enabled(ui_state.is_offroad)
+
     torque_tune = ParamChoiceRow(tr("torque tune"), "RivianSteerTune",
                                  ((0, tr("stock")), (1, tr("highway")), (2, tr("aggressive")), (3, tr("custom")), (4, tr("FM Max"))), 0,
                                  description=tr("How much steering torque is allowed. Tap to step.\n" +
@@ -70,9 +91,13 @@ class SteeringLayoutMici(NavScroller):
     torque_tune.set_enabled(ui_state.is_offroad)
 
     smoothing = ParamToggleRow(tr("low-speed smoothing"), "FM_AngleLowSpeedSmoothing",
-                               description=tr("AdventurePilot's steering smoothing below 18 mph (29 km/h). On is stock."))
+                               description=tr("AdventurePilot's steering smoothing below about 18 mph (29 km/h). On is stock.\n" +
+                                              "Off removes it in every steering path, angle and torque.\n" +
+                                              "Takes effect on the next drive."))
     crawl_hold = ParamToggleRow(tr("crawl hold"), "FM_AngleCrawlHold",
-                                description=tr("AdventurePilot holds the wheel steady below 7 mph (11 km/h) on a straight path.\nOn is stock."))
+                                description=tr("AdventurePilot's crawl hold below 7 mph (11 km/h). On is stock.\n" +
+                                               "Blendful cannot act below 7 mph while this is on.\n" +
+                                               "Takes effect on the next drive."))
     for row in (smoothing, crawl_hold):
       row.set_visible(has_angle_harness)
       row.set_enabled(ui_state.is_offroad)
@@ -107,6 +132,9 @@ class SteeringLayoutMici(NavScroller):
 
     self._scroller.add_widgets([
       steering_mode,
+      handover_mode,
+      overlap,
+      assist_yield,
       torque_tune,
       smoothing,
       crawl_hold,

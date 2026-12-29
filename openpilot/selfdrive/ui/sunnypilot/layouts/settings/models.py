@@ -118,10 +118,13 @@ class ModelsLayout(Widget):
     # the label shows the stored speed, so a value other than the two choices is not hidden
     self.blendful_min_speed = option_item_sp(tr("Blendful Minimum Speed"), "FM_BlendfulMinSpeed", 0, 1,
                                              tr("Blendful acts above this speed. 5.0 m/s (11 mph) is stock. At 0.6 m/s (1.3 mph) it also " +
-                                                "acts at low speed, and lets go for turn signals below 20 mph and when the model turns. " +
-                                                "With the Rivian angle harness it can only act below 3 m/s with Crawl Hold off."),
+                                                "acts at low speed. With the Rivian angle harness it cannot act below 7 mph (3 m/s) while " +
+                                                "Crawl Hold is on."),
                                              value_map={0: 0.6, 1: 5.0}, label_width=560,
                                              label_callback=lambda _: self._blendful_min_speed_label())
+    self.blendful_turn_release = toggle_item_sp(tr("Blendful Turn Release"),
+                                                tr("Blendful lets go for any turn signal below 20 mph (32 km/h), and when the driving model itself " +
+                                                   "predicts a turn. Can be changed while driving."), param="FM_BlendfulTurnRelease")
 
     self.camera_offset = option_item_sp(tr("Adjust Camera Offset"), "CameraOffset", -35, 35,
                                         tr("Virtually shift camera's perspective to move model's center to Left(+ values) or Right (- values)"),
@@ -129,8 +132,8 @@ class ModelsLayout(Widget):
                                         lambda v: f"{v / 100:.2f} m")
 
     self.items = [self.small_model_item, self.big_model_item, self.jetlink_item, self.cancel_download_item, self.download_item,
-                  self.refresh_item, self.clear_cache_item, self.blendful_toggle, self.blendful_min_speed, self.lane_turn_desire_toggle,
-                  self.lane_turn_value_control, self.lagd_toggle, self.delay_control, self.camera_offset]
+                  self.refresh_item, self.clear_cache_item, self.blendful_toggle, self.blendful_min_speed, self.blendful_turn_release,
+                  self.lane_turn_desire_toggle, self.lane_turn_value_control, self.lagd_toggle, self.delay_control, self.camera_offset]
 
   @staticmethod
   def _blendful_min_speed_label() -> str:
@@ -367,7 +370,9 @@ class ModelsLayout(Widget):
       self.blendful_toggle.action_item.set_state(False)
       self.blendful_toggle.action_item.set_enabled(False)
 
-    self.blendful_min_speed.set_visible(blendful_allowed and self.blendful_toggle.action_item.get_state())
+    for item in (self.blendful_min_speed, self.blendful_turn_release):
+      item.set_visible(blendful_allowed and self.blendful_toggle.action_item.get_state())
+    self.blendful_turn_release.action_item.set_state(ui_state.params.get_bool("FM_BlendfulTurnRelease"))
 
     blendful_desc = self._blendful_desc if blendful_allowed else \
       f"<b>{tr('Select a non-Default model to use Blendful.')}</b><br><br>{self._blendful_desc}"

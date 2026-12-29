@@ -80,6 +80,87 @@
               ]
             },
             {
+              "key": "FM_HandoverMode",
+              "widget": "multiple_button",
+              "needs_onroad_cycle": true,
+              "title": "Rivian: Handover Mode",
+              "description": "How steering passes between angle and torque, for example when you take the wheel. Stock AdventurePilot: the standard handover. DD-Angle: the handover logic of DeliciousDairy's DD-Angle-Fix fork. EVPilot: EVPilot's handover logic, with its own hands-on detection, a shorter return to angle, and no return to angle while the wheel is moving or being pushed.",
+              "options": [
+                {
+                  "value": 0,
+                  "label": "Stock AdventurePilot"
+                },
+                {
+                  "value": 1,
+                  "label": "DD-Angle"
+                },
+                {
+                  "value": 2,
+                  "label": "EVPilot"
+                }
+              ],
+              "visibility": [
+                {
+                  "type": "capability",
+                  "field": "brand",
+                  "equals": "rivian"
+                },
+                {
+                  "type": "capability",
+                  "field": "rivian_angle_harness",
+                  "equals": true
+                }
+              ],
+              "enablement": [
+                {
+                  "type": "offroad_only"
+                }
+              ]
+            },
+            {
+              "key": "FM_AngleTorqueOverlap",
+              "widget": "toggle",
+              "needs_onroad_cycle": true,
+              "title": "Rivian: Angle-Torque Overlap",
+              "description": "Angle and torque steering overlap during a handover instead of a hard switch. Works with any Handover Mode.",
+              "visibility": [
+                {
+                  "type": "capability",
+                  "field": "brand",
+                  "equals": "rivian"
+                },
+                {
+                  "type": "capability",
+                  "field": "rivian_angle_harness",
+                  "equals": true
+                }
+              ],
+              "enablement": [
+                {
+                  "type": "offroad_only"
+                }
+              ]
+            },
+            {
+              "key": "FM_AssistYield",
+              "widget": "toggle",
+              "needs_onroad_cycle": true,
+              "title": "Rivian: Assist Yield",
+              "description": "Below about 20 mph (32 km/h), when you steer tighter into a turn than the car wants, its steering torque stops pulling back.",
+              "visibility": [
+                {
+                  "type": "capability",
+                  "field": "brand",
+                  "equals": "rivian"
+                }
+              ],
+              "enablement": [
+                {
+                  "type": "offroad_only"
+                }
+              ]
+            },
+            {
               "key": "RivianSteerTune",
               "widget": "multiple_button",
               "needs_onroad_cycle": true,
@@ -562,7 +643,7 @@
               "widget": "toggle",
               "needs_onroad_cycle": true,
               "title": "Rivian: Low-Speed Steering Smoothing",
-              "description": "AdventurePilot smooths the driving model's steering requests below about 18 mph with the angle harness, in both steering modes. Turning this off removes that smoothing.",
+              "description": "AdventurePilot's low-speed steering smoothing (below about 18 mph). Off removes it for the whole drive in every steering path: torque only, torque fallback, Always-Torque Below Speed and angle steering. AdventurePilot added it to calm a low-speed wobble in angle mode.",
               "visibility": [
                 {
                   "type": "capability",
@@ -586,7 +667,7 @@
               "widget": "toggle",
               "needs_onroad_cycle": true,
               "title": "Rivian: Crawl Hold",
-              "description": "AdventurePilot holds the wheel steady below 3 m/s (7 mph) while the planned path is straight, with the angle harness, in both steering modes. Turning this off removes that hold. Blendful can only act below 3 m/s with this off.",
+              "description": "AdventurePilot's crawl hold below 7 mph (3 m/s). Off removes it for the whole drive. Blendful cannot act below 7 mph while this is on.",
               "visibility": [
                 {
                   "type": "capability",
@@ -4666,7 +4747,7 @@
               "key": "FM_BlendfulMinSpeed",
               "widget": "multiple_button",
               "title": "Blendful Minimum Speed",
-              "description": "Blendful acts above this speed. 5.0 m/s (11 mph) is stock. At 0.6 m/s (1.3 mph) it also acts at low speed, and lets go for turn signals below 20 mph and when the model turns. With the Rivian angle harness it can only act below 3 m/s with Crawl Hold off.",
+              "description": "Blendful acts above this speed. 5.0 m/s (11 mph) is stock. At 0.6 m/s (1.3 mph) it also acts at low speed. With the Rivian angle harness it cannot act below 7 mph (3 m/s) while Crawl Hold is on.",
               "options": [
                 {
                   "value": 5.0,
@@ -4677,6 +4758,26 @@
                   "label": "0.6 m/s"
                 }
               ],
+              "visibility": [
+                {
+                  "type": "param",
+                  "key": "Blendful",
+                  "equals": true
+                }
+              ],
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "custom_model_active",
+                  "equals": true
+                }
+              ]
+            },
+            {
+              "key": "FM_BlendfulTurnRelease",
+              "widget": "toggle",
+              "title": "Blendful Turn Release",
+              "description": "Blendful lets go for any turn signal below 20 mph (32 km/h), and when the driving model itself predicts a turn. Can be changed while driving.",
               "visibility": [
                 {
                   "type": "param",

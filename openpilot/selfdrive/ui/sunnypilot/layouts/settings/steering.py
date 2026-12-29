@@ -104,6 +104,28 @@ class SteeringLayout(Widget):
                            + tr("Takes effect after changing from OffRoad to OnRoad.")),
       label_callback=lambda speed: ("Off" if speed == 0 else f'{speed} km/h' if ui_state.is_metric else f'{speed} mph'),
     )
+    self._handover_mode = multiple_button_item_sp(
+      param="FM_HandoverMode",
+      title=lambda: tr("Rivian: Handover Mode"),
+      description=lambda: tr("How steering passes between angle and torque, for example when you take the wheel. Stock AdventurePilot: the standard " +
+                             "handover. DD-Angle: the handover logic of DeliciousDairy's DD-Angle-Fix fork. EVPilot: EVPilot's handover " +
+                             "logic, with its own hands-on detection, a shorter return to angle, and no return to angle while the wheel is moving " +
+                             "or being pushed. ") + NEXT_DRIVE_NOTE,
+      buttons=[lambda: tr("Stock AdventurePilot"), lambda: tr("DD-Angle"), lambda: tr("EVPilot")],
+      button_width=450,
+    )
+    self._angle_torque_overlap = toggle_item_sp(
+      param="FM_AngleTorqueOverlap",
+      title=lambda: tr("Rivian: Angle-Torque Overlap"),
+      description=lambda: tr("Angle and torque steering overlap during a handover instead of a hard switch. Works with any Handover Mode. ") +
+                          NEXT_DRIVE_NOTE,
+    )
+    self._assist_yield = toggle_item_sp(
+      param="FM_AssistYield",
+      title=lambda: tr("Rivian: Assist Yield"),
+      description=lambda: tr("Below about 20 mph (32 km/h), when you steer tighter into a turn than the car wants, its steering torque stops " +
+                             "pulling back. ") + NEXT_DRIVE_NOTE,
+    )
     self._rivian_steer_tune_button = simple_button_item_sp(
       button_text=lambda: tr("Rivian: Torque Tune"),
       button_width=800,
@@ -112,14 +134,15 @@ class SteeringLayout(Widget):
     self._angle_low_speed_smoothing = toggle_item_sp(
       param="FM_AngleLowSpeedSmoothing",
       title=lambda: tr("Rivian: Low-Speed Steering Smoothing"),
-      description=lambda: tr("AdventurePilot smooths the driving model's steering requests below about 18 mph with the angle harness, in both " +
-                             "steering modes. Turning this off removes that smoothing. ") + NEXT_DRIVE_NOTE,
+      description=lambda: tr("AdventurePilot's low-speed steering smoothing (below about 18 mph). Off removes it for the whole drive in every " +
+                             "steering path: torque only, torque fallback, Always-Torque Below Speed and angle steering. AdventurePilot added " +
+                             "it to calm a low-speed wobble in angle mode. ") + NEXT_DRIVE_NOTE,
     )
     self._angle_crawl_hold = toggle_item_sp(
       param="FM_AngleCrawlHold",
       title=lambda: tr("Rivian: Crawl Hold"),
-      description=lambda: tr("AdventurePilot holds the wheel steady below 3 m/s (7 mph) while the planned path is straight, in both steering " +
-                             "modes. Turning this off removes that hold. Blendful can only act below 3 m/s with this off. ") + NEXT_DRIVE_NOTE,
+      description=lambda: tr("AdventurePilot's crawl hold below 7 mph (3 m/s). Off removes it for the whole drive. Blendful cannot act below " +
+                             "7 mph while this is on. ") + NEXT_DRIVE_NOTE,
     )
     self._steer_controller = multiple_button_item_sp(
       param="FM_SteerController",
@@ -166,8 +189,8 @@ class SteeringLayout(Widget):
       title=lambda: tr("Repeat the Turn Hint"),
       description=lambda: tr("Below 20 mph, sends the hint again every few seconds until the turn starts, instead of once per signal. ") + SIGNAL_OFF_NOTE,
     )
-    self._fm_toggles = [self._angle_low_speed_smoothing, self._angle_crawl_hold, self._steer_values_apply,
-                        self._turn_assist, self._turn_hint, self._turn_hint_on_signal, self._turn_hint_repeat]
+    self._fm_toggles = [self._angle_torque_overlap, self._assist_yield, self._angle_low_speed_smoothing, self._angle_crawl_hold,
+                        self._steer_values_apply, self._turn_assist, self._turn_hint, self._turn_hint_on_signal, self._turn_hint_repeat]
     self._turn_assist_separator = LineSeparatorSP(40)
     self._lane_centering_toggle = toggle_item_sp(
       param="LaneCenteringEnabled",
@@ -228,6 +251,9 @@ class SteeringLayout(Widget):
       self._mads_settings_button,
       self._steering_mode,
       self._angle_min_speed,
+      self._handover_mode,
+      self._angle_torque_overlap,
+      self._assist_yield,
       self._rivian_steer_tune_button,
       self._angle_low_speed_smoothing,
       self._angle_crawl_hold,
@@ -280,21 +306,22 @@ class SteeringLayout(Widget):
       self._steering_mode.set_description(STEERING_MODE_DESC if offroad else "<b>" + ANGLE_STEERING_OFFROAD_ONLY + "</b><br>" + STEERING_MODE_DESC)
     # "always torque below speed" is only relevant when angle steering is available and enabled
     self._angle_min_speed.set_visible(angle_harness and self._steering_mode.action_item.selected_button == 0)
-    for item in (self._angle_low_speed_smoothing, self._angle_crawl_hold):
+    for item in (self._handover_mode, self._angle_torque_overlap, self._angle_low_speed_smoothing, self._angle_crawl_hold):
       item.set_visible(angle_harness)
       item.action_item.set_enabled(offroad)
 
-    for item in (self._rivian_steer_tune_button, self._steer_controller, self._steer_values_apply,
+    for item in (self._assist_yield, self._rivian_steer_tune_button, self._steer_controller, self._steer_values_apply,
                  self._turn_assist_separator, self._turn_assist, self._turn_hint):
       item.set_visible(rivian)
     if rivian:
       # follow the params: Sunnylink can change them, and get_bool would miss the ones that default to on
       for item in self._fm_toggles:
         item.action_item.set_state(bool(ui_state.params.get(item.action_item.toggle.param_key, return_default=True)))
-    controller = self._steer_controller.action_item
-    controller.set_enabled(offroad)
-    if not 0 <= controller.selected_button < len(controller.buttons):
-      controller.selected_button = 0  # controlsd treats an unknown controller as Stock
+    self._assist_yield.action_item.set_enabled(offroad)
+    self._steer_controller.action_item.set_enabled(offroad)
+    for item in (self._handover_mode, self._steer_controller):
+      if not 0 <= item.action_item.selected_button < len(item.action_item.buttons):
+        item.action_item.selected_button = 0  # an unknown value drives as Stock
     self._steer_values_apply.action_item.set_enabled(offroad)
     self._steer_values_button.set_visible(rivian and self._steer_values_apply.action_item.get_state())
     turn_hint = rivian and self._turn_hint.action_item.get_state()
