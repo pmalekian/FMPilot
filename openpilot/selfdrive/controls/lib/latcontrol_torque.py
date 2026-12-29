@@ -52,7 +52,7 @@ class LatControlTorque(LatControl):
     self.jerk_filter = FirstOrderFilter(0.0, 1 / (2 * np.pi * LP_FILTER_CUTOFF_HZ), self.dt)
 
     self.extension = LatControlTorqueExt(self, CP, CP_SP, CI)
-    # FM Pilot: the largest torque request by speed. FM Max allows more than 1.0 at low speed, every other tune and car is 1.0
+    # FM Pilot: the largest torque request by speed. The FM Max tunes allow more than 1.0 at low speed, every other tune and car is 1.0
     self.steer_headroom = controller_headroom(CP, CP_SP)
     self.steer_headroom_weight = 0.0
     # FM Pilot: the saved steering values (fm_starpilot.values.SurfaceValues), None = not applied. Set by controlsd_ext

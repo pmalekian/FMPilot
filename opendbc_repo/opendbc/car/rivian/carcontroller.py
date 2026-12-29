@@ -13,8 +13,8 @@ from opendbc.car.rivian.values import CarControllerParams, RivianFlags
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
 
 from opendbc.sunnypilot.car.rivian.mads import MadsCarController
-from opendbc.sunnypilot.car.rivian.values import ANGLE_MIN_SPEED_PARAM, ANGLE_MIN_SPEED_UNIT_PARAM, RivianSafetyFlagsSP, \
-  angle_min_speed_ms, migrate_angle_min_speed
+from opendbc.sunnypilot.car.rivian.values import ANGLE_MIN_SPEED_PARAM, ANGLE_MIN_SPEED_UNIT_PARAM, angle_min_speed_ms, \
+  migrate_angle_min_speed
 
 GearShifter = structs.CarState.GearShifter
 
@@ -72,10 +72,7 @@ class CarController(CarControllerBase, MadsCarController):
     # for this drive (sunnypilot interfaces), otherwise stock (steer_tune.py)
     tune = steer_tune.STOCK
     if self._params is not None:
-      extended = bool(CP_SP.safetyParam & RivianSafetyFlagsSP.EXTENDED_TORQUE)
-      fm_max = bool(CP_SP.safetyParam & RivianSafetyFlagsSP.FM_MAX_TORQUE)
-      tune = steer_tune.for_controller(extended, lambda k: self._params.get(k, return_default=True), fm_max_allowed=fm_max,
-                                       angle_harness=self.angle_harness)
+      tune = steer_tune.for_drive(CP_SP.safetyParam, lambda k: self._params.get(k, return_default=True), self.angle_harness)
     self.erc = ExternalController(CP, tune)
 
     # angle-steering hold-to-confirm toggle (angle hardware only)

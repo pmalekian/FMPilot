@@ -106,7 +106,7 @@ TORQUE_PREARM_MIN_HOLD = 20       # below this |hold torque| there is nothing to
 TORQUE_PREARM_MAX_FRAMES = 150    # ~1.5s absolute backstop only; healthy ramps exit on EXIT_FRAC first
 TORQUE_PREARM_STALL_FRAMES = 12   # consecutive no-new-peak frames that mark the torque ramp as stalled
 TORQUE_PREARM_ABORT_LOCKOUT = 50  # frames to stay on angle after a stalled handoff before re-attempting
-# FM Pilot: what a tune past the extended ceiling (FM Max) needs on top of its bare ramp. A TOI blip (wheel past 90 deg)
+# FM Pilot: what a tune past the extended ceiling (both FM Max ones) needs on top of its bare ramp. A TOI blip (wheel past 90 deg)
 # sends 2 frames without torque and then holds the ramp: for REF_AGE_FRAMES the real-time limiter stays within its delta
 # of the oldest torque the panda may still hold as its reference.
 TORQUE_PREARM_BLIP_COST_FRAMES = TOI_BLIP_FRAMES + REF_AGE_FRAMES
@@ -145,9 +145,10 @@ def apply_steer_angle_limits_vm(apply_angle: float, apply_angle_last: float, v_e
 
 
 def prearm_max_frames(tune: SteerTune) -> int:
-  """The overlap's frame cap: AdventurePilot's for every tune at or under the extended ceiling. FM Max ramps to a higher
-  torque and would run into that before it can carry the wheel, so its cap is its slowest full ramp (torque builds at
-  the tune's step or the real-time limiter's average, whichever is slower), one blip and a margin: 200 frames."""
+  """The overlap's frame cap: AdventurePilot's for every tune at or under the extended ceiling. The FM Max tunes ramp to a
+  higher torque and could run into that before it can carry the wheel, so their cap is their slowest full ramp (torque
+  builds at the tune's step or the real-time limiter's average, whichever is slower), one blip and a margin: 200 frames
+  for FM Max (146 + 30 + 24), 178 for FM Max v2 (124 + 30 + 24)."""
   if tune.steer_cap(0.0) <= max(CEILING_V):
     return TORQUE_PREARM_MAX_FRAMES
   # the cap only falls with speed, so each of the two steps is slowest at the lowest speed it is used at
@@ -191,8 +192,9 @@ class ExternalController:
       STEER_DELTA_UP=tune.delta_up, STEER_DELTA_DOWN=tune.delta_down,
       STEER_DRIVER_ALLOWANCE=CCP.STEER_DRIVER_ALLOWANCE, STEER_DRIVER_MULTIPLIER=CCP.STEER_DRIVER_MULTIPLIER,
       STEER_DRIVER_FACTOR=CCP.STEER_DRIVER_FACTOR)
-    # extended tunes filter the requested torque at low speed (steer_tune.TORQUE_FILTER_RC); stock stays unfiltered
-    self.torque_filter = FirstOrderFilter(0.0, TORQUE_FILTER_RC[1][0], DT_CTRL) if tune.extended else None
+    # extended tunes and FM Max v2 filter the requested torque at low speed (steer_tune.TORQUE_FILTER_RC); stock and FM Max
+    # stay unfiltered
+    self.torque_filter = FirstOrderFilter(0.0, TORQUE_FILTER_RC[1][0], DT_CTRL) if tune.filtered else None
     self.steer_ratio = CP.steerRatio
     self.wheelbase = CP.wheelbase
     # Two vehicle models, deliberately.
@@ -387,7 +389,7 @@ class ExternalController:
       # decide whether to overlap (prearm) or switch immediately
       epas_holding = CS.eac_status == 2
       driver_took_over = self.hands_on and CS.out.steeringPressed
-      # openpilot sizes a request past 1.0 (FM Max) from a slightly older speed, so it can land just over the cap
+      # openpilot sizes a request past 1.0 (the FM Max tunes) from a slightly older speed, so it can land just over the cap
       hold_target = min(abs(int(round(float(actuators.torque) * self.tune.steer_scale(CS.out.vEgoRaw)))),
                         self.tune.steer_cap(CS.out.vEgoRaw))
       if not epas_holding or driver_took_over or hold_target < TORQUE_PREARM_MIN_HOLD:
@@ -413,7 +415,7 @@ class ExternalController:
         self._end_prearm("reached", hold_target)
       elif (self.prearm_frames >= self.prearm_max_frames or
             (self.prearm_frames >= TORQUE_PREARM_MAX_FRAMES and stalled and not self.rt_limited)):
-        # absolute backstop (~1.5s): cannot hold both channels forever. A tune with a longer frame cap (FM Max)
+        # absolute backstop (~1.5s): cannot hold both channels forever. A tune with a longer frame cap (FM Max, v2)
         # still aborts a stalled ramp from the same ~1.5s on; only a ramp that is still building, or that the
         # real-time limiter holds after a TOI blip, gets the extra frames. If the ramp stalled below the
         # hold torque, releasing angle now would reproduce the jerk, so ABORT back to angle (the servo
