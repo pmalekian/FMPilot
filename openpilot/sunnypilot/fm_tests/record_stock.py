@@ -20,6 +20,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path[0] = str(HERE)  # truck and drives as plain modules, whichever tree is under test
 
+import controls_bench
 import drives
 import truck
 
@@ -138,51 +139,14 @@ def record_desire(out):
   Params().remove('LaneTurnDesire')
 
 
-class FakeSM(dict):
-  def __init__(self, messaging, services):
-    super().__init__({s: getattr(messaging.new_message(s, 0) if s == 'onroadEvents' else messaging.new_message(s), s) for s in services})
-    self.valid, self.alive = dict.fromkeys(services, True), dict.fromkeys(services, True)
-    self.updated, self.seen = dict.fromkeys(services, False), dict.fromkeys(services, True)
-    self.recv_frame, self.logMonoTime, self.recv_time = (dict.fromkeys(services, 0) for _ in range(3))
-    self.valid['lateralManeuverPlan'] = False
-
-  def all_checks(self, services=None):
-    return True
-
-
 def record_controlsd(out):
   """Controls.state_control and publish on made-up messages: which curvature and torque leave controlsd."""
-  import openpilot.cereal.messaging as messaging
-  from openpilot.selfdrive.controls import controlsd
-  truck.write_settings({})
-  CP, _, _ = truck.build_car(truck.XNOR)
-  from openpilot.cereal import custom
-  Params().put('CarParams', CP.to_bytes(), block=True)
-  Params().put('CarParamsSP', custom.CarParamsSP.new_message().to_bytes(), block=True)
-  c = controlsd.Controls()
-  services = list(c.sm.data) if hasattr(c.sm, 'data') else list(c.sm.services)
-  c.sm, sent = FakeSM(messaging, services), {}
-  c.pm = SimpleNamespace(send=lambda service, msg: sent.__setitem__(service, msg))
-  c.lat_delay, n, rows = 0.3, 2400, []
-  x = controller_inputs(n)
-  sm = c.sm
-  sm['selfdriveState'].enabled = sm['selfdriveState'].active = True
-  sm['vehicleParameters'].stiffnessFactor, sm['vehicleParameters'].steerRatio = 1.0, 15.2
-  sm['lateralDelay'].lateralDelay = 0.3
-  sm['longitudinalPlan'].speeds = [10.0] * 17
+  n, rows = 2400, []
+  x, bench = controller_inputs(n), controls_bench.ControlsBench(truck.XNOR)
   for i in range(n):
-    cs, m = sm['carState'], sm['modelV2']
-    cs.vEgo = cs.vEgoRaw = float(x['v'][i])
-    cs.steeringAngleDeg, cs.steeringPressed, cs.canValid, cs.gearShifter = float(x['angle'][i]), bool(x['pressed'][i]), True, 'drive'
-    cs.leftBlinker, cs.rightBlinker, cs.standstill = 700 <= i < 1100, 1500 <= i < 1700, bool(x['v'][i] < 0.01)
-    m.action.desiredCurvature, m.frameId = float(x['k'][i]), i // 5
-    for service in services:
-      sm.logMonoTime[service] = 10 ** 10 + i * 10 ** 7
-      sm.recv_frame[service] = i
-    sm['selfdriveStateSP'].mads.available, sm['selfdriveStateSP'].mads.active = True, bool(x['active'][i])
-    CC, state = c.state_control()
-    c.publish(CC, state)
-    sm['carOutput'].actuatorsOutput.torque = float(np.clip(CC.actuators.torque, -0.4, 0.4))
+    CC, state = bench.step(v=x['v'][i], angle=x['angle'][i], curvature=x['k'][i], pressed=x['pressed'][i], left=700 <= i < 1100, right=1500 <= i < 1700,
+                           lat=x['active'][i])
+    c = bench.controls
     rows.append((CC.actuators.curvature, CC.actuators.torque, CC.latActive, c.desired_curvature, c.curvature, state.output, c.steer_limited_by_safety))
   out['controlsd'] = np.array(rows, dtype=np.float64)
 

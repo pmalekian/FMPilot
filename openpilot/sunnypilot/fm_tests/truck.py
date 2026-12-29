@@ -113,7 +113,8 @@ class Truck:
     self.n, self.speed, self.angle, self.rate = phase, speed, angle, 0.0
     self.eac, self.eac_wait = 1, 0
     self.toi_active, self.echo = False, []
-    self.request, self.torque_report, self.limited, self.torque_request = 0.0, 0.0, False, 0.0
+    self.request, self.limited, self.torque_request = 0.0, False, 0.0
+    self.to_card, self.reported = None, 0.0  # carControl on its way to card, and card's last actuatorsOutput.torque
     self.refused, self.log, self.integral = [], [], []
     for _ in range(30):  # parsers and the panda see the truck before anything steers
       self.step(lat=False, cruise=False)
@@ -166,6 +167,9 @@ class Truck:
     self.toi_active = bool(self.erc.toi_act_cmd)
 
   # --- one 10 ms frame ------------------------------------------------------------------------------------------------
+  # In the order the processes run. card reads the CAN, publishes carState with the carOutput of its PREVIOUS apply, then
+  # applies the carControl controlsd made from the previous carState. controlsd computes with the limited flag it set when
+  # it last published, and sets the next one from its new request against that carOutput: a request two frames older.
   def step(self, *, speed=None, curvature=0.0, driver=0.0, hands=False, brake=False, gas=False, cruise=True, gear=4, lat=True, epas_dead=False,
            eac_error=0, eac=None, stalk=0, toi_fault=False, accel=0.0, torque=None):
     """torque: replaces the controller's request. eac: what the rack reports instead of its own state."""
@@ -182,8 +186,17 @@ class Truck:
     standstill = abs(CS.vEgo) <= max(self.CP.minSteerSpeed, 0.3) or CS.standstill
     active = bool(lat and not CS.steerFaultTemporary and not CS.steerFaultPermanent and (not standstill or self.CP.steerAtStandstill))
 
-    # controlsd
+    # card: the carControl of the frame before
+    published = self.published = self.reported
+    cc_sp = structs.CarControlSP()
+    cc_sp.mads.available = True
     lp = Lp(0.0, 0.0, 15.2, 1.0)
+    self.ci.CC.update_live_params(lp.roll, lp.angleOffsetDeg, lp.stiffnessFactor, lp.steerRatio)
+    applied = self.to_card or structs.CarControl()
+    self.out, sends = self.ci.apply(applied.as_reader(), cc_sp, ns)
+    self.reported = self.out.torque
+
+    # controlsd
     self.vm.update_params(lp.stiffnessFactor, lp.steerRatio)
     measured = -self.vm.calc_curvature(math.radians(CS.steeringAngleDeg), CS.vEgo, lp.roll)
     self.request, curvature_limited = clip_curvature(CS.vEgo, self.request, curvature if active else measured, lp.roll)
@@ -193,16 +206,12 @@ class Truck:
                                                            LIVE_DELAY + get_lat_smooth_seconds(CS.vEgo, self.CP.lateralSmoothSeconds))
     if torque is not None:
       self.torque_request = torque
-    cc = structs.CarControl()
+    cc = self.to_card = structs.CarControl()
     cc.enabled, cc.latActive, cc.longActive = bool(cruise), active, bool(cruise)
     cc.actuators.torque, cc.actuators.curvature, cc.actuators.accel = float(self.torque_request), float(self.request), accel
     cc.actuators.longControlState = LongState.pid
-    cc_sp = structs.CarControlSP()
-    cc_sp.mads.available = True
-    self.ci.CC.update_live_params(lp.roll, lp.angleOffsetDeg, lp.stiffnessFactor, lp.steerRatio)
-    self.out, sends = self.ci.apply(cc.as_reader(), cc_sp, ns)
     if lat:
-      self.limited = abs(cc.actuators.torque - self.out.torque) > 1e-2
+      self.limited = abs(cc.actuators.torque - published) > 1e-2
 
     self.echo = []
     if self.panda is not None:
@@ -212,8 +221,8 @@ class Truck:
           self.echo.append((frame[0], frame[1], frame[2] + 192))
     self.sends, self.active = sends, active
     self.log.append((self.speed, self.angle, self.erc.torque_cmd, self.erc.torque_limited, float(self.out.torque), self.erc.apply_angle_last,
-                     float(self.erc.angle_active), float(self.erc.torque_active), float(self.erc.torque_prearm), float(self.torque_request),
-                     float(self.request), float(self.erc.toi_act_cmd)))
+                     float(self.erc.angle_active), float(self.erc.torque_active), float(self.erc.torque_prearm), float(applied.actuators.torque),
+                     float(applied.actuators.curvature), float(self.erc.toi_act_cmd)))
     self.integral.append(float(self.lac.pid.i))
     self._move(driver=driver, epas_dead=epas_dead)
     return self

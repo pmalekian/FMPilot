@@ -15,6 +15,7 @@ import numpy as np
 import pytest
 
 from openpilot.sunnypilot.fm_tests import drives, truck
+from openpilot.sunnypilot.fm_tests.controls_bench import ControlsBench
 
 SP = json.loads((Path(truck.__file__).parents[3] / 'opendbc_repo/opendbc/car/rivian/tests/data/sp_fm_max_tune.json').read_text())
 BP = (9.0, 13.0, 25.0, 27.0)
@@ -233,6 +234,29 @@ def test_the_panda_gets_the_tunes_flag_on_the_angle_harness(settings_, granted):
   assert t.CP_SP.safetyParam & 6 == granted
   # and the tune leaves the harness's own smoothing alone: that has its two switches
   assert t.CP.lateralSmoothSeconds == pytest.approx(0.4) and t.CP.lateralCrawlHoldSpeed == pytest.approx(3.0)
+
+
+@pytest.mark.parametrize('controller', CONTROLLERS)
+def test_the_bench_runs_controlsd_in_its_own_order(controller):
+  """truck.py repeats a few lines of controlsd. Fed the same carState and carOutput, the real Controls object asks for the
+  same torque and curvature on every frame, and calls the same frames safety-limited."""
+  chosen = settings('fm_max', controller, True)
+  t = truck.Truck(truck.DUAL, chosen, speed=9.0, panda=False)
+  bench = ControlsBench(settings=chosen)
+  for _ in range(150):  # both past the first second, where headroom blends in
+    t.step(lat=False)
+    bench.step(v=t.cs.vEgo, lat=False, returned=t.published)
+  limited = 0
+  for i in range(900):
+    pull = 2.5 if 200 <= i < 330 else 0.0
+    curvature = 0.012 * np.sin(i / 60)
+    t.step(speed=9.0, curvature=curvature, driver=pull, hands=pull > 0)
+    CC, _ = bench.step(v=t.cs.vEgo, angle=t.cs.steeringAngleDeg, curvature=curvature, pressed=t.cs.steeringPressed, returned=t.published)
+    assert CC.latActive == t.active
+    assert (CC.actuators.torque, CC.actuators.curvature) == pytest.approx((t.torque_request, t.request), abs=1e-6), i
+    assert bench.controls.steer_limited_by_safety == t.limited, i
+    limited += t.limited
+  assert 100 < limited < 900
 
 
 def test_fm_max_numbers_used_here_are_the_starpilot_ports():
