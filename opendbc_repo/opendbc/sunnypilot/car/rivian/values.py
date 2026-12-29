@@ -72,4 +72,5 @@ class RivianFlagsSP(IntFlag):
 
 class RivianSafetyFlagsSP:
   ENHANCED_MADS = 1
-  EXTENDED_TORQUE = 2  # a steering tune other than Stock: the panda allows steer_tune.CEILING (torque control only)
+  EXTENDED_TORQUE = 2  # an extended steering tune (past stock, not FM Max): the panda allows steer_tune.CEILING_V
+  FM_MAX_TORQUE = 4  # the FM Max steering tune (FM Pilot): the panda allows its own limits, 580 at low speed
