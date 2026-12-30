@@ -187,3 +187,4 @@ class CarStateSP:
   fmOverlapState: int = auto_field()
   fmPreloadTorque: float = auto_field()
   fmHandbackOffset: float = auto_field()
+  fmRequestReported: bool = auto_field()

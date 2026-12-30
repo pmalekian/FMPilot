@@ -129,6 +129,14 @@ class SteeringLayoutMici(NavScroller):
                                                       "Takes effect on the next drive."))
     self._torque_tune.set_enabled(ui_state.is_offroad)
     custom_rows = self._custom_tune_rows()
+    smoothing_not_limit = ParamToggleRow(tr("smoothing isn't a limit"), "FM_TorqueSmoothingNotLimit",
+                                         description=tr("Highway, aggressive, custom and FM Max v2 smooth steering torque below 45 mph (72 km/h).\n" +
+                                                        "Off: the controller takes that smoothing for a limit, and pauses its steady correction and your " +
+                                                        "saved values while the request changes.\n" +
+                                                        "On: only real limits count.\n" +
+                                                        "No effect on stock and FM Max.\n" +
+                                                        "Takes effect on the next drive."))
+    smoothing_not_limit.set_enabled(ui_state.is_offroad)
 
     smoothing = ParamToggleRow(tr("low-speed smoothing"), "FM_AngleLowSpeedSmoothing",
                                description=tr("AdventurePilot's steering smoothing below about 18 mph (29 km/h). On is stock.\n" +
@@ -185,6 +193,7 @@ class SteeringLayoutMici(NavScroller):
       assist_yield,
       self._torque_tune,
       *custom_rows,
+      smoothing_not_limit,
       smoothing,
       crawl_hold,
       controller,

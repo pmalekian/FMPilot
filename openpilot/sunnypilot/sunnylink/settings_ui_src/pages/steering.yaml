@@ -157,6 +157,15 @@ sections:
     needs_onroad_cycle: true
     enablement:
     - $ref: '#/macros/offroad'
+  - key: FM_TorqueSmoothingNotLimit
+    widget: toggle
+    title: 'Rivian: Torque Smoothing Isn''t a Limit'
+    description: On the tunes that smooth steering torque below 45 mph (Highway, Aggressive, Custom, FM Max v2), that smoothing makes the controller think it is being limited, which pauses its steady correction and your saved steering values while the request is changing. On = only real limits count. No effect on Stock and FM Max.
+    visibility:
+    - {type: capability, field: brand, equals: rivian}
+    needs_onroad_cycle: true
+    enablement:
+    - $ref: '#/macros/offroad'
   sub_panels:
   - id: mads_settings
     label: MADS Settings

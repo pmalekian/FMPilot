@@ -77,6 +77,8 @@ class CarController(CarControllerBase, MadsCarController):
     assist_yield = self._params is not None and self._params.get_bool("FM_AssistYield")
     overlap = self._params is not None and self._params.get_bool("FM_AngleTorqueOverlap")
     self.erc = fm_handover.controller(CP, tune, fm_handover.read_mode(self._params), assist_yield, overlap)
+    # FM Pilot: the tune's torque smoothing isn't reported to openpilot as a limit
+    self.erc.smoothing_not_limit = self._params is not None and self._params.get_bool("FM_TorqueSmoothingNotLimit")
 
     # angle-steering hold-to-confirm toggle (angle hardware only)
     self._angle_toggle = AngleSteerToggle()
@@ -318,8 +320,12 @@ class CarController(CarControllerBase, MadsCarController):
     reported_torque = self.erc.torque_cmd if self.angle_harness else self.erc.torque_limited
     if self.erc.driver_preload:
       reported_torque = 0  # FM Pilot: angle still steers, the torque under it is nobody's yet. Keeps the integrator frozen
-    new_actuators.torque = reported_torque / steer_scale
     new_actuators.torqueOutputCan = reported_torque
+    # FM Pilot, FM_TorqueSmoothingNotLimit: only the low-pass is between the request and the wire, so steer_limited_by_safety stays
+    # False, as with a tune that doesn't smooth. Never while angle steers: erc leaves this None then
+    if self.erc.unsmoothed_request is not None:
+      reported_torque = self.erc.unsmoothed_request
+    new_actuators.torque = reported_torque / steer_scale
     if self.angle_harness:
       # the angle channel's applied angle, for the angle-mode log. Angle hardware only: on a base
       # harness erc.apply_angle_last tracks the MEASURED angle (the limiter returns steering_angle

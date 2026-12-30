@@ -314,6 +314,10 @@ class ExternalController:
     self.apply_torque_last = 0   # rate-limiter memory; frozen through a blip
     self.torque_cmd = 0          # what actually goes on the wire (0 during a blip)
     self.torque_limited = 0      # this frame's limited torque, kept through a blip (dev's carOutput reports it)
+    # FM Pilot: with FM_TorqueSmoothingNotLimit on, openpilot's request in counts on the frames where the tune's low-pass alone keeps the
+    # torque away from it. carcontroller reports it instead of the applied torque. None: report as always
+    self.smoothing_not_limit = False
+    self.unsmoothed_request: int | None = None
     # decoupled from torque_active so a blip does not flip angle or feature mode
     self.toi_angle_limit_counter = 0
     self.toi_act_cmd = False     # sent into ACM_lkaActToi, low for 2 frames during a blip
@@ -359,7 +363,7 @@ class ExternalController:
   def handover_log(self) -> dict[str, float]:
     """FM Pilot: this frame's fields for carStateSP (structs.CarStateSP)."""
     return {'fmHandoverMode': int(self.handover_mode), 'fmReleaseReason': int(self.release_reason), 'fmAssistYield': self.yield_scale,
-            'fmDriverTorque': float(self.driver_torque)}
+            'fmDriverTorque': float(self.driver_torque), 'fmRequestReported': self.unsmoothed_request is not None}
 
   def _begin_torque(self, reason: RivianReleaseReason):
     """FM Pilot: torque took the wheel by a rule that isn't in _update_torque_active."""
@@ -668,7 +672,20 @@ class ExternalController:
     self.yield_scale = 0.0 if yields else 1.0
     return 0 if yields else new_torque
 
+  def _request_behind_smoothing(self, CS, request: float, smoothed: int, applied: int, steer_cap: int) -> int | None:
+    """FM Pilot, FM_TorqueSmoothingNotLimit: openpilot's request in counts if nothing but the tune's low-pass stands between it and the
+    torque sent this frame, else None. No limit may have touched the smoothed request (rate, driver, cap, real-time, a refusal, Assist
+    Yield, a blip), and none of those that go by size may be in the way of the request itself."""
+    if (not self.smoothing_not_limit or self.torque_filter is None or self.angle_active or not self.toi_act_cmd or applied != smoothed or
+        self.yield_scale < 1.0 or self.frames_since_refusal == 0):
+      return None
+    unsmoothed = int(round(request * self.tune.steer_scale(CS.out.vEgoRaw)))
+    # from itself, so the rates don't count: they act on what is sent
+    allowed = apply_driver_steer_torque_limits(unsmoothed, unsmoothed, CS.out.steeringTorque, self.torque_limits, steer_cap)
+    return unsmoothed if allowed == unsmoothed != applied else None
+
   def _update_torque(self, CS, actuators):
+    self.unsmoothed_request = None
     # dev's refusal bookkeeping runs every frame, lateral state or not (it sat at the top of dev's
     # CarController.update): a refused frame restarts the refusal counter and zeroes the rate-limiter
     # memory, every other frame ages the counter toward the ToiFlt/dropout release condition. Gating
@@ -716,8 +733,8 @@ class ExternalController:
       apply_torque = panda_driver_release(apply_torque, self.apply_torque_last, CS.out.steeringTorque, v_ego)
 
     if abs(CS.out.steeringAngleDeg) > HIGH_ANGLE_THRESHOLD_DEG:
-      cap = int(round(steer_cap * self.tune.high_angle_cap))
-      apply_torque = max(-cap, min(cap, apply_torque))
+      steer_cap = int(round(steer_cap * self.tune.high_angle_cap))
+      apply_torque = max(-steer_cap, min(steer_cap, apply_torque))
     rate_limited_torque = apply_torque
     apply_torque = self.rt_limiter.limit(apply_torque)
     self.rt_limited = apply_torque != rate_limited_torque
@@ -742,3 +759,4 @@ class ExternalController:
     else:
       self.torque_cmd = 0
       self.rt_limiter.blip()
+    self.unsmoothed_request = self._request_behind_smoothing(CS, float(actuators.torque), new_torque, apply_torque, steer_cap)

@@ -538,6 +538,7 @@ struct CarStateSP @0xb86e6369214c01c8 {
   fmOverlapState @6 :UInt8;       # Angle-Torque Overlap: 0 off, 1 torque prepared under the angle, 2 waiting for the rack, 3 blending
   fmPreloadTorque @7 :Float32;    # Angle-Torque Overlap: torque prepared under the angle, counts
   fmHandbackOffset @8 :Float32;   # Angle-Torque Overlap: what the hand-back still holds the angle command away from the target, deg
+  fmRequestReported @9 :Bool;     # carOutput's torque was openpilot's request, not the smoothed torque sent (FM_TorqueSmoothingNotLimit)
 }
 
 struct LiveMapDataSP @0xf416ec09499d9d19 {
