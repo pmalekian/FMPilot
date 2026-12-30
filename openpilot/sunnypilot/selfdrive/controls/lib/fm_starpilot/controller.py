@@ -82,10 +82,6 @@ class LatControlTorqueStarPilot(LatControlTorque):
 
     self.turn_assist = turn_assist
 
-  @property
-  def fm_headroom(self) -> float:
-    return self.steer_max
-
   def update_headroom(self, v_ego_raw):
     self.headroom_weight = min(self.headroom_weight + self.dt / HEADROOM_RAMP_SECONDS, 1.0)
     headroom = 1.0 if self.headroom is None else self.headroom(v_ego_raw)

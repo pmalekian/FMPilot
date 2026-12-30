@@ -98,8 +98,8 @@ class TurnIntent:
     """Rising edges sent for this signal after the first, for logs only (UInt8)."""
     return min(max(self.hints_sent - 1, 0), 255)
 
-  def select(self, sm, now_ns: int, current_desire, *, supported: bool, model_stop: bool, waiting_for_lane: bool = False):
-    """Before the model runs. waiting_for_lane only served route guidance."""
+  def select(self, sm, now_ns: int, current_desire, *, supported: bool, model_stop: bool):
+    """Before the model runs."""
     try:
       cs = sm['carState']
       signaling, maneuver = bool(cs.leftBlinker or cs.rightBlinker), current_desire != log.Desire.none
