@@ -396,6 +396,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_TurnMode", {PERSISTENT | BACKUP, INT, "0"}},  // Rivian, steering help in signaled turns: 0 off, 1 StarPilot Turn Assist, 2 EVP Follow Path
     {"FM_StarPilotLowSpeedCurvature", {PERSISTENT | BACKUP, BOOL, "0"}},  // Rivian, modeld_v2: StarPilot's 2.5 m/s curvature floor and creep turn correction
     {"FM_SteerController", {PERSISTENT | BACKUP, INT, "0"}},  // 0 Stock AdventurePilot, 1 StarPilot Tuned
+    {"FM_WobbleDamping", {PERSISTENT | BACKUP, BOOL, "0"}},  // Rivian, stock torque controllers: damps a 2-5 Hz weave from 10 to 45 mph (DD-Angle)
     {"FM_SteerValuesApply", {PERSISTENT | BACKUP, BOOL, "0"}},  // apply the saved steering values below to the selected controller
     // saved steering values, percent; names, bounds and labels: sunnypilot/selfdrive/controls/lib/fm_starpilot/value_table.py
     {"FM_SteerVal_ff_gain_left", {PERSISTENT | BACKUP, FLOAT, "0"}},

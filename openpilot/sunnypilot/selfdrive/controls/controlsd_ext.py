@@ -80,6 +80,8 @@ class ControlsExt(ModelStateBase):
       self.lane_centering.get_params()
       self.rivian_offtrack.get_params()
       self.LoC.crawl_guard = self.params.get_bool("FM_CrawlGuard")
+      if self.CP.brand == 'rivian' and hasattr(self.LaC, 'wobble_damping'):  # AP's two laws; NNLC and the jerk-aware controller replace what it damps
+        self.LaC.wobble_damping.enabled = not self.LaC.extension.replaces_torque and self.params.get_bool("FM_WobbleDamping")
 
       if self.CP.lateralTuning.which() == 'torque':
         self.lat_delay = get_lat_delay(self.params, sm["lateralDelay"].lateralDelay)
@@ -165,6 +167,7 @@ class ControlsExt(ModelStateBase):
       'fmValuesStatus': self.fm_values_status,
       'fmValuesActive': self.fm_values_status == 'applied' and self.LaC.fm_values_active,
       'fmTorqueHeadroom': float(self.LaC.steer_max),
+      'fmWobbleDamping': self.LaC.wobble_damping.weight if hasattr(self.LaC, 'wobble_damping') else 0.0,
       **self.turn_assist.log_fields(self.LaC),
     }
 

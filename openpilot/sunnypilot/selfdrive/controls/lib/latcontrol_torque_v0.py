@@ -11,6 +11,7 @@ from openpilot.selfdrive.controls.lib.latcontrol import LatControl
 from openpilot.common.pid import PIDController
 
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.torque_turn_assist import apply_turn_assist
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_wobble_damping import WobbleDamping
 from openpilot.sunnypilot.selfdrive.controls.lib.latcontrol_torque_ext import LatControlTorqueExt
 
 # At higher speeds (25+mph) we can assume:
@@ -58,6 +59,7 @@ class LatControlTorque(LatControl):
     self.turn_assist = None
     self.turn_assist_maneuver = False
     self.turn_assist_torque = 0.0
+    self.wobble_damping = WobbleDamping(self.dt)  # FM Pilot, off unless controlsd_ext switches it on
 
   def update_torque_parameters(self, latAccelFactor, latAccelOffset, friction):
     self.torque_params.latAccelFactor = latAccelFactor
@@ -87,6 +89,7 @@ class LatControlTorque(LatControl):
     pid_log = log.ControlsState.LateralTorqueState.new_message()
     pid_log.version = VERSION
     if not active:
+      self.wobble_damping.reset()
       output_torque = 0.0
       pid_log.active = False
     else:
@@ -110,14 +113,15 @@ class LatControlTorque(LatControl):
       setpoint = lat_delay * desired_lateral_jerk + expected_lateral_accel
       error = setpoint - measurement
 
-      # do error correction in lateral acceleration space, convert at end to handle non-linear torque responses correctly
-      pid_log.error = float(error)
       ff = gravity_adjusted_future_lateral_accel
       # latAccelOffset corrects roll compensation bias from device roll misalignment relative to car roll
       ff -= self.torque_params.latAccelOffset
       # TODO jerk is weighted by lat_delay for legacy reasons, but should be made independent of it
       ff += get_friction(error, lateral_accel_deadzone, FRICTION_THRESHOLD, self.torque_params)
 
+      error, ff = self.wobble_damping.update(CS, VM, params, desired_curvature, error, ff)
+      # do error correction in lateral acceleration space, convert at end to handle non-linear torque responses correctly
+      pid_log.error = float(error)
       freeze_integrator = steer_limited_by_safety or CS.steeringPressed or CS.vEgo < 5
       output_lataccel = self.pid.update(pid_log.error,
                                        -measurement_rate,

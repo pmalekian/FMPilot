@@ -158,6 +158,14 @@ class SteeringLayoutMici(NavScroller):
                                                "Takes effect on the next drive."))
     controller.set_enabled(ui_state.is_offroad)
 
+    wobble_damping = ParamToggleRow(tr("wobble damping"), "FM_WobbleDamping",
+                                    description=tr("From DD-Angle. Calms a wheel that weaves on straights and gentle curves.\n" +
+                                                   "Acts on torque steering from 10 to 45 mph (17 to 72 km/h).\n" +
+                                                   "A turn past about 20 degrees of wheel switches it off.\n" +
+                                                   "Stock controller only: not with NNLC or the jerk-aware option.\n" +
+                                                   "Can be changed while driving."))
+    wobble_damping.set_visible(lambda: controller.choice == 0)
+
     self._apply_values = ParamToggleRow(tr("apply saved values"), "FM_SteerValuesApply",
                                         description=tr("Applies your saved steering values to either steering controller.\n" +
                                                        "Stock skips them with its V0 tune, NNLC or the jerk-aware option.\n" +
@@ -228,6 +236,7 @@ class SteeringLayoutMici(NavScroller):
       smoothing,
       crawl_hold,
       controller,
+      wobble_damping,
       self._apply_values,
       values_button,
       turn_desire,

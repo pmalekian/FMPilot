@@ -448,6 +448,7 @@ struct CarControlSP @0xa5cd762cd951a455 {
   fmTurnMode @16 :UInt8;                    # FM_TurnMode as adopted by controlsd (a change waits for no signal and no maneuver): 0 off, 1 StarPilot Turn Assist,
                                             # 2 EVP Follow Path
   fmFollowPathCurvature @17 :Float32;       # 1/m, what EVP Follow Path added to the request. positive is to the right
+  fmWobbleDamping @18 :Float32;             # FM_WobbleDamping: 0 off or bypassed (a turn, the wheel behind, too slow or fast), 1 fully damped
 
   enum FmSteerController {
     stock @0;

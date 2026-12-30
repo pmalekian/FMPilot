@@ -739,6 +739,24 @@
               ]
             },
             {
+              "key": "FM_WobbleDamping",
+              "widget": "toggle",
+              "title": "Rivian: Wobble Damping",
+              "description": "From DD-Angle. Calms a steering wheel that weaves on straights and gentle curves. Acts on torque steering from 10 to 45 mph (17 to 72 km/h), and a turn past about 20 degrees of steering wheel switches it off. Only with the Stock AdventurePilot steering controller, and not with Neural Network Lateral Control or the Lateral Jerk Torque Controller. Can be changed while driving.",
+              "visibility": [
+                {
+                  "type": "capability",
+                  "field": "brand",
+                  "equals": "rivian"
+                },
+                {
+                  "type": "param",
+                  "key": "FM_SteerController",
+                  "equals": 0
+                }
+              ]
+            },
+            {
               "key": "FM_SteerValuesApply",
               "widget": "toggle",
               "needs_onroad_cycle": true,
