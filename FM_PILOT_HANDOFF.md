@@ -194,6 +194,18 @@ emulator support #2096. Since Nov 27 openpilot master added only #39445 (MPC use
 reworked second try) and a CI script #39492; opendbc nothing; nightly `b3b11cb1` (Nov 28) predates #39445.
 The Nov 28 sync decision is recorded below. The OP MPC picker (#39445) is PR #36, **merged** Nov 28 at `4f1d891` with Frankie's go-ahead; see below.
 
+## Dec 30: "Supervised driving" (sunnypilot HF -956, Dec 28): what it is (files only, not replayed, not on the FM list)
+
+By discountchubbs (ref 522c1b7e4), after "Do not drive" (-953, Dec 25) and "Do Not Drive v1" (-954, Dec 27), all from the Kronos
+line. ONNX in `~/fm-scratch/dec11/kronos/onnx/{dnd,dnd1,sd}`, scripts `~/fm-scratch/kronos-tools/`.
+- Two full policies since -953 (~75 M params, 179 MB, vs 45 M for Alpha large Kronos v1.2): one steers; `long_policy` sets the
+  acceleration and is a frozen copy of Alpha large Kronos v1.1's (named weights 99 % identical).
+- -956 vs -954: the steering policy's supervised half tuned ~3 %, light encoder ~10 %, and `residual_action_lat` set to
+  exactly 0, so the learned steering correction on top is off. Likely the reason for the name (inferred).
+- No `action_curvature_speed` marker: steering is scaled by v^2 again. Same inputs as v1.2 (foveated view, limit + radar).
+- `fm-ap/dec29-port` `2b3e77f280` (live Dec 30) has no foveated view: it can't run it. `fm-ap/clean-fullframe` can.
+- sunnypilot `full-frame-modeld` since Dec 24: one commit, 6a24740e9 (more BEAM table entries).
+
 ## Dec 24: why Alpha large Kronos v1.2 didn't turn (Dec 21 drives on `fm-ap/clean-fullframe` `8df8ddf68`)
 
 Only qlogs survive (2 Hz model data; rlogs and HD video never uploaded, gone from the comma): `~/fm-logs/ff-dec21`, scripts
