@@ -1,4 +1,4 @@
-"""The settings the owner starts with on Dec 30, 2026 (drive_stack.FIRST_DRIVE), from the model's output to the panda: a crawl, turns
+"""The owner's settings since Dec 30, 2026 (drive_stack.FIRST_DRIVE), from the model's output to the panda: a crawl, turns
 from a stop and at 13 mph, a highway curve, and him taking the wheel. And EVP Follow Path in the combinations around it."""
 import math
 
@@ -68,7 +68,11 @@ def test_drives(name):
     assert set(np.unique(hint)) == {0, 1 if side > 0 else 2}
     rise = np.flatnonzero(np.diff(hint) > 0) / 100
     if 'stop' in name:
-      assert not hint[stopped].any() and d.field('fmTurnStopHeld')[250:450].all()  # held while it stands
+      held = d.field('fmTurnStopHeld')
+      standing = np.flatnonzero(stopped)
+      first, last = standing[0] + 15, standing[-1] - 5  # the hint takes a model frame or two
+      assert not hint[first:last].any() and held[first:last].all()  # held while it stands
+      assert hint[60:standing[0] - 5].all() and not held[:standing[0] - 5].any() and not held[standing[-1] + 15:].any()  # and only then
       assert ((rise > 5) & (rise < 5.8)).any()  # a new one as it moves off
       assert np.ptp(wheel[300:500]) < 3  # and the wheel stays put at the light
   if name == 'crawl':
@@ -126,8 +130,11 @@ def test_evp_follow_path_closed_loop(tune, controller, mode, only_torque):
   assert x['torque_active'].any() and x['angle_active'].any() != only_torque
 
 
-def test_evp_follow_path_with_his_other_settings():
+@pytest.mark.parametrize('mode', [2, 1])
+def test_his_turn_modes(mode):
+  """EVP Follow Path adds the plan's curvature, StarPilot Turn Assist its own; never both."""
   for name in ('left at 13 mph', 'right from a stop'):
-    d = Drive(SCRIPTS[name](), {'FM_TurnMode': 2})
+    d = Drive(SCRIPTS[name](), {'FM_TurnMode': mode})
     checked(d)
-    assert np.abs(d.field('fmFollowPathCurvature')).max() > 0.005 and not d.field('fmTurnTorque').any() and not d.field('fmTurnCurvature').any()
+    assert (np.abs(d.field('fmFollowPathCurvature')).max() > 0.005) == (mode == 2)
+    assert (d.field('fmTurnTorque').any() or d.field('fmTurnCurvature').any()) == (mode == 1 and 'stop' in name)

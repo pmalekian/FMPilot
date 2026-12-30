@@ -29,8 +29,13 @@ def test_the_hint_is_evpilots(name):
   """DesireHelper with EVPilot's rule against EVPilot's DesireHelper, with its 3.45 m wheelbase."""
   truck.write_settings({'LaneTurnDesire': False})
   rule = evp.LaneTurnRule(enabled=True, evp_hint=evp.EvpTurnHint(NS(steerRatio=15.2, wheelbase=3.45)))
-  got = F.hints(DesireHelper(), F.signalled(name), lambda h, cs: h.update(cs, True, 0.0, lane_turn=rule))
-  np.testing.assert_array_equal(got, WANTED[f'hint/{name}'])
+  x = F.signalled(name)
+  got, want = F.hints(DesireHelper(), x, lambda h, cs: h.update(cs, True, 0.0, lane_turn=rule)), WANTED[f'hint/{name}']
+  if name.startswith('soon_again'):  # ours on purpose: EVPilot gives the second signal, 2 s after the turn, nothing at all
+    second = (x['t'] > 9.5) & (x['t'] < 12)
+    assert not want[second].any() and got[second].all()
+    got[second] = 0
+  np.testing.assert_array_equal(got, want)
 
 
 def rises(desire):
@@ -58,15 +63,61 @@ def test_modeld_sends_it(name):
   assert [m.fmTurnHint for m in got.sp] == got.desire.tolist()
 
 
+def after_a_turn(side, gap, *, other=False, seconds=6.0, again=None):
+  """A turn at 12 mph with its signal off at 7.5 s, a signal `gap` later. again: (from, to) in s of one more after that."""
+  x, t = F.signalled(f'soon_again/{side}/12'), np.arange(420) / 20
+  first, second = (t > 1) & (t < 7.5), (t >= 7.5 + gap - 1e-6) & (t < 7.5 + gap + seconds - 1e-6)
+  if again:
+    second |= (t >= again[0]) & (t < again[1])
+  same, opposite = ('left', 'right') if side == 'left' else ('right', 'left')
+  return {**x, same: first if other else first | second, opposite: second if other else np.zeros(420, bool)}
+
+
+def first_hint(x, repeat=EVP, **kw):
+  """s after the turn's signal went off until the next hint, and which."""
+  desire = modeld(x, LANE_TURN, repeat, **kw).desire
+  off = int(7.5 * 20)
+  i = np.flatnonzero(desire[off + 2:])
+  return (None, None) if not len(i) else ((i[0] + 2) / 20, int(desire[off + 2 + i[0]]))
+
+
+@pytest.mark.parametrize('stop_check', [False, True])
 @pytest.mark.parametrize('side', ['left', 'right'])
-def test_no_hint_within_5_s_after_a_turn(side):
-  """EVPilot's rule, for StarPilot's hint as well. With the others the second signal is a second hint."""
-  x = F.signalled(f'soon_again/{side}/12')
-  after = lambda desire, a, b: desire[int(a * 20):int(b * 20)].any()  # noqa: E731
-  for source in (LANE_TURN, AUTOMATIC):
-    evps, stock = (modeld(x, source, repeat).desire for repeat in (EVP, STOCK))
-    assert not after(evps, 9.4, 12.2) and after(evps, 18.4, 20)  # 2 s after the turn: none; long after it: again
-    assert after(stock, 9.4, 12.2)
+def test_a_signal_soon_after_a_turn(side, stop_check):
+  """To the same side: the hint waits until the turn's signal has been off for 2 s, then goes out if the signal is still on. To the other
+  side it is a new turn at once. Frankie, Dec 30, 2026: a second left turn signalled 2.3 s after the first got none."""
+  hint, other = (1, 2) if side == 'left' else (2, 1)
+  for gap in (0.3, 1.0, 1.9, 2.3, 4.0):
+    at, which = first_hint(after_a_turn(side, gap), FM_TurnStopCheck=stop_check)
+    assert at == pytest.approx(max(gap, 2.0) + 0.05, abs=0.06) and which == hint, gap
+    at, which = first_hint(after_a_turn(side, gap, other=True), FM_TurnStopCheck=stop_check)
+    assert at == pytest.approx(gap + 0.05, abs=0.06) and which == other, gap
+
+
+@pytest.mark.parametrize('side', ['left', 'right'])
+def test_a_short_signal_within_the_2_s_gets_nothing(side):
+  assert first_hint(after_a_turn(side, 0.3, seconds=1.5)) == (None, None)
+  at, _ = first_hint(after_a_turn(side, 0.3, seconds=1.5, again=(10.5, 14)))  # and leaves nothing behind for the next
+  assert at == pytest.approx(3.05, abs=0.06)
+  assert first_hint(after_a_turn(side, 0.3, seconds=1.5), repeat=STOCK)[0] < 0.5
+
+
+@pytest.mark.parametrize('side', ['left', 'right'])
+def test_automatic_turn_initiation_still_has_evpilots_5_s(side):
+  desire = modeld(F.signalled(f'soon_again/{side}/12'), AUTOMATIC, EVP).desire
+  assert not desire[int(9.4 * 20):int(12.2 * 20)].any() and desire[int(18.4 * 20):].any()
+
+
+@pytest.mark.xfail(strict=True, reason='DesireHelper skips EvpTurnHint.admit() while the stop check holds the hint, so the 2 s stand still too')
+@pytest.mark.parametrize('side', ['left', 'right'])
+def test_signalled_at_a_stop_soon_after_a_turn(side):
+  """A turn, 1 s later the signal for the next one, and a stop of 4 s right there: by the time he moves off the 2 s are long over."""
+  x = after_a_turn(side, 1.0, seconds=9)
+  t = np.arange(420) / 20
+  x['v'] = np.interp(t, [0, 7.5, 8.4, 12.4, 14], [5.36, 5.36, 0, 0, 4])
+  desire = modeld(x, LANE_TURN, EVP, FM_TurnStopCheck=True).desire
+  moving = np.flatnonzero((t > 12.4) & (x['v'] > 0.3))[0]
+  assert not desire[int(8.5 * 20):moving].any() and desire[moving:moving + 4].any()
 
 
 # --- how often --------------------------------------------------------------------------------------------------------------
@@ -242,6 +293,32 @@ def test_the_stop_check_is_for_lane_turn_desire_only():
   assert off[standing].any() and not on[np.flatnonzero(standing)[1:]].any()
   moving = np.flatnonzero(standing)[-1]
   assert any(moving <= i <= moving + 3 for i in rises(on))
+
+
+def rolling(low):
+  """Down to `low` m/s and on through the turn, a stop asked for on the way in."""
+  t = np.arange(280) / 20
+  x = {'t': t, 'v': np.interp(t, [0, 2, 5, 6, 9], [6, 6, low, low, 5]), 'left': (t > 1) & (t < 11), 'right': np.zeros(280, bool)}
+  return {**x, 'wheel': np.interp(t, [6, 7.5, 10, 11.5], [0, 220, 220, 0]), 'stop': (t > 2) & (t < 5.5)}
+
+
+def test_a_rolling_stop_does_not_hold_the_hint():
+  """A stop that was asked for holds nothing by itself: without a standstill the check changes nothing, all through the turn."""
+  x = rolling(0.8)
+  off, on = (modeld(x, LANE_TURN, EVP, FM_TurnStopCheck=check) for check in (False, True))
+  assert np.array_equal(off.desire, on.desire) and not any(m.fmTurnStopHeld for m in on.sp)
+  assert on.desire[int(5.5 * 20):int(10.9 * 20)].all() and on.desire[25:110].mean() > 0.95
+  assert [m.fmTurnDirection.raw for m in on.sp] == [m.fmTurnDirection.raw for m in off.sp]
+
+
+def test_a_full_stop_holds_it_only_while_standing():
+  x = rolling(0.0)
+  got = modeld(x, LANE_TURN, EVP, FM_TurnStopCheck=True)
+  standing, held = np.flatnonzero(x['v'] <= 0.3), np.array([m.fmTurnStopHeld for m in got.sp])
+  assert np.array_equal(np.flatnonzero(held), standing)
+  assert not got.desire[standing[1]:standing[-1] + 1].any()
+  before, after = got.desire[25:standing[0]], got.desire[standing[-1] + 2:int(10.9 * 20)]
+  assert before.mean() > 0.95 and after.mean() > 0.98
 
 
 def test_only_a_rivian_reads_these():

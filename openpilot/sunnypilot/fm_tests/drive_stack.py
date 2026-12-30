@@ -9,11 +9,11 @@ from openpilot.sunnypilot.fm_tests import modeld_bench, truck
 from openpilot.sunnypilot.fm_tests.controls_bench import ControlsBench
 
 HZ = 20
-# what is on the truck for the first drive (Frankie, Dec 29, 2026). The saved values are at their defaults, his nine
+# what is on the truck (Frankie, Dec 30, 2026, after the first two drives). The saved values are at their defaults, his nine
 FIRST_DRIVE = {
   'RivianEnableAngleSteering': True, 'RivianSteerTune': 5, 'FM_TorqueSmoothingNotLimit': True, 'FM_SteerController': 1, 'FM_SteerValuesApply': True,
-  'FM_SmoothingMode': 1, 'FM_AngleCrawlHold': True, 'FM_HandoverMode': 1, 'FM_AngleTorqueOverlap': True, 'FM_AssistYield': True, 'FM_TurnDesire': 1,
-  'FM_TurnMode': 1, 'FM_RepeatDesires': 2, 'FM_TurnStopCheck': True, 'FM_StarPilotLowSpeedCurvature': False, 'Blendful': True, 'FM_BlendfulMinSpeed': 0.6,
+  'FM_SmoothingMode': 1, 'FM_AngleCrawlHold': False, 'FM_HandoverMode': 1, 'FM_AngleTorqueOverlap': True, 'FM_AssistYield': True, 'FM_TurnDesire': 1,
+  'FM_TurnMode': 2, 'FM_RepeatDesires': 2, 'FM_TurnStopCheck': True, 'FM_StarPilotLowSpeedCurvature': False, 'Blendful': True, 'FM_BlendfulMinSpeed': 0.6,
   'FM_BlendfulTurnRelease': True, 'FM_SetSpeedAssist': True, 'FM_SetSpeedAssistEngageGrace': True, 'FM_CrawlGuard': True, 'FM_WobbleDamping': False,
   'RivianEnhancedMads': True, 'RivianResumeEnabled': True, 'RivianAngleSteerMinSpeed': 0,
 }
