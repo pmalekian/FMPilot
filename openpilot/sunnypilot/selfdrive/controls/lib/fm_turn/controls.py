@@ -1,5 +1,6 @@
 """
-Turn Assist in controlsd: the curvature ramps (T2) on the requested curvature, and when the torque assist (T1) may act.
+The turn modes in controlsd. StarPilot Turn Assist: the curvature ramps (T2) on the requested curvature, and when the torque assist (T1)
+may act. EVP Follow Path: its curvature on the request (evp_turn.py).
 
 Ported from StarPilot via FM Pilot's StarPilot port 546ad3b68: selfdrive/controls/controlsd.py state_control. Its Model Turn
 Assist never ran on the Rivian and is left out.
@@ -15,6 +16,7 @@ from opendbc.car import structs
 from openpilot.cereal import log
 from openpilot.common.constants import CV
 from openpilot.sunnypilot import read_setting
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.evp_turn import EvpFollowPath, plan_curvature
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.helpers import CURVATURE_HOLD_CONFIRM_MIN, rolling_lat_active
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.prefs import TurnInitiationPreference, TurnMode, TurnModePreference
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.torque_turn_assist import create_turn_assist
@@ -28,7 +30,9 @@ class TurnAssistControl:
   """Every frame: update_curvature() on the request, then prepare() just before the torque controller runs. FM_TurnMode 1 (StarPilot Turn
   Assist) turns both on; the ramps also need FM_TurnHint. Does nothing on a car the assist doesn't support.
 
-  Curvature is positive right. The state runs in the other modes too, so switching over finds it as StarPilot would."""
+  FM_TurnMode 2 (EVP Follow Path) only moves the request.
+
+  Curvature is positive right. Turn Assist's state runs in the other modes too, so switching over finds it as StarPilot would."""
 
   def __init__(self, cp, params):
     get = lambda key: read_setting(params, key)  # noqa: E731
@@ -38,11 +42,13 @@ class TurnAssistControl:
     self.mode = TurnMode.OFF
     self.rolling_speed = max(ROLLING_SPEED, cp.minSteerSpeed)
     self.unlock = TurnUnlock()
+    self.follow_path = EvpFollowPath()
     self.enabled = False
     self.hint_enabled = False
     self.admitted = False  # T1: a turn from a crawl, not the rolling kind
     self.direction = 0  # of the turn signal
     self.added = 0.0  # for logs
+    self.followed = 0.0  # for logs
 
   def update_curvature(self, sm, lat_active: bool, measured: float, requested: float) -> float:
     """requested: the model's or the maneuver plan's, before anything else changes it."""
@@ -50,11 +56,12 @@ class TurnAssistControl:
       return requested
     cs, model, plan = sm['carState'], sm['modelV2'], sm['longitudinalPlan']
     unlock = self.unlock
+    steering = lat_active  # also at a stop, with the angle harness
     lat_active = rolling_lat_active(lat_active, cs)
     signaling = bool(cs.leftBlinker or cs.rightBlinker)
     lane_change = model.meta.laneChangeState != log.LaneChangeState.off
     now_ns = time.monotonic_ns()
-    self.mode = self.mode_preference.sample(now_ns, signaling=signaling, maneuver_active=lane_change)
+    self.mode = self.mode_preference.sample(now_ns, signaling=signaling, maneuver_active=lane_change or self.follow_path.blend > 0.0)
     self.enabled = self.mode == TurnMode.STARPILOT
     self.hint_enabled = automatic = self.hint_preference.sample(now_ns, signaling=signaling, maneuver_active=lane_change) and self.enabled
 
@@ -81,6 +88,19 @@ class TurnAssistControl:
       curvature = unlock.resume_curvature(cs, model, curvature, admitted=bool(ready and ramps and curvature == model.action.desiredCurvature))
     self.admitted = bool(ready and unlocked and not unlock.rolling_turn)
     self.added = curvature - requested
+    return self.follow_planned_path(sm, steering, curvature)
+
+  def follow_planned_path(self, sm, lat_active: bool, requested: float) -> float:
+    """EVPilot's lines in controlsd. As there it has no stop check, and lateral counts as on at a stop."""
+    self.followed = 0.0
+    if self.mode != TurnMode.EVP_FOLLOW_PATH or not lat_active:
+      self.follow_path.reset()
+      return requested
+    model = sm['modelV2']
+    direction = sm['modelDataV2SP'].laneTurnDirection if sm.alive['modelDataV2SP'] else None
+    plan_k = plan_curvature(list(model.orientationRate.t), list(model.orientationRate.z), list(model.velocity.x))
+    curvature = self.follow_path.update(requested, sm['carState'].vEgo, direction, not sm.valid['lateralManeuverPlan'], plan_k)
+    self.followed = curvature - requested
     return curvature
 
   def prepare(self, lac, desired_curvature: float) -> None:
@@ -94,6 +114,8 @@ class TurnAssistControl:
   def log_fields(self, lac) -> dict:
     """carControlSP, after the torque controller ran. What Turn Assist does is 0 while it is off; the settings as adopted tell off from idle."""
     fields = {'fmTurnMode': int(self.mode), 'fmTurnAssistOn': self.enabled, 'fmTurnHintOn': self.hint_enabled}
+    if self.mode == TurnMode.EVP_FOLLOW_PATH:
+      fields.update(fmFollowPathCurvature=float(self.followed))
     if self.enabled:
       fields.update(fmTurnTorque=float(lac.turn_assist_torque), fmTurnCurvature=float(self.added), fmTurnUnlock=self.unlock.state)
     return fields

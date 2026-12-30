@@ -445,7 +445,9 @@ struct CarControlSP @0xa5cd762cd951a455 {
   fmTurnAssistOn @13 :Bool;                 # fmTurnMode is 1, StarPilot Turn Assist
   fmTurnHintOn @14 :Bool;                   # and FM_TurnHint as adopted for its curvature ramps. modeld adopts it by itself: fmTurnHintReason not 0
   fmCrawlGuard @15 :Bool;                   # FM_CrawlGuard changed the accel request at this crawl: from there until 1 m/s or the end of the braking plan
-  fmTurnMode @16 :UInt8;                    # FM_TurnMode as adopted by controlsd (a change waits for no signal and no maneuver): 0 off, 1 StarPilot Turn Assist
+  fmTurnMode @16 :UInt8;                    # FM_TurnMode as adopted by controlsd (a change waits for no signal and no maneuver): 0 off, 1 StarPilot Turn Assist,
+                                            # 2 EVP Follow Path
+  fmFollowPathCurvature @17 :Float32;       # 1/m, what EVP Follow Path added to the request. positive is to the right
 
   enum FmSteerController {
     stock @0;

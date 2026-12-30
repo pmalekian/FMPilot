@@ -43,8 +43,9 @@ class LaneTurnController:
       self.turn_direction = TurnDirection.none
 
   def in_use(self, turn_mode: TurnMode) -> bool:
-    """FM Pilot: the setting counts with FM_TurnMode off. StarPilot Turn Assist has its own hint, which never replaces a desire that is set."""
-    return self.enabled and turn_mode == TurnMode.OFF
+    """FM Pilot: the setting counts with FM_TurnMode off. EVP Follow Path always has it on. StarPilot Turn Assist has its own hint, which never
+    replaces a desire that is set."""
+    return self.enabled if turn_mode == TurnMode.OFF else turn_mode == TurnMode.EVP_FOLLOW_PATH
 
   def get_turn_direction(self, turn_mode: TurnMode = TurnMode.OFF):
     if not self.in_use(turn_mode):

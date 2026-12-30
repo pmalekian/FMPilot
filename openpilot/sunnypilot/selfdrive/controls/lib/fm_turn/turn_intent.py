@@ -114,11 +114,14 @@ class TurnIntent:
     self.choose_rule()
 
   def choose_rule(self):
-    """AdventurePilot's Lane Turn Desire keeps its own constant repeat, or with FM_RepeatDesires gets EVPilot's rule."""
-    if not (self.mode == TurnMode.OFF and self.repeat_hint):
+    """EVP Follow Path has EVPilot's rule. AdventurePilot's Lane Turn Desire keeps its own constant repeat, or with FM_RepeatDesires gets
+    EVPilot's rule too."""
+    if self.mode == TurnMode.EVP_FOLLOW_PATH or (self.mode == TurnMode.OFF and self.repeat_hint):
+      if self.evp_hint is None:
+        self.evp_hint = EvpTurnHint(self.cp)
+      self.evp_hint.repeat = self.repeat_hint
+    else:
       self.evp_hint = None
-    elif self.evp_hint is None:
-      self.evp_hint = EvpTurnHint(self.cp)
 
   def update_repeat(self, cs, now_ns: int):
     """Latch that this signal's turn has started, so finishing it with the signal still on asks for no second one."""

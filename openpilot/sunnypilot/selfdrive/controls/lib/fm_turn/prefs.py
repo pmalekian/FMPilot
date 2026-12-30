@@ -25,6 +25,7 @@ class TurnMode(IntEnum):
   """FM_TurnMode"""
   OFF = 0  # AdventurePilot's own Lane Turn Desire, if that is on
   STARPILOT = 1  # StarPilot Turn Assist: torque assist, curvature ramps, and its hint with FM_TurnHint
+  EVP_FOLLOW_PATH = 2  # EVPilot's hint and its steering to the model's planned path (evp_turn.py)
 
 
 def _read(get, key: str, default: bool) -> bool:

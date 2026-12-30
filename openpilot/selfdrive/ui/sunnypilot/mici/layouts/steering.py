@@ -171,9 +171,15 @@ class SteeringLayoutMici(NavScroller):
     values_button.set_visible(lambda: self._apply_values.checked)
 
     self._turn_mode = ParamChoiceRow(tr("turn mode"), "FM_TurnMode",
-                                     ((int(TurnMode.OFF), tr("Off")), (int(TurnMode.STARPILOT), tr("StarPilot Turn Assist"))), int(TurnMode.OFF),
+                                     ((int(TurnMode.OFF), tr("Off")), (int(TurnMode.STARPILOT), tr("StarPilot Turn Assist")),
+                                      (int(TurnMode.EVP_FOLLOW_PATH), tr("EVP Follow Path"))), int(TurnMode.OFF),
                                      description=tr("Help with turns you signal for.\n" +
-                                                    "StarPilot Turn Assist: extra steering at low speed. Works best with automatic turn initiation on.\n" +
+                                                    "StarPilot Turn Assist: extra steering at low speed.\n" +
+                                                    "It works best with automatic turn initiation on.\n" +
+                                                    "EVP Follow Path: hints the turn to the driving model below 19 mph.\n" +
+                                                    "It steers along the model's planned path, fading from 12 to 18 mph.\n" +
+                                                    "It has no stop check: with the signal on it can hint and steer\n" +
+                                                    "while waiting at a red light.\n" +
                                                     "Lane turn desires, in Sunnylink, only work while this is off.\n" +
                                                     "Can be changed while driving. Applies once no turn signal is on."))
     self._turn_hint = ParamToggleRow(tr("automatic turn initiation"), "FM_TurnHint",
@@ -184,7 +190,9 @@ class SteeringLayoutMici(NavScroller):
     on_signal.set_visible(lambda: self._turn_mode.choice == TurnMode.STARPILOT and self._turn_hint.checked)
     repeat_desires = ParamToggleRow(tr("repeat desires"), "FM_RepeatDesires",
                                     description=tr("Sends the turn hint again every 3 seconds until the turn starts.\n" +
-                                                   "It needs a turn hint to repeat: automatic turn initiation, or lane turn desires with turn mode off."))
+                                                   "Off: once per signal. EVP Follow Path was made with this on.\n" +
+                                                   "It needs a turn hint to repeat: EVP Follow Path, automatic turn\n" +
+                                                   "initiation, or lane turn desires with turn mode off."))
 
     low_speed_curvature = ParamToggleRow(tr("StarPilot low-speed curvature"), "FM_StarPilotLowSpeedCurvature",
                                          description=tr("Below 5.6 mph (9 km/h) the car asks for less steering, as StarPilot does, " +

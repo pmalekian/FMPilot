@@ -389,7 +389,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_CrawlGuard", {PERSISTENT | BACKUP, BOOL, "0"}},  // openpilot longitudinal: below 1 m/s a braking plan never comes out as throttle (EVPilot)
     {"FM_BlendfulMinSpeed", {PERSISTENT | BACKUP, FLOAT, "5.0"}},  // m/s, 0.3 to 5.0, 5.0 = stock
     {"FM_BlendfulTurnRelease", {PERSISTENT | BACKUP, BOOL, "0"}},  // Blendful lets go for a turn signal below 20 mph or a turn the model predicts
-    {"FM_TurnMode", {PERSISTENT | BACKUP, INT, "0"}},  // Rivian, turns with a signal: 0 off, 1 StarPilot Turn Assist
+    {"FM_TurnMode", {PERSISTENT | BACKUP, INT, "0"}},  // Rivian, turns with a signal: 0 off, 1 StarPilot Turn Assist, 2 EVP Follow Path
     {"FM_TurnHint", {PERSISTENT | BACKUP, BOOL, "0"}},  // with FM_TurnMode 1: turn signal hint to the driving model
     {"FM_TurnHintOnSignal", {PERSISTENT | BACKUP, BOOL, "1"}},  // with FM_TurnHint: below 20 mph the signal alone picks the side
     {"FM_RepeatDesires", {PERSISTENT | BACKUP, BOOL, "0"}},  // Rivian, any turn mode: send the turn hint again until the turn starts

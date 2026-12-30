@@ -47,7 +47,7 @@ sections:
   - key: LaneTurnValue
     widget: option
     title: Adjust Lane Turn Speed
-    description: Set the maximum speed for lane turn desires.
+    description: Set the maximum speed for lane turn desires. The turn hint of EVP Follow Path (Steering, Turn Mode) uses it too.
     min: 0
     max: 20
     step: 1
@@ -55,9 +55,13 @@ sections:
       metric: km/h
       imperial: mph
     enablement:
-    - type: param
-      key: LaneTurnDesire
-      equals: true
+    - type: any
+      conditions:
+      - type: all
+        conditions:
+        - {type: param, key: LaneTurnDesire, equals: true}
+        - {type: param, key: FM_TurnMode, equals: 0}
+      - {type: param, key: FM_TurnMode, equals: 2}
     - $ref: '#/macros/advanced_only'
   - key: LagdToggle
     widget: toggle

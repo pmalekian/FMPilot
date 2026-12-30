@@ -1629,7 +1629,7 @@
               "key": "FM_TurnMode",
               "widget": "multiple_button",
               "title": "Rivian: Turn Mode",
-              "description": "Help with turns you signal for. StarPilot Turn Assist: extra steering help at low speed. Its steering ramps into and out of the turn also need Automatic Turn Initiation. Use Lane Turn Desires only works while this is Off. Can be changed while driving. A change applies once no turn signal is on.",
+              "description": "Help with turns you signal for. StarPilot Turn Assist: extra steering help at low speed. Its steering ramps into and out of the turn also need Automatic Turn Initiation. EVP Follow Path (EVPilot): below the Lane Turn Speed (19 mph unless changed) your signal tells the driving model to turn, and the car steers along the path the model plans, fully up to 12 mph (19 km/h) and not at all from 18 mph (29 km/h). EVP Follow Path has no stop check: with the signal on it can hint and steer while waiting at a red light. Use Lane Turn Desires only works while this is Off. Can be changed while driving. A change applies once no turn signal is on.",
               "options": [
                 {
                   "value": 0,
@@ -1638,6 +1638,10 @@
                 {
                   "value": 1,
                   "label": "StarPilot Turn Assist"
+                },
+                {
+                  "value": 2,
+                  "label": "EVP Follow Path"
                 }
               ],
               "visibility": [
@@ -1695,7 +1699,7 @@
               "key": "FM_RepeatDesires",
               "widget": "toggle",
               "title": "Rivian: Repeat Desires",
-              "description": "Sends the turn hint again every 3 seconds until the turn starts, because the driving model forgets it after about 6 seconds. It needs a turn hint to repeat, either Automatic Turn Initiation in StarPilot Turn Assist, or Use Lane Turn Desires with Turn Mode off (that one repeats all the time without this). Can be changed while driving. A change applies once no turn signal is on.",
+              "description": "Sends the turn hint again every 3 seconds until the turn starts, because the driving model forgets it after about 6 seconds. Off = once per signal; EVP Follow Path was made with this on. It needs a turn hint to repeat, either EVP Follow Path, Automatic Turn Initiation in StarPilot Turn Assist, or Use Lane Turn Desires with Turn Mode off (that one repeats all the time without this). Can be changed while driving. A change applies once no turn signal is on.",
               "visibility": [
                 {
                   "type": "capability",
@@ -4928,7 +4932,7 @@
               "key": "LaneTurnValue",
               "widget": "option",
               "title": "Adjust Lane Turn Speed",
-              "description": "Set the maximum speed for lane turn desires.",
+              "description": "Set the maximum speed for lane turn desires. The turn hint of EVP Follow Path (Steering, Turn Mode) uses it too.",
               "min": 0,
               "max": 20,
               "step": 1,
@@ -4938,9 +4942,29 @@
               },
               "enablement": [
                 {
-                  "type": "param",
-                  "key": "LaneTurnDesire",
-                  "equals": true
+                  "type": "any",
+                  "conditions": [
+                    {
+                      "type": "all",
+                      "conditions": [
+                        {
+                          "type": "param",
+                          "key": "LaneTurnDesire",
+                          "equals": true
+                        },
+                        {
+                          "type": "param",
+                          "key": "FM_TurnMode",
+                          "equals": 0
+                        }
+                      ]
+                    },
+                    {
+                      "type": "param",
+                      "key": "FM_TurnMode",
+                      "equals": 2
+                    }
+                  ]
                 },
                 {
                   "type": "param",
