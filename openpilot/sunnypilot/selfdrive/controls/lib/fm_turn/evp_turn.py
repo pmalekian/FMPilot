@@ -1,6 +1,6 @@
 """
-EVPilot's turns: when a turn signal's hint goes to the driving model (EvpTurnHint, in DesireHelper), and steering to the model's own
-planned path in a signalled low-speed turn (EvpFollowPath, in controlsd). FM_TurnMode 2, EVP Follow Path, runs both.
+EVPilot's turns: when Lane Turn Desire's hint goes to the driving model again (EvpTurnHint, in DesireHelper: FM_RepeatDesires 2), and steering
+to the model's own planned path in a signalled low-speed turn (EvpFollowPath, in controlsd: FM_TurnMode 2). EVPilot always has both.
 
 Copyright (c) 2020, Comma.ai, Inc.
 SPDX-License-Identifier: MIT
@@ -9,16 +9,16 @@ Copyright (c) 2024, Haibin Wen, SUNNYPILOT LLC (custom MIT license, LICENSE.md):
 
 Ported for FM Pilot from EVPilot (evpilotgo/openpilot), dev 69daa3ad12:
 - EvpTurnHint: selfdrive/controls/lib/desire_helper.py (d155c39bae, 4165d81ee9). Its R1T wheelbase and steering ratio are the car's own
-  here (CarParams), its repeat has a setting, and the reason and count are new, for logs only.
+  here (CarParams).
 - EvpFollowPath: sunnypilot/selfdrive/controls/lib/lane_turn_gain.py, LaneTurnGain (b83f28ec11, 2648a36e3e, 19f399bcfc), unchanged.
 """
 import math
+from dataclasses import dataclass
 
 import numpy as np
 
 from openpilot.cereal import custom
 from openpilot.common.realtime import DT_CTRL, DT_MDL
-from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.helpers import TurnHintReason
 
 TurnDirection = custom.ModelDataV2SP.TurnDirection
 
@@ -41,20 +41,19 @@ class EvpTurnHint:
 
   def __init__(self, cp):
     self.steer_ratio, self.wheelbase = cp.steerRatio, cp.wheelbase
-    self.repeat = True  # FM_RepeatDesires. Off: the hint stays on, which the model sees once
     self.frames = 0  # since the last pulse
     self.started = False
     self.heading = 0.  # rad turned toward the signalled side since the turn desire came on
     self.cooldown = 0.  # s left in which a new blinker gets no turn desire
     self.suppressed = False  # this blinker episode came on during the cooldown
     self.prev_signalled = False
-    # for logs only
-    self.reason = TurnHintReason.OFF
-    self.hints_sent = 0
-    self.sending = False
 
-  def admit(self, direction, carstate, enabled: bool):
-    """direction: what the lane turn controller wants. enabled: its setting."""
+  def pause(self):
+    """No desire now, held for a stop. The latches stay; what comes after is a fresh hint, so the time to the next one starts over."""
+    self.frames = 0
+
+  def admit(self, direction):
+    """direction: what the lane turn controller wants."""
     self.cooldown = max(0., self.cooldown - DT_MDL)
     signalled = direction != TurnDirection.none
     if not signalled:
@@ -62,18 +61,6 @@ class EvpTurnHint:
     elif not self.prev_signalled and self.cooldown > 0.:
       self.suppressed = True
     self.prev_signalled = signalled
-
-    if carstate.leftBlinker == carstate.rightBlinker:
-      self.hints_sent = 0
-    if not enabled:
-      self.reason = TurnHintReason.OFF
-    elif carstate.leftBlinker == carstate.rightBlinker:
-      self.reason = TurnHintReason.NO_SIGNAL
-    elif signalled:
-      self.reason = TurnHintReason.AFTER_TURN
-    else:
-      blind_spot = carstate.leftBlindspot if carstate.leftBlinker else carstate.rightBlindspot
-      self.reason = TurnHintReason.BLIND_SPOT if blind_spot else TurnHintReason.TOO_FAST
     return TurnDirection.none if self.suppressed else direction
 
   def send(self, direction, carstate, max_interval: int) -> bool:
@@ -81,7 +68,7 @@ class EvpTurnHint:
     if direction == TurnDirection.none:
       if self.started:
         self.cooldown = TURN_COOLDOWN
-      self.frames, self.started, self.heading, self.sending = 0, False, 0., False
+      self.frames, self.started, self.heading = 0, False, 0.
       return False
 
     self.frames += 1
@@ -91,17 +78,22 @@ class EvpTurnHint:
     if self.heading > TURN_STARTED_HEADING or abs(carstate.steeringAngleDeg) > TURN_STARTED_ANGLE:
       self.started = True
     before_turn = not self.started and abs(carstate.steeringAngleDeg) < TURN_REPULSE_MAX_ANGLE
-    gap = self.repeat and self.frames >= min(max_interval, TURN_REPULSE_INTERVAL) and before_turn
-    if gap:
+    if self.frames >= min(max_interval, TURN_REPULSE_INTERVAL) and before_turn:
       self.frames = 0  # one frame without it, so the next one is a fresh rising edge
-    elif not self.sending:
-      self.hints_sent += 1
-    self.sending = not gap
-    self.reason = TurnHintReason.ALREADY_SENT if gap else TurnHintReason.SENT
-    return self.sending
+      return False
+    return True
 
 
-# EvpFollowPath. The model's steering request (action) lags its own planned path in turns. While a lane turn desire is active, steer to the
+@dataclass(frozen=True)
+class LaneTurnRule:
+  """How DesireHelper runs its lane turn desire this frame (TurnIntent.lane_turn_rule). As it is here: AdventurePilot's."""
+  enabled: bool | None = None  # None: its own setting (LaneTurnDesire)
+  repeat: bool = True  # its constant re-pulse
+  evp_hint: EvpTurnHint | None = None  # EVPilot's rule instead of that
+  held: bool = False  # no desire now: FM_TurnStopCheck
+
+
+# EvpFollowPath. The model's steering request (action) lags its own planned path in turns. While the turn desire is active, steer to the
 # plan's curvature TURN_PLAN_LEAD ahead when it bends further toward the signalled side than the action.
 # - Only the signalled direction, only plans bending more than TURN_PLAN_MIN_CURVATURE (not lane keeping), never past
 #   TURN_PLAN_MAX_CURVATURE, and never loosening the action.

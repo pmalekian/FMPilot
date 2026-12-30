@@ -443,7 +443,7 @@ struct CarControlSP @0xa5cd762cd951a455 {
   fmTurnCurvature @11 :Float32;             # 1/m, Turn Assist curvature added to the request. positive is to the right
   fmTurnUnlock @12 :UInt8;                  # Turn Assist curvature ramp: 0 idle, 1 unlocked at a crawl, 2 rolling turn, 3 turn ended
   fmTurnAssistOn @13 :Bool;                 # fmTurnMode is 1, StarPilot Turn Assist
-  fmTurnHintOn @14 :Bool;                   # and FM_TurnHint as adopted for its curvature ramps. modeld adopts it by itself: fmTurnHintReason not 0
+  fmTurnHintOn @14 :Bool;                   # FM_TurnDesire as adopted by controlsd isn't off: Turn Assist's curvature ramps need one
   fmCrawlGuard @15 :Bool;                   # FM_CrawlGuard changed the accel request at this crawl: from there until 1 m/s or the end of the braking plan
   fmTurnMode @16 :UInt8;                    # FM_TurnMode as adopted by controlsd (a change waits for no signal and no maneuver): 0 off, 1 StarPilot Turn Assist,
                                             # 2 EVP Follow Path
@@ -579,8 +579,10 @@ struct ModelDataV2SP @0xa1680744031fdb2d {
   fmBlendfulLetGo @15 :Bool;        # Blendful let go this frame because of it: without it, it would have been centering
   fmLowSpeedCurvature @16 :Bool;    # FM_StarPilotLowSpeedCurvature is in use with this model
   fmCreepCorrection @17 :Float32;   # 1/m, its creep turn correction in modelV2.action.desiredCurvature. positive is to the right
-  fmTurnMode @18 :UInt8;            # FM_TurnMode as adopted by modeld, values as carControlSP.fmTurnMode
-  fmRepeatDesires @19 :Bool;        # FM_RepeatDesires as adopted
+  fmTurnDesire @18 :UInt8;          # FM_TurnDesire as adopted: 0 off (or not a Rivian), 1 Lane Turn Desire, 2 Automatic Turn Initiation
+  fmRepeatDesires @19 :UInt8;       # FM_RepeatDesires as adopted: 0 off, 1 stock, 2 EVPilot
+  fmTurnDirection @20 :TurnDirection;  # the signaled turn the model has been told about, by either: what EVP Follow Path acts on
+  fmTurnStopHeld @21 :Bool;         # FM_TurnStopCheck holds off a Lane Turn Desire (and with it EVP Follow Path) this frame
 
   enum TurnDirection {
     none @0;

@@ -389,10 +389,11 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_CrawlGuard", {PERSISTENT | BACKUP, BOOL, "0"}},  // openpilot longitudinal: below 1 m/s a braking plan never comes out as throttle (EVPilot)
     {"FM_BlendfulMinSpeed", {PERSISTENT | BACKUP, FLOAT, "5.0"}},  // m/s, 0.3 to 5.0, 5.0 = stock
     {"FM_BlendfulTurnRelease", {PERSISTENT | BACKUP, BOOL, "0"}},  // Blendful lets go for a turn signal below 20 mph or a turn the model predicts
-    {"FM_TurnMode", {PERSISTENT | BACKUP, INT, "0"}},  // Rivian, turns with a signal: 0 off, 1 StarPilot Turn Assist, 2 EVP Follow Path
-    {"FM_TurnHint", {PERSISTENT | BACKUP, BOOL, "0"}},  // with FM_TurnMode 1: turn signal hint to the driving model
-    {"FM_TurnHintOnSignal", {PERSISTENT | BACKUP, BOOL, "1"}},  // with FM_TurnHint: below 20 mph the signal alone picks the side
-    {"FM_RepeatDesires", {PERSISTENT | BACKUP, BOOL, "0"}},  // Rivian, any turn mode: send the turn hint again until the turn starts
+    {"FM_TurnDesire", {PERSISTENT | BACKUP, INT, "0"}},  // Rivian, turn signal hint to the model: 0 off, 1 Lane Turn Desire, 2 Automatic Turn Initiation
+    {"FM_TurnHintOnSignal", {PERSISTENT | BACKUP, BOOL, "1"}},  // with FM_TurnDesire 2: below 20 mph the signal alone picks the side
+    {"FM_RepeatDesires", {PERSISTENT | BACKUP, INT, "1"}},  // with FM_TurnDesire: send the hint again. 0 off, 1 stock (the hint's own rule), 2 EVPilot
+    {"FM_TurnStopCheck", {PERSISTENT | BACKUP, BOOL, "0"}},  // with FM_TurnDesire 1: no hint and no EVP Follow Path while stopped or stopping
+    {"FM_TurnMode", {PERSISTENT | BACKUP, INT, "0"}},  // Rivian, steering help in signaled turns: 0 off, 1 StarPilot Turn Assist, 2 EVP Follow Path
     {"FM_StarPilotLowSpeedCurvature", {PERSISTENT | BACKUP, BOOL, "0"}},  // Rivian, modeld_v2: StarPilot's 2.5 m/s curvature floor and creep turn correction
     {"FM_SteerController", {PERSISTENT | BACKUP, INT, "0"}},  // 0 Stock AdventurePilot, 1 StarPilot Tuned
     {"FM_SteerValuesApply", {PERSISTENT | BACKUP, BOOL, "0"}},  // apply the saved steering values below to the selected controller

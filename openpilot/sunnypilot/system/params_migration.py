@@ -103,6 +103,19 @@ def _migrate_rivian_enhanced_mads(_params):
     cloudlog.exception(f"Error migrating RivianEnhancedMads: {e}")
 
 
+def _seed_turn_desire(_params):
+  # FM Pilot: on a Rivian FM_TurnDesire stands in for LaneTurnDesire. Seed it once with what that was, so Lane Turn Desire stays on if it was.
+  # manager_init writes the default (off) right after, so this never seeds after the first boot.
+  try:
+    if _params.get("FM_TurnDesire") is not None or not _params.get_bool("LaneTurnDesire") or _resolve_brand(_params) != "rivian":
+      return
+
+    _params.put("FM_TurnDesire", 1, block=True)
+    cloudlog.info("params_migration: seeded FM_TurnDesire with Lane Turn Desire")
+  except Exception as e:
+    cloudlog.exception(f"Error seeding FM_TurnDesire: {e}")
+
+
 def _migrate_model_bundle_slots(_params):
   # Pre-split, a chestnut user's big-model selection lived in the single
   # ActiveBundle. Seed both slots; validation drops whichever does not match
@@ -174,6 +187,9 @@ def run_migration(_params):
 
   # seed RivianEnhancedMads for existing Rivian installs
   _migrate_rivian_enhanced_mads(_params)
+
+  # seed FM_TurnDesire from LaneTurnDesire
+  _seed_turn_desire(_params)
 
   # seed the chestnut model slot from the pre-split single slot
   _migrate_model_bundle_slots(_params)

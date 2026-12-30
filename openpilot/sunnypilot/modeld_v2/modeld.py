@@ -403,7 +403,7 @@ def main(demo=False):
     DH.turn_repulse = min(desire_frames) - 2
   meta_constants = load_meta_constants()
   RELC = RoadEdgeLaneChangeController()
-  turn_intent = TurnIntent(lambda key: read_setting(params, key), CP)  # FM Pilot: FM_TurnMode, FM_TurnHint, FM_RepeatDesires
+  turn_intent = TurnIntent(lambda key: read_setting(params, key), CP)  # FM Pilot: FM_TurnDesire and what goes with it
   blendful = Blendful()
   blendful_enabled = False
   blendful_turn_release = False
@@ -586,12 +586,12 @@ def main(demo=False):
       left_edge, right_edge = RELC.update_and_fill(modelv2_send.modelV2, mdv2sp_send.modelDataV2SP, v_ego)
       turn_wins = turn_intent.observe_sent(sm, modelv2_send, supported=turn_supported, lane_change_state=DH.lane_change_state)
       DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, left_edge, right_edge, turn_wins=turn_wins,
-                turn_mode=turn_intent.mode, evp_hint=turn_intent.evp_hint)
+                lane_turn=turn_intent.lane_turn_rule)
       modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
       mdv2sp_send.valid = modelv2_send.valid
       mdv2sp_send.modelDataV2SP.laneTurnDirection = DH.lane_turn_direction
-      turn_intent.fill_log(mdv2sp_send.modelDataV2SP, desire)
+      turn_intent.fill_log(mdv2sp_send.modelDataV2SP, desire, sm['carState'], DH)
       mdv2sp_send.modelDataV2SP.blendfulCurvature = blendful.curvature
       mdv2sp_send.modelDataV2SP.fmBlendfulMinSpeed = blendful.min_speed
       mdv2sp_send.modelDataV2SP.fmBlendfulTurnRelease = blendful_enabled and blendful_turn_release

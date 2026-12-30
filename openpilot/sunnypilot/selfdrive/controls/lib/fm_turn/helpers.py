@@ -37,9 +37,8 @@ class TurnHintReason(IntEnum):
   PLAN_SLOWING = 6  # the plan slows to a crawl
   BLIND_SPOT = 7
   ALREADY_SENT = 8  # this signal had its hint and no repeat is due, or the one empty frame before a repeat
-  # EVPilot's rule only (evp_turn.py)
-  AFTER_TURN = 9  # the signal came on within 5 s after a turn
-  TOO_FAST = 10  # above the Lane Turn Speed setting
+  AFTER_TURN = 9  # EVPilot's repeat rule: the signal came on within 5 s after a turn
+  TOO_FAST = 10  # Lane Turn Desire: above the Lane Turn Speed setting
 
 
 def rolling_lat_active(lat_active: bool, cs) -> bool:

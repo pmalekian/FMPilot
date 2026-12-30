@@ -41,13 +41,14 @@ sections:
     title: Use Lane Turn Desires
     description: If you are driving at 20 mph (32 km/h) or below and have your blinker on, the car will plan a turn in that
       direction at the nearest drivable path. This prevents situations (like at red lights) where the car might plan the wrong
-      turn direction. On a Rivian it only works while Turn Mode (Steering) is Off.
-    enablement:
-    - {type: param, key: FM_TurnMode, equals: 0}
+      turn direction.
+    visibility:
+    - type: not
+      condition: {type: capability, field: brand, equals: rivian}
   - key: LaneTurnValue
     widget: option
     title: Adjust Lane Turn Speed
-    description: Set the maximum speed for lane turn desires. The turn hint of EVP Follow Path (Steering, Turn Mode) uses it too.
+    description: Set the maximum speed for lane turn desires.
     min: 0
     max: 20
     step: 1
@@ -59,9 +60,13 @@ sections:
       conditions:
       - type: all
         conditions:
+        - type: not
+          condition: {type: capability, field: brand, equals: rivian}
         - {type: param, key: LaneTurnDesire, equals: true}
-        - {type: param, key: FM_TurnMode, equals: 0}
-      - {type: param, key: FM_TurnMode, equals: 2}
+      - type: all
+        conditions:
+        - {type: capability, field: brand, equals: rivian}
+        - {type: param, key: FM_TurnDesire, equals: 1}
     - $ref: '#/macros/advanced_only'
   - key: LagdToggle
     widget: toggle

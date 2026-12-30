@@ -718,36 +718,50 @@ sections:
   visibility:
   - {type: capability, field: brand, equals: rivian}
   items:
+  - key: FM_TurnDesire
+    widget: multiple_button
+    title: 'Rivian: Turn Desire'
+    description: "Your turn signal tells the driving model that you are turning. Lane Turn Desire (AdventurePilot): at once, below the Lane Turn Speed (19 mph unless changed under Models), unless a car is in that blind spot. It also works while you wait at a stop. Automatic Turn Initiation (StarPilot): checks first that the car is steering, no stop is planned, the blind spot is free and no lane change is likely. Can be changed while driving. A change applies once no turn signal is on."
+    options:
+    - {value: 0, label: 'Off'}
+    - {value: 1, label: Lane Turn Desire}
+    - {value: 2, label: Automatic Turn Initiation}
+    visibility:
+    - {type: capability, field: brand, equals: rivian}
+    sub_items:
+    - key: FM_TurnHintOnSignal
+      widget: toggle
+      title: Below 20 mph the Signal Alone Picks the Side
+      description: Below 20 mph the turn desire is sent for the side you signal without waiting for the driving model to expect a turn. A change applies once no turn signal is on.
+      visibility:
+      - {type: capability, field: brand, equals: rivian}
+      - {type: param, key: FM_TurnDesire, equals: 2}
+    - key: FM_RepeatDesires
+      widget: multiple_button
+      title: Repeat Desires
+      description: "Sends the turn desire again while your signal stays on, because the driving model forgets it after about 6 seconds. Off: once per signal. Stock: the Turn Desire's own rule, for Lane Turn Desire about every 5 seconds also in the turn, for Automatic Turn Initiation every 3 seconds until the turn starts. EVPilot: every 3 seconds until the turn starts, and none for a signal that comes on within 5 seconds after a turn. With Automatic Turn Initiation a hint held back at a stop goes out when you move off, with any choice. A change applies once no turn signal is on."
+      options:
+      - {value: 0, label: 'Off'}
+      - {value: 1, label: Stock}
+      - {value: 2, label: EVPilot}
+      visibility:
+      - {type: capability, field: brand, equals: rivian}
+      - {type: param_compare, key: FM_TurnDesire, op: '>', value: 0}
+    - key: FM_TurnStopCheck
+      widget: toggle
+      title: Turn Stop Check
+      description: Holds Lane Turn Desire, and with it EVP Follow Path, off while you are stopped or a stop is being made. They start again as you move off. Automatic Turn Initiation always has this. A change applies once no turn signal is on.
+      visibility:
+      - {type: capability, field: brand, equals: rivian}
+      - {type: param, key: FM_TurnDesire, equals: 1}
   - key: FM_TurnMode
     widget: multiple_button
     title: 'Rivian: Turn Mode'
-    description: "Help with turns you signal for. StarPilot Turn Assist: extra steering help at low speed. Its steering ramps into and out of the turn also need Automatic Turn Initiation. EVP Follow Path (EVPilot): below the Lane Turn Speed (19 mph unless changed) your signal tells the driving model to turn, and the car steers along the path the model plans, fully up to 12 mph (19 km/h) and not at all from 18 mph (29 km/h). EVP Follow Path has no stop check: with the signal on it can hint and steer while waiting at a red light. Use Lane Turn Desires only works while this is Off. Can be changed while driving. A change applies once no turn signal is on."
+    description: "Steering help in low-speed turns you signal for. StarPilot Turn Assist: extra steering torque, and with a Turn Desire on also steering ramps into and out of the turn. EVP Follow Path (EVPilot): steers along the path the driving model plans while your Turn Desire is on, fully up to 12 mph (19 km/h) and not at all from 18 mph (29 km/h). It needs a Turn Desire; EVPilot itself uses it with Lane Turn Desire and the EVPilot repeat. EVP Follow Path has no stop check: with Lane Turn Desire and the signal on it can hint and steer while waiting at a red light, unless Turn Stop Check is on. Can be changed while driving. A change applies once no turn signal is on."
     options:
     - {value: 0, label: 'Off'}
     - {value: 1, label: StarPilot Turn Assist}
     - {value: 2, label: EVP Follow Path}
-    visibility:
-    - {type: capability, field: brand, equals: rivian}
-    sub_items:
-    - key: FM_TurnHint
-      widget: toggle
-      title: Automatic Turn Initiation
-      description: Tells the driving model that a turn is coming when your turn signal is on. Can be changed while driving. A change applies once no turn signal is on. Turning it off applies at once.
-      visibility:
-      - {type: capability, field: brand, equals: rivian}
-      - {type: param, key: FM_TurnMode, equals: 1}
-    - key: FM_TurnHintOnSignal
-      widget: toggle
-      title: Below 20 mph the Signal Alone Picks the Side
-      description: Below 20 mph the hint is sent for the side you signal without waiting for the driving model to expect a turn. A change applies once no turn signal is on.
-      visibility:
-      - {type: capability, field: brand, equals: rivian}
-      - {type: param, key: FM_TurnMode, equals: 1}
-      - {type: param, key: FM_TurnHint, equals: true}
-  - key: FM_RepeatDesires
-    widget: toggle
-    title: 'Rivian: Repeat Desires'
-    description: Sends the turn hint again every 3 seconds until the turn starts, because the driving model forgets it after about 6 seconds. Off = once per signal; EVP Follow Path was made with this on. It needs a turn hint to repeat, either EVP Follow Path, Automatic Turn Initiation in StarPilot Turn Assist, or Use Lane Turn Desires with Turn Mode off (that one repeats all the time without this). Can be changed while driving. A change applies once no turn signal is on.
     visibility:
     - {type: capability, field: brand, equals: rivian}
   - key: FM_StarPilotLowSpeedCurvature

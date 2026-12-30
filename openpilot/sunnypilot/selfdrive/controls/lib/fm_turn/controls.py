@@ -18,7 +18,7 @@ from openpilot.common.constants import CV
 from openpilot.sunnypilot import read_setting
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.evp_turn import EvpFollowPath, plan_curvature
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.helpers import CURVATURE_HOLD_CONFIRM_MIN, rolling_lat_active
-from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.prefs import TurnInitiationPreference, TurnMode, TurnModePreference
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.prefs import TurnDesire, TurnDesirePreference, TurnMode, TurnModePreference
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.torque_turn_assist import create_turn_assist
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.turn_unlock import TurnUnlock
 
@@ -28,9 +28,8 @@ GearShifter = structs.CarState.GearShifter
 
 class TurnAssistControl:
   """Every frame: update_curvature() on the request, then prepare() just before the torque controller runs. FM_TurnMode 1 (StarPilot Turn
-  Assist) turns both on; the ramps also need FM_TurnHint. Does nothing on a car the assist doesn't support.
-
-  FM_TurnMode 2 (EVP Follow Path) only moves the request.
+  Assist) turns both on; the ramps need a FM_TurnDesire (on StarPilot: its Automatic Turn Initiation). FM_TurnMode 2 (EVP Follow Path)
+  only moves the request. Does nothing on a car the assist doesn't support.
 
   Curvature is positive right. Turn Assist's state runs in the other modes too, so switching over finds it as StarPilot would."""
 
@@ -38,7 +37,7 @@ class TurnAssistControl:
     get = lambda key: read_setting(params, key)  # noqa: E731
     self.torque_assist = create_turn_assist(cp)
     self.mode_preference = TurnModePreference(get, cp)
-    self.hint_preference = TurnInitiationPreference(get)
+    self.source_preference = TurnDesirePreference(get, cp)
     self.mode = TurnMode.OFF
     self.rolling_speed = max(ROLLING_SPEED, cp.minSteerSpeed)
     self.unlock = TurnUnlock()
@@ -61,9 +60,10 @@ class TurnAssistControl:
     signaling = bool(cs.leftBlinker or cs.rightBlinker)
     lane_change = model.meta.laneChangeState != log.LaneChangeState.off
     now_ns = time.monotonic_ns()
-    self.mode = self.mode_preference.sample(now_ns, signaling=signaling, maneuver_active=lane_change or self.follow_path.blend > 0.0)
+    maneuver = lane_change or self.follow_path.blend > 0.0
+    self.mode = self.mode_preference.sample(now_ns, signaling=signaling, maneuver_active=maneuver)
     self.enabled = self.mode == TurnMode.STARPILOT
-    self.hint_enabled = automatic = self.hint_preference.sample(now_ns, signaling=signaling, maneuver_active=lane_change) and self.enabled
+    self.hint_enabled = automatic = self.source_preference.sample(now_ns, signaling=signaling, maneuver_active=maneuver) != TurnDesire.OFF
 
     self.direction = direction = int(cs.rightBlinker) - int(cs.leftBlinker)
     valid = bool(cs.canValid and not cs.canTimeout and sm.all_checks(['carState']) and not cs.steerFaultTemporary and
@@ -91,13 +91,14 @@ class TurnAssistControl:
     return self.follow_planned_path(sm, steering, curvature)
 
   def follow_planned_path(self, sm, lat_active: bool, requested: float) -> float:
-    """EVPilot's lines in controlsd. As there it has no stop check, and lateral counts as on at a stop."""
+    """EVPilot's lines in controlsd. The trigger is modeld's (TurnIntent.followed_turn): with Lane Turn Desire EVPilot's own. As there it has
+    no stop check of its own, and lateral counts as on at a stop."""
     self.followed = 0.0
     if self.mode != TurnMode.EVP_FOLLOW_PATH or not lat_active:
       self.follow_path.reset()
       return requested
     model = sm['modelV2']
-    direction = sm['modelDataV2SP'].laneTurnDirection if sm.alive['modelDataV2SP'] else None
+    direction = sm['modelDataV2SP'].fmTurnDirection if sm.alive['modelDataV2SP'] else None
     plan_k = plan_curvature(list(model.orientationRate.t), list(model.orientationRate.z), list(model.velocity.x))
     curvature = self.follow_path.update(requested, sm['carState'].vEgo, direction, not sm.valid['lateralManeuverPlan'], plan_k)
     self.followed = curvature - requested

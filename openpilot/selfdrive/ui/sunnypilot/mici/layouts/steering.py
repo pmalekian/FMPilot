@@ -13,7 +13,7 @@ from openpilot.selfdrive.ui.mici.widgets.button import BigButton, GreyBigButton
 from openpilot.selfdrive.ui.sunnypilot.mici.widgets.param_rows import NumberRow, ParamChoiceRow, ParamToggleRow, PercentRow
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_starpilot import value_table
-from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.prefs import TurnMode
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.prefs import RepeatDesires, TurnDesire, TurnMode
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.widgets.scroller import NavScroller
@@ -170,29 +170,47 @@ class SteeringLayoutMici(NavScroller):
     values_button.set_click_callback(lambda: gui_app.push_widget(values_panel))
     values_button.set_visible(lambda: self._apply_values.checked)
 
-    self._turn_mode = ParamChoiceRow(tr("turn mode"), "FM_TurnMode",
-                                     ((int(TurnMode.OFF), tr("Off")), (int(TurnMode.STARPILOT), tr("StarPilot Turn Assist")),
-                                      (int(TurnMode.EVP_FOLLOW_PATH), tr("EVP Follow Path"))), int(TurnMode.OFF),
-                                     description=tr("Help with turns you signal for.\n" +
-                                                    "StarPilot Turn Assist: extra steering at low speed.\n" +
-                                                    "It works best with automatic turn initiation on.\n" +
-                                                    "EVP Follow Path: hints the turn to the driving model below 19 mph.\n" +
-                                                    "It steers along the model's planned path, fading from 12 to 18 mph.\n" +
-                                                    "It has no stop check: with the signal on it can hint and steer\n" +
-                                                    "while waiting at a red light.\n" +
-                                                    "Lane turn desires, in Sunnylink, only work while this is off.\n" +
-                                                    "Can be changed while driving. Applies once no turn signal is on."))
-    self._turn_hint = ParamToggleRow(tr("automatic turn initiation"), "FM_TurnHint",
-                                     description=tr("Tells the driving model you are turning when you signal."))
-    self._turn_hint.set_visible(lambda: self._turn_mode.choice == TurnMode.STARPILOT)
+    turn_desire = ParamChoiceRow(tr("turn desire"), "FM_TurnDesire",
+                                 ((int(TurnDesire.OFF), tr("Off")), (int(TurnDesire.LANE_TURN), tr("Lane Turn Desire")),
+                                  (int(TurnDesire.AUTOMATIC), tr("Automatic Turn Initiation"))), int(TurnDesire.OFF),
+                                 description=tr("Your turn signal tells the driving model that you are turning.\n" +
+                                                "Lane Turn Desire: AdventurePilot's. At once, below a speed you set.\n" +
+                                                "Automatic Turn Initiation: StarPilot's. Checks first, and not at a stop.\n" +
+                                                "Can be changed while driving. Applies once no turn signal is on."))
+    lane_turn_speed = NumberRow(tr("lane turn speed"), "LaneTurnValue", (0.0, 20.0), 1.0, 19.0, title=tr("lane turn speed"),
+                                show=lambda mph: f"{round(mph * CV.MPH_TO_KPH)} km/h" if ui_state.is_metric else f"{mph:.0f} mph",
+                                description=tr("Lane Turn Desire only works below this speed."))
+    lane_turn_speed.set_visible(lambda: turn_desire.choice == TurnDesire.LANE_TURN)
     on_signal = ParamToggleRow(tr("signal picks the side"), "FM_TurnHintOnSignal",
                                description=tr("Below 20 mph (32 km/h), your turn signal alone picks the turn direction."))
-    on_signal.set_visible(lambda: self._turn_mode.choice == TurnMode.STARPILOT and self._turn_hint.checked)
-    repeat_desires = ParamToggleRow(tr("repeat desires"), "FM_RepeatDesires",
-                                    description=tr("Sends the turn hint again every 3 seconds until the turn starts.\n" +
-                                                   "Off: once per signal. EVP Follow Path was made with this on.\n" +
-                                                   "It needs a turn hint to repeat: EVP Follow Path, automatic turn\n" +
-                                                   "initiation, or lane turn desires with turn mode off."))
+    on_signal.set_visible(lambda: turn_desire.choice == TurnDesire.AUTOMATIC)
+    repeat_desires = ParamChoiceRow(tr("repeat desires"), "FM_RepeatDesires",
+                                    ((int(RepeatDesires.OFF), tr("Off")), (int(RepeatDesires.STOCK), tr("Stock")),
+                                     (int(RepeatDesires.EVP), tr("EVPilot"))), int(RepeatDesires.STOCK),
+                                    description=tr("Sends the turn desire again while your signal stays on.\n" +
+                                                   "Off: once per signal.\n" +
+                                                   "Stock, Lane Turn Desire: about every 5 seconds, also in the turn.\n" +
+                                                   "Stock, Automatic Turn Initiation: every 3 s until the turn starts.\n" +
+                                                   "EVPilot: every 3 s until the turn starts.\n" +
+                                                   "And none for a signal within 5 seconds after a turn."))
+    stop_check = ParamToggleRow(tr("turn stop check"), "FM_TurnStopCheck",
+                                description=tr("Holds Lane Turn Desire and EVP Follow Path off while you are stopped.\n" +
+                                               "They start again as you move off.\n" +
+                                               "Automatic Turn Initiation always has this."))
+    repeat_desires.set_visible(lambda: turn_desire.choice != TurnDesire.OFF)
+    stop_check.set_visible(lambda: turn_desire.choice == TurnDesire.LANE_TURN)
+    turn_mode = ParamChoiceRow(tr("turn mode"), "FM_TurnMode",
+                               ((int(TurnMode.OFF), tr("Off")), (int(TurnMode.STARPILOT), tr("StarPilot Turn Assist")),
+                                (int(TurnMode.EVP_FOLLOW_PATH), tr("EVP Follow Path"))), int(TurnMode.OFF),
+                               description=tr("Steering help in low-speed turns you signal for.\n" +
+                                              "StarPilot Turn Assist: extra steering torque.\n" +
+                                              "With a turn desire on, it also eases into and out of the turn.\n" +
+                                              "EVP Follow Path: steers along the model's planned path.\n" +
+                                              "Fully up to 12 mph, not at all from 18 mph. It needs turn desire on.\n" +
+                                              "EVPilot uses it with Lane Turn Desire and EVPilot repeat.\n" +
+                                              "It has no stop check: with the signal on it can hint and steer\n" +
+                                              "while waiting at a red light, unless turn stop check is on.\n" +
+                                              "Can be changed while driving. Applies once no turn signal is on."))
 
     low_speed_curvature = ParamToggleRow(tr("StarPilot low-speed curvature"), "FM_StarPilotLowSpeedCurvature",
                                          description=tr("Below 5.6 mph (9 km/h) the car asks for less steering, as StarPilot does, " +
@@ -212,10 +230,12 @@ class SteeringLayoutMici(NavScroller):
       controller,
       self._apply_values,
       values_button,
-      self._turn_mode,
-      self._turn_hint,
+      turn_desire,
+      lane_turn_speed,
       on_signal,
       repeat_desires,
+      stop_check,
+      turn_mode,
       low_speed_curvature,
     ])
 

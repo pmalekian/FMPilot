@@ -14,18 +14,33 @@ from enum import IntEnum
 from openpilot.common.params import UnknownKeyName
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.helpers import is_rivian
 
+TURN_DESIRE_KEY = "FM_TurnDesire"
 TURN_MODE_KEY = "FM_TurnMode"
-TURN_HINT_KEY = "FM_TurnHint"
 ON_SIGNAL_KEY = "FM_TurnHintOnSignal"
 REPEAT_KEY = "FM_RepeatDesires"
+STOP_CHECK_KEY = "FM_TurnStopCheck"
 REFRESH_NS = 1_000_000_000
 
 
+class TurnDesire(IntEnum):
+  """FM_TurnDesire: who tells the driving model about a signaled turn (the hint)."""
+  OFF = 0
+  LANE_TURN = 1  # AdventurePilot's Lane Turn Desire, in DesireHelper. On a Rivian this choice stands in for its LaneTurnDesire setting
+  AUTOMATIC = 2  # StarPilot's Automatic Turn Initiation (turn_intent.py)
+
+
 class TurnMode(IntEnum):
-  """FM_TurnMode"""
-  OFF = 0  # AdventurePilot's own Lane Turn Desire, if that is on
-  STARPILOT = 1  # StarPilot Turn Assist: torque assist, curvature ramps, and its hint with FM_TurnHint
-  EVP_FOLLOW_PATH = 2  # EVPilot's hint and its steering to the model's planned path (evp_turn.py)
+  """FM_TurnMode: the steering help in a signaled turn, whatever the hint."""
+  OFF = 0
+  STARPILOT = 1  # StarPilot Turn Assist: low-speed torque assist, and with a FM_TurnDesire its curvature ramps
+  EVP_FOLLOW_PATH = 2  # EVPilot's steering to the model's planned path while the hint is on (evp_turn.py)
+
+
+class RepeatDesires(IntEnum):
+  """FM_RepeatDesires: when the hint goes out again while the signal stays on."""
+  OFF = 0  # it doesn't
+  STOCK = 1  # the hint's own rule: Lane Turn Desire every ~5 s, also in the turn; Automatic Turn Initiation every 3 s until the turn starts
+  EVP = 2  # EVPilot's, for either: every 3 s until the turn starts, and none for a signal that comes on within 5 s after a turn
 
 
 def _read(get, key: str, default: bool) -> bool:
@@ -35,59 +50,57 @@ def _read(get, key: str, default: bool) -> bool:
     return default
 
 
-def _read_mode(get) -> TurnMode:
+def _read_choice(get, key: str, choices, default):
   try:
-    return TurnMode(get(TURN_MODE_KEY))
-  except (OSError, UnknownKeyName, ValueError):  # ValueError: a number that is no mode
-    return TurnMode.OFF
+    return choices(get(key))
+  except (OSError, UnknownKeyName, ValueError):  # ValueError: a number that is no choice
+    return default
 
 
-class TurnModePreference:
-  """FM_TurnMode. Read about once a second and only with no signal and no maneuver, so a change never reaches into a turn that is
-  under way. Always off on a car that isn't a Rivian. modeld and controlsd each keep one."""
+class ChoicePreference:
+  """FM_TurnDesire or FM_TurnMode. Read about once a second and only with no signal and no maneuver, so a change never reaches into a
+  turn that is under way. Always 0 on a car that isn't a Rivian. modeld and controlsd each keep their own."""
+  key: str
+  choices: type[IntEnum]
+
   def __init__(self, get, cp):
     self.get = get
-    self.supported = is_rivian(cp)
-    self.applied = _read_mode(get) if self.supported else TurnMode.OFF
+    self.supported = get is not None and is_rivian(cp)
+    self.applied = self.read() if self.supported else self.choices(0)
     self.last_read_ns = 0
 
-  def sample(self, now_ns: int, *, signaling: bool = False, maneuver_active: bool = False) -> TurnMode:
+  def read(self):
+    return _read_choice(self.get, self.key, self.choices, self.choices(0))
+
+  def sample(self, now_ns: int, *, signaling: bool = False, maneuver_active: bool = False):
     if self.supported and not signaling and not maneuver_active and not 0 <= now_ns - self.last_read_ns < REFRESH_NS:
-      self.applied, self.last_read_ns = _read_mode(self.get), now_ns
+      self.applied, self.last_read_ns = self.read(), now_ns
     return self.applied
 
 
-class TurnInitiationPreference:
-  """FM_TurnHint, for T3 and T2, both only in StarPilot Turn Assist mode. Off applies at the next read (about once a second), on only with
-  no signal and no maneuver."""
-  def __init__(self, get):
-    self.get = get
-    self.last_read_ns = None
-    self.requested = self.applied = False
+class TurnModePreference(ChoicePreference):
+  key, choices = TURN_MODE_KEY, TurnMode
 
-  def sample(self, now_ns, *, signaling=False, maneuver_active=False):
-    if type(now_ns) is not int or now_ns <= 0 or (self.last_read_ns is not None and now_ns < self.last_read_ns):
-      self.last_read_ns = None
-      self.requested = self.applied = False
-      return False
-    if self.last_read_ns is None or now_ns - self.last_read_ns >= REFRESH_NS:
-      self.requested = _read(self.get, TURN_HINT_KEY, False)
-      self.last_read_ns = now_ns
-    if not self.requested:
-      self.applied = False
-    elif not signaling and not maneuver_active:
-      self.applied = True
-    return self.applied
+
+class TurnDesirePreference(ChoicePreference):
+  key, choices = TURN_DESIRE_KEY, TurnDesire
+
+  def __init__(self, get, cp):
+    super().__init__(get, cp)
+    if self.applied == TurnDesire.AUTOMATIC:
+      self.applied = TurnDesire.OFF  # as on StarPilot: from the first moment without a signal, not in one that was on at the start
 
 
 @dataclass(frozen=True)
 class TurnHintSettings:
   on_signal: bool = True  # the signal alone hints the turn; off: StarPilot's wait for the model's own forecast
-  repeat: bool = False  # FM_RepeatDesires: hint again every 3 s until the turn starts, in every turn mode
+  repeat: RepeatDesires = RepeatDesires.STOCK
+  stop_check: bool = False  # StarPilot's stop handling for Lane Turn Desire too, and with it for EVP Follow Path
 
 
 def read_settings(get) -> TurnHintSettings:
-  return TurnHintSettings(_read(get, ON_SIGNAL_KEY, True), _read(get, REPEAT_KEY, False))
+  return TurnHintSettings(_read(get, ON_SIGNAL_KEY, True), _read_choice(get, REPEAT_KEY, RepeatDesires, RepeatDesires.STOCK),
+                          _read(get, STOP_CHECK_KEY, False))
 
 
 class TurnHintPreference:
