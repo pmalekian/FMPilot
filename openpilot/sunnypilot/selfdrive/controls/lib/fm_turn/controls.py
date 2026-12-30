@@ -14,6 +14,7 @@ import time
 from opendbc.car import structs
 from openpilot.cereal import log
 from openpilot.common.constants import CV
+from openpilot.sunnypilot import read_setting
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.helpers import CURVATURE_HOLD_CONFIRM_MIN, rolling_lat_active
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.prefs import TurnAssistPreference, TurnInitiationPreference
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.torque_turn_assist import create_turn_assist
@@ -30,7 +31,7 @@ class TurnAssistControl:
   Curvature is positive right. The state runs with the settings off too, so switching one on finds it as StarPilot would."""
 
   def __init__(self, cp, params):
-    get_bool = lambda key: params.get(key, return_default=True)  # noqa: E731
+    get_bool = lambda key: read_setting(params, key)  # noqa: E731
     self.torque_assist = create_turn_assist(cp)
     self.assist_preference = TurnAssistPreference(get_bool, cp)
     self.hint_preference = TurnInitiationPreference(get_bool)

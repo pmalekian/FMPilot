@@ -20,6 +20,7 @@ import raylib_nb as rl
 from openpilot.common.params import Params
 from openpilot.selfdrive.ui.mici.widgets.button import COMPLICATION_GREY, LABEL_COLOR, BigButton, BigMultiToggle, BigParamControl
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialogBase
+from openpilot.sunnypilot import read_setting
 from openpilot.system.ui.lib.application import FontWeight, TextAlignment, TextAlignmentVertical, gui_app
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.label import UnifiedLabel
@@ -32,7 +33,7 @@ DETAIL_FONT_SIZE = 24
 
 
 class ParamToggleRow(BigParamControl):
-  """A BOOL param. Missing = the param's default, which get_bool does not know."""
+  """A BOOL param. Missing or garbled = the param's default, which get_bool does not know."""
 
   def __init__(self, text: str, param: str, *, description: str = ""):
     super().__init__(text, param, description=description)
@@ -43,7 +44,7 @@ class ParamToggleRow(BigParamControl):
     return self._checked
 
   def refresh(self):
-    self.set_checked(bool(self.params.get(self.param, return_default=True)))
+    self.set_checked(bool(read_setting(self.params, self.param)))
 
   def show_event(self):
     super().show_event()

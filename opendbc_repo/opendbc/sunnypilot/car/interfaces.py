@@ -187,7 +187,8 @@ def _initialize_rivian_steer_tune(CP: structs.CarParams, CP_SP: structs.CarParam
 
 
 def _switched_off(value) -> bool:
-  # for a switch that is on by default: only a stored "off" counts, a missing or unreadable value means on
+  # for a switch that is on by default: only "off" counts, a missing or unreadable value means on. Params makes False of a garbled
+  # BOOL: openpilot's initialize_params (read_setting) catches that before it gets here
   if isinstance(value, bytes):
     value = value.decode(errors="replace")
   return str(value) in ("0", "False", "false")

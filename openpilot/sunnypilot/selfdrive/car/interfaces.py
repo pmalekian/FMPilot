@@ -11,6 +11,7 @@ from opendbc.car.interfaces import CarInterfaceBase
 from opendbc.car.rivian.steer_tune import PARAMS as RIVIAN_STEER_TUNE_PARAMS
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
+from openpilot.sunnypilot import read_setting
 from openpilot.sunnypilot.selfdrive.controls.lib.nnlc.helpers import get_nn_model_path
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.helpers import set_speed_limit_assist_availability
 
@@ -143,4 +144,4 @@ def initialize_params(params) -> list[dict[str, Any]]:
     "ToyotaTSS2Smooth",
   ])
 
-  return [{k: params.get(k, return_default=True)} for k in keys]
+  return [{k: read_setting(params, k)} for k in keys]

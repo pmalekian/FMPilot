@@ -29,6 +29,19 @@ class IntEnumBase(IntEnum):
     return max(cls)
 
 
+def read_setting(params, key: str):
+  """FM Pilot: params.get(key, return_default=True), with one case more: a BOOL that is on by default and holds neither 0 nor 1 reads as on.
+  Params makes False of it, so a garbled value would switch the setting off. The other types already fall back to the default."""
+  value = params.get(key, return_default=True)
+  if value is False and params.get_default_value(key):
+    try:
+      with open(params.get_param_path(key), "rb") as f:
+        return f.read().strip() != b"0"
+    except OSError:  # removed since
+      return True
+  return value
+
+
 def get_sanitize_int_param(key: str, min_val: int, max_val: int, params) -> int:
   val: int = params.get(key, return_default=True)
   clipped_val = max(min_val, min(max_val, val))

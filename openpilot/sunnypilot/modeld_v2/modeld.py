@@ -55,7 +55,7 @@ from openpilot.sunnypilot.models.helpers import get_active_bundle
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.helpers import is_rivian
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.turn_intent import TurnIntent
 from openpilot.sunnypilot.selfdrive.controls.lib.relc import RoadEdgeLaneChangeController
-from openpilot.sunnypilot import jetlink_adapter
+from openpilot.sunnypilot import jetlink_adapter, read_setting
 
 PROCESS_NAME = "openpilot.selfdrive.modeld.modeld_tinygrad"
 BIG_MODEL_TIMEOUT = 60
@@ -403,7 +403,7 @@ def main(demo=False):
     DH.turn_repulse = min(desire_frames) - 2
   meta_constants = load_meta_constants()
   RELC = RoadEdgeLaneChangeController()
-  turn_intent = TurnIntent(lambda key: params.get(key, return_default=True), CP)  # FM Pilot: turn signal hint, FM_TurnHint
+  turn_intent = TurnIntent(lambda key: read_setting(params, key), CP)  # FM Pilot: turn signal hint, FM_TurnHint
   blendful = Blendful()
   blendful_enabled = False
   blendful_turn_release = False

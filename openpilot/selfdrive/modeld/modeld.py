@@ -50,7 +50,7 @@ from openpilot.sunnypilot.livedelay.helpers import get_lat_delay
 from openpilot.sunnypilot.modeld_v2.modeld_base import ModelStateBase
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.turn_intent import TurnIntent
 from openpilot.sunnypilot.selfdrive.controls.lib.relc import RoadEdgeLaneChangeController
-from openpilot.sunnypilot import jetlink_adapter
+from openpilot.sunnypilot import jetlink_adapter, read_setting
 
 SEND_RAW_PRED = os.getenv('SEND_RAW_PRED')
 
@@ -372,7 +372,7 @@ def main(demo=False):
 
   DH = DesireHelper()
   RELC = RoadEdgeLaneChangeController()
-  turn_intent = TurnIntent(lambda key: params.get(key, return_default=True), CP)  # FM Pilot: turn signal hint, FM_TurnHint
+  turn_intent = TurnIntent(lambda key: read_setting(params, key), CP)  # FM Pilot: turn signal hint, FM_TurnHint
 
   while True:
     # Keep receiving frames until we are at least 1 frame ahead of previous extra frame
