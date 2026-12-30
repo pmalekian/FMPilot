@@ -581,14 +581,15 @@ class ExternalController:
 
   def _update_angle(self, CS, lat_active: bool, desired_angle: float, desired_lat_accel: float):
     self.angle_active = lat_active and not self.torque_active
+    apply_angle = desired_angle
     if self.angle_active:
       if self.softness is not None:
         desired_angle = self.softness.update(CS.out.vEgoRaw, desired_angle)
-      desired_angle = self._angle_target(CS, desired_angle)
+      # desired_angle stays without what a hand-over mode does to it: the saturation warning below is judged on it
+      apply_angle = self._angle_target(CS, desired_angle)
     elif self.softness is not None:
       self.softness.reset(CS.out.steeringAngleDeg)
 
-    apply_angle = desired_angle
     saturated = False
 
     # use future v_ego so the jerk limit ramps the angle down before the lat-accel envelope shrinks
