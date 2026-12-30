@@ -2327,6 +2327,19 @@
               ]
             },
             {
+              "key": "FM_CrawlGuard",
+              "widget": "toggle",
+              "title": "Crawl Guard",
+              "description": "From EVPilot. Below 2 mph (3.6 km/h) a plan to brake never turns into gas. Without it, a correction built up while braking can keep the car creeping toward a stopped car. Can be changed while driving.",
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "has_longitudinal_control",
+                  "equals": true
+                }
+              ]
+            },
+            {
               "key": "ModelSpeedBoost",
               "widget": "multiple_button",
               "title": "Model Speed Boost",

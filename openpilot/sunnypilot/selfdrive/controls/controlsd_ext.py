@@ -79,6 +79,7 @@ class ControlsExt(ModelStateBase):
       self.blinker_pause_lateral.get_params()
       self.lane_centering.get_params()
       self.rivian_offtrack.get_params()
+      self.LoC.crawl_guard = self.params.get_bool("FM_CrawlGuard")
 
       if self.CP.lateralTuning.which() == 'torque':
         self.lat_delay = get_lat_delay(self.params, sm["lateralDelay"].lateralDelay)
@@ -155,7 +156,7 @@ class ControlsExt(ModelStateBase):
 
     return custom.CarControlSP.new_message(leadOne=self._leads[0], leadTwo=self._leads[1], mads=mads,
                                            intelligentCruiseButtonManagement=icbm, laneCentering=lane_centering,
-                                           **self.fm_steering_log())
+                                           fmCrawlGuard=self.LoC.crawl_guard_acted, **self.fm_steering_log())
 
   def fm_steering_log(self) -> dict:
     """FM Pilot's steering fields of carControlSP for this frame, after LaC.update. For logs only."""

@@ -9,6 +9,12 @@ CONTROL_N_T_IDX = ModelConstants.T_IDXS[:CONTROL_N]
 
 LongCtrlState = car.CarControl.Actuators.LongControlState
 
+# FM Pilot, FM_CrawlGuard: from EVPilot (evpilotgo/openpilot) a491948ccf. Below this speed a braking plan is never turned into throttle
+# by the integral. The planner only asks to stop below 0.3 m/s (drive_helpers.should_stop), so an integral built up while braking can hold
+# the car at a crawl just above that, rolling toward a stopped lead (their route 86a69c7afc58c683/0000008f: 0.375 m/s with accel +0.05
+# for a target of -0.13).
+CRAWL_GUARD_SPEED = 1.0  # m/s
+
 
 def long_control_state_trans(CP_SP, active, long_control_state,
                              should_stop, brake_pressed, cruise_standstill):
@@ -47,6 +53,8 @@ class LongControl:
     self.pid = PIDController(0.0, (CP.longitudinalTuning.kiBP, CP.longitudinalTuning.kiV),
                              rate=1 / DT_CTRL)
     self.last_output_accel = 0.0
+    self.crawl_guard = False  # the setting, controlsd_ext.get_params_sp
+    self.crawl_guard_acted = False  # it changed the request since the car came down to a braking crawl. For logs only
 
   def reset(self):
     self.pid.reset()
@@ -59,6 +67,7 @@ class LongControl:
     self.long_control_state = long_control_state_trans(self.CP_SP, active, self.long_control_state,
                                                        should_stop, CS.brakePressed,
                                                        CS.cruiseState.standstill)
+    guarding = False
     if self.long_control_state == LongCtrlState.off:
       self.reset()
       output_accel = 0.
@@ -75,6 +84,13 @@ class LongControl:
       error = a_target - CS.aEgo
       output_accel = self.pid.update(error, speed=CS.vEgo,
                                      feedforward=a_target)
+      guarding = bool(self.crawl_guard and a_target < 0. and CS.vEgo < CRAWL_GUARD_SPEED)
+      if guarding:
+        # drop any positive integral and never ask for less braking than the plan
+        self.crawl_guard_acted |= bool(self.pid.i > 0. or output_accel > a_target)
+        self.pid.i = min(self.pid.i, 0.)
+        output_accel = min(output_accel, a_target)
+    self.crawl_guard_acted &= guarding
 
     self.last_output_accel = np.clip(output_accel, accel_limits[0], accel_limits[1])
     return self.last_output_accel

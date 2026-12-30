@@ -69,6 +69,14 @@ sections:
       visibility:
       - {type: param, key: LegacySpeedControl, equals: false}
       - {type: param, key: FM_SetSpeedAssist, equals: true}
+  - key: FM_CrawlGuard
+    widget: toggle
+    title: Crawl Guard
+    description: >-
+      From EVPilot. Below 2 mph (3.6 km/h) a plan to brake never turns into gas. Without it, a correction built up while braking can
+      keep the car creeping toward a stopped car. Can be changed while driving.
+    enablement:
+    - $ref: '#/macros/longitudinal'
   - key: ModelSpeedBoost
     widget: multiple_button
     title: Model Speed Boost

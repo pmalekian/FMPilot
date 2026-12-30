@@ -444,6 +444,7 @@ struct CarControlSP @0xa5cd762cd951a455 {
   fmTurnUnlock @12 :UInt8;                  # Turn Assist curvature ramp: 0 idle, 1 unlocked at a crawl, 2 rolling turn, 3 turn ended
   fmTurnAssistOn @13 :Bool;                 # FM_TurnAssist as adopted (a change waits for no signal and no maneuver); False on a car it doesn't support
   fmTurnHintOn @14 :Bool;                   # FM_TurnHint as adopted for the curvature ramps, same rule. modeld adopts it by itself: fmTurnHintReason not 0
+  fmCrawlGuard @15 :Bool;                   # FM_CrawlGuard changed the accel request at this crawl: from there until 1 m/s or the end of the braking plan
 
   enum FmSteerController {
     stock @0;

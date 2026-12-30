@@ -88,6 +88,10 @@ class DrivingLayoutMici(NavScroller):
                                                     "Harder braking or a stop ends it at once.\n" +
                                                     "The model may be slowing for something only it sees: a red light.\n" +
                                                     "Off: only the normal assist.")
+    self._crawl_guard = ParamToggleRow("crawl guard", "FM_CrawlGuard",
+                                       description="From EVPilot. Below 2 mph (3.6 km/h).\n" +
+                                                   "A plan to brake never turns into gas.\n" +
+                                                   "Keeps the car from creeping toward a stopped car.")
     self._speed_boost = ParamStepButton("model speed boost", "ModelSpeedBoost", PRESETS, 0, speed_boost_label,
                                         description="The model still picks the speed and every slowdown;\n" +
                                                     "this makes it cruise that much faster. Your set speed stays the max.\n" +
@@ -118,6 +122,7 @@ class DrivingLayoutMici(NavScroller):
       self._model_controls_speed_toggle,
       self._set_speed_assist,
       self._engage_grace,
+      self._crawl_guard,
       self._speed_boost,
       self._speed_boost_min,
       self._speed_boost_max,
@@ -190,6 +195,7 @@ class DrivingLayoutMici(NavScroller):
     boost_on = model_speed and (ui_state.params.get("ModelSpeedBoost", return_default=True) or 0) > 0
     self._set_speed_assist.set_visible(model_speed)
     self._engage_grace.set_visible(lambda: model_speed and self._set_speed_assist.checked)
+    self._crawl_guard.set_visible(ui_state.CP is not None and ui_state.has_longitudinal_control)  # with legacy speed control too
     self._speed_boost.set_visible(model_speed)
     self._speed_boost_min.set_visible(boost_on)
     self._speed_boost_max.set_visible(boost_on)
