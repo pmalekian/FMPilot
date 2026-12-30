@@ -8,6 +8,7 @@ the truck's logs of Dec 28 and 29, 2026.
   after 0.32 s, 3 Nm after 0.05 s. The mode's own test stays as it is, and whichever fires first counts.
 - A head start for torque: from 0.75 Nm on, torque builds up under the held angle, with the selected tune's limits. The rack
   takes no notice of it until angle lets go. openpilot is told 0, so its integral stays frozen as in all angle steering.
+  Both requests are on for at most 1.5 s, the way back down to 0 included; if the push goes on, it starts over from 0.
 - A softer return: the angle command stays at the wheel until the rack steers on angle (30 to 40 ms), and the distance to
   openpilot's angle is then blended out over 0.5 s.
 
@@ -21,7 +22,7 @@ from types import SimpleNamespace
 from opendbc.car import DT_CTRL
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.common.filter_simple import FirstOrderFilter
-from opendbc.car.rivian.ext_controller import ExternalController
+from opendbc.car.rivian.ext_controller import TOI_BLIP_FRAMES, TOI_MAX_ANGLE_FRAMES, ExternalController
 from opendbc.car.rivian.fm_driver_torque import DriverTorqueObserver
 from opendbc.car.rivian.fm_handover_dd import DDAngleController
 from opendbc.car.rivian.fm_handover_evp import EVPilotController
@@ -37,7 +38,7 @@ PRELOAD_LPF_RC = 0.032       # s
 PRELOAD_TORQUE = 0.75        # Nm
 PRELOAD_START_FRAMES = 2
 PRELOAD_QUIET_FRAMES = 30    # the push has ended
-PRELOAD_MAX_FRAMES = 150     # of building up, the way down comes on top. The logs have no more than 1.5 s with both requests on
+PRELOAD_MAX_FRAMES = 150     # with both requests on, the way down included. The logs have no more than 1.5 s of it
 
 HANDBACK_BLEND_TIME = 0.5    # s
 
@@ -64,7 +65,7 @@ class OverlapMixin(ExternalController):
     self.push_frames = 0
     self.quiet_frames = 0
     self.preload = Preload.OFF
-    self.preload_frames = 0       # since the torque request went on
+    self.preload_frames = 0       # with the torque request on, this one included
     self.preload_expired = False
     # the way back
     self.torque_had_wheel = False
@@ -125,18 +126,24 @@ class OverlapMixin(ExternalController):
     pushing = abs(self.push_lpf.update(self.driver_torque)) > PRELOAD_TORQUE
     self.push_frames = self.push_frames + 1 if pushing else 0
     self.quiet_frames = 0 if pushing else self.quiet_frames + 1
-    if not steers_on_angle or (self.preload == Preload.ENDING and self.apply_torque_last == 0):
+    if not steers_on_angle or self.preload_frames >= PRELOAD_MAX_FRAMES or (self.preload == Preload.ENDING and self.apply_torque_last == 0):
       self.preload = Preload.OFF  # the request goes off for a frame at least, whatever comes next
     elif self.push_frames >= PRELOAD_START_FRAMES and (self.preload == Preload.OFF or not self.preload_expired):
       # a push during the way down builds up again at once, unless the time was up
-      self.preload_frames = 0 if self.preload == Preload.OFF else self.preload_frames
       self.preload = Preload.BUILDING
       self.preload_expired = False
+    self.preload_frames = self.preload_frames + 1 if self.driver_preload else 0
     if self.preload == Preload.BUILDING:
-      self.preload_frames += 1
-      self.preload_expired = self.preload_frames >= PRELOAD_MAX_FRAMES
+      # one more frame of building up, and the way down from there would no longer fit
+      self.preload_expired = self.preload_frames + self._frames_down() > PRELOAD_MAX_FRAMES
       if self.preload_expired or self.quiet_frames >= PRELOAD_QUIET_FRAMES:
         self.preload = Preload.ENDING
+
+  def _frames_down(self) -> int:
+    """From one more step up to 0 at the tune's step down, with the blips that hold the torque past 90 deg of wheel."""
+    highest = abs(self.apply_torque_last) + self.tune.steer_delta_up(0.0)  # the largest step of any speed
+    frames = math.ceil(highest / self.tune.delta_down)
+    return frames + TOI_BLIP_FRAMES * (1 + frames // TOI_MAX_ANGLE_FRAMES)
 
   def _update_torque(self, CS, actuators):
     if self.preload == Preload.ENDING:
