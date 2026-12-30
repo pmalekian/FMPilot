@@ -11,7 +11,7 @@ from openpilot.sunnypilot.fm_tests.controls_bench import ControlsBench
 from openpilot.sunnypilot.fm_tests.test_closed_loop import own_params  # noqa: F401
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.prefs import read_settings
 
-ON_BY_DEFAULT = ('FM_AngleLowSpeedSmoothing', 'FM_AngleCrawlHold', 'FM_TurnHintOnSignal')
+ON_BY_DEFAULT = ('FM_AngleCrawlHold', 'FM_TurnHintOnSignal', 'FM_SetSpeedAssistEngageGrace')
 GARBLED = (None, b'', b'x', b'2', b'\x00', b'true?', b'\xff\xfe', b'01')
 
 
@@ -30,14 +30,15 @@ def test_on_by_default_goes_off_only_with_a_stored_0(stored, on):
     store(key, stored)
     assert read_setting(Params(), key) is on, key
   CP = truck.build_car()[0]
-  assert (CP.lateralSmoothSeconds, CP.lateralCrawlHoldSpeed) == ((pytest.approx(0.4), pytest.approx(3.0)) if on else (0.0, 0.0))
+  assert CP.lateralCrawlHoldSpeed == (pytest.approx(3.0) if on else 0.0) and CP.lateralSmoothSeconds == pytest.approx(0.4)
   assert read_settings(lambda key: read_setting(Params(), key)).on_signal is on
 
 
 @pytest.mark.parametrize('stored', GARBLED)
 def test_off_by_default_stays_off(stored):
   truck.write_settings({})
-  for key in ('FM_AngleTorqueOverlap', 'FM_AssistYield', 'FM_TurnAssist', 'FM_TurnHint', 'FM_BlendfulTurnRelease', 'FM_TorqueSmoothingNotLimit',
+  for key in ('FM_AngleTorqueOverlap', 'FM_AssistYield', 'FM_TurnStopCheck', 'FM_WobbleDamping', 'FM_SetSpeedAssist', 'FM_CrawlGuard', 'FM_BlendfulTurnRelease',
+              'FM_TorqueSmoothingNotLimit',
               'FM_SteerValuesApply', 'FM_StarPilotLowSpeedCurvature'):
     store(key, stored)
     assert not read_setting(Params(), key), key
@@ -46,15 +47,15 @@ def test_off_by_default_stays_off(stored):
 # --- what is in use -------------------------------------------------------------------------------------------------------
 def test_controlsd_logs_turn_assist_as_adopted():
   """A change waits for no signal; the two settings are logged apart."""
-  bench, seen = ControlsBench(settings={'FM_TurnAssist': False, 'FM_TurnHint': False}), []
+  bench, seen = ControlsBench(settings={'FM_TurnMode': 0, 'FM_TurnDesire': 0}), []
   params = Params()
   for i in range(1400):
     if i == 200:
-      params.put_bool('FM_TurnAssist', True, block=True)
+      params.put('FM_TurnMode', 1, block=True)
     if i == 700:
-      params.put_bool('FM_TurnHint', True, block=True)
+      params.put('FM_TurnDesire', 1, block=True)
     if i == 1150:
-      params.put_bool('FM_TurnAssist', False, block=True)
+      params.put('FM_TurnMode', 2, block=True)
     bench.step(v=12.0, left=200 <= i < 500)
     sent = bench.logged()
     seen.append((sent.fmTurnAssistOn, sent.fmTurnHintOn))

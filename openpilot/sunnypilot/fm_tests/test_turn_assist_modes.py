@@ -14,7 +14,6 @@ import numpy as np
 import pytest
 
 from openpilot.cereal import log
-from openpilot.common.params import Params
 from openpilot.sunnypilot.fm_tests import modeld_bench, truck
 from openpilot.sunnypilot.fm_tests.controls_bench import BOOT_NS, START_NS, ControlsBench
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.tests import scenario as S
@@ -23,8 +22,9 @@ with np.load(Path(S.__file__).parent / 'fixtures' / 'sp_turn.vec') as f:
   VECTORS = {k: f[k] for k in f.files}
 SAME = json.loads(str(VECTORS['same']))
 MODES = pytest.mark.parametrize('angle_steering', [True, False], ids=['angle', 'torque_only'])
-ON = {'FM_TurnAssist': True, 'FM_TurnHint': True}
-OFF = {'FM_TurnAssist': False, 'FM_TurnHint': False}
+# the owner's StarPilot setup: Automatic Turn Initiation, the signal alone hints, StarPilot Turn Assist
+ON = {'FM_TurnMode': 1, 'FM_TurnDesire': 2, 'FM_TurnHintOnSignal': True}
+OFF = {'FM_TurnMode': 0, 'FM_TurnDesire': 0}
 CONTROLLERS = {'stock': {'FM_SteerController': 0}, 'v0': {'FM_SteerController': 0, 'TorqueControlTune': 0.0}, 'starpilot': {'FM_SteerController': 1}}
 
 
@@ -57,7 +57,8 @@ def modeld(name, settings, lat=None):
 
 def hint_settings(setting, angle_steering, **more):
   on_signal, repeat, automatic = S.SETTINGS[setting]
-  return {'RivianEnableAngleSteering': angle_steering, 'FM_TurnHint': automatic, 'FM_TurnHintOnSignal': on_signal, 'FM_TurnHintRepeat': repeat, **more}
+  return {'RivianEnableAngleSteering': angle_steering, 'FM_TurnDesire': 2 * automatic, 'FM_TurnHintOnSignal': on_signal,
+          'FM_RepeatDesires': int(repeat), **more}
 
 
 # not here: scripts where DesireHelper has a lane change of its own going (the vectors script that part by hand)
@@ -80,7 +81,7 @@ def test_hint_off_sends_nothing():
   assert not got.desire.any() and not any(m.fmTurnHint or m.fmTurnHintReason or m.fmTurnHintRepeats for m in got.sp)
 
 
-def test_with_lane_turn_desire_on_too_only_the_hint_acts():
+def test_adventurepilots_own_setting_is_not_read():
   both = modeld('stop_then_turn', hint_settings('on_signal', True, LaneTurnDesire=True))
   assert np.array_equal(both.desire, starpilot('stop_then_turn', 'on_signal', 'desire')[:-1])
   assert not any(m.laneTurnDirection.raw for m in both.sp)
@@ -152,12 +153,12 @@ def test_off_is_off(controller, angle_steering):
   mode = {'RivianEnableAngleSteering': angle_steering, **CONTROLLERS[controller]}
   off = controlsd('stop_then_turn', {**OFF, **mode})
   assert not (off['ramp'].any() or off['assist'].any() or off['unlock'].any())
-  hint_only = controlsd('stop_then_turn', {**OFF, 'FM_TurnHint': True, **mode})  # the hint is modeld's; nothing changes here
+  hint_only = controlsd('stop_then_turn', {**OFF, 'FM_TurnDesire': 2, **mode})  # the hint is modeld's; nothing changes here
   assert np.array_equal(hint_only['torque'], off['torque']) and np.array_equal(hint_only['curvature'], off['curvature'])
 
 
 def test_without_the_hint_the_torque_assist_waits_for_the_driver():
-  assist_only = {'FM_TurnAssist': True, 'FM_TurnHint': False}
+  assist_only = {'FM_TurnMode': 1, 'FM_TurnDesire': 0}
   waiting = controlsd('stop_then_turn', assist_only)
   assert not waiting['assist'].any() and not waiting['ramp'].any()
   confirmed = controlsd('driver_confirms', assist_only)
@@ -221,32 +222,3 @@ def test_handing_an_assisted_turn_to_torque(tune, controller):
   assert len(switch) == 1 and x['overlap'].any()
   assert x['assist'][switch[0] - 20:switch[0]].any()  # the assist is on while torque takes over
   assert (np.abs(np.diff(x['torque_limited']))[switch[0] - 3:switch[0] + 3] <= 5).all()
-
-
-# --- Lane Turn Desire and the hint: one at a time -------------------------------------------------------------------------
-@pytest.mark.parametrize('before,after,left_on', [
-  ((False, False), (True, True), 'hint'), ((True, True), (True, True), 'hint'),  # start-up, or both at once: the hint
-  ((True, False), (True, True), 'hint'), ((False, True), (True, True), 'lane_turn'),  # the one switched on last
-  ((False, False), (True, False), 'lane_turn'), ((False, False), (False, True), 'hint'), ((True, True), (False, False), 'none')])
-def test_the_ui_keeps_one_of_the_two(before, after, left_on):
-  from types import SimpleNamespace
-  from openpilot.selfdrive.ui.sunnypilot.ui_state import UIStateSP
-  params = Params()
-  ui = SimpleNamespace(params=params, _prev_lane_turn=before[0], _prev_turn_hint=before[1])
-  for key, value in zip(('LaneTurnDesire', 'FM_TurnHint'), after, strict=True):
-    params.put_bool(key, value, block=True)
-  for _ in range(2):  # and it stays that way
-    UIStateSP._enforce_lane_turn_hint(ui)
-    assert (params.get_bool('LaneTurnDesire'), params.get_bool('FM_TurnHint')) == (left_on == 'lane_turn', left_on == 'hint')
-  assert bool(params.get('ParamsVersion')) == (all(after))  # Sunnylink is told only when something was switched off
-
-
-def test_switching_back_and_forth():
-  from types import SimpleNamespace
-  from openpilot.selfdrive.ui.sunnypilot.ui_state import UIStateSP
-  params = Params()
-  ui = SimpleNamespace(params=params, _prev_lane_turn=False, _prev_turn_hint=False)
-  for key in ('FM_TurnHint', 'LaneTurnDesire', 'FM_TurnHint', 'LaneTurnDesire'):
-    params.put_bool(key, True, block=True)
-    UIStateSP._enforce_lane_turn_hint(ui)
-    assert params.get_bool(key) and not params.get_bool({'FM_TurnHint': 'LaneTurnDesire', 'LaneTurnDesire': 'FM_TurnHint'}[key])

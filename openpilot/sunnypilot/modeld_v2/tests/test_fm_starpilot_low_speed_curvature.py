@@ -21,7 +21,7 @@ with np.load(Path(__file__).parent / 'fixtures' / 'sp_low_speed_curvature.vec') 
   VECTORS = {k: f[k] for k in f.files}
 SCRIPTS = sorted({k.split('/')[0] for k in VECTORS if '/' in k})
 OUTPUTS = [str(k) for k in VECTORS['outputs']]
-PARITY = {'FM_StarPilotLowSpeedCurvature': True, 'FM_AngleLowSpeedSmoothing': False, 'FM_AngleCrawlHold': False}
+PARITY = {'FM_StarPilotLowSpeedCurvature': True, 'FM_SmoothingMode': 0, 'FM_AngleCrawlHold': False}
 
 
 @pytest.fixture(autouse=True)

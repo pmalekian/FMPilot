@@ -30,8 +30,8 @@ class Drive:
   after `settle` signalled ones."""
   def __init__(self, monkeypatch, *, settings=(), v=5.0, left=True, accel=0.0, turn_prob=0.8, CP=None):
     params = Params()
-    for key, value in {'FM_TurnHint': True, **dict(settings)}.items():
-      params.put_bool(key, value, block=True)
+    for key, value in {'FM_TurnDesire': 2, 'FM_RepeatDesires': 0, 'FM_TurnHintOnSignal': True, **dict(settings)}.items():
+      params.put(key, value, block=True)
     self.monkeypatch, self.v, self.left, self.accel, self.turn_prob = monkeypatch, v, left, accel, turn_prob
     self.intent, self.k = TurnIntent(lambda key: params.get(key, return_default=True), CP or car_params()), 0
     self.sent = []
@@ -127,7 +127,7 @@ def test_never_replaces_a_desire_that_is_already_set(monkeypatch):
 
 def test_not_without_a_desire_input_or_with_the_setting_off(monkeypatch):
   assert not any(Drive(monkeypatch).run(60, supported=False))
-  assert not any(Drive(monkeypatch, settings={'FM_TurnHint': False}).run(60))
+  assert not any(Drive(monkeypatch, settings={'FM_TurnDesire': 0}).run(60))
 
 
 def test_driver_pressing_only_holds_it_off_above_20_mph(monkeypatch):
@@ -160,7 +160,7 @@ def test_stop_holds_the_hint_until_the_stop_is_done_or_the_signal_ends(monkeypat
 def test_repeat_every_three_seconds_until_the_turn_starts(monkeypatch):
   rises = lambda sent: [i for i, (a, b) in enumerate(itertools.pairwise(sent)) if not a and b]  # noqa: E731
   assert len(rises(Drive(monkeypatch).run(300))) == 1
-  drive = Drive(monkeypatch, settings={'FM_TurnHintRepeat': True})
+  drive = Drive(monkeypatch, settings={'FM_RepeatDesires': 1})
   at = rises(drive.run(300))
   assert len(at) >= 4 and all(60 <= b - a <= 62 for a, b in itertools.pairwise(at))
   drive.run(1, lambda sm, m: setattr(sm['carState'], 'steeringAngleDeg', 151.0))  # latched for the rest of the signal
@@ -192,15 +192,13 @@ def test_turn_evidence_cancels_and_blocks_a_pending_lane_change(left):
   assert started.lane_change_state == State.laneChangeStarting  # one that runs is left alone
 
 
-def test_lane_turn_desire_steps_aside_for_the_hint():
-  """Lane Turn Desire sets the desire at once, without the hint's guards; with both on the hint wins (PLAN section 2)."""
+def test_only_the_chosen_source_acts():
+  """On a Rivian FM_TurnDesire stands in for AdventurePilot's own setting, which is not read."""
   from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
-  cs = car.CarState.new_message(vEgo=5.0, leftBlinker=True)
-  Params().put_bool('LaneTurnDesire', True, block=True)
-  helper = DesireHelper()
-  helper.update(cs, True, 0.0)
-  assert helper.desire == Desire.turnLeft
-  Params().put_bool('FM_TurnHint', True, block=True)
-  helper = DesireHelper()
-  helper.update(cs, True, 0.0)
-  assert helper.desire == Desire.none
+  params, cs = Params(), car.CarState.new_message(vEgo=5.0, leftBlinker=True)
+  params.put_bool('LaneTurnDesire', True, block=True)
+  for source, wanted in ((0, Desire.none), (1, Desire.turnLeft), (2, Desire.none)):
+    params.put('FM_TurnDesire', source, block=True)
+    helper, intent = DesireHelper(), TurnIntent(lambda key: params.get(key, return_default=True), car_params())
+    helper.update(cs, True, 0.0, lane_turn=intent.lane_turn_rule)
+    assert helper.desire == wanted, source

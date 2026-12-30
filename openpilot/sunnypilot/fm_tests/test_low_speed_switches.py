@@ -1,4 +1,4 @@
-"""FM_AngleLowSpeedSmoothing and FM_AngleCrawlHold: AdventurePilot's low-speed curvature smoothing (with the delay that goes
+"""FM_SmoothingMode 0 / 1 and FM_AngleCrawlHold: AdventurePilot's low-speed curvature smoothing (with the delay that goes
 with it) and its crawl hold, each on by default and off for the whole drive in every steering path. PLAN v3 item 1."""
 import json
 import math
@@ -17,9 +17,9 @@ from openpilot.selfdrive.controls.lib.drive_helpers import CrawlHold, get_lat_sm
 from openpilot.sunnypilot.fm_tests import truck
 from openpilot.sunnypilot.fm_tests.controls_bench import ControlsBench
 
-SMOOTHING, HOLD = 'FM_AngleLowSpeedSmoothing', 'FM_AngleCrawlHold'
+SMOOTHING, HOLD = 'FM_SmoothingMode', 'FM_AngleCrawlHold'
 SMOOTH_S, HOLD_SPEED = 0.4, 3.0
-OFF = {SMOOTHING: False, HOLD: False}
+OFF = {SMOOTHING: 0, HOLD: False}
 STOCK = Path(__file__).parent / 'fixtures' / 'stock_7176ee58a.vec'
 X = np.linspace(0, 30, 33)
 
@@ -54,8 +54,12 @@ def bare(harness):
   return CarInterface.get_params(CAR.RIVIAN_R1, truck.fingerprint(harness), [], False, False, False)
 
 
-@pytest.mark.parametrize('stored', [{}, {SMOOTHING: True, HOLD: True}, {SMOOTHING: '1', HOLD: b'1'}, {SMOOTHING: None, HOLD: None}, {SMOOTHING: '', HOLD: b''},
-                                    {SMOOTHING: 'x', HOLD: b'\xff'}], ids=['missing', 'on', 'text', 'none', 'empty', 'garbage'])
+STORED = {'missing': {}, 'on': {SMOOTHING: 1, HOLD: True}, 'text': {SMOOTHING: '1', HOLD: b'1'}, 'reserved': {SMOOTHING: 3, HOLD: True},
+          'too big': {SMOOTHING: 99, HOLD: True}, 'negative': {SMOOTHING: -1, HOLD: True}, 'none': {SMOOTHING: None, HOLD: None},
+          'empty': {SMOOTHING: '', HOLD: b''}, 'garbage': {SMOOTHING: 'x', HOLD: b'\xff'}}
+
+
+@pytest.mark.parametrize('stored', STORED.values(), ids=STORED)
 @pytest.mark.parametrize('harness', [truck.DUAL, truck.XNOR])
 def test_on_changes_nothing(harness, stored):
   assert with_switches(bare(harness), stored) == bare(harness).to_dict()
@@ -68,8 +72,8 @@ def test_on_is_stock_adventurepilot():
   assert stock['lateralSmoothSeconds'] == pytest.approx(SMOOTH_S) and stock['lateralCrawlHoldSpeed'] == pytest.approx(HOLD_SPEED)
 
 
-@pytest.mark.parametrize('off', [False, '0', b'0', 'False'])
-@pytest.mark.parametrize('switch,field', [(SMOOTHING, 'lateralSmoothSeconds'), (HOLD, 'lateralCrawlHoldSpeed')])
+@pytest.mark.parametrize('switch,field,off', [*((SMOOTHING, 'lateralSmoothSeconds', v) for v in (0, '0', b'0', 2, '2')),  # 2: DD Softness instead
+                                              *((HOLD, 'lateralCrawlHoldSpeed', v) for v in (False, '0', b'0', 'False'))])
 def test_off_zeroes_its_own_field_only(switch, field, off):
   want = bare(truck.DUAL).to_dict()
   assert want[field] > 0
@@ -82,7 +86,7 @@ def test_off_zeroes_its_own_field_only(switch, field, off):
 def test_whatever_the_mode_and_tune(tune, angle_steering):
   """Aggressive and Custom carry a smoothing flag of their own: on the angle harness only the switches count."""
   same = {'RivianSteerTune': tune, 'RivianSteerSmoothing': True, 'RivianEnableAngleSteering': angle_steering}
-  on, off = car(**same, **{SMOOTHING: True, HOLD: True}), car(**same, **OFF)
+  on, off = car(**same, **{SMOOTHING: 1, HOLD: True}), car(**same, **OFF)
   assert (on.lateralSmoothSeconds, on.lateralCrawlHoldSpeed) == (pytest.approx(SMOOTH_S), pytest.approx(HOLD_SPEED))
   assert (off.lateralSmoothSeconds, off.lateralCrawlHoldSpeed) == (0.0, 0.0)
 
@@ -108,7 +112,7 @@ def smoothed(module, CP, v):
 def test_the_models_curvature_is_filtered_only_with_smoothing_on(module, v, seconds):
   filtered = 0.010 * (1 - math.exp(-DT_MDL / seconds)) if seconds else 0.010
   assert smoothed(module, car(), v) == pytest.approx(filtered, rel=1e-4)
-  assert smoothed(module, car(**{SMOOTHING: False}), v) == pytest.approx(0.010, rel=1e-4)
+  assert smoothed(module, car(**{SMOOTHING: 0}), v) == pytest.approx(0.010, rel=1e-4)
 
 
 @pytest.mark.parametrize('controller', [{'FM_SteerController': 0}, {'FM_SteerController': 0, 'TorqueControlTune': 0.0}, {'FM_SteerController': 1}],
@@ -117,7 +121,7 @@ def test_the_models_curvature_is_filtered_only_with_smoothing_on(module, v, seco
 def test_the_controllers_delay_goes_with_it(angle_steering, controller):
   """controlsd itself: the delay it hands to the controller, below and above 8 m/s."""
   for on in (True, False):
-    bench = ControlsBench(settings={'RivianEnableAngleSteering': angle_steering, SMOOTHING: on, **controller})
+    bench = ControlsBench(settings={'RivianEnableAngleSteering': angle_steering, SMOOTHING: int(on), **controller})
     law, delays = bench.controls.LaC, []
     update = law.update
     law.update = lambda *a, update=update, delays=delays: (delays.append(a[-1]), update(*a))[1]

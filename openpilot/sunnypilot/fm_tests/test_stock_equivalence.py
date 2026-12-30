@@ -178,12 +178,12 @@ def test_a_panda_that_refuses_steering(stock, ours, part):
 
 
 def test_what_the_mismatch_counter_does_differently(stock, ours):
-  """Single bad samples no longer add up over a drive. The other side of it: refused for 1.9 s, allowed for 0.1 s and refused again
-  dropped steering at 2.1 s on clean AdventurePilot, here it goes on (the panda blocks what it refuses in both)."""
+  """Steps on which both agree pay the count back one for one. Single bad samples no longer add up over a drive; a panda that refuses
+  most of the time still ends it: refused for 1.9 s, allowed for 0.1 s and refused again drops steering after 2.2 s, AdventurePilot's
+  count after 2.1 s."""
   assert stock['mismatch/isolated/dropped'][0] == 500 + 19 * 1000 + 9 and ours['mismatch/isolated/dropped'][0] == -1
   assert ours['mismatch/isolated/counter'].max() == 10
-  assert stock['mismatch/come_and_go/dropped'][0] == 100 + 209 and ours['mismatch/come_and_go/dropped'][0] == -1
-  assert ours['mismatch/come_and_go/counter'].max() == 190
+  assert stock['mismatch/come_and_go/dropped'][0] == 100 + 209 and ours['mismatch/come_and_go/dropped'][0] == 100 + 219
 
 
 def test_sunnylink_settings_only_grew():

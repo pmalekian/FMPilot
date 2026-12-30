@@ -52,7 +52,14 @@ frames(20)
 rows = reopened(panel)
 harness_only = ('steering mode', 'handover mode', 'angle-torque overlap', 'low-speed smoothing', 'crawl hold')
 assert all(rows[name].is_visible == (HARNESS == 'angle') for name in harness_only)
-assert all(rows[name].is_visible for name in ('torque tune', 'steering controller', 'assist yield', 'turn assist', 'automatic turn initiation'))
+assert all(rows[name].is_visible for name in ('torque tune', 'steering controller', 'assist yield', 'turn desire', 'turn mode', 'wobble damping'))
+# what only counts with a choice is only there with it
+for desire, shown in ((0, ()), (1, ('repeat desires', 'turn stop check')), (2, ('repeat desires', 'signal picks the side'))):
+  params.put('FM_TurnDesire', desire, block=True)
+  rows = reopened(panel)
+  assert {name for name in ('repeat desires', 'turn stop check', 'signal picks the side') if rows[name].is_visible} == set(shown), desire
+params.remove('FM_TurnDesire')
+rows = reopened(panel)
 
 # six tunes, one tap each, and what the small text says about them
 tune, sliders = rows['torque tune'], [rows[name] for name in ('low-speed torque', 'highway torque', 'torque ramp up', 'torque ramp down')]
@@ -88,7 +95,8 @@ down.adjust(1)
 assert tune.row_detail == '440 to 305, up 4, down 7' and not up.can_step(1) and not down.can_step(1)
 
 # anything stored: never raises, and shows something it can stand behind
-INTS = ('RivianSteerTune', 'RivianSteerLowBoost', 'RivianSteerHighBoost', 'RivianSteerDeltaUp', 'RivianSteerDeltaDown', 'FM_HandoverMode', 'FM_SteerController')
+INTS = ('RivianSteerTune', 'RivianSteerLowBoost', 'RivianSteerHighBoost', 'RivianSteerDeltaUp', 'RivianSteerDeltaDown', 'FM_HandoverMode', 'FM_SteerController',
+        'FM_TurnDesire', 'FM_TurnMode', 'FM_RepeatDesires', 'FM_SmoothingMode', 'FM_SoftnessLevel')
 for junk in ('99', '-7', '2147483647', '3.5', 'abc', '', 'nan', '\x00\xff'):
   for key in INTS:
     store(key, junk)

@@ -38,12 +38,12 @@ class FakeSM(dict):
 class ControlsBench:
   LIVE_DELAY = 0.3
 
-  def __init__(self, harness=truck.DUAL, settings=None):
+  def __init__(self, harness=truck.DUAL, settings=None, alpha_long=False):
     import openpilot.cereal.messaging as messaging
     from openpilot.cereal import custom
     from openpilot.selfdrive.controls import controlsd
     params = truck.write_settings(settings or {})
-    self.CP, CP_SP, _ = truck.build_car(harness)
+    self.CP, CP_SP, _ = truck.build_car(harness, alpha_long)
     params.put('CarParams', self.CP.to_bytes(), block=True)
     params.put('CarParamsSP', custom.CarParamsSP.new_message(flags=int(CP_SP.flags), safetyParam=int(CP_SP.safetyParam)).to_bytes(), block=True)
     self.controls = c = controlsd.Controls()
@@ -58,9 +58,9 @@ class ControlsBench:
     self.sm['longitudinalPlan'].speeds = [10.0] * 17
 
   def step(self, *, v, angle=0.0, curvature=0.0, pressed=False, left=False, right=False, lat=True, clip=0.4, returned=None, car_state=None,
-           model=None, plan_stop=False):
+           model=None, plan_stop=False, model_sp=None, plan_accel=None):
     """clip: the most torque the car port gives back, to have safety-limited stretches. returned: carOutput's torque itself.
-    car_state, model: whole messages, instead of the few fields above."""
+    car_state, model, model_sp: whole messages, instead of the few fields above. plan_accel: longitudinalPlan.aTarget."""
     sm, c, cs = self.sm, self.controls, self.sm['carState']
     cs.vEgo = cs.vEgoRaw = float(v)
     cs.steeringAngleDeg, cs.steeringPressed, cs.canValid, cs.gearShifter = float(angle), bool(pressed), True, 'drive'
@@ -71,6 +71,10 @@ class ControlsBench:
       sm['modelV2'] = model
     else:
       sm['modelV2'].action.desiredCurvature, sm['modelV2'].frameId = float(curvature), self.i // 5
+    if model_sp is not None:
+      sm['modelDataV2SP'] = model_sp
+    if plan_accel is not None:
+      sm['longitudinalPlan'].aTarget = float(plan_accel)
     sm['longitudinalPlan'].shouldStop = bool(plan_stop)
     for service in sm:
       sm.logMonoTime[service], sm.recv_frame[service] = START_NS + self.i * 10 ** 7, self.i

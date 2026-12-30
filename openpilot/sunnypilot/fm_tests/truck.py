@@ -124,7 +124,7 @@ class Truck:
     self.request, self.limited, self.torque_request = 0.0, False, 0.0
     self.to_card, self.reported = None, 0.0  # carControl on its way to card, and card's last actuatorsOutput.torque
     self.refused, self.log, self.integral = [], [], []
-    self.strict_rack, self.feature_status, self.preparing, self.preload, self.waiting = strict_rack, [], [], [], []
+    self.strict_rack, self.feature_status, self.preparing, self.preload, self.waiting, self.unsmoothed = strict_rack, [], [], [], [], []
     self.free_wheel, self.wheel_free, self.wheel_rate, self.bar = free_wheel, math.radians(angle), 0.0, 0.0
     self.driver_lag, self.driver_seen = driver_lag, [0.0] * (abs(driver_lag) + 1)
     for _ in range(30):  # parsers and the panda see the truck before anything steers
@@ -136,6 +136,7 @@ class Truck:
     self.preparing.clear()
     self.preload.clear()
     self.waiting.clear()
+    self.unsmoothed.clear()
 
   # --- the truck ------------------------------------------------------------------------------------------------------
   def _can(self, *, driver, hands, brake, gas, cruise, gear, eac_error, eac, stalk, toi_fault, left, right, level):
@@ -217,7 +218,8 @@ class Truck:
   # applies the carControl controlsd made from the previous carState. controlsd computes with the limited flag it set when
   # it last published, and sets the next one from its new request against that carOutput: a request two frames older.
   def step(self, *, speed=None, curvature=0.0, driver=0.0, hands=False, brake=False, gas=False, cruise=True, gear=4, lat=True, epas_dead=False,
-           eac_error=0, eac=None, stalk=0, toi_fault=False, accel=0.0, torque=None, left=False, right=False, model=None, plan_stop=False, level=1):
+           eac_error=0, eac=None, stalk=0, toi_fault=False, accel=0.0, torque=None, left=False, right=False, model=None, plan_stop=False, level=1,
+           model_sp=None):
     """hands: True, or the capacitive value (a hand is about 100).
     torque: replaces the controller's request. model: a whole modelV2 for the real Controls object. eac: what the rack reports instead of its own state."""
     self.n += 1
@@ -246,7 +248,8 @@ class Truck:
     self.reported = self.out.torque
 
     if self.controlsd is not None:
-      cc, _ = self.controlsd.step(v=0.0, car_state=CS, model=model, curvature=curvature, lat=lat, plan_stop=plan_stop, returned=published)
+      cc, _ = self.controlsd.step(v=0.0, car_state=CS, model=model, curvature=curvature, lat=lat, plan_stop=plan_stop, returned=published,
+                                 **({} if model_sp is None else {'model_sp': model_sp, 'plan_accel': accel}))
       cc.enabled = cc.longActive = bool(cruise)
       self.to_card, active, self.limited = cc, bool(cc.latActive), self.controlsd.controls.steer_limited_by_safety
       self.torque_request, self.request = float(cc.actuators.torque), float(cc.actuators.curvature)
@@ -261,6 +264,7 @@ class Truck:
           self.echo.append((frame[0], frame[1], frame[2] + 192))
     self.sends, self.active = sends, active
     self.preload.append(bool(getattr(self.erc, 'driver_preload', False)))  # Angle-Torque Overlap: torque for a push, under the angle
+    self.unsmoothed.append(getattr(self.erc, 'unsmoothed_request', None) is not None)  # FM_TorqueSmoothingNotLimit: reports the request
     self.waiting.append(int(getattr(self.erc, 'handback', 0)))
     self.preparing.append(float(getattr(self.erc, 'handoff_torque', False)))  # DD-Angle: decided for angle, torque still steers
     self.feature_status.append(next((d[2] >> 5 for a, d, b in sends if (a, b) == (0x100, 0)), 0))

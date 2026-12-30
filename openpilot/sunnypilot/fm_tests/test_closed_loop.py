@@ -96,7 +96,8 @@ def check(t, tune, what='', resumes=False):
       assert min(last, 0) - step[i] <= wire <= max(last, 0) + step[i], f'{what}: step {last:.0f} -> {wire:.0f} at frame {i}'
       last = wire
   # openpilot reads back what steers: nothing while torque only builds up for a driver's push
-  np.testing.assert_allclose(x['reported'] * tune.scale(v), np.where(t.preload, 0, x['torque']), atol=2.0, err_msg=what)
+  steers = np.where(t.unsmoothed, x['request'] * tune.scale(v), np.where(t.preload, 0, x['torque']))  # or its own request, if only smoothing is between
+  np.testing.assert_allclose(x['reported'] * tune.scale(v), steers, atol=2.0, err_msg=what)
   assert not (x['angle_active'] * (x['torque_active'] > 0)).any()
   return x
 

@@ -11,9 +11,11 @@ from openpilot.sunnypilot.selfdrive.controls.lib.fm_starpilot import value_table
 LEARNED = 'FM_LiveTorqueParametersByScale'
 BOOL, INT, FLOAT = ParamKeyType.BOOL, ParamKeyType.INT, ParamKeyType.FLOAT
 STOCK = {
-  'RivianEnableAngleSteering': (BOOL, True), 'RivianSteerTune': (INT, 0), 'FM_AngleLowSpeedSmoothing': (BOOL, True), 'FM_AngleCrawlHold': (BOOL, True),
+  'RivianEnableAngleSteering': (BOOL, True), 'RivianSteerTune': (INT, 0), 'FM_SmoothingMode': (INT, 1), 'FM_SoftnessLevel': (INT, 2),
+  'FM_AngleCrawlHold': (BOOL, True),
   'FM_SteerController': (INT, 0), 'FM_SteerValuesApply': (BOOL, False), 'FM_BlendfulMinSpeed': (FLOAT, 5.0), 'FM_BlendfulTurnRelease': (BOOL, False),
-  'FM_TurnAssist': (BOOL, False), 'FM_TurnHint': (BOOL, False), 'FM_TurnHintOnSignal': (BOOL, True), 'FM_TurnHintRepeat': (BOOL, False),
+  'FM_TurnDesire': (INT, 0), 'FM_TurnHintOnSignal': (BOOL, True), 'FM_TurnMode': (INT, 0), 'FM_RepeatDesires': (INT, 1),
+  'FM_TurnStopCheck': (BOOL, False), 'FM_WobbleDamping': (BOOL, False),
   'FM_StarPilotLowSpeedCurvature': (BOOL, False), 'FM_HandoverMode': (INT, 0), 'FM_AngleTorqueOverlap': (BOOL, False), 'FM_AssistYield': (BOOL, False),
   'FM_TorqueSmoothingNotLimit': (BOOL, False), 'FM_SetSpeedAssist': (BOOL, False), 'FM_SetSpeedAssistEngageGrace': (BOOL, True),
   'FM_CrawlGuard': (BOOL, False),

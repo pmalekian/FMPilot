@@ -16,7 +16,7 @@ from opendbc.car.vehicle_model import VehicleModel
 from openpilot.cereal import log
 from openpilot.common.params import Params
 from openpilot.common.prefix import OpenpilotPrefix
-from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.prefs import TurnInitiationPreference
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.prefs import RepeatDesires, TurnDesire, TurnDesirePreference, TurnMode, TurnModePreference
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.torque_turn_assist import TorqueTurnAssist
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.turn_intent import TurnIntent
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.turn_unlock import TurnUnlock
@@ -44,10 +44,11 @@ def car_params(gen2=False):
 
 def modules(monkeypatch, on_signal, repeat, automatic, CP=None):
   params, CP = Params(), CP or car_params()
-  for key, value in (('FM_TurnHintOnSignal', on_signal), ('FM_TurnHintRepeat', repeat), ('FM_TurnHint', automatic)):
-    params.put_bool(key, value, block=True)
+  params.put_bool('FM_TurnHintOnSignal', on_signal, block=True)
+  params.put('FM_RepeatDesires', int(RepeatDesires.STOCK if repeat else RepeatDesires.OFF), block=True)
+  params.put('FM_TurnDesire', int(TurnDesire.AUTOMATIC if automatic else TurnDesire.OFF), block=True)
   get = lambda key: params.get(key, return_default=True)  # noqa: E731
-  intent, preference = TurnIntent(get, CP), TurnInitiationPreference(get)
+  intent, preference = TurnIntent(get, CP), TurnDesirePreference(get, CP)
 
   def clock(now_ns):
     monkeypatch.setattr(time, 'monotonic_ns', lambda: now_ns)
@@ -57,7 +58,7 @@ def modules(monkeypatch, on_signal, repeat, automatic, CP=None):
     observe=lambda intent, sm, model, **timing: intent.observe(sm, model, valid=True, supported=True, **timing),
     gear=car.CarState.new_message(gearShifter='drive').gearShifter,
     lane_state=lambda changing: log.LaneChangeState.laneChangeStarting if changing else log.LaneChangeState.off,
-    automatic=lambda now_ns, signaling, maneuver: preference.sample(now_ns, signaling=signaling, maneuver_active=maneuver))
+    automatic=lambda now_ns, signaling, maneuver: preference.sample(now_ns, signaling=signaling, maneuver_active=maneuver) != TurnDesire.OFF)
 
 
 @pytest.mark.parametrize('setting', S.SETTINGS)
@@ -101,37 +102,48 @@ def test_gen2_waits_for_the_forecast(monkeypatch):
   assert not got['desire'].any()
 
 
-def test_setting_on_waits_for_no_signal_and_off_acts_during_one():
-  """PLAN section 2: FM_TurnHint on is adopted only with no signal and no maneuver, off at once (its next 1 Hz read)."""
+@pytest.mark.parametrize('preference,key,choices', [(TurnDesirePreference, 'FM_TurnDesire', TurnDesire), (TurnModePreference, 'FM_TurnMode', TurnMode)])
+def test_a_change_waits_for_no_signal_and_no_maneuver(preference, key, choices):
   params, second = Params(), 1_000_000_000
-  preference = TurnInitiationPreference(lambda key: params.get(key, return_default=True))
-  now = 10 * second
-  assert not preference.sample(now)
-  params.put_bool('FM_TurnHint', True, block=True)
-  for i in range(1, 6):
-    assert not preference.sample(now + i * second, signaling=True)
-  assert not preference.sample(now + 7 * second, maneuver_active=True)
-  assert preference.sample(now + 9 * second)
-  params.put_bool('FM_TurnHint', False, block=True)
-  assert not preference.sample(now + 11 * second, signaling=True)
-
-
-def test_turn_assist_setting_changes_only_while_idle():
-  from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.prefs import TurnAssistPreference
-  params, second = Params(), 1_000_000_000
-  get = lambda key: params.get(key, return_default=True)  # noqa: E731
-  preference = TurnAssistPreference(get, car_params())
-  assert not preference.sample(10 * second)
-  for i, wanted in enumerate((True, False)):
-    params.put_bool('FM_TurnAssist', wanted, block=True)
+  p = preference(lambda k: params.get(k, return_default=True), car_params())
+  assert p.sample(10 * second) == choices.OFF
+  before = choices.OFF
+  for i, wanted in enumerate((1, 2, 0, 2, 1)):  # on, over and off alike
+    params.put(key, wanted, block=True)
     t = (20 + 10 * i) * second
-    assert preference.sample(t, signaling=True) is not wanted
-    assert preference.sample(t + 2 * second, maneuver_active=True) is not wanted
-    assert preference.sample(t + 4 * second) is wanted
+    assert p.sample(t, signaling=True) == before and p.sample(t + 2 * second, maneuver_active=True) == before
+    assert p.sample(t + 4 * second) == wanted
+    before = wanted
+
+
+def test_automatic_never_starts_in_a_signal_that_was_on_at_the_start():
+  """As on StarPilot. Lane Turn Desire, AdventurePilot's, is there from the first frame."""
+  params, second = Params(), 1_000_000_000
+  for wanted, first in ((TurnDesire.AUTOMATIC, TurnDesire.OFF), (TurnDesire.LANE_TURN, TurnDesire.LANE_TURN)):
+    params.put('FM_TurnDesire', int(wanted), block=True)
+    p = TurnDesirePreference(lambda k: params.get(k, return_default=True), car_params())
+    assert all(p.sample((10 + i) * second, signaling=True) == first for i in range(20))
+    assert p.sample(40 * second) == wanted
+
+
+@pytest.mark.parametrize('stored', [b'7', b'-1', b'', b'x'])
+def test_a_value_that_is_no_choice(stored):
+  """Off for the two choices, the hint's own rule for the repeat."""
+  params = Params()
+  for key in ('FM_TurnDesire', 'FM_TurnMode', 'FM_RepeatDesires'):
+    params.put(key, 1, block=True)
+    Path(params.get_param_path(key)).write_bytes(stored)
+  get = lambda k: params.get(k, return_default=True)  # noqa: E731
+  assert TurnDesirePreference(get, car_params()).applied == TurnDesire.OFF and TurnModePreference(get, car_params()).applied == TurnMode.OFF
+  assert TurnIntent(get, car_params()).repeat == RepeatDesires.STOCK
 
 
 def test_other_cars_are_left_alone():
-  from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.prefs import TurnAssistPreference
-  Params().put_bool('FM_TurnAssist', True, block=True)
+  params = Params()
+  params.put('FM_TurnMode', 1, block=True)
+  params.put('FM_TurnDesire', 2, block=True)
+  get = lambda k: params.get(k, return_default=True)  # noqa: E731
   CP = car.CarParams.new_message(brand='hyundai', carFingerprint='x', steerControlType='torque').as_reader()
-  assert not TurnAssistPreference(lambda key: Params().get(key, return_default=True), CP).sample(10 ** 10)
+  assert TurnModePreference(get, CP).sample(10 ** 10) == TurnMode.OFF and TurnDesirePreference(get, CP).sample(10 ** 10) == TurnDesire.OFF
+  rule = TurnIntent(get, CP).lane_turn_rule
+  assert rule.enabled is None and rule.repeat and rule.evp_hint is None and not rule.held  # its own Lane Turn Desire, as AdventurePilot has it

@@ -244,7 +244,7 @@ def test_switching_to_torque_only_while_driving(mode, pushing):
 def test_with_turn_assist(mode, tune):
   """A signalled turn from a stop with Turn Assist's torque in the request, the driver leaning in and then taking the wheel: the
   preload and the torque after it stay within the tune's cap and steps."""
-  settings = {**TUNES[tune].settings, 'FM_SteerController': 1, 'FM_TurnAssist': True, 'FM_TurnHint': True, 'RivianEnableAngleSteering': True,
+  settings = {**TUNES[tune].settings, 'FM_SteerController': 1, 'FM_TurnMode': 1, 'FM_TurnDesire': 2, 'RivianEnableAngleSteering': True,
               'FM_HandoverMode': mode, **ON}
   x = turn_from_a_stop(settings, push=lambda i: 1.1 if 300 <= i < 360 else 3.5 if 360 <= i < 420 else 0.0)  # refused frames fail in there
   during, sent = x['preload'], x['torque_limited']

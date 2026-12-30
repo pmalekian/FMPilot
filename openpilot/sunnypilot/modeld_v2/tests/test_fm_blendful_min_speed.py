@@ -117,8 +117,8 @@ def test_acts_whatever_the_steering_mode_and_crawl_hold_swallows_it_below_3():
 
 # --- through modeld_v2's main loop ----------------------------------------------------------------------------------------
 # written out for every run: several runs share one store
-STOCK = {'FM_AngleCrawlHold': True, 'FM_AngleLowSpeedSmoothing': True, 'FM_BlendfulMinSpeed': 5.0, 'FM_BlendfulTurnRelease': False}
-NO_HOLD = {'FM_AngleCrawlHold': False, 'FM_AngleLowSpeedSmoothing': False}
+STOCK = {'FM_AngleCrawlHold': True, 'FM_SmoothingMode': 1, 'FM_BlendfulMinSpeed': 5.0, 'FM_BlendfulTurnRelease': False}
+NO_HOLD = {'FM_AngleCrawlHold': False, 'FM_SmoothingMode': 0}
 
 
 def modeld(settings, v, seconds=8, on_frame=None, **script):
