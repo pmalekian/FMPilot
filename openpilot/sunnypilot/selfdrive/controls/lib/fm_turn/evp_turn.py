@@ -32,8 +32,10 @@ TURN_REPULSE_INTERVAL = 60                  # model frames (3 s), keeps the puls
 TURN_STARTED_HEADING = math.radians(30.)    # rad, latched until the turn desire ends
 TURN_STARTED_ANGLE = 150.                   # deg, a wheel this far is a real turn (lining up reaches ~80), also latched
 # After a completed turn (started latch tripped, then the blinker went off), a blinker that comes back on within TURN_COOLDOWN gets no turn
-# desire for that whole blinker episode: on their route 2e5e/00000057 it sent the truck toward the next side street.
-TURN_COOLDOWN = 5.                          # s
+# desire at first: on their route 2e5e/00000057 an immediate one sent the truck toward the next side street. EVPilot holds it back for that
+# whole blinker episode; FM Pilot only until the cooldown is over (Frankie, Dec 30 2026: a second left turn signalled 2.3 s after the first
+# got no desire at all), and not at all for a signal to the other side, which is a new turn.
+TURN_COOLDOWN = 2.                          # s (EVPilot: 5)
 
 
 class EvpTurnHint:
@@ -47,6 +49,8 @@ class EvpTurnHint:
     self.cooldown = 0.  # s left in which a new blinker gets no turn desire
     self.suppressed = False  # this blinker episode came on during the cooldown
     self.prev_signalled = False
+    self.direction = TurnDirection.none  # of the turn desire being sent
+    self.turned = TurnDirection.none  # side of the completed turn the cooldown is for
 
   def pause(self):
     """No desire now, held for a stop. The latches stay; what comes after is a fresh hint, so the time to the next one starts over."""
@@ -58,8 +62,10 @@ class EvpTurnHint:
     signalled = direction != TurnDirection.none
     if not signalled:
       self.suppressed = False
-    elif not self.prev_signalled and self.cooldown > 0.:
+    elif not self.prev_signalled and self.cooldown > 0. and direction == self.turned:
       self.suppressed = True
+    elif self.cooldown <= 0.:
+      self.suppressed = False  # still signalling when the cooldown ends: a turn the driver means
     self.prev_signalled = signalled
     return TurnDirection.none if self.suppressed else direction
 
@@ -67,10 +73,11 @@ class EvpTurnHint:
     """direction: what admit() returned. max_interval: model frames after which it may have forgotten the hint. -> the hint goes out."""
     if direction == TurnDirection.none:
       if self.started:
-        self.cooldown = TURN_COOLDOWN
-      self.frames, self.started, self.heading = 0, False, 0.
+        self.cooldown, self.turned = TURN_COOLDOWN, self.direction
+      self.frames, self.started, self.heading, self.direction = 0, False, 0., TurnDirection.none
       return False
 
+    self.direction = direction
     self.frames += 1
     turn_sign = 1. if direction == TurnDirection.turnLeft else -1.  # steering angle + = left
     yaw_rate = carstate.vEgo * math.tan(math.radians(carstate.steeringAngleDeg) / self.steer_ratio) / self.wheelbase
