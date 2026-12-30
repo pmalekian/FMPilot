@@ -39,6 +39,8 @@ Frankie asked for open-ended ideas (not tied to the port or the wide rights). Of
 - **Crossing traffic looks "oncoming" by speed alone:** require small sideways motion (ground track within about 10 deg of our road), or it gives false waits at red lights.
 - 282 signaled lefts: wheel past 60 deg and back takes 5.2 s median (6.0 from a stop). He started right behind a passing car or with 7 s or more; none between 3.6 and 7.1 s (few samples). So the sensors see less far ahead than he does: a "wait" aid only, never an "all clear".
 - openpilot had the speed in 9 of the 282, so today it could mostly only chime. A hold needs openpilot long on, from a stop, before the wheel is turned in; gas always overrides; never brake mid-turn.
+- **Frankie's decisions (talk only, no go-ahead to build):** only with openpilot on both steering and speed; MADS stays exactly as it is (no slowing, no wheel hold, no chime). After a full stop it waits for his gas tap, it never goes by itself.
+- Proposed, not yet confirmed by him: ease off early when rolling up (most of his lefts), wheels straight while waiting, no braking once it can't stop gently before the oncoming lane, gas cancels the wait for that turn, off by default with its own toggle.
 - Scripts: `left.py`, `left3.py`, `frames2.py` in `~/fm-scratch/dec30-radar-check/`.
 
 ### What it is
