@@ -7,6 +7,7 @@ only run AdventurePilot's code in every mode.
 """
 from opendbc.car.rivian.ext_controller import ExternalController
 from opendbc.car.rivian.fm_handover_dd import DDAngleController
+from opendbc.car.rivian.fm_handover_evp import EVPilotController
 from opendbc.car.rivian.steer_tune import SteerTune
 from opendbc.car.rivian.values import RivianFlags, RivianHandoverMode
 
@@ -14,6 +15,7 @@ PARAM_MODE = "FM_HandoverMode"
 CONTROLLERS = {
   RivianHandoverMode.STOCK: ExternalController,
   RivianHandoverMode.DD_ANGLE: DDAngleController,
+  RivianHandoverMode.EVPILOT: EVPilotController,
 }
 
 

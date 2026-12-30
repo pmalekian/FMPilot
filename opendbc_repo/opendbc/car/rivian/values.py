@@ -68,12 +68,13 @@ class RivianHandoverMode(IntEnum):
   # FM Pilot: whose logic passes the wheel between angle and torque on the angle harness (FM_HandoverMode, fm_handover.py)
   STOCK = 0
   DD_ANGLE = 1
+  EVPILOT = 2
 
 
 class RivianReleaseReason(IntEnum):
   # FM Pilot, carStateSP.fmReleaseReason: what gave torque the wheel, kept until angle has it back
   NONE = 0                  # angle steers, or nothing does
-  DRIVER = 1                # hands on the wheel and pressing (stock AdventurePilot's rule)
+  DRIVER = 1                # hands on the wheel and pressing (stock AdventurePilot and EVPilot, each with its own hands-on)
   IMPULSE = 2               # reserved: Angle-Torque Overlap's own release test
   RACK_DROPOUT = 3          # the EPAS stopped steering on angle, 15 frames
   FORCED_TORQUE = 4         # Always-Torque Below Speed, the wheel icon, or Steering Mode: Torque only

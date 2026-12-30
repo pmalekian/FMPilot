@@ -91,8 +91,8 @@ class SteeringLayoutMici(NavScroller):
                                                   "after 1 second hands off.\n" +
                                                   "DD-Angle: a steady push or a firm pull takes over; a resting hand only does below " +
                                                   "9 mph (15 km/h). Angle returns when you stop pushing, and eases in.\n" +
-                                                  "EVPilot: its hands-on detection and shorter return to angle, but no return " +
-                                                  "while the wheel is moving or being pushed.\n" +
+                                                  "EVPilot: like stock, but only your own force counts, not the wheel's shake. Angle " +
+                                                  "returns after 0.75 seconds hands off, never while the wheel moves or is pushed.\n" +
                                                   "Takes effect on the next drive."))
     overlap = ParamToggleRow(tr("angle-torque overlap"), "FM_AngleTorqueOverlap",
                              description=tr("Angle and torque overlap during a handover instead of a hard switch.\n" +
