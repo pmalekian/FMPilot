@@ -384,6 +384,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_AngleTorqueOverlap", {PERSISTENT | BACKUP, BOOL, "0"}},  // angle harness: angle and torque overlap during a handover, with any handover mode
     {"FM_AssistYield", {PERSISTENT | BACKUP, BOOL, "0"}},  // any Rivian: low-speed torque stops pulling back when the driver steers tighter into a turn
     {"FM_TorqueSmoothingNotLimit", {PERSISTENT | BACKUP, BOOL, "0"}},  // any Rivian: a tune's torque low-pass isn't reported to openpilot as a limit
+    {"FM_SetSpeedAssist", {PERSISTENT | BACKUP, BOOL, "0"}},  // openpilot longitudinal: raises the model's accel toward the set speed (EVPilot)
+    {"FM_SetSpeedAssistEngageGrace", {PERSISTENT | BACKUP, BOOL, "1"}},  // with FM_SetSpeedAssist: 3 s of extra accel after engaging
     {"FM_BlendfulMinSpeed", {PERSISTENT | BACKUP, FLOAT, "5.0"}},  // m/s, 0.3 to 5.0, 5.0 = stock
     {"FM_BlendfulTurnRelease", {PERSISTENT | BACKUP, BOOL, "0"}},  // Blendful lets go for a turn signal below 20 mph or a turn the model predicts
     {"FM_TurnAssist", {PERSISTENT | BACKUP, BOOL, "0"}},  // low-speed torque assist and curvature ramps in turns

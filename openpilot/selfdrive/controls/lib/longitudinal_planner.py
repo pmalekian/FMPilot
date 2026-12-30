@@ -19,7 +19,9 @@ from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_accel_
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.common.swaglog import cloudlog
 
+from openpilot.sunnypilot import read_setting
 from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerSP, LongitudinalPlanSource as TargetSource
+from openpilot.sunnypilot.selfdrive.controls.lib.set_speed_assist import SetSpeedAssist
 
 J_CRUISE_VALS = [1.6, 1.2, 0.8, 0.6]
 J_CRUISE_BP = [0., 10.0, 25., 40.]
@@ -45,6 +47,8 @@ MODEL_SWITCH_REFRESH_FRAMES = 10  # 0.5 s at the 20 Hz planner rate
 MODEL_SWITCH_MIN_SPEED = 5.0  # m/s, about 11 mph; the on-screen tap needs 20 mph / 30 km/h, this is the backstop
 MODEL_SWITCH_JERK = 1.0  # m/s^3
 
+SET_SPEED_ASSIST_REFRESH_FRAMES = 20  # 1 s at the 20 Hz planner rate
+
 
 def get_max_accel(v_ego):
   return np.interp(v_ego, A_CRUISE_MAX_BP, A_CRUISE_MAX_VALS)
@@ -68,6 +72,8 @@ def get_cruise_accel(v_cruise, v_ego, a_cruise_prev, a_target_prev, dt, max_acce
 
 
 class LongitudinalPlanner(LongitudinalPlannerSP):
+  set_speed_assist: SetSpeedAssist | None = None  # FM Pilot (FM_SetSpeedAssist), only with openpilot longitudinal control
+
   def __init__(self, CP, CP_SP, init_v=0.0, init_a=0.0, dt=DT_MDL):
     self.CP = CP
     self.mpc = LongitudinalMpc(dt=dt)
@@ -79,6 +85,9 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     # Model Speed Boost (ModelSpeedBoost, percent): the model cruises that much faster than it picks; see speed_boost.py
     self.speed_boost = SpeedBoost(dt)
     self.speed_boost_frame = 0
+    if CP.openpilotLongitudinalControl:
+      self.set_speed_assist = SetSpeedAssist()
+    self.set_speed_assist_frame = 0
     # which candidate won last frame. Mid-update mpc.source only says which lead obstacle is nearer (always lead0 or
     # lead1, even with no lead), so "the follow planner is binding" has to come from the previous selection.
     self.last_plan_source = LongitudinalPlanSource.cruise
@@ -125,6 +134,18 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
                                                       self.params.get("ModelSpeedBoostMaxSpeed", return_default=True)))
     self.speed_boost_frame += 1
 
+  def _update_set_speed_assist(self, sm, reset_state: bool) -> None:
+    assist = self.set_speed_assist
+    if assist is None:
+      return
+    if self.set_speed_assist_frame % SET_SPEED_ASSIST_REFRESH_FRAMES == 0:
+      assist.enabled = bool(read_setting(self.params, "FM_SetSpeedAssist"))
+      assist.engage_grace = bool(read_setting(self.params, "FM_SetSpeedAssistEngageGrace"))
+    self.set_speed_assist_frame += 1
+    if reset_state or not self.model_controls_speed or not assist.in_use:
+      # a gas override, legacy speed control and the setting switched while driving are pauses, not new engagements
+      assist.pause(engaged=sm['selfdriveState'].enabled and (assist.engaged or not reset_state or sm['carState'].gasPressed))
+
   def _apply_speed_boost(self, sm, a_e2e: float, curve_offset: float, v_cruise: float) -> float:
     v_ego = sm['carState'].vEgo
     lead = sm['radarState'].leadOne
@@ -162,6 +183,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
 
     self._update_model_controls_speed(v_ego, reset_state)
     self._update_speed_boost_setting()
+    self._update_set_speed_assist(sm, reset_state)
 
     if reset_state:
       self.model_switch_blending = False
@@ -226,8 +248,16 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
                   (self.a_cruise, LongitudinalPlanSource.cruise, cruise_should_stop)]
 
     if self.model_controls_speed:
+      output_a_target_model = output_a_target_e2e
       output_a_target_e2e = self.accel_boost.update(sm, output_a_target_e2e, curve_offset)
-      output_a_target_e2e = self._apply_speed_boost(sm, output_a_target_e2e, curve_offset, v_cruise)
+      if self.set_speed_assist is not None and self.set_speed_assist.in_use:
+        # in place of Model Speed Boost: that one eases off by asking for less than the model, and the assist would add it back
+        self.speed_boost.reset()
+        if not reset_state:
+          output_a_target_e2e = self.set_speed_assist.update(sm, output_a_target_e2e, self.a_cruise, curve_offset,
+                                                             boosted=output_a_target_e2e - output_a_target_model)
+      else:
+        output_a_target_e2e = self._apply_speed_boost(sm, output_a_target_e2e, curve_offset, v_cruise)
       if self.model_switch_blending:
         # just switched on: bring the model's braking in gradually. Only the model's request is held back;
         # braking for a lead car is never delayed.
@@ -276,4 +306,4 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
 
     # only where openpilot controls the speed, as the on-device set speed colour
     model_speed_off = not self.model_controls_speed and self.CP.openpilotLongitudinalControl
-    self.publish_longitudinal_plan_sp(sm, pm, model_speed_off=model_speed_off)
+    self.publish_longitudinal_plan_sp(sm, pm, model_speed_off=model_speed_off, set_speed_assist=self.set_speed_assist)

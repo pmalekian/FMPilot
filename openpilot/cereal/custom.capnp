@@ -212,6 +212,10 @@ struct LongitudinalPlanSP @0xf35cc4560bbf6ec2 {
   # branches without the field read as the model on.
   modelSpeedOff @9 :Bool;
 
+  # FM Pilot: Set Speed Assist (FM_SetSpeedAssist), for logs only
+  fmSetSpeedAssist @10 :Float32;      # m/s^2 added to the driving model's request this frame, personality accel boost not included
+  fmSetSpeedAssistState @11 :UInt8;   # 0 off, 1 on and adding nothing, 2 boosting, 3 engage grace
+
   deprecated :group {
     dec @0 :DynamicExperimentalControlDEPRECATED;
   }

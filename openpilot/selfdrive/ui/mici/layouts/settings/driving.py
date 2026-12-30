@@ -11,6 +11,7 @@ from openpilot.system.ui.lib.application import gui_app
 from openpilot.selfdrive.ui.layouts.settings.common import restart_needed_callback
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.mici.layouts.settings.initial_cruise_speed import InitialCruiseSpeedButton
+from openpilot.selfdrive.ui.sunnypilot.mici.widgets.param_rows import ParamToggleRow
 
 PERSONALITY_TO_INT = log.LongitudinalPersonality.schema.enumerants
 
@@ -75,11 +76,24 @@ class DrivingLayoutMici(NavScroller):
                                                                     "It will not slow for stop lights, stop signs or curves.\n" +
                                                                     "Above 20 mph (30 km/h), tap MAX to show it, then again to switch.\n" +
                                                                     "The set speed and distance bars are light blue while it is on.")
+    self._set_speed_assist = ParamToggleRow("set speed assist", "FM_SetSpeedAssist",
+                                            description="From EVPilot. Speeds up toward your set speed.\n" +
+                                                        "Acts when only the driving model holds the car back.\n" +
+                                                        "Cars ahead, stops and the set speed still win.\n" +
+                                                        "Strongest with the aggressive personality. Above 5 mph (8 km/h).\n" +
+                                                        "Model speed boost is off while this is on.")
+    self._engage_grace = ParamToggleRow("engage grace (3 seconds)", "FM_SetSpeedAssistEngageGrace",
+                                        description="For 3 seconds after you engage, set speed assist may add more.\n" +
+                                                    "It eases out of the driving model's gentle slowing.\n" +
+                                                    "Harder braking or a stop ends it at once.\n" +
+                                                    "The model may be slowing for something only it sees: a red light.\n" +
+                                                    "Off: only the normal assist.")
     self._speed_boost = ParamStepButton("model speed boost", "ModelSpeedBoost", PRESETS, 0, speed_boost_label,
                                         description="The model still picks the speed and every slowdown;\n" +
                                                     "this makes it cruise that much faster. Your set speed stays the max.\n" +
                                                     "Eases off before curves and slowdowns, drops at once for a car ahead\n" +
-                                                    "or a stop. Tap to step through the presets.",
+                                                    "or a stop. Tap to step through the presets.\n" +
+                                                    "Off while set speed assist is on.",
                                         on_change=self._update_speed_boost_visibility)
     self._speed_boost_min = ParamStepButton("boost min speed", "ModelSpeedBoostMinSpeed", (0, 10, 15, 20, 25, 30, 35, 40, 50, 60),
                                             MIN_SPEED_MPH_DEFAULT, mph_label,
@@ -102,6 +116,8 @@ class DrivingLayoutMici(NavScroller):
       self._initial_cruise_speed,
       self._curve_speed_toggle,
       self._model_controls_speed_toggle,
+      self._set_speed_assist,
+      self._engage_grace,
       self._speed_boost,
       self._speed_boost_min,
       self._speed_boost_max,
@@ -172,6 +188,8 @@ class DrivingLayoutMici(NavScroller):
       legacy = ui_state.params.get_bool("LegacySpeedControl")
     model_speed = ui_state.CP is not None and ui_state.has_longitudinal_control and not legacy
     boost_on = model_speed and (ui_state.params.get("ModelSpeedBoost", return_default=True) or 0) > 0
+    self._set_speed_assist.set_visible(model_speed)
+    self._engage_grace.set_visible(lambda: model_speed and self._set_speed_assist.checked)
     self._speed_boost.set_visible(model_speed)
     self._speed_boost_min.set_visible(boost_on)
     self._speed_boost_max.set_visible(boost_on)

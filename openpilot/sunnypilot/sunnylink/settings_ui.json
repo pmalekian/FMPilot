@@ -2280,10 +2280,57 @@
               ]
             },
             {
+              "key": "FM_SetSpeedAssist",
+              "widget": "toggle",
+              "title": "Set Speed Assist",
+              "description": "From EVPilot. Speeds the car up toward your set speed when only the driving model holds it back. Cars ahead, stops and the set speed still win. It adds up to 0.7, 0.5 or 0.3 m/s\u00b2 (Aggressive, Standard, Relaxed), less in turns and when the model slows down, and works above 5 mph (8 km/h). Model Speed Boost is off while this is on. Has no effect with Legacy (Chill) Speed Control on, or when only steering is engaged. Can be changed while driving.",
+              "visibility": [
+                {
+                  "type": "param",
+                  "key": "LegacySpeedControl",
+                  "equals": false
+                }
+              ],
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "has_longitudinal_control",
+                  "equals": true
+                }
+              ],
+              "sub_items": [
+                {
+                  "key": "FM_SetSpeedAssistEngageGrace",
+                  "widget": "toggle",
+                  "title": "Engage Grace (3 Seconds)",
+                  "description": "For 3 seconds after you engage speed control, Set Speed Assist may add more than its usual limit, to ease the car out of the driving model's gentle slowing. Harder braking by the model or a stop ends it at once. The model may be slowing for something only it sees, like a red light. Off = only the normal assist. Turning it on applies the next time you engage.",
+                  "visibility": [
+                    {
+                      "type": "param",
+                      "key": "LegacySpeedControl",
+                      "equals": false
+                    },
+                    {
+                      "type": "param",
+                      "key": "FM_SetSpeedAssist",
+                      "equals": true
+                    }
+                  ],
+                  "enablement": [
+                    {
+                      "type": "capability",
+                      "field": "has_longitudinal_control",
+                      "equals": true
+                    }
+                  ]
+                }
+              ]
+            },
+            {
               "key": "ModelSpeedBoost",
               "widget": "multiple_button",
               "title": "Model Speed Boost",
-              "description": "The driving model still picks the speed and every slowdown; this makes it cruise that much faster than it would on its own. Your set speed stays the maximum. The boost builds up over a few seconds between the minimum and maximum speeds below (default 20-80 mph), eases off ahead of curves and slowdowns, and drops right away for a car ahead or a stop. Has no effect with Legacy (Chill) Speed Control on. Can be changed while driving.",
+              "description": "The driving model still picks the speed and every slowdown; this makes it cruise that much faster than it would on its own. Your set speed stays the maximum. The boost builds up over a few seconds between the minimum and maximum speeds below (default 20-80 mph), eases off ahead of curves and slowdowns, and drops right away for a car ahead or a stop. Has no effect with Legacy (Chill) Speed Control on. Off while Set Speed Assist is on. Can be changed while driving.",
               "options": [
                 {
                   "value": 0,
