@@ -24,6 +24,15 @@
 - **This port, hands-off rights: 4 of 4 exit wider, +0.57 to +1.47 m** (`00000057--1 +25`, `00000058--0 +36`, `00000058--4 +4`, `00000059--0 +50`); the 9 he helped: median 0.0. Only the last one was in EVP Follow Path, so this supports "rights run wide", not yet "the 1.3 cap causes it". Not excluded: he may leave alone the turns with a wide exit lane.
 - Next: run `turns.py` on his hands-off Follow Path rights before making `TURN_RIGHT_MAX_RATIO` a setting. Scripts: `~/fm-scratch/dec30-radar-check/` (times in segment 0 there start at the first radarState, 2.5-6.3 s after the log start).
 
+### Dec 30: new-feature ideas from the truck's own sensors, tested on local logs (ideas only, nothing built)
+
+Frankie asked for open-ended ideas (not tied to the port or the wide rights). Offline tests, scripts and pictures in `~/fm-scratch/dec30-radar-check/`:
+- **Road Memory (strongest):** the radar's standing reflectors (poles, signs) form a repeatable fingerprint of a road. 980 same-road pairs from different drives (125 routes): matched in two neighbouring 60 m windows, the along-road shift agrees within 1 m for 77 % (chance 16 %); with match r > 0.6: 61 % accepted, 91 % agree, wrong road accepted 0.4 %. Shift vs GPS 2.5 m median, 7 m p90. Long uniform rails / walls are ambiguous. Straight driving over 4 m/s only (`idea3.py`).
+- **Bump memory:** spots over 1.5 m/s2 vertical on two drives were rough on a third 80 % of the time (n 113) vs 5 % elsewhere.
+- **Second car ahead:** radar tracks a car beyond the lead in 47 % of radar-lead time. Lead brakes (> 1.2 m/s2) within 4 s: 43 % when the second car slows > 0.6 m/s2 (n 174), 64 % when > 1.2 (n 36), 4 % otherwise. Median head start 1.5 s; in 44 of 66 cases with openpilot long the plan had not eased 0.3 m/s2 before the lead braked. Tracks are often short (median 2.7 s) (`idea1*.py`).
+- **Next-lane speed:** above 40 mph the radar knows a next-lane car's speed 30-33 % of the time.
+- **Weak:** crossing traffic at a stop (seen only within about 40 deg, about 1.5 s before it is in front); parking-gap finder (rear side sensor repeats the front one on 139 of 686 stretches).
+
 ### What it is
 - Base: AdventurePilot `upcoming/dev` `7176ee58a`. HEAD `df4abe2a08` (pushed to origin), 87 commits on the base.
 - First 8 commits: the dual-panda angle harness (red panda on USB in host mode, buses 4-6 listen-only, the longitudinal kit's black panda left alone,
