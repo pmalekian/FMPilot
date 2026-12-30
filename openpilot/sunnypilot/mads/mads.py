@@ -115,6 +115,9 @@ class ModularAssistiveDrivingSystem:
     elif any(not ps.controlsAllowedLateral for i, ps in enumerate(self.selfdrive.sm['pandaStates'])
              if ps.safetyModel not in IGNORED_SAFETY_MODES and not is_mirror_panda(self.selfdrive.CP, i)):
       self.lateral_mismatch_counter += 1
+    else:
+      # one good sample ends a mismatch (DeliciousDairy 9501c5acc4). Without this, single ones add up over a drive with MADS alone
+      self.lateral_mismatch_counter = 0
 
   def update_events(self, CS: structs.CarState):
     if not self.selfdrive.enabled and self.enabled:
