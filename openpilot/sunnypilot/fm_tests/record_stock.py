@@ -23,6 +23,7 @@ sys.path[0] = str(HERE)  # truck and drives as plain modules, whichever tree is 
 import controls_bench
 import drives
 import modeld_bench
+import torqued_bench
 import truck
 
 from opendbc.car.structs import car
@@ -175,6 +176,22 @@ def record_modeld(out):
       Params().remove(key)
 
 
+def record_torqued(out):
+  """torqued's main loop on a default install: a drive that learns, then one that picks its values up again. The published
+  numbers, the saved message (without the time in its envelope) and useParams, which controlsd acts on."""
+  from openpilot.cereal import log as capnp_log
+  params, rows = Params(), []
+  for seconds, factor in ((420, 2.45), (30, 2.45)):
+    sent = torqued_bench.drive(harness=truck.XNOR, seconds=seconds, factor=factor)
+    rows += [(*torqued_bench.learned(m), m.version, m.useParams, m.valid, m.calPerc) for m in sent]
+    with capnp_log.Event.from_bytes(params.get('LiveTorqueParameters')) as saved:
+      message = saved.lateralTorqueParameters.as_builder().to_bytes()  # 170 kB of points: their digest is enough
+      out[f'torqued/saved/{seconds}'] = np.frombuffer(hashlib.sha256(message).digest(), np.uint8)
+  out['torqued/published'] = np.array(rows, dtype=np.float64)
+  for key in ('LiveTorqueParameters', 'CarParamsPrevRoute'):
+    params.remove(key)
+
+
 def main():
   out = {}
   record_car_params(out)
@@ -185,6 +202,7 @@ def main():
   record_desire(out)
   record_controlsd(out)
   record_modeld(out)
+  record_torqued(out)
   from opendbc.car.rivian.values import RivianFlags
   if hasattr(RivianFlags, 'DUAL_INTERCEPT'):
     record_drives(out, truck.DUAL, drives.DRIVES, 'dual')

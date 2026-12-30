@@ -111,6 +111,12 @@ def test_model_side_and_controlsd(stock, ours, part):
   np.testing.assert_array_equal(stock[part], ours[part])
 
 
+@pytest.mark.parametrize('part', ['published', 'saved/420', 'saved/30'])
+def test_learned_torque_values(stock, ours, part):
+  """torqued on a default install: the same values, saved in the same bytes, picked up again by the next drive."""
+  np.testing.assert_array_equal(stock[f'torqued/{part}'], ours[f'torqued/{part}'])
+
+
 def test_sunnylink_settings_only_grew():
   """No stock row disappeared or changed its param's choices, except the ones PLAN section 2 changes."""
   from openpilot.sunnypilot.sunnylink.tools import compile_settings_ui  # noqa: F401  (the page sources stay compiled; test_compile_settings_ui checks that)

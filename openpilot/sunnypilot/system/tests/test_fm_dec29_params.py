@@ -8,6 +8,7 @@ from openpilot.common.params import ParamKeyType, Params
 from openpilot.common.prefix import OpenpilotPrefix
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_starpilot import value_table
 
+LEARNED = 'FM_LiveTorqueParametersByScale'
 BOOL, INT, FLOAT = ParamKeyType.BOOL, ParamKeyType.INT, ParamKeyType.FLOAT
 STOCK = {
   'RivianEnableAngleSteering': (BOOL, True), 'RivianSteerTune': (INT, 0), 'FM_AngleLowSpeedSmoothing': (BOOL, True), 'FM_AngleCrawlHold': (BOOL, True),
@@ -48,6 +49,11 @@ def test_kept_across_restarts_and_in_backups():
     assert flags[key].replace(' ', '') == 'PERSISTENT|BACKUP', key
 
 
+def test_learned_sets_are_kept_but_not_a_setting():
+  """torqued's own store (test_fm_torque_sets.py): no default, not logged, not in backups."""
+  assert declared()[LEARNED].replace(' ', '') == 'PERSISTENT|DONT_LOG' and Params().get(LEARNED, return_default=True) is None
+
+
 def test_nothing_else_was_added():
   """A new FM_ key needs a row, a default and a line here."""
-  assert {k for k in declared() if k.startswith('FM_')} == {k for k in STOCK if k.startswith('FM_')} | set(value_table.PARAM_KEYS)
+  assert {k for k in declared() if k.startswith('FM_')} == {k for k in STOCK if k.startswith('FM_')} | set(value_table.PARAM_KEYS) | {LEARNED}
