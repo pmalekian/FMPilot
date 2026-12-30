@@ -74,18 +74,24 @@ def settings(tune='stock', controller='stock', values=False, mode='angle', **mor
   return {**TUNES[tune].settings, **CONTROLLERS[controller], **saved, 'FM_SteerValuesApply': values, 'RivianEnableAngleSteering': mode == 'angle', **more}
 
 
-def check(t, tune, what=''):
-  """No refused frame, torque inside the tune's cap and steps, and reported as a share of the scale."""
+def check(t, tune, what='', resumes=False):
+  """No refused frame, torque inside the tune's cap and steps, and reported as a share of the scale. resumes: torque may go on
+  from where it was if angle had the wheel for 30 frames at most (DD-Angle); otherwise it starts from zero."""
   assert not t.refused, f'{what}: {len(t.refused)} refused, first {t.refused[:4]}'
   x, tune = t.trace(), TUNES[tune]
   v, sent = x['speed'], x['torque_limited']
   over = np.abs(sent) - tune.cap(v)
   assert over.max() <= 1.0, f'{what}: {over.max():.0f} over the cap at frame {over.argmax()}'  # the rack's CAN speed is a rounding step off
-  step, last = tune.step(v), 0.0
+  step, last, kept, away = tune.step(v), 0.0, 0.0, 0
   for i in range(len(sent)):
-    if not x['torque_active'][i] + x['overlap'][i]:
-      last = 0.0
-    elif x['toi'][i]:  # a 2-frame release sends 0 and torque resumes where it was: the panda holds the last real one too
+    if not x['torque_active'][i] + x['overlap'][i] + t.preparing[i]:
+      assert x['torque'][i] == 0, f'{what}: torque without a request at frame {i}'
+      kept, last, away = last or kept, 0.0, away + 1
+      continue
+    if away and resumes and away <= 30 and abs(x['torque'][i]) > step[i]:
+      last = float(np.clip(kept, -tune.cap(v[i]), tune.cap(v[i])))
+    kept, away = 0.0, 0
+    if x['toi'][i]:  # a 2-frame release sends 0 and torque resumes where it was: the panda holds the last real one too
       wire = x['torque'][i]
       assert min(last, 0) - step[i] <= wire <= max(last, 0) + step[i], f'{what}: step {last:.0f} -> {wire:.0f} at frame {i}'
       last = wire

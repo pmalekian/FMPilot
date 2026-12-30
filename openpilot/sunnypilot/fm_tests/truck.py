@@ -97,9 +97,11 @@ class Panda:
 
 class Truck:
   def __init__(self, harness=DUAL, settings=None, *, panda=True, alpha_long=False, alternative_experience=0, speed=10.0, angle=0.0, phase=0,
-               safety_param_sp=None, controlsd=None, driver_lag=0):
+               safety_param_sp=None, controlsd=None, driver_lag=0, strict_rack=False):
     """controlsd: a controls_bench.ControlsBench to run the real Controls object instead of the lines repeated in step().
-    driver_lag: frames by which the car port's driver torque is older than the panda's (negative: newer)."""
+    driver_lag: frames by which the car port's driver torque is older than the panda's (negative: newer).
+    strict_rack: as measured on the truck (Dec 21 and 29 logs), the rack goes Active on angle three frames after the request, only
+    with ACM_FeatureStatus 2 and never while torque is requested. Once Active it stays so with torque requested too."""
     self.params = write_settings(settings or {})
     self.CP, self.CP_SP, self.ci = build_car(harness, alpha_long, alternative_experience)
     if safety_param_sp is not None:  # flags our own code never produces
@@ -119,16 +121,20 @@ class Truck:
     self.request, self.limited, self.torque_request = 0.0, False, 0.0
     self.to_card, self.reported = None, 0.0  # carControl on its way to card, and card's last actuatorsOutput.torque
     self.refused, self.log, self.integral = [], [], []
+    self.strict_rack, self.feature_status, self.preparing = strict_rack, [], []
     self.driver_lag, self.driver_seen = driver_lag, [0.0] * (abs(driver_lag) + 1)
     for _ in range(30):  # parsers and the panda see the truck before anything steers
       self.step(lat=False, cruise=False)
     self.refused.clear()
     self.log.clear()
     self.integral.clear()
+    self.feature_status.clear()
+    self.preparing.clear()
 
   # --- the truck ------------------------------------------------------------------------------------------------------
-  def _can(self, *, driver, hands, brake, gas, cruise, gear, eac_error, eac, stalk, toi_fault, left, right):
+  def _can(self, *, driver, hands, brake, gas, cruise, gear, eac_error, eac, stalk, toi_fault, left, right, level):
     c = self.n % 15
+    hands = bool(hands) if isinstance(hands, np.bool_) else hands
     door = dict.fromkeys(('RearDriverDoor', 'FrontPassengerDoor', 'DriverDoor', 'RearPassengerDoor'), 2)
     door |= {'TurnLightLeft': int(left), 'TurnLightRight': int(right)}
     kph = self.speed * 3.6
@@ -138,12 +144,13 @@ class Truck:
                              'VDM_AcceleratorPedalPosition': int(gas)}),
       ('iBESP2', 0, {'iBESP2_AliveCounter': c, 'iBESP2_BrakePedalApplied': int(brake), 'iBESP2_BrakePedalApplied_Q': 1}),
       ('EPAS_SystemStatus', 0, {'EPAS_SystemStatus_Counter': c, 'H_CAN_EPSS_ToiActive': int(self.toi_active), 'H_CAN_EPSS_ToiFlt': int(toi_fault),
-                                'EPAS_HandsOnLevel': 1, 'EPAS_TorsionBarTorque': driver}),
+                                'EPAS_HandsOnLevel': level, 'EPAS_TorsionBarTorque': driver}),
       ('EPAS_AdasStatus', 0, {'EPAS_AdasStatus_Counter': c, 'EPAS_InternalSas': self.angle, 'EPAS_SteeringAngleSpeed': self.rate,
                               'EPAS_EacStatus': eac, 'EPAS_EacErrorCode': eac_error}),
       ('VDM_AdasSts', 0, {'VDM_AdasStatus_Counter': c, 'VDM_UserAdasRequest': stalk}),
       ('RCM_Status', 0, {}),
-      ('SCCM_WheelTouch', 0, {'SCCM_WheelTouch_Counter': c, 'SCCM_WheelTouch_CapacitiveValue': 200 if hands else 0, 'SCCM_WheelTouch_Calibration': 100}),
+      ('SCCM_WheelTouch', 0, {'SCCM_WheelTouch_Counter': c, 'SCCM_WheelTouch_CapacitiveValue': 200 if hands is True else int(hands),
+                              'SCCM_WheelTouch_Calibration': 100}),
       ('ACM_Status', 2, {'ACM_Status_Counter': c, 'ACM_FeatureStatus': int(cruise)}),
       ('ACM_lkaHbaCmd', 2, {'ACM_lkaHbaCmd_Counter': c}), ('ACM_AebRequest', 2, {}),
       ('Cluster', 1, {'Cluster_VehicleSpeed': kph}), ('IndicatorLights', 1, door),
@@ -165,10 +172,13 @@ class Truck:
     # the rack takes external angle a frame after EacEnabled, and lets go as soon as it drops
     if epas_dead:
       self.eac = 0
+    elif self.erc.angle_active and self.strict_rack and self.eac != 2:
+      waited = self.feature_status[-1] == 2 and not self.erc.toi_act_cmd
+      self.eac, self.eac_wait = (2, 0) if self.eac_wait >= 2 else (1, self.eac_wait + 1 if waited else 0)
     elif self.erc.angle_active:
       self.eac = 2
     else:
-      self.eac = 1
+      self.eac, self.eac_wait = 1, 0
     self.toi_active = bool(self.erc.toi_act_cmd)
 
   def _controlsd(self, CS, active, *, lat, cruise, curvature, torque, accel, published, lp):
@@ -194,15 +204,16 @@ class Truck:
   # applies the carControl controlsd made from the previous carState. controlsd computes with the limited flag it set when
   # it last published, and sets the next one from its new request against that carOutput: a request two frames older.
   def step(self, *, speed=None, curvature=0.0, driver=0.0, hands=False, brake=False, gas=False, cruise=True, gear=4, lat=True, epas_dead=False,
-           eac_error=0, eac=None, stalk=0, toi_fault=False, accel=0.0, torque=None, left=False, right=False, model=None, plan_stop=False):
-    """torque: replaces the controller's request. model: a whole modelV2 for the real Controls object. eac: what the rack reports instead of its own state."""
+           eac_error=0, eac=None, stalk=0, toi_fault=False, accel=0.0, torque=None, left=False, right=False, model=None, plan_stop=False, level=1):
+    """hands: True, or the capacitive value (a hand is about 100).
+    torque: replaces the controller's request. model: a whole modelV2 for the real Controls object. eac: what the rack reports instead of its own state."""
     self.n += 1
     ns = 1_000_000_000 + self.n * 10_000_000
     if speed is not None:
       self.speed = float(speed)
     self.driver_seen = [*self.driver_seen[1:], driver]
     seen = {'hands': hands, 'brake': brake, 'gas': gas, 'cruise': cruise, 'gear': gear, 'eac_error': eac_error, 'eac': self.eac if eac is None else eac,
-            'stalk': stalk, 'toi_fault': toi_fault, 'left': left, 'right': right}
+            'stalk': stalk, 'toi_fault': toi_fault, 'left': left, 'right': right, 'level': level}
     frames = self._can(driver=self.driver_seen[0 if self.driver_lag > 0 else -1], **seen)
     if self.panda is not None:
       self.panda.rx(self._can(driver=self.driver_seen[0 if self.driver_lag < 0 else -1], **seen) if self.driver_lag else frames, ns // 1000)
@@ -236,6 +247,8 @@ class Truck:
           self.refused.append((self.n, hex(frame[0])))
           self.echo.append((frame[0], frame[1], frame[2] + 192))
     self.sends, self.active = sends, active
+    self.preparing.append(float(getattr(self.erc, 'handoff_torque', False)))  # DD-Angle: decided for angle, torque still steers
+    self.feature_status.append(next((d[2] >> 5 for a, d, b in sends if (a, b) == (0x100, 0)), 0))
     self.log.append((self.speed, self.angle, self.erc.torque_cmd, self.erc.torque_limited, float(self.out.torque), self.erc.apply_angle_last,
                      float(self.erc.angle_active), float(self.erc.torque_active), float(self.erc.torque_prearm), float(applied.actuators.torque),
                      float(applied.actuators.curvature), float(self.erc.toi_act_cmd)))

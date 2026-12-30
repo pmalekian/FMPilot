@@ -56,7 +56,10 @@ def explain(a, b, name):
   return f'{name}: first difference at frame {first} (stock, ours): {row}'
 
 
-@pytest.mark.parametrize('name', drives.DRIVES)
+CUT_SHORT = 'cut_short'  # the one drive where this tree does something else on purpose
+
+
+@pytest.mark.parametrize('name', [name for name in drives.DRIVES if name != CUT_SHORT])
 def test_dual_intercept_sends_what_ap_sends_on_its_own_angle_harness(stock, ours, name):
   """His truck: every frame on the internal panda's buses equals the xnor angle harness on the clean base; the red panda
   gets the 0x110 / 0x100 copies on bus 4 every frame and nothing else."""
@@ -66,6 +69,23 @@ def test_dual_intercept_sends_what_ap_sends_on_its_own_angle_harness(stock, ours
   assert np.array_equal(stock[f'can/angle/{name}/trace'], ours[f'can/dual/{name}/trace']), 'reported torque or state'
   frames, copied = ours[f'copies/{name}']
   assert frames == copied == drives.DRIVES[name][2]
+
+
+def test_an_overlap_cut_short_is_the_only_difference(stock, ours):
+  """Always-Torque Below Speed ends while torque still builds up under the angle. AdventurePilot leaves that torque request on
+  until the next switch, this tree ends it with the forced torque (approved by Frankie, Dec 29, 2026). Up to there every byte is
+  the same; from there to the next grab only the torque message differs, and angle steers the same."""
+  index, data = ([part[f'can/{tag}/{CUT_SHORT}/{k}'] for part, tag in ((stock, 'angle'), (ours, 'dual'))] for k in ('index', 'data'))
+  a, b = (dict(zip(LOG, part[f'can/{tag}/{CUT_SHORT}/trace'].T, strict=True)) for part, tag in ((stock, 'angle'), (ours, 'dual')))
+  assert np.array_equal(index[0], index[1]) and len(data[0]) == len(data[1])
+  differs = {(int(index[0][m][0]), int(index[0][m][1])) for m in np.unique(np.repeat(np.arange(len(index[0])), index[0][:, 3])[data[0] != data[1]])}
+  ended, grab = int(np.flatnonzero(np.diff(b['overlap']) < 0)[0]) + 1, int(np.flatnonzero(np.diff(b['torque_active']) > 0)[-1]) + 1
+  assert ended == min(frame for frame, _ in differs) and grab - ended > 200
+  assert {address for frame, address in differs if frame < grab} == {0x120}
+  assert a['overlap'][ended:grab].all() and a['toi'][ended:grab].all()  # theirs stays on
+  assert not any(b[k][ended:grab].any() for k in ('overlap', 'toi', 'torque'))
+  for k in ('speed', 'angle', 'angle_command', 'angle_active', 'torque_active', 'curvature'):
+    assert np.array_equal(a[k][:grab], b[k][:grab]), k
 
 
 def test_the_drives_do_reach_every_case(stock):
@@ -78,6 +98,8 @@ def test_the_drives_do_reach_every_case(stock):
     assert to_angle(name) == 1, name
   for name in ('below_speed', 'below_speed_tight', 'icon_tap'):
     assert t[name]['overlap'].sum() > 20, name
+  back, again = (np.flatnonzero(np.diff(t['regrab'][k]) > 0) + 1 for k in ('angle_active', 'torque_active'))
+  assert 20 <= again[1] - back[1] <= 50  # his hand is back 0.2 s after angle got the wheel
   assert not t['torque_only']['angle_active'].any() and np.abs(t['torque_only']['torque']).max() == 385
   assert np.abs(t['torque_only']['angle']).max() > 95  # past 90 deg: the 2-frame releases and the 95 % cap
 

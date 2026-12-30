@@ -38,6 +38,8 @@ DRIVES = {
   # 1: the driver takes the wheel twice, in a curve and against it, and it goes back to angle
   'override': ({'speed': 14.0}, {}, 1300, dict(speed=14.0, curvature=curve(1.3, 900)(14.0), **grab((200, 330), (760, 800), torque=2.5)), {}),
   'override_highway': ({'speed': 28.0}, {}, 1000, dict(speed=28.0, curvature=0.0012, **grab((150, 300), torque=-2.0)), {}),
+  # again 0.2 s after angle got it back
+  'regrab': ({'speed': 14.0}, {}, 700, dict(speed=14.0, curvature=0.004, **grab((120, 180), (399, 440), torque=2.5)), {}),
   # 2: the rack drops angle (red panda gone, a refusal) in a curve and comes back
   'epas_dead': ({'speed': 12.0}, {}, 1100, {'speed': 12.0, 'curvature': curve(1.4, 800)(12.0), 'epas_dead': during((180, 400), (700, 712))}, {}),
   # 3: lateral starts while the rack is not ready
@@ -47,6 +49,10 @@ DRIVES = {
   # 4: Always-Torque Below Speed, down through the threshold in a turn and back up
   'below_speed': ({'speed': 12.0}, {'RivianAngleSteerMinSpeed': 15}, 1700,
                   {'speed': pts((0, 12), (400, 4), (900, 4), (1300, 14)), 'curvature': pts((0, 0), (200, 0), (350, .05), (900, .05), (1100, 0))}, {}),
+  # past the threshold and its 3 mph again before the overlap is through, then a grab
+  'cut_short': ({'speed': 9.0}, {'RivianAngleSteerMinSpeed': 15}, 1100,
+                dict(speed=pts((0, 9), (150, 6.5), (170, 6.5), (210, 9.5)), curvature=0.008, torque=lambda i: -0.9 if i < 260 else None,
+                     **grab((500, 560), torque=-5.0)), {}),
   'below_speed_tight': ({'speed': 9.0}, {'RivianAngleSteerMinSpeed': 10}, 1300,
                         {'speed': pts((0, 9), (400, 3), (900, 3), (1300, 9)), 'curvature': pts((0, 0), (150, .09), (800, .09), (1000, 0))}, {}),
   # 5: a tap on the wheel icon confirmed by holding the wheel, and back the same way
