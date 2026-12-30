@@ -206,6 +206,22 @@ line. ONNX in `~/fm-scratch/dec11/kronos/onnx/{dnd,dnd1,sd}`, scripts `~/fm-scra
 - `fm-ap/dec29-port` `2b3e77f280` (live Dec 30) has no foveated view: it can't run it. `fm-ap/clean-fullframe` can.
 - sunnypilot `full-frame-modeld` since Dec 24: one commit, 6a24740e9 (more BEAM table entries).
 
+### Dec 30: Supervised driving replayed on 28 of his turns (open loop, his request)
+
+`~/fm-scratch/kronos-tools/sdtest/` (`run.py`, `report.py`, `early.py`; `fov.py` = sunnypilot's foveated view in numpy, 99.999 %
+of pixels equal to its own code). 14 left + 14 right turns under 21 mph (65+ deg), comma 4 video, ref = driven curvature.
+| | asked / driven (median) | turns under 70 % | already asking > 0.03 before the turn |
+|---|---|---|---|
+| Supervised driving | 68 % | 16 / 28 | 8 / 28 |
+| Alpha large Kronos v1.2 | 33 % | 28 / 28 | 0 |
+| Alpha large Kronos v1.1 | 63 % | 17 / 28 | 3 |
+| Crumbly Cheddar | 73 % | 10 / 28 | 1 |
+- The replay reproduces v1.2's weak turns on the truck (26 % on Dec 21), so the setup is sound.
+- Supervised beats v1.2 in 28 / 28 turns; vs v1.1 +0 points (95 % -3..+5), vs Crumbly -4 (-11..+4): no real difference.
+- It reacts to the turn desire (68 % with, 53 % without; v1.2 33 / 31 %).
+- The 9 turns driven mostly by hand (no model's own path): Supervised 55 %, v1.1 57 %, Crumbly 55 %, v1.2 34 %.
+- Not tested: closed loop, lane keeping, braking / stops, run time on the comma. speed_limit input was zeros.
+
 ## Dec 24: why Alpha large Kronos v1.2 didn't turn (Dec 21 drives on `fm-ap/clean-fullframe` `8df8ddf68`)
 
 Only qlogs survive (2 Hz model data; rlogs and HD video never uploaded, gone from the comma): `~/fm-logs/ff-dec21`, scripts
