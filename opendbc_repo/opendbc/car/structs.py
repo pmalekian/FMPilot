@@ -188,3 +188,5 @@ class CarStateSP:
   fmPreloadTorque: float = auto_field()
   fmHandbackOffset: float = auto_field()
   fmRequestReported: bool = auto_field()
+  fmSoftnessLevel: int = auto_field()
+  fmSoftness: float = auto_field()

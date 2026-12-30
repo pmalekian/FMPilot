@@ -8,6 +8,7 @@ FM Pilot: Rivian steering settings for the comma 4. Settings opens this panel fo
 """
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.rivian import steer_tune
+from opendbc.car.rivian.fm_softness import DEFAULT_LEVEL, PARAM_LEVEL, PARAM_MODE, SmoothingMode
 from opendbc.car.rivian.values import RivianFlags
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, GreyBigButton
 from openpilot.selfdrive.ui.sunnypilot.mici.widgets.param_rows import NumberRow, ParamChoiceRow, ParamToggleRow, PercentRow
@@ -139,17 +140,24 @@ class SteeringLayoutMici(NavScroller):
                                                         "Takes effect on the next drive."))
     smoothing_not_limit.set_enabled(ui_state.is_offroad)
 
-    smoothing = ParamToggleRow(tr("low-speed smoothing"), "FM_AngleLowSpeedSmoothing",
-                               description=tr("AdventurePilot's steering smoothing below about 18 mph (29 km/h). On is stock.\n" +
-                                              "Off removes it in every steering path, angle and torque.\n" +
+    smoothing = ParamChoiceRow(tr("low-speed smoothing"), PARAM_MODE,
+                               ((int(SmoothingMode.OFF), tr("Off")), (int(SmoothingMode.ADVENTUREPILOT), tr("AdventurePilot Smoothing")),
+                                (int(SmoothingMode.DD_SOFTNESS), tr("DD Softness (Angle Only)"))), int(SmoothingMode.ADVENTUREPILOT),
+                               description=tr("Calms the steering below about 18 mph (29 km/h).\n" +
+                                              "AdventurePilot Smoothing: stock, for angle and torque steering.\n" +
+                                              "DD Softness: calm near center, crisp in turns.\n" +
+                                              "With DD Softness, torque steering is not smoothed.\n" +
                                               "Takes effect on the next drive."))
+    softness = ParamChoiceRow(tr("softness"), PARAM_LEVEL, ((1, tr("Light")), (2, tr("Medium")), (3, tr("Heavy"))), DEFAULT_LEVEL,
+                              description=tr("How strongly DD Softness smooths.\nTakes effect on the next drive."))
     crawl_hold = ParamToggleRow(tr("crawl hold"), "FM_AngleCrawlHold",
                                 description=tr("AdventurePilot's crawl hold below 7 mph (11 km/h). On is stock.\n" +
                                                "Blendful cannot act below 7 mph while this is on.\n" +
                                                "Takes effect on the next drive."))
-    for row in (smoothing, crawl_hold):
+    for row in (smoothing, softness, crawl_hold):
       row.set_visible(has_angle_harness)
       row.set_enabled(ui_state.is_offroad)
+    softness.set_visible(lambda: has_angle_harness() and smoothing.choice == SmoothingMode.DD_SOFTNESS)
 
     controller = ParamChoiceRow(tr("steering controller"), "FM_SteerController",
                                 ((0, tr("stock AdventurePilot")), (1, tr("StarPilot tuned"))), 0,
@@ -234,6 +242,7 @@ class SteeringLayoutMici(NavScroller):
       *custom_rows,
       smoothing_not_limit,
       smoothing,
+      softness,
       crawl_hold,
       controller,
       wobble_damping,

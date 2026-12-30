@@ -130,13 +130,6 @@ class SteeringLayout(Widget):
       button_width=800,
       callback=lambda: self._set_current_panel(PanelType.RIVIAN_STEER_TUNE)
     )
-    self._angle_low_speed_smoothing = toggle_item_sp(
-      param="FM_AngleLowSpeedSmoothing",
-      title=lambda: tr("Rivian: Low-Speed Steering Smoothing"),
-      description=lambda: tr("AdventurePilot's low-speed steering smoothing (below about 18 mph). Off removes it for the whole drive in every " +
-                             "steering path: torque only, torque fallback, Always-Torque Below Speed and angle steering. AdventurePilot added " +
-                             "it to calm a low-speed wobble in angle mode. ") + NEXT_DRIVE_NOTE,
-    )
     self._angle_crawl_hold = toggle_item_sp(
       param="FM_AngleCrawlHold",
       title=lambda: tr("Rivian: Crawl Hold"),
@@ -164,7 +157,7 @@ class SteeringLayout(Widget):
       button_width=800,
       callback=lambda: self._set_current_panel(PanelType.FM_STEER_VALUES)
     )
-    self._fm_toggles = [self._angle_torque_overlap, self._assist_yield, self._angle_low_speed_smoothing, self._angle_crawl_hold,
+    self._fm_toggles = [self._angle_torque_overlap, self._assist_yield, self._angle_crawl_hold,
                         self._steer_values_apply]
     self._lane_centering_toggle = toggle_item_sp(
       param="LaneCenteringEnabled",
@@ -229,7 +222,6 @@ class SteeringLayout(Widget):
       self._angle_torque_overlap,
       self._assist_yield,
       self._rivian_steer_tune_button,
-      self._angle_low_speed_smoothing,
       self._angle_crawl_hold,
       self._steer_controller,
       self._steer_values_apply,
@@ -275,7 +267,7 @@ class SteeringLayout(Widget):
       self._steering_mode.set_description(STEERING_MODE_DESC if offroad else "<b>" + ANGLE_STEERING_OFFROAD_ONLY + "</b><br>" + STEERING_MODE_DESC)
     # "always torque below speed" is only relevant when angle steering is available and enabled
     self._angle_min_speed.set_visible(angle_harness and self._steering_mode.action_item.selected_button == 0)
-    for item in (self._handover_mode, self._angle_torque_overlap, self._angle_low_speed_smoothing, self._angle_crawl_hold):
+    for item in (self._handover_mode, self._angle_torque_overlap, self._angle_crawl_hold):
       item.set_visible(angle_harness)
       item.action_item.set_enabled(offroad)
 

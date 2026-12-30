@@ -7,7 +7,7 @@ from opendbc.car.rivian.angle_toggle import AngleSteerToggle
 from opendbc.car.rivian.ext_controller import get_safety_CP  # noqa: F401
 from opendbc.car.rivian.riviancan import (create_angle_steering, create_lka_steering, create_longitudinal, create_wheel_touch,
                                            create_adas_status, create_acm_status)
-from opendbc.car.rivian import fm_handover, steer_tune
+from opendbc.car.rivian import fm_handover, fm_softness, steer_tune
 from opendbc.car.rivian.standstill_hold import StandstillHold
 from opendbc.car.rivian.values import CarControllerParams, RivianFlags
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
@@ -79,6 +79,10 @@ class CarController(CarControllerBase, MadsCarController):
     self.erc = fm_handover.controller(CP, tune, fm_handover.read_mode(self._params), assist_yield, overlap)
     # FM Pilot: the tune's torque smoothing isn't reported to openpilot as a limit
     self.erc.smoothing_not_limit = self._params is not None and self._params.get_bool("FM_TorqueSmoothingNotLimit")
+    # FM Pilot: the low-speed smoothing choice. AdventurePilot's own is in CarParams (sunnypilot/car/interfaces.py)
+    if self.angle_harness and self._params is not None:
+      if fm_softness.smoothing_mode(self._params.get(fm_softness.PARAM_MODE, return_default=True)) == fm_softness.SmoothingMode.DD_SOFTNESS:
+        self.erc.softness = fm_softness.AngleSoftness(self._params.get(fm_softness.PARAM_LEVEL, return_default=True))
 
     # angle-steering hold-to-confirm toggle (angle hardware only)
     self._angle_toggle = AngleSteerToggle()

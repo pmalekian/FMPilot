@@ -10,6 +10,7 @@ from opendbc.car.lateral import (
   get_max_angle_delta_vm, get_max_angle_vm,
 )
 from opendbc.car.rivian.fm_driver_torque import DriverTorqueObserver
+from opendbc.car.rivian.fm_softness import AngleSoftness
 from opendbc.car.rivian.torque_rt import HIST_FRAMES, REF_AGE_FRAMES, TORQUE_RT_MAX_DELTA, TorqueRtLimiter
 from opendbc.car.rivian.steer_tune import (
   AGGRESSIVE, CEILING_V, FAST_RAMP_MAX_SPEED, STOCK as STEER_TUNE_STOCK, TORQUE_FILTER_RC, SteerTune,
@@ -309,6 +310,8 @@ class ExternalController:
     self.assist_yield = assist_yield
     self.yield_scale = 1.0
     self.desired_angle = 0.0
+    # FM Pilot: DD-Angle's softness on the angle command (FM_SmoothingMode 2), set by carcontroller. None: the command as it is
+    self.softness: AngleSoftness | None = None
 
     # cooperative torque
     self.apply_torque_last = 0   # rate-limiter memory; frozen through a blip
@@ -363,7 +366,9 @@ class ExternalController:
   def handover_log(self) -> dict[str, float]:
     """FM Pilot: this frame's fields for carStateSP (structs.CarStateSP)."""
     return {'fmHandoverMode': int(self.handover_mode), 'fmReleaseReason': int(self.release_reason), 'fmAssistYield': self.yield_scale,
-            'fmDriverTorque': float(self.driver_torque), 'fmRequestReported': self.unsmoothed_request is not None}
+            'fmDriverTorque': float(self.driver_torque), 'fmRequestReported': self.unsmoothed_request is not None,
+            'fmSoftnessLevel': self.softness.level if self.softness is not None else 0,
+            'fmSoftness': self.softness.held_back if self.softness is not None else 0.0}
 
   def _begin_torque(self, reason: RivianReleaseReason):
     """FM Pilot: torque took the wheel by a rule that isn't in _update_torque_active."""
@@ -577,7 +582,11 @@ class ExternalController:
   def _update_angle(self, CS, lat_active: bool, desired_angle: float, desired_lat_accel: float):
     self.angle_active = lat_active and not self.torque_active
     if self.angle_active:
+      if self.softness is not None:
+        desired_angle = self.softness.update(CS.out.vEgoRaw, desired_angle)
       desired_angle = self._angle_target(CS, desired_angle)
+    elif self.softness is not None:
+      self.softness.reset(CS.out.steeringAngleDeg)
 
     apply_angle = desired_angle
     saturated = False

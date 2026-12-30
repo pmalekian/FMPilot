@@ -190,7 +190,7 @@ GEAR_MAP = {
 }
 
 # Low-speed smoothing of the model's curvature request (drive_helpers): on with the angle harness unless its switches
-# turn it off (FM_AngleLowSpeedSmoothing, FM_AngleCrawlHold: sunnypilot/car/interfaces.py), and on torque control when
+# turn it off (FM_SmoothingMode, FM_AngleCrawlHold: sunnypilot/car/interfaces.py), and on torque control when
 # the steering tune turns it on (steer_tune.py). Speed-scheduled low-pass, delay-compensated in modeld, off by 8 m/s;
 # crawl hold below ~7 mph, where the model's crawl curvature turned the wheel 30-35 deg at stops.
 LAT_SMOOTH_SECONDS = 0.4

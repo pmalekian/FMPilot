@@ -17,7 +17,7 @@ from opendbc.car.ford.values import FordFlags
 from opendbc.car.gm.values import GMFlags
 from opendbc.car.honda.values import HondaFlags
 from opendbc.car.hyundai.values import HyundaiFlags
-from opendbc.car.rivian import steer_tune
+from opendbc.car.rivian import fm_softness, steer_tune
 from opendbc.car.rivian.values import CRAWL_HOLD_SPEED, LAT_SMOOTH_SECONDS, RivianFlags
 from opendbc.car.subaru.values import SubaruFlags
 from opendbc.car.toyota.values import ToyotaFlags
@@ -195,11 +195,12 @@ def _switched_off(value) -> bool:
 
 
 def _initialize_rivian_low_speed_switches(CP: structs.CarParams, params_dict: dict[str, str]) -> None:
-  # FM Pilot: switch off the angle harness's low-speed curvature smoothing and crawl hold (car/rivian/interface.py). Both
+  # FM Pilot: switch off the angle harness's low-speed curvature smoothing (FM_SmoothingMode, anything but AdventurePilot's) and
+  # crawl hold (car/rivian/interface.py). Both
   # act on the one curvature request angle and torque steering share, and 0 is the value of a car that never had them (no
   # filter, no extra delay in controlsd, no hold), so off means off in every steering path. Read once here, for the drive.
   if CP.brand == 'rivian' and CP.flags & RivianFlags.ANGLE_HARNESS:
-    if _switched_off(params_dict.get("FM_AngleLowSpeedSmoothing")):
+    if fm_softness.smoothing_mode(params_dict.get(fm_softness.PARAM_MODE)) != fm_softness.SmoothingMode.ADVENTUREPILOT:
       CP.lateralSmoothSeconds = 0.0
     if _switched_off(params_dict.get("FM_AngleCrawlHold")):
       CP.lateralCrawlHoldSpeed = 0.0

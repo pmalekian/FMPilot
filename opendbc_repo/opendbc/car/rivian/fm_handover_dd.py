@@ -457,6 +457,8 @@ class DDAngleController(ExternalController):
     d = self.driver
     if d.force_hold_cnt >= FORCE_HOLD_FRAMES and d.force_hold_frames < FORCE_HOLD_MAX_FRAMES:
       d.force_hold_frames += 1
+      if self.softness is not None:
+        self.softness.reset(last)  # it goes on from the held angle, as DD's does
       return last
     return desired_angle
 

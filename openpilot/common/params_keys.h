@@ -378,7 +378,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"RivianOfftrackCompensationGain", {PERSISTENT | BACKUP, FLOAT, "0.5"}},
 
     // FM Pilot (Dec 29 port)
-    {"FM_AngleLowSpeedSmoothing", {PERSISTENT | BACKUP, BOOL, "1"}},  // angle harness: AP's low-speed curvature smoothing and its matching delay
+    {"FM_SmoothingMode", {PERSISTENT | BACKUP, INT, "1"}},  // angle harness, low-speed smoothing: 0 off, 1 AdventurePilot, 2 DD Softness (angle only)
+    {"FM_SoftnessLevel", {PERSISTENT | BACKUP, INT, "2"}},  // with FM_SmoothingMode 2: 1 light, 2 medium, 3 heavy
     {"FM_AngleCrawlHold", {PERSISTENT | BACKUP, BOOL, "1"}},  // angle harness: AP's crawl hold below 3 m/s
     {"FM_HandoverMode", {PERSISTENT | BACKUP, INT, "0"}},  // angle harness, angle <-> torque handover: 0 Stock AdventurePilot, 1 DD-Angle, 2 EVPilot
     {"FM_AngleTorqueOverlap", {PERSISTENT | BACKUP, BOOL, "0"}},  // angle harness: angle and torque overlap during a handover, with any handover mode

@@ -662,11 +662,25 @@
           ],
           "items": [
             {
-              "key": "FM_AngleLowSpeedSmoothing",
-              "widget": "toggle",
+              "key": "FM_SmoothingMode",
+              "widget": "multiple_button",
               "needs_onroad_cycle": true,
-              "title": "Rivian: Low-Speed Steering Smoothing",
-              "description": "AdventurePilot's low-speed steering smoothing (below about 18 mph). Off removes it for the whole drive in every steering path: torque only, torque fallback, Always-Torque Below Speed and angle steering. AdventurePilot added it to calm a low-speed wobble in angle mode.",
+              "title": "Rivian: Low-Speed Smoothing",
+              "description": "Calms the steering below about 18 mph (29 km/h). AdventurePilot Smoothing: stock, smooths what the driving model asks for, for angle and torque steering. DD Softness (Angle Only): DD-Angle's filter on the angle command, calm near center and crisp in turns; torque steering is not smoothed. Off: no smoothing in any steering path.",
+              "options": [
+                {
+                  "value": 0,
+                  "label": "Off"
+                },
+                {
+                  "value": 1,
+                  "label": "AdventurePilot Smoothing"
+                },
+                {
+                  "value": 2,
+                  "label": "DD Softness (Angle Only)"
+                }
+              ],
               "visibility": [
                 {
                   "type": "capability",
@@ -682,6 +696,51 @@
               "enablement": [
                 {
                   "type": "offroad_only"
+                }
+              ],
+              "sub_items": [
+                {
+                  "key": "FM_SoftnessLevel",
+                  "widget": "multiple_button",
+                  "needs_onroad_cycle": true,
+                  "title": "Softness",
+                  "description": "How strongly DD Softness smooths the angle command.",
+                  "options": [
+                    {
+                      "value": 1,
+                      "label": "Light"
+                    },
+                    {
+                      "value": 2,
+                      "label": "Medium"
+                    },
+                    {
+                      "value": 3,
+                      "label": "Heavy"
+                    }
+                  ],
+                  "visibility": [
+                    {
+                      "type": "capability",
+                      "field": "brand",
+                      "equals": "rivian"
+                    },
+                    {
+                      "type": "capability",
+                      "field": "rivian_angle_harness",
+                      "equals": true
+                    },
+                    {
+                      "type": "param",
+                      "key": "FM_SmoothingMode",
+                      "equals": 2
+                    }
+                  ],
+                  "enablement": [
+                    {
+                      "type": "offroad_only"
+                    }
+                  ]
                 }
               ]
             },
