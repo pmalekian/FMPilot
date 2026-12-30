@@ -116,8 +116,9 @@ class ModularAssistiveDrivingSystem:
              if ps.safetyModel not in IGNORED_SAFETY_MODES and not is_mirror_panda(self.selfdrive.CP, i)):
       self.lateral_mismatch_counter += 1
     else:
-      # one good sample ends a mismatch (DeliciousDairy 9501c5acc4). Without this, single ones add up over a drive with MADS alone
-      self.lateral_mismatch_counter = 0
+      # FM Pilot: agreeing steps pay back disagreeing ones, so single bad samples don't add up over a drive with MADS alone. Not cleared at
+      # once, as DeliciousDairy 9501c5acc4 does: a panda that refuses most of the time but not 2 s in a row would never raise the alert
+      self.lateral_mismatch_counter = max(self.lateral_mismatch_counter - 1, 0)
 
   def update_events(self, CS: structs.CarState):
     if not self.selfdrive.enabled and self.enabled:
