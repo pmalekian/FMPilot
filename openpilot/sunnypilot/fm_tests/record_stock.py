@@ -122,22 +122,35 @@ def record_blendful(out):
   out['blendful'] = np.array(rows)
 
 
+def fresh_presses(pressed, active):
+  """The presses that start with lateral on, for as long as both last: what openpilot #39549 leaves of them."""
+  out, counts, before = np.zeros_like(pressed), False, False
+  for i in range(len(pressed)):
+    counts = bool(pressed[i] and active[i] and (counts or not before))
+    before = bool(pressed[i])
+    out[i] = pressed[i] if counts else 0
+  return out
+
+
 def record_desire(out):
-  """Signals, presses, speeds and lane-change odds at random, with Lane Turn Desire off (default) and on."""
+  """Signals, presses, speeds and lane-change odds at random, with Lane Turn Desire off (default) and on. desire_fresh: the same
+  without the presses held since before lateral came on."""
   from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
   for lane_turn in (False, True):
     Params().put_bool('LaneTurnDesire', lane_turn, block=True)
-    rng, helper, rows, n = np.random.default_rng(5), DesireHelper(), [], 6000
+    rng, n = np.random.default_rng(5), 6000
     hold = lambda choices, every, rng=rng, n=n: np.repeat(rng.choice(choices, n // every + 1), every)[:n]  # noqa: E731
     left, right, v = hold([0, 0, 1], 90), hold([0, 0, 0, 1], 110), hold([3., 8., 8.8, 9.2, 15., 28.], 130)
     pressed, active, prob, spot = hold([-2., 0., 0., 2.], 25), hold([1, 1, 1, 1, 0], 200), hold([0., .01, .3, .9], 30), hold([0, 0, 0, 1], 150)
-    for i in range(n):
-      cs = SimpleNamespace(vEgo=float(v[i]), leftBlinker=bool(left[i]), rightBlinker=bool(right[i]),
-                           steeringPressed=bool(pressed[i]), steeringTorque=float(pressed[i]),
-                           leftBlindspot=bool(spot[i]), rightBlindspot=False, brakePressed=False)
-      helper.update(cs, bool(active[i]), float(prob[i]))
-      rows.append((int(helper.desire), int(helper.lane_change_state), int(helper.lane_change_direction), int(helper.lane_turn_direction)))
-    out[f'desire/{int(lane_turn)}'] = np.array(rows, dtype=np.uint8)
+    for name, press in (('desire', pressed), ('desire_fresh', fresh_presses(pressed, active))):
+      helper, rows = DesireHelper(), []
+      for i in range(n):
+        cs = SimpleNamespace(vEgo=float(v[i]), leftBlinker=bool(left[i]), rightBlinker=bool(right[i]),
+                             steeringPressed=bool(press[i]), steeringTorque=float(press[i]),
+                             leftBlindspot=bool(spot[i]), rightBlindspot=False, brakePressed=False)
+        helper.update(cs, bool(active[i]), float(prob[i]))
+        rows.append((int(helper.desire), int(helper.lane_change_state), int(helper.lane_change_direction), int(helper.lane_turn_direction)))
+      out[f'{name}/{int(lane_turn)}'] = np.array(rows, dtype=np.uint8)
   Params().remove('LaneTurnDesire')
 
 

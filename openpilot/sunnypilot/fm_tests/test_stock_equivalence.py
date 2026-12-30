@@ -126,11 +126,22 @@ def test_stock_torque_controllers(stock, ours, law):
   np.testing.assert_array_equal(stock[f'controller/{law}'], ours[f'controller/{law}'])
 
 
-@pytest.mark.parametrize('part', ['blendful', 'desire/0', 'desire/1', 'controlsd', 'modeld/default', 'modeld/blendful', 'modeld/lane_turn'])
+@pytest.mark.parametrize('part', ['blendful', 'desire_fresh/0', 'desire_fresh/1', 'controlsd', 'modeld/default', 'modeld/blendful', 'modeld/lane_turn'])
 def test_model_side_and_controlsd(stock, ours, part):
-  """desire: Lane Turn Desire off and on. controlsd: curvature and torque that leave state_control. modeld: the desire the
-  network gets and what modeld_v2's main loop sends. Turn signals are in all of them, so Turn Assist's hooks run, switched off."""
+  """desire_fresh: Lane Turn Desire off and on, every press begun with lateral on. controlsd: curvature and torque that leave
+  state_control. modeld: the desire the network gets and what modeld_v2's main loop sends. Turn signals are in all of them, so Turn
+  Assist's hooks run, switched off."""
   np.testing.assert_array_equal(stock[part], ours[part])
+
+
+@pytest.mark.parametrize('lane_turn', [0, 1])
+def test_a_press_held_since_before_engaging_is_the_only_difference(stock, ours, lane_turn):
+  """openpilot #39549, always on: clean AdventurePilot starts a lane change from it, this tree doesn't. With those presses in, this
+  tree does exactly what AdventurePilot does without them."""
+  held, fresh = f'desire/{lane_turn}', f'desire_fresh/{lane_turn}'
+  np.testing.assert_array_equal(ours[held], stock[fresh])
+  started = lambda rows: int((np.diff((rows[:, 1] == 2).astype(int)) > 0).sum())  # noqa: E731  laneChangeStarting
+  assert started(stock[held]) > started(ours[held]) > 10
 
 
 @pytest.mark.parametrize('part', ['published', 'saved/420', 'saved/30'])

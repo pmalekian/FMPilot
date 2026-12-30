@@ -40,7 +40,8 @@ class KitTruck(truck.Truck):
 
 
 def drive(harness, tune='stock', **kw):
-  t = KitTruck(harness, settings(tune, FM_AngleTorqueOverlap=True, FM_AssistYield=True), alpha_long=True, alternative_experience=1024, speed=20.0, **kw)  # MADS on
+  t = KitTruck(harness, settings(tune, FM_AngleTorqueOverlap=True, FM_AssistYield=True), alpha_long=True,
+               alternative_experience=1024, speed=20.0, **kw)  # MADS on
   t.run(60, speed=20.0)
   return t
 

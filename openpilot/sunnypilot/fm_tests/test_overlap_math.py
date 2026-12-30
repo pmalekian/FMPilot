@@ -149,13 +149,28 @@ def test_the_modes_own_test_still_acts_towards_the_signal(mode, reason):
 
 
 # --- the head start -------------------------------------------------------------------------------------------------------
+MOST = 150  # frames with both requests on, the way down included
+TUNES = {p: steer_tune.PRESETS[p] for p in sorted(steer_tune.PRESETS)}
+
+
+def frames_up(up, down):
+  """How long torque may build when the way back has to fit in: one more step up, the way down at the tune's step, 2 frames for a
+  release past 90 deg."""
+  return max(n for n in range(MOST) if n + math.ceil(up * (n + 1) / down) + 2 <= MOST)
+
+
+def spells(on):
+  edges = np.flatnonzero(np.diff(np.concatenate([[0], np.asarray(on, int), [0]])))
+  return edges[1::2] - edges[::2]
+
+
 def test_preload_start_and_end():
-  """0.75 Nm after a 32 ms low-pass for 2 frames; it ends 0.3 s after the push and comes down at the tune's step."""
+  """0.75 Nm after a 32 ms low-pass for 2 frames; 0.3 s after the push it comes down at the tune's step, to plain angle steering."""
   for torque in (0.7, 0.76, 1.0, 1.2):
     d, filtered, over, want = Drive(), 0.0, 0, None
     d.request = 0.9
     alpha = 0.01 / (0.032 + 0.01)
-    for i in range(100):
+    for i in range(50):
       filtered += alpha * (torque - filtered)
       over = over + 1 if filtered > 0.75 else 0
       want = i if want is None and over == 2 else want
@@ -165,27 +180,46 @@ def test_preload_start_and_end():
     if want is None:
       assert torque == 0.7
       continue
-    top = c.torque_cmd
-    assert top == 3 * (100 - want)  # stock: 3 a frame from 0
+    assert c.torque_cmd == 3 * (50 - want)  # stock: 3 a frame from 0
     down = []
     while d.step(0.0).driver_preload:
       down.append(d.c.torque_cmd)
-      assert len(down) < 200
+      assert len(down) < MOST
     turn = len(down) - 1 - int(np.argmax(down[::-1]))
     assert 29 <= turn + 1 <= 45 and (np.diff(down[turn:]) <= 0).all() and np.diff(down[turn:]).min() == -5
     assert not (d.c.torque_prearm or d.c.toi_act_cmd or d.c.torque_cmd) and d.c.angle_active
 
 
+@pytest.mark.parametrize('wheel', [0.0, 120.0], ids=['', 'past 90 deg'])
+@pytest.mark.parametrize('preset', TUNES)
 @pytest.mark.parametrize('mode', list(Mode))
-def test_preload_is_not_held_for_ever(mode):
-  """A push that never adds up: 1.5 s of building, down to nothing, the request off for a frame, then another go."""
-  d = Drive(mode)
-  d.request = 0.9
-  on = np.array([d.step(1.1).toi_act_cmd for _ in range(1200)])
-  edges = np.flatnonzero(np.diff(on.astype(int)))
-  spells = np.diff(edges)[::2]
-  assert d.c.angle_active and len(spells) >= 3
-  assert (spells >= 150).all() and (spells <= 150 + 385 * 0.9 / 5 + 5).all(), spells
+def test_both_requests_for_a_second_and_a_half_at_most(mode, preset, wheel):
+  """A push that never adds up to a release: torque builds, comes back to nothing within 1.5 s, the request goes off, and it starts
+  over. Angle steers all along."""
+  tune = TUNES[preset]
+  d = Drive(mode, tune)
+  d.speed, d.request = 5.0, 1.4
+  while d.wheel < wheel:  # slowly: the steering wheel's inertia isn't in the torque here
+    d.wheel = d.wanted = d.wheel + 0.2
+    d.run(1, 0.0)
+  d.run(150, 0.0)
+  on, torque, sent = [], [], []
+  for _ in range(1000):
+    c = d.step(1.1)
+    on.append(c.toi_act_cmd or c.torque_prearm)
+    torque.append(abs(c.torque_cmd))
+    sent.append(c.apply_angle_last)
+    assert c.angle_active and not c.torque_active
+  length = spells(on)[:-1]  # the last one is cut by the end
+  up = frames_up(tune.steer_delta_up(5.0), tune.delta_down)
+  assert len(length) >= 6 and length.max() <= MOST, length
+  # and uses the time: 92 frames up on Stock, 276 counts. The low-pass and the panda's real-time limit cost FM Max some of its steps
+  assert length.min() >= MOST - 12 and 0.85 * up * tune.steer_delta_up(5.0) <= max(torque) <= (up + 2) * tune.steer_delta_up(5.0)
+  assert np.ptp(sent) < 1e-6
+  while d.step(0.0).driver_preload:
+    pass
+  c = d.run(30, 0.0)
+  assert not (c.toi_act_cmd or c.torque_prearm or c.torque_cmd) and c.angle_active and d.eac == 2
 
 
 def test_nothing_is_left_on_when_lateral_stops_or_the_rack_drops():

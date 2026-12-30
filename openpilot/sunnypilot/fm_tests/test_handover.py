@@ -204,6 +204,35 @@ def test_never_back_to_an_angle_the_panda_refuses(mode, speed, accel):
   assert not t.refused
 
 
+@pytest.mark.parametrize('overlap', [False, True], ids=['', 'overlap'])
+@pytest.mark.parametrize('speed,wheel', [(26.0, 22.0), (23.5, 24.8), (30.0, 17.0)])
+@pytest.mark.parametrize('mode', MODES)
+def test_hands_off_past_the_pandas_limit_on_the_highway(mode, speed, wheel, overlap):
+  """Under AdventurePilot's 25 deg, past what the panda takes at this speed. Clean AdventurePilot hands back and has its first angle
+  frames refused; here torque steers on until the wheel is inside, in Stock mode too (approved by Frankie, Dec 29, 2026)."""
+  t = build(mode, 'stock', speed, extra={'FM_AngleTorqueOverlap': overlap})
+  t.run(60, speed=speed)
+
+  def hold(angle, frames, **kw):
+    for _ in range(frames):
+      t.angle, t.rate = angle, 0.0
+      t.step(speed=speed, curvature=float(-t.vm.calc_curvature(np.radians(angle), speed, 0.0)), torque=0.5, **kw)
+      yield
+  for _ in hold(wheel, 40, driver=5.0, hands=HAND):
+    pass
+  assert t.erc.torque_active
+  for _ in hold(wheel, 400):
+    assert t.erc.torque_active and not t.erc.angle_active and t.erc.toi_act_cmd and not t.refused
+  assert abs(t.erc.torque_cmd) > 100
+  for _ in hold(wheel * 0.7, 250):
+    if t.erc.angle_active:
+      break
+  assert t.erc.angle_active
+  t.run(60, speed=speed, curvature=0.002)
+  checked(t, mode, 'stock', f'{speed} m/s, {wheel} deg')
+  assert t.eac == 2
+
+
 # --- DD-Angle's own way back ----------------------------------------------------------------------------------------------
 def test_dd_torque_steers_until_angle_takes_over():
   t = build(DD, 'fm_max', 10.0)
