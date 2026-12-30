@@ -165,15 +165,16 @@ class TurnIntent:
     return LaneTurnRule(self.source == TurnDesire.LANE_TURN, self.repeat != RepeatDesires.OFF, self.evp_hint, self.lane_turn_held)
 
   def held_for_stop(self, sm, now_ns: int, model_stop: bool) -> bool:
-    """FM_TurnStopCheck: StarPilot's stop handling (signal_desire) for Lane Turn Desire. None while stopped or while a stop is asked for,
-    until that stop is completed; and none after a stop past the turn, with the signal still on."""
+    """FM_TurnStopCheck for Lane Turn Desire: no hint while the truck stands still, and none after a stop past the turn with the signal
+    still on. Standstill only: StarPilot's stop latch (a stop that was asked for holds the hint until a completed stop) is not used here,
+    because on a rolling stop it held the hint for the whole turn."""
     cs = sm['carState']
     signaling, before = cs.leftBlinker != cs.rightBlinker, self.repeat_key
     self.update_repeat(cs, now_ns)
     self.stop.update(signaling=signaling, standstill=cs.standstill, stopping=bool(model_stop or sm['longitudinalPlan'].shouldStop))
     same_signal = signaling and self.repeat_key == before
     self.turn_done = same_signal and (self.turn_done or (cs.standstill and self.repeat_heading >= TURN_DONE_HEADING))
-    return bool(signaling and (self.stop.hold or self.turn_done or not rolling_lat_active(True, cs)))
+    return bool(signaling and (self.turn_done or not rolling_lat_active(True, cs)))
 
   def note_lane_turn(self, cs, dh) -> None:
     """Why DesireHelper's lane turn desire goes out next frame or not, for logs only."""
