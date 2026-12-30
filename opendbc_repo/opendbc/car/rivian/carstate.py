@@ -62,6 +62,8 @@ class CarState(CarStateBase, CarStateExt):
     self.camera_speed_limit = CameraSpeedLimit()
     # FM Pilot: the stock ACM's ACM_Unkown1 on front-object (bus 6), 0 when not fresh
     self.acm_unknown1_fo = 0
+    # FM Pilot: the controller's hand-over fields for the log, set by the controller every frame it runs
+    self.handover_log: dict[str, float] = {}
 
   def update(self, can_parsers) -> tuple[structs.CarState, structs.CarStateSP]:
     cp = can_parsers[Bus.pt]
@@ -179,6 +181,9 @@ class CarState(CarStateBase, CarStateExt):
     tsr = cp_adas.vl["ACM_tsrCmd"]
     ret_sp.speedLimit = self.camera_speed_limit.update(tsr["ACM_tsrSpdDisClsMain"], tsr["ACM_tsrStatus"], conversion, ret.vEgo,
                                                        ret.gearShifter == GearShifter.park, ret.steeringAngleDeg)
+
+    for field, value in self.handover_log.items():
+      setattr(ret_sp, field, value)
 
     CarStateExt.update_ext(self, ret, can_parsers)
 

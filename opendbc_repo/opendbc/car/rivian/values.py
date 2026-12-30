@@ -64,6 +64,28 @@ class RivianAngleSteerPhase(IntEnum):
   ACTIVATE_CANCELED = 8     # second tap aborted the pending reactivate
 
 
+class RivianHandoverMode(IntEnum):
+  # FM Pilot: whose logic passes the wheel between angle and torque on the angle harness (FM_HandoverMode, fm_handover.py)
+  STOCK = 0
+  DD_ANGLE = 1
+
+
+class RivianReleaseReason(IntEnum):
+  # FM Pilot, carStateSP.fmReleaseReason: what gave torque the wheel, kept until angle has it back
+  NONE = 0                  # angle steers, or nothing does
+  DRIVER = 1                # hands on the wheel and pressing (stock AdventurePilot's rule)
+  IMPULSE = 2               # reserved: Angle-Torque Overlap's own release test
+  RACK_DROPOUT = 3          # the EPAS stopped steering on angle, 15 frames
+  FORCED_TORQUE = 4         # Always-Torque Below Speed, the wheel icon, or Steering Mode: Torque only
+  START_ON_TORQUE = 5       # lateral started while the mode didn't allow angle yet
+  DD_LEAN = 6               # DD-Angle: touched and a sustained push
+  DD_YANK = 7               # DD-Angle: a short, hard pull with evidence of a hand
+  DD_BACKSTOP = 8           # DD-Angle: over 4 Nm for longer
+  DD_EPAS_HANDS_ON = 9      # DD-Angle: the EPAS reports a strong hand (EPAS_HandsOnLevel over 1)
+  DD_LOW_SPEED_TOUCH = 10   # DD-Angle: a hand resting on the wheel at a crawl
+  DD_HANDBACK_ABORTED = 11  # DD-Angle: a hand-back called off just before angle took over
+
+
 class RivianSafetyFlags(IntFlag):
   LONG_CONTROL = 1
   # FM Pilot: the dual-intercept harness's external red panda (second safety config): it may send only the matching

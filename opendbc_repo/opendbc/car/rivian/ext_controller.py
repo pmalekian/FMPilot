@@ -13,7 +13,7 @@ from opendbc.car.rivian.torque_rt import HIST_FRAMES, REF_AGE_FRAMES, TORQUE_RT_
 from opendbc.car.rivian.steer_tune import (
   AGGRESSIVE, CEILING_V, FAST_RAMP_MAX_SPEED, STOCK as STEER_TUNE_STOCK, TORQUE_FILTER_RC, SteerTune,
 )
-from opendbc.car.rivian.values import CarControllerParams as CCP, RivianFlags
+from opendbc.car.rivian.values import CarControllerParams as CCP, RivianFlags, RivianHandoverMode, RivianReleaseReason
 from opendbc.car.vehicle_model import VehicleModel
 
 # EPAS angle envelope (EPAS_High_Angle_Cmd_Err)
@@ -200,6 +200,10 @@ def get_safety_CP():
 
 
 class ExternalController:
+  # FM Pilot: this class is AdventurePilot's hand-over; the other modes are subclasses (fm_handover.py)
+  handover_mode = RivianHandoverMode.STOCK
+  feature_status: int | None = None  # a mode that sequences ACM_FeatureStatus itself; None: carcontroller derives it
+
   def __init__(self, CP, tune: SteerTune = STEER_TUNE_STOCK):
     self.CP = CP
     # scale, cap and rates for the torque channel, primary steering and every fallback from angle alike: the steering
@@ -280,6 +284,10 @@ class ExternalController:
     self.roll = 0.0
     self.angle_offset_deg = 0.0
 
+    # FM Pilot, for the log (handover_log)
+    self.release_reason = RivianReleaseReason.NONE
+    self.driver_torque = 0.0
+
     # cooperative torque
     self.apply_torque_last = 0   # rate-limiter memory; frozen through a blip
     self.torque_cmd = 0          # what actually goes on the wire (0 during a blip)
@@ -304,10 +312,34 @@ class ExternalController:
   def update(self, CS, lat_active: bool, actuators):
     self._update_hands_on(CS)
     desired_angle = math.degrees(self.VM.get_steer_from_curvature(-float(actuators.curvature), CS.out.vEgo, self.roll)) + self.angle_offset_deg
+    eac_dead_frames = self.eac_dead_frames
     self._update_torque_active(CS, lat_active, desired_angle, actuators)
+    self._update_release_reason(CS, eac_dead_frames)
     desired_lat_accel = float(actuators.curvature) * CS.out.vEgo ** 2
     self._update_angle(CS, lat_active, desired_angle, desired_lat_accel)
     self._update_torque(CS, actuators)
+
+  def _update_release_reason(self, CS, eac_dead_frames: int):
+    """FM Pilot, log only: why torque got the wheel, read from what _update_torque_active just decided, in its order."""
+    if not self.torque_active or not self.angle_supported:
+      self.release_reason = RivianReleaseReason.NONE
+    elif self.release_reason == RivianReleaseReason.NONE:
+      if self.force_torque or self.low_speed_force:
+        self.release_reason = RivianReleaseReason.FORCED_TORQUE
+      elif self.hands_on and CS.out.steeringPressed:
+        self.release_reason = RivianReleaseReason.DRIVER
+      elif eac_dead_frames >= EAC_RECOVER_FRAMES:
+        self.release_reason = RivianReleaseReason.RACK_DROPOUT
+      else:
+        self.release_reason = RivianReleaseReason.START_ON_TORQUE
+
+  def handover_log(self) -> dict[str, float]:
+    """FM Pilot: this frame's fields for carStateSP (structs.CarStateSP)."""
+    return {'fmHandoverMode': int(self.handover_mode), 'fmReleaseReason': int(self.release_reason), 'fmDriverTorque': float(self.driver_torque)}
+
+  def _torque_requested(self) -> bool:
+    """Torque goes on the wire this frame: it steers, or builds up under the held angle."""
+    return self.torque_active or self.torque_prearm
 
   def _update_wheel_touched(self, wheel_touched, wheel_touched_min_count):
     self.wheel_touch_cnt += 1 if wheel_touched else -1
@@ -592,7 +624,7 @@ class ExternalController:
     else:
       self.frames_since_refusal = min(self.frames_since_refusal + 1, TOI_CLEAR_QUIET_FRAMES)
 
-    if not (self.torque_active or self.torque_prearm):
+    if not self._torque_requested():
       if self.torque_filter is not None:
         self.torque_filter.x = 0.0  # re-engage from neutral, no transient
       self.apply_torque_last = 0
@@ -638,7 +670,7 @@ class ExternalController:
     # (no assist sawtooth); the panda holds last torque for its rate limit through a
     # tolerated steer_req cut, so the resume passes safety (dev-shipped behavior).
     self.toi_angle_limit_counter, toi_act = common_fault_avoidance(
-      abs(CS.out.steeringAngleDeg) >= TOI_MAX_ANGLE_DEG, self.torque_active or self.torque_prearm,
+      abs(CS.out.steeringAngleDeg) >= TOI_MAX_ANGLE_DEG, self._torque_requested(),
       self.toi_angle_limit_counter, TOI_MAX_ANGLE_FRAMES, TOI_BLIP_FRAMES)
     if self._toi_clear_release(CS, toi_act):
       toi_act = False

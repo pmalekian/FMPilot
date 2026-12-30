@@ -43,7 +43,7 @@ sections:
   - key: FM_HandoverMode
     widget: multiple_button
     title: 'Rivian: Handover Mode'
-    description: "How steering passes between angle and torque, for example when you take the wheel. Stock AdventurePilot: the standard handover. DD-Angle: the handover logic of DeliciousDairy's DD-Angle-Fix fork. EVPilot: EVPilot's handover logic, with its own hands-on detection, a shorter return to angle, and no return to angle while the wheel is moving or being pushed."
+    description: "How steering passes between angle and torque, for example when you take the wheel. Stock AdventurePilot: torque takes over when it senses your hand and you push, and angle returns after 1 second hands off. DD-Angle: a steady push or a firm pull takes over, a resting hand only does below 9 mph (15 km/h), and angle returns when you stop pushing and eases in. EVPilot: EVPilot's handover logic, with its own hands-on detection, a shorter return to angle, and no return to angle while the wheel is moving or being pushed."
     options:
     - {value: 0, label: Stock AdventurePilot}
     - {value: 1, label: DD-Angle}

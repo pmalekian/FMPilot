@@ -87,7 +87,10 @@ class SteeringLayoutMici(NavScroller):
     handover_mode = ParamChoiceRow(tr("handover mode"), "FM_HandoverMode",
                                    ((0, tr("stock AdventurePilot")), (1, tr("DD-Angle")), (2, tr("EVPilot"))), 0,
                                    description=tr("How steering passes between angle and torque.\n" +
-                                                  "DD-Angle: the handover logic of DeliciousDairy's DD-Angle-Fix fork.\n" +
+                                                  "Stock: torque takes over when it senses your hand and you push. Angle returns " +
+                                                  "after 1 second hands off.\n" +
+                                                  "DD-Angle: a steady push or a firm pull takes over; a resting hand only does below " +
+                                                  "9 mph (15 km/h). Angle returns when you stop pushing, and eases in.\n" +
                                                   "EVPilot: its hands-on detection and shorter return to angle, but no return " +
                                                   "while the wheel is moving or being pushed.\n" +
                                                   "Takes effect on the next drive."))

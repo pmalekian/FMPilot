@@ -1,0 +1,32 @@
+"""FM Pilot: which fork's logic passes the wheel between angle and torque on the angle harness (setting FM_HandoverMode).
+
+A mode decides when to switch and how. How much torque is sent is the same in all of them: the selected torque tune and
+controller, through ExternalController's own limiters. AdventurePilot's hand-over is ExternalController itself; every other mode is
+a subclass that overrides what its fork does differently. Always-Torque Below Speed, the wheel icon and Steering Mode: Torque
+only run AdventurePilot's code in every mode.
+"""
+from opendbc.car.rivian.ext_controller import ExternalController
+from opendbc.car.rivian.fm_handover_dd import DDAngleController
+from opendbc.car.rivian.steer_tune import SteerTune
+from opendbc.car.rivian.values import RivianFlags, RivianHandoverMode
+
+PARAM_MODE = "FM_HandoverMode"
+CONTROLLERS = {
+  RivianHandoverMode.STOCK: ExternalController,
+  RivianHandoverMode.DD_ANGLE: DDAngleController,
+}
+
+
+def read_mode(params) -> RivianHandoverMode:
+  """The setting at the start of a drive; stock without a store or with a value that is no mode."""
+  try:
+    return RivianHandoverMode(int(params.get(PARAM_MODE, return_default=True)))
+  except (AttributeError, TypeError, ValueError):
+    return RivianHandoverMode.STOCK
+
+
+def controller(CP, tune: SteerTune, mode: RivianHandoverMode) -> ExternalController:
+  """The angle / torque controller for this drive. Without the angle harness there is nothing to hand over: stock."""
+  if not CP.flags & RivianFlags.ANGLE_HARNESS:
+    mode = RivianHandoverMode.STOCK
+  return CONTROLLERS[mode](CP, tune)

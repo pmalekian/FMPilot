@@ -525,6 +525,17 @@ struct BackupManagerSP @0xf98d843bfd7004a3 {
 
 struct CarStateSP @0xb86e6369214c01c8 {
   speedLimit @0 :Float32;
+
+  # FM Pilot, for logs only: the Rivian hand-over between angle and torque. One frame (10 ms) old: card publishes this
+  # before it applies the next carControl.
+  fmHandoverMode @1 :UInt8;       # the mode in use: opendbc car/rivian/values.py RivianHandoverMode
+  fmReleaseReason @2 :UInt8;      # what gave torque the wheel, 0 while angle steers: RivianReleaseReason, same file
+  fmAssistYield @3 :Float32;      # Assist Yield: 1 = the torque request goes through, 0 = held back; only on a Rivian
+  fmDriverTorque @4 :Float32;     # Nm, positive left: the driver's hand without the steering wheel's own inertia; 0 = no estimate in this mode
+  fmPushImpulse @5 :Float32;      # Angle-Torque Overlap, Nm*s: how much the driver has pushed towards a release
+  fmOverlapState @6 :UInt8;       # Angle-Torque Overlap: 0 off, 1 torque prepared under the angle, 2 waiting for the rack, 3 blending
+  fmPreloadTorque @7 :Float32;    # Angle-Torque Overlap: torque prepared under the angle, counts
+  fmHandbackOffset @8 :Float32;   # Angle-Torque Overlap: what the hand-back still holds the angle command away from the target, deg
 }
 
 struct LiveMapDataSP @0xf416ec09499d9d19 {

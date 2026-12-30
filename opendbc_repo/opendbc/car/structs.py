@@ -177,3 +177,13 @@ class CarControlSP:
 @auto_dataclass
 class CarStateSP:
   speedLimit: float = auto_field()
+
+  # FM Pilot, for logs only: the Rivian hand-over (custom.capnp)
+  fmHandoverMode: int = auto_field()
+  fmReleaseReason: int = auto_field()
+  fmAssistYield: float = auto_field()
+  fmDriverTorque: float = auto_field()
+  fmPushImpulse: float = auto_field()
+  fmOverlapState: int = auto_field()
+  fmPreloadTorque: float = auto_field()
+  fmHandbackOffset: float = auto_field()

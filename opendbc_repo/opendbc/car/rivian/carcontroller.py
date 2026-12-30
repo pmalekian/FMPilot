@@ -4,10 +4,10 @@ from opendbc.car import Bus, structs
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.interfaces import CarControllerBase
 from opendbc.car.rivian.angle_toggle import AngleSteerToggle
-from opendbc.car.rivian.ext_controller import ExternalController, get_safety_CP  # noqa: F401
+from opendbc.car.rivian.ext_controller import get_safety_CP  # noqa: F401
 from opendbc.car.rivian.riviancan import (create_angle_steering, create_lka_steering, create_longitudinal, create_wheel_touch,
                                            create_adas_status, create_acm_status)
-from opendbc.car.rivian import steer_tune
+from opendbc.car.rivian import fm_handover, steer_tune
 from opendbc.car.rivian.standstill_hold import StandstillHold
 from opendbc.car.rivian.values import CarControllerParams, RivianFlags
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
@@ -73,7 +73,8 @@ class CarController(CarControllerBase, MadsCarController):
     tune = steer_tune.STOCK
     if self._params is not None:
       tune = steer_tune.for_drive(CP_SP.safetyParam, lambda k: self._params.get(k, return_default=True))
-    self.erc = ExternalController(CP, tune)
+    # FM Pilot: AdventurePilot's hand-over between angle and torque, or another fork's (fm_handover.py)
+    self.erc = fm_handover.controller(CP, tune, fm_handover.read_mode(self._params))
 
     # angle-steering hold-to-confirm toggle (angle hardware only)
     self._angle_toggle = AngleSteerToggle()
@@ -167,6 +168,7 @@ class CarController(CarControllerBase, MadsCarController):
     apply_torque = self.erc.torque_cmd
     # the EPAS is ignoring our torque and releasing the request has not brought it back: carstate reports it next frame
     CS.toi_dropout_warn = self.erc.toi_dropout_warn
+    CS.handover_log = self.erc.handover_log()  # FM Pilot: carstate puts it on carStateSP next frame
 
     # send steering command; torque is 0 and toi_act_cmd low during a ToiFlt-avoidance blip
     # (erc freezes its rate-limiter memory through the blip so assist resumes instantly)
@@ -182,6 +184,8 @@ class CarController(CarControllerBase, MadsCarController):
         feature_status = 1 if self.erc.torque_active else 2  # 1=Acc, 2=Hwp unlocks external 0x110
       else:
         feature_status = 1 if CS.out.cruiseState.enabled else 0  # mirror stock cruise state
+      if self.erc.feature_status is not None:
+        feature_status = self.erc.feature_status
       for bus in ANGLE_TX_BUSES:
         can_sends.append(create_angle_steering(self.packer, self.frame, self.erc.apply_angle_last, self.erc.angle_active, bus))
         can_sends.append(create_acm_status(self.packer, self.frame, feature_status, bus))
