@@ -276,6 +276,8 @@ static bool rivian_tx_hook(const CANPacket_t *msg) {
       tx = (desired_angle <= RIVIAN_MAX_ANGLE_CAN) && (desired_angle >= -RIVIAN_MAX_ANGLE_CAN);
     } else if (steer_angle_cmd_checks_vm(desired_angle, lka_active, RIVIAN_ANGLE_STEERING_LIMITS, RIVIAN_ANGLE_STEERING_PARAMS)) {
       tx = false;
+    } else {
+      // the angle passed every check: tx stays as it is
     }
   }
 
