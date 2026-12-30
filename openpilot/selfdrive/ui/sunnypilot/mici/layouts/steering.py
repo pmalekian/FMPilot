@@ -153,6 +153,7 @@ class SteeringLayoutMici(NavScroller):
                                         description=tr("Applies your saved steering values to either steering controller.\n" +
                                                        "Stock skips them with its V0 tune, NNLC or the jerk-aware option.\n" +
                                                        "None apply if one turn side's strength values total over 25 %.\n" +
+                                                       "The drive log records whether they were applied, refused or not supported.\n" +
                                                        "Takes effect on the next drive."))
     self._apply_values.set_enabled(ui_state.is_offroad)
     values_panel = SteerValuesLayoutMici()
