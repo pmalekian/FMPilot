@@ -100,12 +100,14 @@ class TestRivianSafetyBase(common.CarSafetyTest, common.VehicleSpeedSafetyTest, 
   # a steering tune other than Stock: the panda allows the tunes' ceiling, or FM Max's own limits
   EXTENDED_TORQUE = False
   FM_MAX_TORQUE = False
+  FM_MAX_V2_TORQUE = False
 
   @property
   def _safety_param_sp(self):  # read by the base setUp() / _reset_safety_hooks() (upstream sunnypilot)
     return (RivianSafetyFlagsSP.ENHANCED_MADS if self.ENHANCED_MADS else 0) | \
            (RivianSafetyFlagsSP.EXTENDED_TORQUE if self.EXTENDED_TORQUE else 0) | \
-           (RivianSafetyFlagsSP.FM_MAX_TORQUE if self.FM_MAX_TORQUE else 0)
+           (RivianSafetyFlagsSP.FM_MAX_TORQUE if self.FM_MAX_TORQUE else 0) | \
+           (RivianSafetyFlagsSP.FM_MAX_V2_TORQUE if self.FM_MAX_V2_TORQUE else 0)
 
   def _set_safety_param_sp(self):
     self.safety.set_current_safety_param_sp(self._safety_param_sp)
@@ -682,6 +684,15 @@ class TestRivianAngleLongSafetyFmMax(TestRivianAngleLongSafety):
   MAX_RATE_UP = 5
 
 
+# FM Max v2: at or under the larger of the extended and FM Max limits at every speed (test_fm_max_tune.py)
+class TestRivianAngleSafetyFmMaxV2(TestRivianAngleSafety):
+  FM_MAX_V2_TORQUE = True
+  MAX_TORQUE_LOOKUP = [9, 21.354, 27], [580, 359.9, 305]
+  MAX_TORQUE = 580
+  MAX_RATE_UP = 5
+  MAX_RATE_DOWN = 7
+
+
 class TestRivianTorqueTuneFlags(unittest.TestCase):
   """The edges of each choice of limits, with and without the angle channel."""
   STOCK, EXTENDED, FM_MAX = 0, RivianSafetyFlagsSP.EXTENDED_TORQUE, RivianSafetyFlagsSP.FM_MAX_TORQUE
@@ -730,7 +741,7 @@ class TestRivianTorqueTuneFlags(unittest.TestCase):
     self._limits(self.FM_MAX, 35., 276, 3)
     self._limits(self.FM_MAX_V2, 5., 580, 5)
     self._limits(self.FM_MAX_V2, 10., 580, 5)
-    self._limits(self.FM_MAX_V2, 26., 326, 4)
+    self._limits(self.FM_MAX_V2, 26., 325, 4)
     self._limits(self.FM_MAX_V2, 35., 306, 4)
 
   def test_two_or_more_flags_mean_stock(self):

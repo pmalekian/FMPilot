@@ -179,6 +179,21 @@ def pulled(t, speed, curvature, pull_ms, newton_metres=5.0):
   return t
 
 
+@pytest.mark.parametrize('tune', FM)
+@pytest.mark.parametrize('per_frame', [0.005, 0.02, 0.08])
+def test_full_torque_while_the_speed_changes(per_frame, tune):
+  """The panda allows for a speed 1 m/s slower. Rising and falling through its tables' corners, up to a hard 8 m/s^2."""
+  for low, high in ((8.0, 12.0), (19.0, 23.0), (23.5, 28.5)):
+    for phase in range(2):
+      t = truck.Truck(truck.DUAL, settings(tune, mode='torque'), speed=low, phase=phase * 7)
+      t.run(250, speed=low, torque=1.6)
+      frames = int(min((high - low) / per_frame, 500))
+      for sign, start in ((1, low), (-1, low + frames * per_frame), (1, low)):
+        t.run(frames, speed=lambda i, sign=sign, start=start: start + sign * per_frame * i, torque=1.6)
+      x = check(t, tune, f'{tune} {low} to {high} by {per_frame}')
+      assert np.abs(x['torque_limited'][-1]) >= TUNES[tune].cap(x['speed'][-1]) - 8
+
+
 @pytest.mark.parametrize('pull_ms', [50, 100, 200, 400])
 @pytest.mark.parametrize('tune,down', [*((tune, None) for tune in TUNES), ('custom', 5), ('custom', 7)])
 def test_a_driver_pulling_against_it_is_never_refused(tune, down, pull_ms):

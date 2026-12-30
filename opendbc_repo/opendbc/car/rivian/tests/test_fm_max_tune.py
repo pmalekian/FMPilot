@@ -132,6 +132,24 @@ def test_every_request_fits_the_panda():
   assert steer_tune.FAST_RAMP_MAX_SPEED == pytest.approx(25 * 0.44704) and steer_tune.FAST_RAMP_MAX_SPEED < SP['panda']['fast_ramp_below'] == 12.5
 
 
+def _table(name):
+  block = re.search(r'TorqueSteeringLimits ' + name + r' = \{(.*?)\n  \};', RIVIAN_H.read_text(), re.S).group(1)
+  x, y = re.search(r'\.max_torque_lookup = \{\s*\{([^}]*)\},\s*\{([^}]*)\}', block).groups()
+  xs, ys = ([float(v.strip().rstrip('f')) for v in part.split(',') if v.strip()] for part in (x, y))
+  return lambda v: np.interp(v, xs, ys)
+
+
+def test_v2s_panda_table():
+  """Approved as the two sets already there, combined: never above the larger of them, and never under what python sends."""
+  v2, extended, fm = (_table(f'RIVIAN_{name}_STEERING_LIMITS') for name in ('FM_MAX_V2', 'EXTENDED', 'FM_MAX'))
+  union = np.maximum(extended(SPEEDS), fm(SPEEDS))
+  assert (v2(SPEEDS) <= union + 1e-6).all() and (union - v2(SPEEDS)).max() < 0.6
+  allowed = np.minimum(np.trunc(v2(SPEEDS - 1.0) + 1.0), 580)  # lateral.h, as below
+  margin = allowed - [steer_tune.PRESETS[V2].steer_cap(v) for v in SPEEDS]
+  assert margin.min() == 0 and SPEEDS[margin.argmin()] < 10.1  # 0 only where both are 580
+  assert margin[SPEEDS > 11].min() >= 1
+
+
 # --- the torque channel (Stage 2 step 1) ------------------------------------------------------------------------------
 @pytest.mark.parametrize('speed', [2.0, 9.0, 11.0, 11.3, 13.0, 20.0, 27.0])
 @pytest.mark.parametrize('angle', [0.0, 120.0])
