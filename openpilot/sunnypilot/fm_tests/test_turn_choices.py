@@ -108,7 +108,6 @@ def test_automatic_turn_initiation_still_has_evpilots_5_s(side):
   assert not desire[int(9.4 * 20):int(12.2 * 20)].any() and desire[int(18.4 * 20):].any()
 
 
-@pytest.mark.xfail(strict=True, reason='DesireHelper skips EvpTurnHint.admit() while the stop check holds the hint, so the 2 s stand still too')
 @pytest.mark.parametrize('side', ['left', 'right'])
 def test_signalled_at_a_stop_soon_after_a_turn(side):
   """A turn, 1 s later the signal for the next one, and a stop of 4 s right there: by the time he moves off the 2 s are long over."""

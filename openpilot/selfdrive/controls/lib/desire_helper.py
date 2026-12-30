@@ -62,10 +62,10 @@ class DesireHelper:
                                                left_blinker=carstate.leftBlinker, right_blinker=carstate.rightBlinker, v_ego=v_ego)
     self.lane_turn_direction = self.lane_turn_controller.get_turn_direction()
     evp_hint = lane_turn.evp_hint
+    if evp_hint is not None:
+      self.lane_turn_direction = evp_hint.admit(self.lane_turn_direction)  # every frame: its wait after a turn runs on at a stop too
     if lane_turn.held:
       self.lane_turn_direction = TurnDirection.none
-    elif evp_hint is not None:
-      self.lane_turn_direction = evp_hint.admit(self.lane_turn_direction)
 
     if not lateral_active or self.lane_change_timer > LANE_CHANGE_TIME_MAX or self.alc.lane_change_set_timer == AutoLaneChangeMode.OFF:
       self.lane_change_state = LaneChangeState.off

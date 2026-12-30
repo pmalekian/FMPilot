@@ -208,7 +208,7 @@ class SteeringLayoutMici(NavScroller):
                                                    "Stock, Lane Turn Desire: about every 5 seconds, also in the turn.\n" +
                                                    "Stock, Automatic Turn Initiation: every 3 s until the turn starts.\n" +
                                                    "EVPilot: every 3 s until the turn starts.\n" +
-                                                   "And none for a signal within 5 seconds after a turn."))
+                                                   "Same side within 2 s after a turn: waits for the 2 s."))
     stop_check = ParamToggleRow(tr("turn stop check"), "FM_TurnStopCheck",
                                 description=tr("Holds Lane Turn Desire and EVP Follow Path off while you are stopped.\n" +
                                                "They start again as you move off.\n" +

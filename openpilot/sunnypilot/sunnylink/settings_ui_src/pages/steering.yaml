@@ -766,7 +766,7 @@ sections:
     - key: FM_RepeatDesires
       widget: multiple_button
       title: Repeat Desires
-      description: "Sends the turn desire again while your signal stays on, because the driving model forgets it after about 6 seconds. Off: once per signal. Stock: the Turn Desire's own rule, for Lane Turn Desire about every 5 seconds also in the turn, for Automatic Turn Initiation every 3 seconds until the turn starts. EVPilot: every 3 seconds until the turn starts, and none for a signal that comes on within 5 seconds after a turn. With Automatic Turn Initiation a hint held back at a stop goes out when you move off, with any choice. A change applies once no turn signal is on."
+      description: "Sends the turn desire again while your signal stays on, because the driving model forgets it after about 6 seconds. Off: once per signal. Stock: the Turn Desire's own rule, for Lane Turn Desire about every 5 seconds also in the turn, for Automatic Turn Initiation every 3 seconds until the turn starts. EVPilot: every 3 seconds until the turn starts, and a signal for the same side within 2 seconds after a turn gets its desire once the 2 seconds are over (with Automatic Turn Initiation: none within 5 seconds after a turn). With Automatic Turn Initiation a hint held back at a stop goes out when you move off, with any choice. A change applies once no turn signal is on."
       options:
       - {value: 0, label: 'Off'}
       - {value: 1, label: Stock}
@@ -777,7 +777,7 @@ sections:
     - key: FM_TurnStopCheck
       widget: toggle
       title: Turn Stop Check
-      description: Holds Lane Turn Desire, and with it EVP Follow Path, off while you are stopped or a stop is being made. They start again as you move off. Automatic Turn Initiation always has this. A change applies once no turn signal is on.
+      description: Holds Lane Turn Desire, and with it EVP Follow Path, off while you are stopped. They start again as you move off. Automatic Turn Initiation always has this. A change applies once no turn signal is on.
       visibility:
       - {type: capability, field: brand, equals: rivian}
       - {type: param, key: FM_TurnDesire, equals: 1}
