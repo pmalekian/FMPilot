@@ -33,6 +33,14 @@ Frankie asked for open-ended ideas (not tied to the port or the wide rights). Of
 - **Next-lane speed:** above 40 mph the radar knows a next-lane car's speed 30-33 % of the time.
 - **Weak:** crossing traffic at a stop (seen only within about 40 deg, about 1.5 s before it is in front); parking-gap finder (rear side sensor repeats the front one on 139 of 686 stretches).
 
+### Dec 30: idea "Left Turn Wait" (hold a left for oncoming cars), feasibility on local logs, nothing built
+
+- **Oncoming cars with the left signal on, truck under 7 m/s (92 cars): radar or Rivian's camera list saw 85 % at least 4 s and 68 % at least 5 s before they were level with the bumper**; radar alone 77 % / 59 %, Rivian alone 55 % / 35 %. Use both. 14 of the 29 seen under 5 s checked on video: 8 were turning or crossing cars, 5 real oncoming ones were seen at 4.4-4.8 s, one at 2.7 s (behind another oncoming car). Cars that neither sensor ever saw can't show up in this test.
+- **Crossing traffic looks "oncoming" by speed alone:** require small sideways motion (ground track within about 10 deg of our road), or it gives false waits at red lights.
+- 282 signaled lefts: wheel past 60 deg and back takes 5.2 s median (6.0 from a stop). He started right behind a passing car or with 7 s or more; none between 3.6 and 7.1 s (few samples). So the sensors see less far ahead than he does: a "wait" aid only, never an "all clear".
+- openpilot had the speed in 9 of the 282, so today it could mostly only chime. A hold needs openpilot long on, from a stop, before the wheel is turned in; gas always overrides; never brake mid-turn.
+- Scripts: `left.py`, `left3.py`, `frames2.py` in `~/fm-scratch/dec30-radar-check/`.
+
 ### What it is
 - Base: AdventurePilot `upcoming/dev` `7176ee58a`. HEAD `df4abe2a08` (pushed to origin), 87 commits on the base.
 - First 8 commits: the dual-panda angle harness (red panda on USB in host mode, buses 4-6 listen-only, the longitudinal kit's black panda left alone,
