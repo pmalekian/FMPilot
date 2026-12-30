@@ -365,11 +365,12 @@ class ExternalController:
     """FM Pilot: torque took the wheel by a rule that isn't in _update_torque_active."""
     self.release_reason = reason
 
-  def _inside_panda_limit(self, CS) -> bool:
+  def _inside_panda_limit(self, CS, look_ahead: bool = True) -> bool:
     """FM Pilot: the panda would take the wheel's own angle as the first one of a hand-back. It refuses one past its lateral
-    acceleration limit. At the speed the angle limiter goes by (_update_angle), which is a second ahead."""
-    v_ahead = max(CS.out.vEgoRaw + max(CS.out.aEgo, 0.0), 1.0)
-    return abs(CS.out.steeringAngleDeg) < get_max_angle_vm(v_ahead, self.VM_safety, CCP)
+    acceleration limit (lateral.h steer_angle_cmd_checks_vm). look_ahead: at the speed the angle limiter goes by (_update_angle),
+    which is a second ahead. The one check of every hand-over mode."""
+    v_ego = max(CS.out.vEgoRaw + (max(CS.out.aEgo, 0.0) if look_ahead else 0.0), 1.0)
+    return abs(CS.out.steeringAngleDeg) < get_max_angle_vm(v_ego, self.VM_safety, CCP)
 
   def _angle_target(self, CS, desired_angle: float) -> float:
     """FM Pilot: where the angle goes while it steers, before every limit. A hand-over mode can hold or ease it."""
@@ -551,7 +552,9 @@ class ExternalController:
       fw_max = float(np.interp(CS.out.vEgoRaw, EPAS_FW_MAX_ANGLE_BP, EPAS_FW_MAX_ANGLE_V)) * EPAS_FW_ANGLE_MARGIN
       # fw_max alone is 500 deg below 2.78 m/s, i.e. no constraint at all; cap it so a handback can
       # never happen mid-corner
-      in_envelope = abs(CS.out.steeringAngleDeg) < min(fw_max, HANDOFF_MAX_ANGLE_DEG)
+      # FM Pilot: and not past the angle the panda takes at this speed, less than the 25 deg above about 23 m/s. It would refuse
+      # the first angle frames, and nothing would steer until the command is back inside
+      in_envelope = abs(CS.out.steeringAngleDeg) < min(fw_max, HANDOFF_MAX_ANGLE_DEG) and self._inside_panda_limit(CS)
       # only once the wheel motion fits the EPAS rate budget
       thr_dps = float(np.interp(CS.out.vEgoRaw, EPAS_FW_RATE_BP, EPAS_FW_RATE_V)) * 100.0
       lo, hi = self.rate_budget.bounds(thr_dps, EPAS_FW_RATE_MARGIN)

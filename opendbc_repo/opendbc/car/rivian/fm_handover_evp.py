@@ -23,13 +23,12 @@ import math
 
 import numpy as np
 
-from opendbc.car.lateral import get_max_angle_vm
 from opendbc.car.rivian.ext_controller import (
   EAC_RECOVER_FRAMES, EPAS_FW_ANGLE_MARGIN, EPAS_FW_MAX_ANGLE_BP, EPAS_FW_MAX_ANGLE_V, EPAS_FW_RATE_BP, EPAS_FW_RATE_MARGIN,
   EPAS_FW_RATE_V, ExternalController,
 )
 from opendbc.car.rivian.fm_driver_torque import DriverTorqueObserver
-from opendbc.car.rivian.values import CarControllerParams as CCP, RivianHandoverMode
+from opendbc.car.rivian.values import RivianHandoverMode
 
 TOUCH_CAP_RATIO = 0.9
 TOUCH_FRAMES = 25
@@ -106,8 +105,8 @@ class EVPilotController(ExternalController):
     """The wheel is settled near the target, inside every limit angle steering would have to respect."""
     v_ego, wheel = CS.out.vEgoRaw, CS.out.steeringAngleDeg
     fw_max = float(np.interp(v_ego, EPAS_FW_MAX_ANGLE_BP, EPAS_FW_MAX_ANGLE_V)) * EPAS_FW_ANGLE_MARGIN
-    # the panda would refuse an angle past its lateral acceleration limit
-    in_envelope = abs(wheel) < min(fw_max, HANDOFF_MAX_ANGLE_DEG, get_max_angle_vm(max(v_ego, 1.0), self.VM_safety, CCP))
+    # EVPilot has the panda's limit at this speed, not a second ahead
+    in_envelope = abs(wheel) < min(fw_max, HANDOFF_MAX_ANGLE_DEG) and self._inside_panda_limit(CS, look_ahead=False)
     lo, hi = self.rate_budget.bounds(float(np.interp(v_ego, EPAS_FW_RATE_BP, EPAS_FW_RATE_V)) * 100.0, EPAS_FW_RATE_MARGIN)
     rate_settled = lo <= wheel <= hi and abs(CS.out.steeringRateDeg) < UNWIND_HANDOFF_RATE
     return in_envelope and rate_settled and abs(desired_angle - wheel) < HANDOFF_EXIT_DEG
