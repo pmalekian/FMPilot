@@ -145,7 +145,7 @@ class Controls(ControlsExt):
       new_desired_curvature = self.sm['lateralManeuverPlan'].desiredCurvature if CC.latActive else self.curvature
     else:
       new_desired_curvature = model_v2.action.desiredCurvature if CC.latActive else self.curvature
-    # FM Pilot: Turn Assist's curvature ramps, on the untouched request
+    # FM Pilot: the turn mode's curvature (Turn Assist's ramps or EVP Follow Path), on the untouched request
     new_desired_curvature = self.turn_assist.update_curvature(self.sm, CC.latActive, self.curvature, new_desired_curvature)
     new_desired_curvature = self.lane_centering.update(new_desired_curvature, model_v2, CS.vEgo,
                                                        bool(CS.leftBlinker or CS.rightBlinker), CC.latActive,

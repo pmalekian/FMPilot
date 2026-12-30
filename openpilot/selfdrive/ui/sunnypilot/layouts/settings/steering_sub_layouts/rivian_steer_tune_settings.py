@@ -127,7 +127,7 @@ class RivianSteerTuneSettingsLayout(Widget):
     self._smoothing.action_item.set_enabled(offroad)
     preset = self._preset.action_item
     if not 0 <= preset.selected_button < len(preset.buttons):
-      preset.selected_button = steer_tune.PRESET_STOCK  # the car treats an unknown tune as Stock
+      preset.selected_button = steer_tune.PRESET_STOCK  # an unknown tune drives as Stock. FM Max v2 isn't on this page: it shows as Stock but drives
     custom = int(ui_state.params.get(steer_tune.PARAM_PRESET, return_default=True) or 0) == steer_tune.PRESET_CUSTOM
     custom = custom and ui_state.params.get_bool("ShowAdvancedControls")
     for item in self._custom_items:

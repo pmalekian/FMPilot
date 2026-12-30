@@ -195,10 +195,10 @@ def _switched_off(value) -> bool:
 
 
 def _initialize_rivian_low_speed_switches(CP: structs.CarParams, params_dict: dict[str, str]) -> None:
-  # FM Pilot: switch off the angle harness's low-speed curvature smoothing (FM_SmoothingMode, anything but AdventurePilot's) and
-  # crawl hold (car/rivian/interface.py). Both
-  # act on the one curvature request angle and torque steering share, and 0 is the value of a car that never had them (no
-  # filter, no extra delay in controlsd, no hold), so off means off in every steering path. Read once here, for the drive.
+  # FM Pilot: switch off the angle harness's low-speed curvature smoothing (FM_SmoothingMode: off, or DD Softness, which
+  # carcontroller sets up) and crawl hold (car/rivian/interface.py). Both act on the one curvature request angle and torque
+  # steering share, and 0 is the value of a car that never had them (no filter, no extra delay in controlsd, no hold), so off
+  # means off in every steering path. Read once here, for the drive.
   if CP.brand == 'rivian' and CP.flags & RivianFlags.ANGLE_HARNESS:
     if fm_softness.smoothing_mode(params_dict.get(fm_softness.PARAM_MODE)) != fm_softness.SmoothingMode.ADVENTUREPILOT:
       CP.lateralSmoothSeconds = 0.0

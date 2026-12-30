@@ -21,7 +21,8 @@ What it does differently from AdventurePilot (ext_controller.py):
 Not ported:
 - DD's torque limits, driver-force curve, turn reserve, request withdrawal and ToiFlt pause: how much torque is sent, and when
   the request is released, stays AdventurePilot's with the selected tune (ExternalController._update_torque).
-- DD's shaping of the angle command outside the hand-over: softness filter, low-speed rate limits, 9 deg error clamp.
+- DD's shaping of the angle command outside the hand-over: low-speed rate limits, 9 deg error clamp. Its softness filter is a setting of
+  its own, for every mode (FM_SmoothingMode, fm_softness.py).
 - DD's torque-only setting and brake handling: Always-Torque Below Speed, the wheel icon and the brake work as in AdventurePilot,
   with AdventurePilot's own overlap and hands-on detection.
 - The parts DD ships switched off: work hold, load product, churn hold, the longer presence hold.
