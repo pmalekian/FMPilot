@@ -418,6 +418,13 @@ class ExternalController:
     self.prearm_torque_peak = 0
     self.prearm_stall_frames = 0
 
+  def _cancel_prearm(self):
+    """FM Pilot: torque isn't forced any more, so an overlap that was still building up ends here. Left on, the torque request
+    would stay under the angle, and the rack takes no angle while there is one: every hand-back after that would fail. The
+    lockout after a stalled overlap only counts down while torque is forced, so it ends here too."""
+    self._reset_prearm()
+    self.prearm_abort_lockout = 0
+
   def _end_prearm(self, outcome: str, hold_target: int):
     # record why the overlap ended so a road test can be triaged from the log
     self.prearm_last_outcome = outcome
@@ -501,6 +508,7 @@ class ExternalController:
           self.torque_active = True
           self._end_prearm("backstop", hold_target)
       return
+    self._cancel_prearm()
 
     # EPAS available and no published EacErrorCode
     epas_ready = CS.eac_status == 1 and CS.eac_error_code == 0

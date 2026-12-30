@@ -329,7 +329,7 @@ class DDAngleController(ExternalController):
       super()._update_torque_active(CS, lat_active, desired_angle, actuators)
       reason = RivianReleaseReason.FORCED_TORQUE
     else:
-      self._reset_prearm()  # a forced switch that ended while torque was still building up under the angle
+      self._cancel_prearm()
       self.torque_active_frames = self.torque_active_frames + 1 if self.torque_active else 0
       reason = self._decide(CS, lat_active, desired_angle)
       # counted only while angle is requested: not in the frames before, when the rack is not expected to be active

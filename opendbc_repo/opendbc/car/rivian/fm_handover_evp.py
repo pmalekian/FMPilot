@@ -82,7 +82,7 @@ class EVPilotController(ExternalController):
     if self.force_torque or self.low_speed_force:
       super()._update_torque_active(CS, lat_active, desired_angle, actuators)
       return
-    self._reset_prearm()  # a forced switch that ended while torque was still building up under the angle
+    self._cancel_prearm()
     self.torque_active_frames = self.torque_active_frames + 1 if self.torque_active else 0
 
     epas_ready = CS.eac_status == 1 and CS.eac_error_code == 0
