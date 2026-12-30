@@ -13,6 +13,17 @@
 
 **Nothing on this build has been driven.**
 
+### Dec 30: `~/fm-train/radar_research` evaluated against this port (logs + radard replay, nothing built)
+
+- **Its decoding and its negative results hold; its first proposal is not worth building.** Radar sees rails, walls and cars, not curbs. Keep the port's short-range filter.
+- **"Lead continuity in turns" (bridge short-range-only radar gaps):** the port's `radard` replayed on the 439 local segments with openpilot long and a lead. His settings (Custom Lead Sensitivity 45/35, Smooth Lead Handoffs, Ghosts) already cut radar-to-camera lead switches with long active from 8,518 to 1,223; bridging removes 50 more and moves the lead over 0.3 m for 392 frames (about 20 s). The study didn't look at this port or at Smooth Lead Handoffs.
+- On the three Dec 30 drives long was active 37 s of 801 s moving, never with a lead, so no radar lead change could have been felt.
+- **Rivian's object list as a lead backup: also no.** It has one matching object in 27 % of camera-only lead frames (chance level about 8 %).
+- **Edges during a right turn are blind:** wheel past 150 deg, comma's right edge is confident (std < 0.5) in 0.3 % of frames, Rivian's right boundary in 3 %.
+- **Useful part: comma's right edge just before and after a turn measures how wide it ran** (within 3 s each side, std < 0.8; 71 % of openpilot right turns have both). Exit minus entry distance, median: he steers alone +0.10 m (n 19), openpilot hands off +0.79 (n 34), hand on 5-30 % of the turn +0.36 (n 69), more +0.12 (n 202). Rivian's boundary: +0.53 (n 21), +0.98, +0.65, +0.23, so its manual control is weaker.
+- **This port, hands-off rights: 4 of 4 exit wider, +0.57 to +1.47 m** (`00000057--1 +25`, `00000058--0 +36`, `00000058--4 +4`, `00000059--0 +50`); the 9 he helped: median 0.0. Only the last one was in EVP Follow Path, so this supports "rights run wide", not yet "the 1.3 cap causes it". Not excluded: he may leave alone the turns with a wide exit lane.
+- Next: run `turns.py` on his hands-off Follow Path rights before making `TURN_RIGHT_MAX_RATIO` a setting. Scripts: `~/fm-scratch/dec30-radar-check/` (times in segment 0 there start at the first radarState, 2.5-6.3 s after the log start).
+
 ### What it is
 - Base: AdventurePilot `upcoming/dev` `7176ee58a`. HEAD `df4abe2a08` (pushed to origin), 87 commits on the base.
 - First 8 commits: the dual-panda angle harness (red panda on USB in host mode, buses 4-6 listen-only, the longitudinal kit's black panda left alone,
