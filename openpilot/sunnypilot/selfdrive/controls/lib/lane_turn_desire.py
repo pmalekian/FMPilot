@@ -8,6 +8,7 @@ from openpilot.cereal import custom
 
 from openpilot.common.constants import CV
 from openpilot.common.params import Params
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.prefs import TurnMode
 
 TurnDirection = custom.ModelDataV2SP.TurnDirection
 
@@ -21,15 +22,10 @@ class LaneTurnController:
     self.params = Params()
     self.lane_turn_value = float(self.params.get("LaneTurnValue", return_default=True)) * CV.MPH_TO_MS
     self.param_read_counter = 0
-    self.enabled = self.read_enabled()
-
-  def read_enabled(self) -> bool:
-    # FM Pilot: the turn hint wins when both are on. This one sets the desire at once, without the hint's checks, and the hint never
-    # replaces a desire that is set. The UI also keeps only one of them on (ui_state.py)
-    return self.params.get_bool("LaneTurnDesire") and not self.params.get_bool("FM_TurnHint")
+    self.enabled = self.params.get_bool("LaneTurnDesire")
 
   def read_params(self):
-    self.enabled = self.read_enabled()
+    self.enabled = self.params.get_bool("LaneTurnDesire")
     value = float(self.params.get("LaneTurnValue", return_default=True)) * CV.MPH_TO_MS
     self.lane_turn_value = min(float(LANE_CHANGE_SPEED_MIN), value)
 
@@ -46,7 +42,11 @@ class LaneTurnController:
     else:
       self.turn_direction = TurnDirection.none
 
-  def get_turn_direction(self):
-    if not self.enabled:
+  def in_use(self, turn_mode: TurnMode) -> bool:
+    """FM Pilot: the setting counts with FM_TurnMode off. StarPilot Turn Assist has its own hint, which never replaces a desire that is set."""
+    return self.enabled and turn_mode == TurnMode.OFF
+
+  def get_turn_direction(self, turn_mode: TurnMode = TurnMode.OFF):
+    if not self.in_use(turn_mode):
       return TurnDirection.none
     return self.turn_direction

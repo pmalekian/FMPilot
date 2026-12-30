@@ -1,5 +1,5 @@
 """
-Shared constants and small functions of the Turn Assist modules.
+Shared constants and small functions of the turn modules.
 
 Ported from StarPilot via FM Pilot's StarPilot port 546ad3b68: starpilot/lateral/model_turn_assist.py (constants, plan
 helpers), starpilot/lateral/auto_lane_change.py (clocks, steering_capable) and common/scalar_clip.py.
@@ -10,6 +10,7 @@ SPDX-License-Identifier: MIT
 """
 import math
 import time
+from enum import IntEnum
 
 import numpy as np
 
@@ -23,6 +24,22 @@ CURVATURE_HOLD_SWEPT_EXIT = 0.9
 CURVATURE_HOLD_CONFIRM_MIN = 0.003
 STOP_HOLD_MAX_SPEED = 2.5
 STANDSTILL_SPEED = 0.3  # m/s, controlsd's limit for a car without a minimum steering speed (the Rivian)
+
+
+class TurnHintReason(IntEnum):
+  """ModelDataV2SP.fmTurnHintReason, for logs only."""
+  OFF = 0  # setting off or not adopted yet, or a car or model that can't take the hint
+  SENT = 1
+  NO_SIGNAL = 2  # or both blinkers
+  NOT_READY = 3  # lateral off, not in drive, stale inputs, another desire in place, or the driver steering above 20 mph
+  STOP = 4  # stopped, or a stop is requested
+  FORECAST = 5  # the evidence isn't there yet: 100 ms, the model's forecast, no braking above 20 mph
+  PLAN_SLOWING = 6  # the plan slows to a crawl
+  BLIND_SPOT = 7
+  ALREADY_SENT = 8  # this signal had its hint and no repeat is due, or the one empty frame before a repeat
+  # EVPilot's rule only (evp_turn.py)
+  AFTER_TURN = 9  # the signal came on within 5 s after a turn
+  TOO_FAST = 10  # above the Lane Turn Speed setting
 
 
 def rolling_lat_active(lat_active: bool, cs) -> bool:

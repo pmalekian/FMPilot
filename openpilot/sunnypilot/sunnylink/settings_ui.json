@@ -1615,7 +1615,7 @@
         },
         {
           "id": "rivian_turn_assist",
-          "title": "Rivian Turn Assist",
+          "title": "Rivian Turns",
           "description": "Help with turns you signal for",
           "visibility": [
             {
@@ -1626,23 +1626,20 @@
           ],
           "items": [
             {
-              "key": "FM_TurnAssist",
-              "widget": "toggle",
-              "title": "Rivian: Turn Assist",
-              "description": "Extra steering help at low speed in turns you signal for. Its steering ramps into and out of the turn also need Automatic Turn Initiation. Can be changed while driving. A change applies once no turn signal is on.",
-              "visibility": [
+              "key": "FM_TurnMode",
+              "widget": "multiple_button",
+              "title": "Rivian: Turn Mode",
+              "description": "Help with turns you signal for. StarPilot Turn Assist: extra steering help at low speed. Its steering ramps into and out of the turn also need Automatic Turn Initiation. Use Lane Turn Desires only works while this is Off. Can be changed while driving. A change applies once no turn signal is on.",
+              "options": [
                 {
-                  "type": "capability",
-                  "field": "brand",
-                  "equals": "rivian"
+                  "value": 0,
+                  "label": "Off"
+                },
+                {
+                  "value": 1,
+                  "label": "StarPilot Turn Assist"
                 }
-              ]
-            },
-            {
-              "key": "FM_TurnHint",
-              "widget": "toggle",
-              "title": "Rivian: Automatic Turn Initiation",
-              "description": "Tells the driving model that a turn is coming when your turn signal is on. Can be changed while driving. A change applies once no turn signal is on. Turning it off applies at once. Turning this on turns off Use Lane Turn Desires.",
+              ],
               "visibility": [
                 {
                   "type": "capability",
@@ -1651,6 +1648,24 @@
                 }
               ],
               "sub_items": [
+                {
+                  "key": "FM_TurnHint",
+                  "widget": "toggle",
+                  "title": "Automatic Turn Initiation",
+                  "description": "Tells the driving model that a turn is coming when your turn signal is on. Can be changed while driving. A change applies once no turn signal is on. Turning it off applies at once.",
+                  "visibility": [
+                    {
+                      "type": "capability",
+                      "field": "brand",
+                      "equals": "rivian"
+                    },
+                    {
+                      "type": "param",
+                      "key": "FM_TurnMode",
+                      "equals": 1
+                    }
+                  ]
+                },
                 {
                   "key": "FM_TurnHintOnSignal",
                   "widget": "toggle",
@@ -1664,21 +1679,8 @@
                     },
                     {
                       "type": "param",
-                      "key": "FM_TurnHint",
-                      "equals": true
-                    }
-                  ]
-                },
-                {
-                  "key": "FM_TurnHintRepeat",
-                  "widget": "toggle",
-                  "title": "Repeat the Turn Hint",
-                  "description": "Below 20 mph, sends the hint again every few seconds until the turn starts, instead of once per signal. A change applies once no turn signal is on.",
-                  "visibility": [
-                    {
-                      "type": "capability",
-                      "field": "brand",
-                      "equals": "rivian"
+                      "key": "FM_TurnMode",
+                      "equals": 1
                     },
                     {
                       "type": "param",
@@ -1686,6 +1688,19 @@
                       "equals": true
                     }
                   ]
+                }
+              ]
+            },
+            {
+              "key": "FM_RepeatDesires",
+              "widget": "toggle",
+              "title": "Rivian: Repeat Desires",
+              "description": "Sends the turn hint again every 3 seconds until the turn starts, because the driving model forgets it after about 6 seconds. It needs a turn hint to repeat, either Automatic Turn Initiation in StarPilot Turn Assist, or Use Lane Turn Desires with Turn Mode off (that one repeats all the time without this). Can be changed while driving. A change applies once no turn signal is on.",
+              "visibility": [
+                {
+                  "type": "capability",
+                  "field": "brand",
+                  "equals": "rivian"
                 }
               ]
             },
@@ -4900,7 +4915,14 @@
               "key": "LaneTurnDesire",
               "widget": "toggle",
               "title": "Use Lane Turn Desires",
-              "description": "If you are driving at 20 mph (32 km/h) or below and have your blinker on, the car will plan a turn in that direction at the nearest drivable path. This prevents situations (like at red lights) where the car might plan the wrong turn direction."
+              "description": "If you are driving at 20 mph (32 km/h) or below and have your blinker on, the car will plan a turn in that direction at the nearest drivable path. This prevents situations (like at red lights) where the car might plan the wrong turn direction. On a Rivian it only works while Turn Mode (Steering) is Off.",
+              "enablement": [
+                {
+                  "type": "param",
+                  "key": "FM_TurnMode",
+                  "equals": 0
+                }
+              ]
             },
             {
               "key": "LaneTurnValue",

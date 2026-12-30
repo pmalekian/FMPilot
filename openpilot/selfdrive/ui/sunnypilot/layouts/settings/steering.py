@@ -29,7 +29,6 @@ STEERING_MODE_DESC = "{main} {note}".format(
 )
 ANGLE_STEERING_OFFROAD_ONLY = tr("Turn the vehicle off to change this setting.")
 NEXT_DRIVE_NOTE = tr("Turn the vehicle off to change this setting. It takes effect on the next drive.")
-SIGNAL_OFF_NOTE = tr("Can be changed while driving; a change applies once no turn signal is on.")
 
 LANE_CENTERING_DESC = "{main} {note}".format(
   main=tr("Keep the car in the middle of the painted lane instead of wherever the driving model chooses to sit. " +
@@ -165,33 +164,8 @@ class SteeringLayout(Widget):
       button_width=800,
       callback=lambda: self._set_current_panel(PanelType.FM_STEER_VALUES)
     )
-    # Turn Assist is read while driving, so its rows stay usable onroad
-    self._turn_assist = toggle_item_sp(
-      param="FM_TurnAssist",
-      title=lambda: tr("Rivian: Turn Assist"),
-      description=lambda: tr("Extra steering help at low speed in turns you signal for. Its steering ramps into and out of the turn also need " +
-                             "Automatic Turn Initiation. ") + SIGNAL_OFF_NOTE,
-    )
-    self._turn_hint = toggle_item_sp(
-      param="FM_TurnHint",
-      title=lambda: tr("Rivian: Automatic Turn Initiation"),
-      description=lambda: tr("Tells the driving model that a turn is coming when your turn signal is on. ") + SIGNAL_OFF_NOTE +
-                          " " + tr("Turning it off applies at once."),
-    )
-    self._turn_hint_on_signal = toggle_item_sp(
-      param="FM_TurnHintOnSignal",
-      title=lambda: tr("Below 20 mph the Signal Alone Picks the Side"),
-      description=lambda: tr("Below 20 mph the hint is sent for the side you signal without waiting for the driving model to expect a turn. ") +
-                          SIGNAL_OFF_NOTE,
-    )
-    self._turn_hint_repeat = toggle_item_sp(
-      param="FM_TurnHintRepeat",
-      title=lambda: tr("Repeat the Turn Hint"),
-      description=lambda: tr("Below 20 mph, sends the hint again every few seconds until the turn starts, instead of once per signal. ") + SIGNAL_OFF_NOTE,
-    )
     self._fm_toggles = [self._angle_torque_overlap, self._assist_yield, self._angle_low_speed_smoothing, self._angle_crawl_hold,
-                        self._steer_values_apply, self._turn_assist, self._turn_hint, self._turn_hint_on_signal, self._turn_hint_repeat]
-    self._turn_assist_separator = LineSeparatorSP(40)
+                        self._steer_values_apply]
     self._lane_centering_toggle = toggle_item_sp(
       param="LaneCenteringEnabled",
       title=lambda: tr("Lane Centering"),
@@ -260,11 +234,6 @@ class SteeringLayout(Widget):
       self._steer_controller,
       self._steer_values_apply,
       self._steer_values_button,
-      self._turn_assist_separator,
-      self._turn_assist,
-      self._turn_hint,
-      self._turn_hint_on_signal,
-      self._turn_hint_repeat,
       LineSeparatorSP(40),
       self._lane_centering_toggle,
       self._lane_centering_settings_button,
@@ -310,8 +279,7 @@ class SteeringLayout(Widget):
       item.set_visible(angle_harness)
       item.action_item.set_enabled(offroad)
 
-    for item in (self._assist_yield, self._rivian_steer_tune_button, self._steer_controller, self._steer_values_apply,
-                 self._turn_assist_separator, self._turn_assist, self._turn_hint):
+    for item in (self._assist_yield, self._rivian_steer_tune_button, self._steer_controller, self._steer_values_apply):
       item.set_visible(rivian)
     if rivian:
       # follow the params: Sunnylink can change them, and get_bool would miss the ones that default to on
@@ -324,9 +292,6 @@ class SteeringLayout(Widget):
         item.action_item.selected_button = 0  # an unknown value drives as Stock
     self._steer_values_apply.action_item.set_enabled(offroad)
     self._steer_values_button.set_visible(rivian and self._steer_values_apply.action_item.get_state())
-    turn_hint = rivian and self._turn_hint.action_item.get_state()
-    self._turn_hint_on_signal.set_visible(turn_hint)
-    self._turn_hint_repeat.set_visible(turn_hint)
 
   def _update_state(self):
     super()._update_state()

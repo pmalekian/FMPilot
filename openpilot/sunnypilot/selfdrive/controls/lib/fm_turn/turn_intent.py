@@ -1,25 +1,26 @@
 """
-The turn signal hint (T3): which turn desire the driving model gets this frame.
+The turn settings in modeld, and StarPilot's turn signal hint (T3): which turn desire the driving model gets this frame.
 
 Ported from StarPilot via FM Pilot's StarPilot port 546ad3b68: starpilot/navigation/intent.py, the signal path only. The
 route guidance half and the Tesla Model Y restart case are left out. The reason and repeat count are new, for logs only.
+EVPilot's hint and AdventurePilot's come from DesireHelper; this only tells it which one is in use.
 
 Copyright (c) 2018, Comma.ai, Inc.
 Copyright (c) 2026, firestar5683 and StarPilot contributors
 SPDX-License-Identifier: MIT
 """
 import math
-from enum import IntEnum
 
 from openpilot.cereal import log
 from openpilot.common.constants import CV
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.evp_turn import EvpTurnHint
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.helpers import (
-  STOP_HOLD_MAX_SPEED, is_rivian, paired_clocks_ns, rolling_lat_active, steering_capable,
+  STOP_HOLD_MAX_SPEED, TurnHintReason, is_rivian, paired_clocks_ns, rolling_lat_active, steering_capable,
 )
-from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.prefs import TurnHintPreference, TurnInitiationPreference
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.prefs import TurnHintPreference, TurnInitiationPreference, TurnMode, TurnModePreference
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.signal_turn import CONFIDENCE, LOW_SPEED_MPS, SignalTurnEvidence, low_speed_confidence
 
-# FM Pilot, Rivian R1 Gen 1 below 20 mph, FM_TurnHintRepeat (off by default): send the signal hint again until the turn starts
+# FM Pilot, Rivian R1 Gen 1 below 20 mph, FM_RepeatDesires (off by default): send the signal hint again until the turn starts
 # (EVPilot / AdventurePilot's turn repeat).
 REPEAT_NS = 3_000_000_000
 REPEAT_MAX_ANGLE = 30.  # deg of wheel; more than this and the turn is under way
@@ -28,29 +29,20 @@ TURN_STARTED_HEADING = math.radians(30.)  # toward the signal, latched too
 TURN_DONE_HEADING = math.radians(60.)  # this far round, a stop with the signal still on asks for no second turn
 
 
-class TurnHintReason(IntEnum):
-  """ModelDataV2SP.fmTurnHintReason, for logs only."""
-  OFF = 0  # setting off or not adopted yet, or a car or model that can't take the hint
-  SENT = 1
-  NO_SIGNAL = 2  # or both blinkers
-  NOT_READY = 3  # lateral off, not in drive, stale inputs, another desire in place, or the driver steering above 20 mph
-  STOP = 4  # stopped, or a stop is requested
-  FORECAST = 5  # the evidence isn't there yet: 100 ms, the model's forecast, no braking above 20 mph
-  PLAN_SLOWING = 6  # the plan slows to a crawl
-  BLIND_SPOT = 7
-  ALREADY_SENT = 8  # this signal had its hint and no repeat is due, or the one empty frame before a repeat
-
-
 class TurnIntent:
-  def __init__(self, get_bool=None, cp=None):
-    self.guidance = TurnInitiationPreference(get_bool) if get_bool is not None else None
+  def __init__(self, get=None, cp=None):
+    self.cp = cp
+    self.mode_preference = TurnModePreference(get, cp) if get is not None else None
+    self.mode = TurnMode.OFF if self.mode_preference is None else self.mode_preference.applied
+    self.evp_hint: EvpTurnHint | None = None  # for DesireHelper: send its lane turn desire by EVPilot's rule instead of AdventurePilot's
+    self.guidance = TurnInitiationPreference(get) if get is not None else None
     self.steering_capable = is_rivian(cp) and steering_capable(cp)
     self.signal_model = SignalTurnEvidence(low_speed_confidence(cp))
     self.signal_hint = None
     self.hint_active = False
     self.turn_geometry = ((cp.steerRatio, cp.wheelbase) if low_speed_confidence(cp) < CONFIDENCE and
                           cp.steerRatio > 0 and cp.wheelbase > 0 else None)
-    self.hint_preference = TurnHintPreference(get_bool) if self.turn_geometry is not None else None
+    self.hint_preference = TurnHintPreference(get) if is_rivian(cp) else None
     self.on_signal_confidence = self.signal_model.low_speed_confidence
     self.repeat_hint = False
     if self.hint_preference is not None:
@@ -76,18 +68,22 @@ class TurnIntent:
     """Before the model runs. waiting_for_lane only served route guidance."""
     try:
       cs = sm['carState']
-      signaling = bool(cs.leftBlinker or cs.rightBlinker)
+      signaling, maneuver = bool(cs.leftBlinker or cs.rightBlinker), current_desire != log.Desire.none
+      if self.mode_preference is not None:
+        self.mode = self.mode_preference.sample(now_ns, signaling=signaling, maneuver_active=maneuver)
       if self.hint_preference is not None:
         self.apply_hint_settings(self.hint_preference.sample(now_ns, signaling=signaling))
-      preferred = self.guidance.sample(now_ns, signaling=signaling,
-                                       maneuver_active=current_desire != log.Desire.none) if self.guidance is not None else False
+      preferred = self.guidance.sample(now_ns, signaling=signaling, maneuver_active=maneuver) if self.guidance is not None else False
     except (AttributeError, KeyError, TypeError):
       preferred = False
-    self.automatic_turn_enabled = bool(preferred and supported and self.steering_capable)
+    self.automatic_turn_enabled = bool(preferred and self.mode == TurnMode.STARPILOT and supported and self.steering_capable)
     continuing, self.hint_active = self.hint_active, False
     if not self.automatic_turn_enabled:
       self.signal_stop_hold = self.signal_stop_completed = False
       self.hint_reason, self.sent_key, self.hints_sent = TurnHintReason.OFF, None, 0
+      if self.evp_hint is not None:  # what DesireHelper decided last frame is what goes to the model now
+        self.hint_active = current_desire in (log.Desire.turnLeft, log.Desire.turnRight)
+        self.hint_reason, self.hints_sent = self.evp_hint.reason, self.evp_hint.hints_sent
       return current_desire
     return self.signal_desire(sm, now_ns, current_desire, supported=supported, model_stop=model_stop, continuing=continuing)
 
@@ -109,10 +105,20 @@ class TurnIntent:
     msg.fmTurnHint = int(desire) if self.hint_active else 0
     msg.fmTurnHintReason = int(self.hint_reason)
     msg.fmTurnHintRepeats = self.hint_repeats
+    msg.fmTurnMode = int(self.mode)
+    msg.fmRepeatDesires = self.repeat_hint
 
   def apply_hint_settings(self, settings):
     self.signal_model.low_speed_confidence = self.on_signal_confidence if settings.on_signal else CONFIDENCE
     self.repeat_hint = settings.repeat
+    self.choose_rule()
+
+  def choose_rule(self):
+    """AdventurePilot's Lane Turn Desire keeps its own constant repeat, or with FM_RepeatDesires gets EVPilot's rule."""
+    if not (self.mode == TurnMode.OFF and self.repeat_hint):
+      self.evp_hint = None
+    elif self.evp_hint is None:
+      self.evp_hint = EvpTurnHint(self.cp)
 
   def update_repeat(self, cs, now_ns: int):
     """Latch that this signal's turn has started, so finishing it with the signal still on asks for no second one."""

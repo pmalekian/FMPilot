@@ -13,6 +13,7 @@ from openpilot.selfdrive.ui.mici.widgets.button import BigButton, GreyBigButton
 from openpilot.selfdrive.ui.sunnypilot.mici.widgets.param_rows import NumberRow, ParamChoiceRow, ParamToggleRow, PercentRow
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_starpilot import value_table
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.prefs import TurnMode
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.widgets.scroller import NavScroller
@@ -169,17 +170,21 @@ class SteeringLayoutMici(NavScroller):
     values_button.set_click_callback(lambda: gui_app.push_widget(values_panel))
     values_button.set_visible(lambda: self._apply_values.checked)
 
-    turn_assist = ParamToggleRow(tr("turn assist"), "FM_TurnAssist",
-                                 description=tr("Extra steering help in low-speed turns you signal for.\nWorks best with automatic turn initiation on."))
+    self._turn_mode = ParamChoiceRow(tr("turn mode"), "FM_TurnMode",
+                                     ((int(TurnMode.OFF), tr("Off")), (int(TurnMode.STARPILOT), tr("StarPilot Turn Assist"))), int(TurnMode.OFF),
+                                     description=tr("Help with turns you signal for.\n" +
+                                                    "StarPilot Turn Assist: extra steering at low speed. Works best with automatic turn initiation on.\n" +
+                                                    "Lane turn desires, in Sunnylink, only work while this is off.\n" +
+                                                    "Can be changed while driving. Applies once no turn signal is on."))
     self._turn_hint = ParamToggleRow(tr("automatic turn initiation"), "FM_TurnHint",
-                                     description=tr("Tells the driving model you are turning when you signal.\n" +
-                                                    "Turning this on turns off lane turn desires."))
+                                     description=tr("Tells the driving model you are turning when you signal."))
+    self._turn_hint.set_visible(lambda: self._turn_mode.choice == TurnMode.STARPILOT)
     on_signal = ParamToggleRow(tr("signal picks the side"), "FM_TurnHintOnSignal",
                                description=tr("Below 20 mph (32 km/h), your turn signal alone picks the turn direction."))
-    repeat = ParamToggleRow(tr("repeat turn hint"), "FM_TurnHintRepeat",
-                            description=tr("Sends the turn hint again while you keep signaling."))
-    for row in (on_signal, repeat):
-      row.set_visible(lambda: self._turn_hint.checked)
+    on_signal.set_visible(lambda: self._turn_mode.choice == TurnMode.STARPILOT and self._turn_hint.checked)
+    repeat_desires = ParamToggleRow(tr("repeat desires"), "FM_RepeatDesires",
+                                    description=tr("Sends the turn hint again every 3 seconds until the turn starts.\n" +
+                                                   "It needs a turn hint to repeat: automatic turn initiation, or lane turn desires with turn mode off."))
 
     low_speed_curvature = ParamToggleRow(tr("StarPilot low-speed curvature"), "FM_StarPilotLowSpeedCurvature",
                                          description=tr("Below 5.6 mph (9 km/h) the car asks for less steering, as StarPilot does, " +
@@ -199,10 +204,10 @@ class SteeringLayoutMici(NavScroller):
       controller,
       self._apply_values,
       values_button,
-      turn_assist,
+      self._turn_mode,
       self._turn_hint,
       on_signal,
-      repeat,
+      repeat_desires,
       low_speed_curvature,
     ])
 

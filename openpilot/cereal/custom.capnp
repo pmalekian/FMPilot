@@ -442,9 +442,10 @@ struct CarControlSP @0xa5cd762cd951a455 {
   fmTurnTorque @10 :Float32;                # Turn Assist torque added, in the units and sign of actuators.torque (positive left)
   fmTurnCurvature @11 :Float32;             # 1/m, Turn Assist curvature added to the request. positive is to the right
   fmTurnUnlock @12 :UInt8;                  # Turn Assist curvature ramp: 0 idle, 1 unlocked at a crawl, 2 rolling turn, 3 turn ended
-  fmTurnAssistOn @13 :Bool;                 # FM_TurnAssist as adopted (a change waits for no signal and no maneuver); False on a car it doesn't support
-  fmTurnHintOn @14 :Bool;                   # FM_TurnHint as adopted for the curvature ramps, same rule. modeld adopts it by itself: fmTurnHintReason not 0
+  fmTurnAssistOn @13 :Bool;                 # fmTurnMode is 1, StarPilot Turn Assist
+  fmTurnHintOn @14 :Bool;                   # and FM_TurnHint as adopted for its curvature ramps. modeld adopts it by itself: fmTurnHintReason not 0
   fmCrawlGuard @15 :Bool;                   # FM_CrawlGuard changed the accel request at this crawl: from there until 1 m/s or the end of the braking plan
+  fmTurnMode @16 :UInt8;                    # FM_TurnMode as adopted by controlsd (a change waits for no signal and no maneuver): 0 off, 1 StarPilot Turn Assist
 
   enum FmSteerController {
     stock @0;
@@ -569,13 +570,15 @@ struct ModelDataV2SP @0xa1680744031fdb2d {
 
   # FM Pilot, for logs only
   fmTurnHint @10 :UInt8;            # turn hint sent to the model this frame, as log.Desire: 0 none, 1 turnLeft, 2 turnRight
-  fmTurnHintReason @11 :UInt8;      # why it was or wasn't sent, codes in controls/lib/fm_turn/turn_intent.py. 0 = hint off
+  fmTurnHintReason @11 :UInt8;      # why it was or wasn't sent, codes in controls/lib/fm_turn/helpers.py. 0 = hint off
   fmTurnHintRepeats @12 :UInt8;     # repeats sent for this signal, the first hint not counted
   fmBlendfulMinSpeed @13 :Float32;  # m/s, Blendful minimum speed in use. 0 = not published
   fmBlendfulTurnRelease @14 :Bool;  # FM_BlendfulTurnRelease is in use: it is on, and so is Blendful
   fmBlendfulLetGo @15 :Bool;        # Blendful let go this frame because of it: without it, it would have been centering
   fmLowSpeedCurvature @16 :Bool;    # FM_StarPilotLowSpeedCurvature is in use with this model
   fmCreepCorrection @17 :Float32;   # 1/m, its creep turn correction in modelV2.action.desiredCurvature. positive is to the right
+  fmTurnMode @18 :UInt8;            # FM_TurnMode as adopted by modeld, values as carControlSP.fmTurnMode
+  fmRepeatDesires @19 :Bool;        # FM_RepeatDesires as adopted
 
   enum TurnDirection {
     none @0;

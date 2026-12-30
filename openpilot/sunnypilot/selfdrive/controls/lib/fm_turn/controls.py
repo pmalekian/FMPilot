@@ -16,7 +16,7 @@ from openpilot.cereal import log
 from openpilot.common.constants import CV
 from openpilot.sunnypilot import read_setting
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.helpers import CURVATURE_HOLD_CONFIRM_MIN, rolling_lat_active
-from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.prefs import TurnAssistPreference, TurnInitiationPreference
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.prefs import TurnInitiationPreference, TurnMode, TurnModePreference
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.torque_turn_assist import create_turn_assist
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.turn_unlock import TurnUnlock
 
@@ -25,16 +25,17 @@ GearShifter = structs.CarState.GearShifter
 
 
 class TurnAssistControl:
-  """Every frame: update_curvature() on the request, then prepare() just before the torque controller runs. FM_TurnAssist turns both
-  on; the ramps also need FM_TurnHint. Does nothing on a car the assist doesn't support.
+  """Every frame: update_curvature() on the request, then prepare() just before the torque controller runs. FM_TurnMode 1 (StarPilot Turn
+  Assist) turns both on; the ramps also need FM_TurnHint. Does nothing on a car the assist doesn't support.
 
-  Curvature is positive right. The state runs with the settings off too, so switching one on finds it as StarPilot would."""
+  Curvature is positive right. The state runs in the other modes too, so switching over finds it as StarPilot would."""
 
   def __init__(self, cp, params):
-    get_bool = lambda key: read_setting(params, key)  # noqa: E731
+    get = lambda key: read_setting(params, key)  # noqa: E731
     self.torque_assist = create_turn_assist(cp)
-    self.assist_preference = TurnAssistPreference(get_bool, cp)
-    self.hint_preference = TurnInitiationPreference(get_bool)
+    self.mode_preference = TurnModePreference(get, cp)
+    self.hint_preference = TurnInitiationPreference(get)
+    self.mode = TurnMode.OFF
     self.rolling_speed = max(ROLLING_SPEED, cp.minSteerSpeed)
     self.unlock = TurnUnlock()
     self.enabled = False
@@ -53,8 +54,9 @@ class TurnAssistControl:
     signaling = bool(cs.leftBlinker or cs.rightBlinker)
     lane_change = model.meta.laneChangeState != log.LaneChangeState.off
     now_ns = time.monotonic_ns()
-    self.enabled = self.assist_preference.sample(now_ns, signaling=signaling, maneuver_active=lane_change)
-    self.hint_enabled = automatic = self.hint_preference.sample(now_ns, signaling=signaling, maneuver_active=lane_change)
+    self.mode = self.mode_preference.sample(now_ns, signaling=signaling, maneuver_active=lane_change)
+    self.enabled = self.mode == TurnMode.STARPILOT
+    self.hint_enabled = automatic = self.hint_preference.sample(now_ns, signaling=signaling, maneuver_active=lane_change) and self.enabled
 
     self.direction = direction = int(cs.rightBlinker) - int(cs.leftBlinker)
     valid = bool(cs.canValid and not cs.canTimeout and sm.all_checks(['carState']) and not cs.steerFaultTemporary and
@@ -90,8 +92,8 @@ class TurnAssistControl:
     lac.turn_assist_torque = 0.0
 
   def log_fields(self, lac) -> dict:
-    """carControlSP, after the torque controller ran. What Turn Assist does is 0 while it is off; the two settings as adopted tell off from idle."""
-    fields = {'fmTurnAssistOn': self.enabled, 'fmTurnHintOn': self.hint_enabled}
+    """carControlSP, after the torque controller ran. What Turn Assist does is 0 while it is off; the settings as adopted tell off from idle."""
+    fields = {'fmTurnMode': int(self.mode), 'fmTurnAssistOn': self.enabled, 'fmTurnHintOn': self.hint_enabled}
     if self.enabled:
       fields.update(fmTurnTorque=float(lac.turn_assist_torque), fmTurnCurvature=float(self.added), fmTurnUnlock=self.unlock.state)
     return fields

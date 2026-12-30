@@ -2,6 +2,7 @@ from openpilot.cereal import log, custom
 from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_MDL
 from openpilot.sunnypilot.selfdrive.controls.lib.auto_lane_change import AutoLaneChangeController, AutoLaneChangeMode
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.prefs import TurnMode
 from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_desire import LaneTurnController
 
 LaneChangeState = log.LaneChangeState
@@ -37,9 +38,13 @@ class DesireHelper:
   def get_lane_change_direction(CS):
     return LaneChangeDirection.left if CS.leftBlinker else LaneChangeDirection.right
 
-  def update(self, carstate, lateral_active, lane_change_prob, left_edge_detected=False, right_edge_detected=False, turn_wins=False):
-    """turn_wins (FM Pilot): the model forecasts the signaled turn while the car slows for it (fm_turn.turn_intent), so a lane change
-    can't become pending, or stay pending. One that already moves the car goes on. As in FM Pilot's StarPilot port 546ad3b68."""
+  def update(self, carstate, lateral_active, lane_change_prob, left_edge_detected=False, right_edge_detected=False, turn_wins=False,
+             turn_mode=TurnMode.OFF, evp_hint=None):
+    """FM Pilot, all three from fm_turn.turn_intent:
+    turn_wins: the model forecasts the signaled turn while the car slows for it, so a lane change can't become pending, or stay pending.
+    One that already moves the car goes on. As in FM Pilot's StarPilot port 546ad3b68.
+    turn_mode: FM_TurnMode as adopted, whether the lane turn desire is in use.
+    evp_hint: an EvpTurnHint to send the lane turn desire by EVPilot's rule, None for the constant re-pulse here."""
     self.alc.update_params()
     self.lane_turn_controller.update_params()
     v_ego = carstate.vEgo
@@ -53,7 +58,9 @@ class DesireHelper:
     # Lane turn controller update
     self.lane_turn_controller.update_lane_turn(blindspot_left=carstate.leftBlindspot, blindspot_right=carstate.rightBlindspot,
                                                left_blinker=carstate.leftBlinker, right_blinker=carstate.rightBlinker, v_ego=v_ego)
-    self.lane_turn_direction = self.lane_turn_controller.get_turn_direction()
+    self.lane_turn_direction = self.lane_turn_controller.get_turn_direction(turn_mode)
+    if evp_hint is not None:
+      self.lane_turn_direction = evp_hint.admit(self.lane_turn_direction, carstate, self.lane_turn_controller.in_use(turn_mode))
 
     if not lateral_active or self.lane_change_timer > LANE_CHANGE_TIME_MAX or self.alc.lane_change_set_timer == AutoLaneChangeMode.OFF:
       self.lane_change_state = LaneChangeState.off
@@ -109,9 +116,11 @@ class DesireHelper:
 
     self.prev_one_blinker = one_blinker and lateral_active
 
+    evp_send = evp_hint is not None and evp_hint.send(self.lane_turn_direction, carstate, self.turn_repulse)
     if self.lane_turn_direction != TurnDirection.none:
       self.turn_frames += 1
-      self.desire = TURN_DESIRES[self.lane_turn_direction] if self.turn_frames % self.turn_repulse else log.Desire.none
+      send = self.turn_frames % self.turn_repulse if evp_hint is None else evp_send
+      self.desire = TURN_DESIRES[self.lane_turn_direction] if send else log.Desire.none
     else:
       self.turn_frames = 0
       self.desire = log.Desire.none

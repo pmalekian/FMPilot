@@ -372,7 +372,7 @@ def main(demo=False):
 
   DH = DesireHelper()
   RELC = RoadEdgeLaneChangeController()
-  turn_intent = TurnIntent(lambda key: read_setting(params, key), CP)  # FM Pilot: turn signal hint, FM_TurnHint
+  turn_intent = TurnIntent(lambda key: read_setting(params, key), CP)  # FM Pilot: FM_TurnMode, FM_TurnHint, FM_RepeatDesires
 
   while True:
     # Keep receiving frames until we are at least 1 frame ahead of previous extra frame
@@ -506,7 +506,8 @@ def main(demo=False):
       lane_change_prob = l_lane_change_prob + r_lane_change_prob
       left_edge, right_edge = RELC.update_and_fill(modelv2_send.modelV2, mdv2sp_send.modelDataV2SP, v_ego)
       turn_wins = turn_intent.observe_sent(sm, modelv2_send, supported=True, lane_change_state=DH.lane_change_state)
-      DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, left_edge, right_edge, turn_wins=turn_wins)
+      DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, left_edge, right_edge, turn_wins=turn_wins,
+                turn_mode=turn_intent.mode, evp_hint=turn_intent.evp_hint)
       modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
       mdv2sp_send.valid = modelv2_send.valid
