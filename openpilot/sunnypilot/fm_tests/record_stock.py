@@ -22,7 +22,9 @@ sys.path[0] = str(HERE)  # truck and drives as plain modules, whichever tree is 
 
 import controls_bench
 import drives
+import mismatch_bench
 import modeld_bench
+import planner_bench
 import torqued_bench
 import truck
 
@@ -189,6 +191,19 @@ def record_modeld(out):
       Params().remove(key)
 
 
+def record_planner(out):
+  """plannerd's planner with a clear road, a lead and at random, as set at the factory and with Model Speed Boost; controlsd's
+  longitudinal controller down to a crawl."""
+  for name in planner_bench.DRIVES:
+    out[f'planner/{name}'] = np.array(planner_bench.drive(name).log, np.float64)
+  boost = {'ModelSpeedBoost': 10, 'ModelSpeedBoostMinSpeed': 0, 'ModelSpeedBoostMaxSpeed': 90}
+  out['planner/speed_boost'] = np.array(planner_bench.drive('free_road', boost).log, np.float64)
+  Params().remove('ModelSpeedBoost')
+  plan = lambda i, v: -0.8 if v > 1.2 else -0.13  # noqa: E731
+  for harder in (-0.2, 0.0, 0.25):
+    out[f'longcontrol/{harder}'] = planner_bench.crawl(plan, speed=3.0, brakes_harder=harder)[:, :4]
+
+
 def record_torqued(out):
   """torqued's main loop on a default install: a drive that learns, then one that picks its values up again. The published
   numbers, the saved message (without the time in its envelope) and useParams, which controlsd acts on."""
@@ -216,6 +231,8 @@ def main():
   record_controlsd(out)
   record_modeld(out)
   record_torqued(out)
+  record_planner(out)
+  mismatch_bench.record(out)
   from opendbc.car.rivian.values import RivianFlags
   if hasattr(RivianFlags, 'DUAL_INTERCEPT'):
     record_drives(out, truck.DUAL, drives.DRIVES, 'dual')

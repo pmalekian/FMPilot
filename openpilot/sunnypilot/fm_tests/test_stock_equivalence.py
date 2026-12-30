@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from openpilot.sunnypilot.fm_tests import drives
+from openpilot.sunnypilot.fm_tests import drives, planner_bench
 
 HERE = Path(__file__).resolve().parent
 TREE = HERE.parents[2]
@@ -148,6 +148,42 @@ def test_a_press_held_since_before_engaging_is_the_only_difference(stock, ours, 
 def test_learned_torque_values(stock, ours, part):
   """torqued on a default install: the same values, saved in the same bytes, picked up again by the next drive."""
   np.testing.assert_array_equal(stock[f'torqued/{part}'], ours[f'torqued/{part}'])
+
+
+@pytest.mark.parametrize('part', [*(f'planner/{name}' for name in (*planner_bench.DRIVES, 'speed_boost')), *(f'longcontrol/{h}' for h in (-0.2, 0.0, 0.25))])
+def test_longitudinal(stock, ours, part):
+  """Set Speed Assist and Crawl Guard off: the planner's and the longitudinal controller's output, bit for bit."""
+  np.testing.assert_array_equal(stock[part], ours[part])
+
+
+def test_the_longitudinal_drives_do_something(stock):
+  x = dict(zip(planner_bench.KEYS, stock['planner/behind_a_lead'].T, strict=True))
+  assert x['v'].min() == 0.0 and x['v'].max() > 19 and len(np.unique(x['source'])) >= 3 and x['should_stop'].any()
+  assert not np.array_equal(stock['planner/speed_boost'], stock['planner/free_road'])
+  creeps = stock['longcontrol/0.25']  # clean AdventurePilot: next to no braking, or throttle, for a plan of -0.13
+  assert (creeps[(creeps[:, 2] < 0.6) & (creeps[:, 2] > 0.3), 0] > -0.02).all()
+
+
+@pytest.mark.parametrize('part', ['sustained/dropped', 'just_under/dropped', 'just_under/counter', 'with_cruise'])
+def test_a_panda_that_refuses_steering(stock, ours, part):
+  """MADS without cruise drops after as many steps in a row as before, and selfdrived's own counter with cruise is the same."""
+  a, b = stock[f'mismatch/{part}'], ours[f'mismatch/{part}']
+  if part == 'just_under/counter':  # up to the first good step
+    a, b = a[:499], b[:499]
+  np.testing.assert_array_equal(a, b)
+  if part == 'sustained/dropped':
+    assert a[0] == 300 + 199  # 200 steps, 2.0 s
+  if part == 'just_under/dropped':
+    assert a[0] == -1
+
+
+def test_what_the_mismatch_counter_does_differently(stock, ours):
+  """Single bad samples no longer add up over a drive. The other side of it: refused for 1.9 s, allowed for 0.1 s and refused again
+  dropped steering at 2.1 s on clean AdventurePilot, here it goes on (the panda blocks what it refuses in both)."""
+  assert stock['mismatch/isolated/dropped'][0] == 500 + 19 * 1000 + 9 and ours['mismatch/isolated/dropped'][0] == -1
+  assert ours['mismatch/isolated/counter'].max() == 10
+  assert stock['mismatch/come_and_go/dropped'][0] == 100 + 209 and ours['mismatch/come_and_go/dropped'][0] == -1
+  assert ours['mismatch/come_and_go/counter'].max() == 190
 
 
 def test_sunnylink_settings_only_grew():
