@@ -74,7 +74,8 @@ class CarController(CarControllerBase, MadsCarController):
     if self._params is not None:
       tune = steer_tune.for_drive(CP_SP.safetyParam, lambda k: self._params.get(k, return_default=True))
     # FM Pilot: AdventurePilot's hand-over between angle and torque, or another fork's (fm_handover.py)
-    self.erc = fm_handover.controller(CP, tune, fm_handover.read_mode(self._params))
+    assist_yield = self._params is not None and self._params.get_bool("FM_AssistYield")
+    self.erc = fm_handover.controller(CP, tune, fm_handover.read_mode(self._params), assist_yield)
 
     # angle-steering hold-to-confirm toggle (angle hardware only)
     self._angle_toggle = AngleSteerToggle()

@@ -115,6 +115,21 @@ TORQUE_PREARM_BLIP_COST_FRAMES = TOI_BLIP_FRAMES + REF_AGE_FRAMES
 TORQUE_PREARM_MARGIN_FRAMES = 24
 
 
+# FM Pilot: Assist Yield (FM_AssistYield), from EVPilot (evpilotgo/openpilot 85ed55f62e, MIT, comma.ai 2020)
+ASSIST_YIELD_MAX_SPEED = 9.0       # m/s, about 20 mph: turns only
+ASSIST_YIELD_MIN_ANGLE_DEG = 30.0
+
+
+def driver_assisting_turn(CS, desired_angle: float) -> bool:
+  """The driver pushes the wheel further into a low-speed turn and is already past the angle openpilot wants."""
+  angle = CS.out.steeringAngleDeg
+  turn_dir = math.copysign(1.0, angle)
+  return (CS.out.steeringPressed and CS.out.vEgoRaw < ASSIST_YIELD_MAX_SPEED and
+          abs(angle) > ASSIST_YIELD_MIN_ANGLE_DEG and
+          CS.out.steeringTorque * turn_dir > 0 and
+          angle * turn_dir > desired_angle * turn_dir)
+
+
 def apply_steer_angle_limits_vm(apply_angle: float, apply_angle_last: float, v_ego_raw: float, steering_angle: float,
                                 lat_active: bool, limits, VM: VehicleModel) -> float:
   """opendbc's apply_steer_angle_limits_vm with the lateral-accel clip BEFORE the rate limit (upstream clips after).
@@ -204,7 +219,7 @@ class ExternalController:
   handover_mode = RivianHandoverMode.STOCK
   feature_status: int | None = None  # a mode that sequences ACM_FeatureStatus itself; None: carcontroller derives it
 
-  def __init__(self, CP, tune: SteerTune = STEER_TUNE_STOCK):
+  def __init__(self, CP, tune: SteerTune = STEER_TUNE_STOCK, assist_yield: bool = False):
     self.CP = CP
     # scale, cap and rates for the torque channel, primary steering and every fallback from angle alike: the steering
     # tune (steer_tune.py), stock unless the driver picked one and the panda has its limits for this drive. The scale,
@@ -287,6 +302,10 @@ class ExternalController:
     # FM Pilot, for the log (handover_log)
     self.release_reason = RivianReleaseReason.NONE
     self.driver_torque = 0.0
+    # FM Pilot: Assist Yield, and what it leaves of this frame's torque request (1 or 0)
+    self.assist_yield = assist_yield
+    self.yield_scale = 1.0
+    self.desired_angle = 0.0
 
     # cooperative torque
     self.apply_torque_last = 0   # rate-limiter memory; frozen through a blip
@@ -312,6 +331,7 @@ class ExternalController:
   def update(self, CS, lat_active: bool, actuators):
     self._update_hands_on(CS)
     desired_angle = math.degrees(self.VM.get_steer_from_curvature(-float(actuators.curvature), CS.out.vEgo, self.roll)) + self.angle_offset_deg
+    self.desired_angle = desired_angle
     eac_dead_frames = self.eac_dead_frames
     self._update_torque_active(CS, lat_active, desired_angle, actuators)
     self._update_release_reason(CS, eac_dead_frames)
@@ -335,7 +355,8 @@ class ExternalController:
 
   def handover_log(self) -> dict[str, float]:
     """FM Pilot: this frame's fields for carStateSP (structs.CarStateSP)."""
-    return {'fmHandoverMode': int(self.handover_mode), 'fmReleaseReason': int(self.release_reason), 'fmDriverTorque': float(self.driver_torque)}
+    return {'fmHandoverMode': int(self.handover_mode), 'fmReleaseReason': int(self.release_reason), 'fmAssistYield': self.yield_scale,
+            'fmDriverTorque': float(self.driver_torque)}
 
   def _torque_requested(self) -> bool:
     """Torque goes on the wire this frame: it steers, or builds up under the held angle."""
@@ -609,6 +630,14 @@ class ExternalController:
       return True
     return False
 
+  def _yield_to_driver(self, CS, new_torque: int) -> int:
+    """FM Pilot, Assist Yield: while torque steers, don't pull the wheel back against a driver tightening the turn. The request
+    goes to 0 and the torque follows at the tune's step down."""
+    pulls_back = new_torque * CS.out.steeringAngleDeg < 0
+    yields = self.assist_yield and not self.angle_active and pulls_back and driver_assisting_turn(CS, self.desired_angle)
+    self.yield_scale = 0.0 if yields else 1.0
+    return 0 if yields else new_torque
+
   def _update_torque(self, CS, actuators):
     # dev's refusal bookkeeping runs every frame, lateral state or not (it sat at the top of dev's
     # CarController.update): a refused frame restarts the refusal counter and zeroes the rate-limiter
@@ -625,6 +654,7 @@ class ExternalController:
       self.frames_since_refusal = min(self.frames_since_refusal + 1, TOI_CLEAR_QUIET_FRAMES)
 
     if not self._torque_requested():
+      self.yield_scale = 1.0
       if self.torque_filter is not None:
         self.torque_filter.x = 0.0  # re-engage from neutral, no transient
       self.apply_torque_last = 0
@@ -649,7 +679,7 @@ class ExternalController:
     if self.torque_filter is not None:
       self.torque_filter.update_alpha(float(np.interp(v_ego, *TORQUE_FILTER_RC)))
       desired = self.torque_filter.update(desired)
-    new_torque = int(round(desired * self.tune.steer_scale(v_ego)))
+    new_torque = self._yield_to_driver(CS, int(round(desired * self.tune.steer_scale(v_ego))))
     apply_torque = apply_driver_steer_torque_limits(new_torque, self.apply_torque_last,
                                                     CS.out.steeringTorque, self.torque_limits, steer_cap)
     if self.tune.extended:

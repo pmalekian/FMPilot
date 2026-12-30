@@ -103,8 +103,10 @@ class SteeringLayoutMici(NavScroller):
       row.set_enabled(ui_state.is_offroad)
 
     assist_yield = ParamToggleRow(tr("assist yield"), "FM_AssistYield",
-                                  description=tr("Below about 20 mph (32 km/h), when you steer tighter into a turn than the car wants, " +
-                                                 "its steering torque stops pulling back.\n" +
+                                  description=tr("When you steer tighter into a turn than the car wants, its steering torque stops " +
+                                                 "pulling back.\n" +
+                                                 "Acts below about 20 mph (32 km/h), with the wheel past 30 degrees and torque steering, " +
+                                                 "in every handover mode.\n" +
                                                  "Takes effect on the next drive."))
     assist_yield.set_enabled(ui_state.is_offroad)
 

@@ -27,8 +27,8 @@ def read_mode(params) -> RivianHandoverMode:
     return RivianHandoverMode.STOCK
 
 
-def controller(CP, tune: SteerTune, mode: RivianHandoverMode) -> ExternalController:
+def controller(CP, tune: SteerTune, mode: RivianHandoverMode, assist_yield: bool = False) -> ExternalController:
   """The angle / torque controller for this drive. Without the angle harness there is nothing to hand over: stock."""
   if not CP.flags & RivianFlags.ANGLE_HARNESS:
     mode = RivianHandoverMode.STOCK
-  return CONTROLLERS[mode](CP, tune)
+  return CONTROLLERS[mode](CP, tune, assist_yield)
