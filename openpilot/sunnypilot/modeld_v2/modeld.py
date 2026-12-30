@@ -548,9 +548,12 @@ def main(demo=False):
       if not sm['carControl'].latActive:
         prev_action.desiredCurvature = sm['controlsState'].curvature
       blendful_active = desire == log.Desire.none and DH.lane_change_state == log.LaneChangeState.off
+      blendful_let_go = False
       if blendful_turn_release:  # FM Pilot
         CS = sm['carState']
-        blendful_active = blendful_active and not low_speed_release(v_ego, CS.leftBlinker, CS.rightBlinker, model_turn_prob(model_output))
+        let_go = low_speed_release(v_ego, CS.leftBlinker, CS.rightBlinker, model_turn_prob(model_output))
+        blendful_let_go = blendful_enabled and blendful_active and let_go and v_ego >= blendful.min_speed
+        blendful_active = blendful_active and not let_go
       action = model.get_action_from_model(model_output, prev_action, lat_action_t, long_action_t, v_ego,
                                            partial(blendful.update, model_output, v_ego, blendful_active, enabled=blendful_enabled),
                                            lat_smooth_seconds=lat_smooth_seconds)
@@ -565,9 +568,11 @@ def main(demo=False):
                      publish_state, meta_main.frame_id, meta_extra.frame_id, frame_id,
                      frame_drop_ratio, meta_main.timestamp_eof, model_execution_time, live_calib_seen, meta_constants)
       modelv2_send.modelV2.big = model.chestnut
+      low_speed_curvature = starpilot_curvature and type(model) is ModelState and 'action' in model_output  # its own models only, not Jetlink's
+      correction = 0.
       if starpilot_curvature:
-        # On what goes out only, like StarPilot: the next frame smooths from the action without it. Its own models only, not Jetlink's
-        creep_valid = type(model) is ModelState and 'action' in model_output and modelv2_send.valid and vipc_dropped_frames == 0
+        # On what goes out only, like StarPilot: the next frame smooths from the action without it
+        creep_valid = low_speed_curvature and modelv2_send.valid and vipc_dropped_frames == 0
         if correction := creep_turn.update(sm, modelv2_send.modelV2, v_ego, previous_curvature, valid=creep_valid):
           modelv2_send.modelV2.action.desiredCurvature += correction
           drivingdata_send.drivingModelData.action.desiredCurvature = modelv2_send.modelV2.action.desiredCurvature
@@ -588,6 +593,10 @@ def main(demo=False):
       turn_intent.fill_log(mdv2sp_send.modelDataV2SP, desire)
       mdv2sp_send.modelDataV2SP.blendfulCurvature = blendful.curvature
       mdv2sp_send.modelDataV2SP.fmBlendfulMinSpeed = blendful.min_speed
+      mdv2sp_send.modelDataV2SP.fmBlendfulTurnRelease = blendful_enabled and blendful_turn_release
+      mdv2sp_send.modelDataV2SP.fmBlendfulLetGo = blendful_let_go
+      mdv2sp_send.modelDataV2SP.fmLowSpeedCurvature = low_speed_curvature
+      mdv2sp_send.modelDataV2SP.fmCreepCorrection = correction
       mdv2sp_send.modelDataV2SP.blendfulTrust = float(blendful.trust)
       mdv2sp_send.modelDataV2SP.modelCurvature = float(blendful.model_curvature)
       mdv2sp_send.modelDataV2SP.blendfulGoingAround = bool(blendful.going_around)

@@ -37,6 +37,7 @@ class TurnAssistControl:
     self.rolling_speed = max(ROLLING_SPEED, cp.minSteerSpeed)
     self.unlock = TurnUnlock()
     self.enabled = False
+    self.hint_enabled = False
     self.admitted = False  # T1: a turn from a crawl, not the rolling kind
     self.direction = 0  # of the turn signal
     self.added = 0.0  # for logs
@@ -52,7 +53,7 @@ class TurnAssistControl:
     lane_change = model.meta.laneChangeState != log.LaneChangeState.off
     now_ns = time.monotonic_ns()
     self.enabled = self.assist_preference.sample(now_ns, signaling=signaling, maneuver_active=lane_change)
-    automatic = self.hint_preference.sample(now_ns, signaling=signaling, maneuver_active=lane_change)
+    self.hint_enabled = automatic = self.hint_preference.sample(now_ns, signaling=signaling, maneuver_active=lane_change)
 
     self.direction = direction = int(cs.rightBlinker) - int(cs.leftBlinker)
     valid = bool(cs.canValid and not cs.canTimeout and sm.all_checks(['carState']) and not cs.steerFaultTemporary and
@@ -88,7 +89,8 @@ class TurnAssistControl:
     lac.turn_assist_torque = 0.0
 
   def log_fields(self, lac) -> dict:
-    """carControlSP, after the torque controller ran. All 0 with Turn Assist off."""
-    if not self.enabled:
-      return {}
-    return {'fmTurnTorque': float(lac.turn_assist_torque), 'fmTurnCurvature': float(self.added), 'fmTurnUnlock': self.unlock.state}
+    """carControlSP, after the torque controller ran. What Turn Assist does is 0 while it is off; the two settings as adopted tell off from idle."""
+    fields = {'fmTurnAssistOn': self.enabled, 'fmTurnHintOn': self.hint_enabled}
+    if self.enabled:
+      fields.update(fmTurnTorque=float(lac.turn_assist_torque), fmTurnCurvature=float(self.added), fmTurnUnlock=self.unlock.state)
+    return fields
