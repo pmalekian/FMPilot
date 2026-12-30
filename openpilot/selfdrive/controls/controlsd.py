@@ -267,9 +267,25 @@ class Controls(ControlsExt):
       rk.monitor_time()
 
 
+# FM Pilot: on the Rivian controlsd runs on core 7 (FM Pilot 26b85db9e; idea from DeliciousDairy's AdventurePilot-Dev-Tweaking 4ccd086749).
+# card (FIFO 54), selfdrived and controlsd (FIFO 53) share core 4. On the owner's truck card alone took ~54 % of it, the core sat at ~100 %
+# and controlsd ran 54-63 Hz instead of 100, so the steering request moved in uneven steps.
+# Not core 6, which 4ccd086749 used: it takes the camera interrupts and the camera driver's per-CPU kernel work, which every FIFO task on
+# the core holds off. There controlsd had 100 Hz, but the cameras stalled once per drive (~270 ms without frames, then ~9 s of
+# modeldLagging). Core 7 has modeld (FIFO 54, so it keeps priority over controlsd), dmonitoringmodeld (FIFO 5) and the GPU interrupt.
+CONTROLS_CORE = 4
+RIVIAN_CONTROLS_CORE = 7
+
+
+def controls_core(brand: str) -> int:
+  return RIVIAN_CONTROLS_CORE if brand == 'rivian' else CONTROLS_CORE
+
+
 def main():
-  config_realtime_process(4, Priority.CTRL_HIGH)
+  config_realtime_process(CONTROLS_CORE, Priority.CTRL_HIGH)
   controls = Controls()
+  if (core := controls_core(controls.CP.brand)) != CONTROLS_CORE:
+    config_realtime_process(core, Priority.CTRL_HIGH)  # the brand is known once CarParams are read
   controls.run()
 
 
