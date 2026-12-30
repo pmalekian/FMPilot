@@ -9,6 +9,7 @@ from opendbc.car.lateral import (
   apply_driver_steer_torque_limits, common_fault_avoidance,
   get_max_angle_delta_vm, get_max_angle_vm,
 )
+from opendbc.car.rivian.fm_driver_torque import DriverTorqueObserver
 from opendbc.car.rivian.torque_rt import HIST_FRAMES, REF_AGE_FRAMES, TORQUE_RT_MAX_DELTA, TorqueRtLimiter
 from opendbc.car.rivian.steer_tune import (
   AGGRESSIVE, CEILING_V, FAST_RAMP_MAX_SPEED, STOCK as STEER_TUNE_STOCK, TORQUE_FILTER_RC, SteerTune,
@@ -218,6 +219,8 @@ class ExternalController:
   # FM Pilot: this class is AdventurePilot's hand-over; the other modes are subclasses (fm_handover.py)
   handover_mode = RivianHandoverMode.STOCK
   feature_status: int | None = None  # a mode that sequences ACM_FeatureStatus itself; None: carcontroller derives it
+  observer: DriverTorqueObserver | None = None  # a mode that goes by the driver's own torque
+  driver_preload = False  # torque builds up under the angle for a driver's push (fm_overlap.py): openpilot is told 0
 
   def __init__(self, CP, tune: SteerTune = STEER_TUNE_STOCK, assist_yield: bool = False):
     self.CP = CP
@@ -357,6 +360,20 @@ class ExternalController:
     """FM Pilot: this frame's fields for carStateSP (structs.CarStateSP)."""
     return {'fmHandoverMode': int(self.handover_mode), 'fmReleaseReason': int(self.release_reason), 'fmAssistYield': self.yield_scale,
             'fmDriverTorque': float(self.driver_torque)}
+
+  def _begin_torque(self, reason: RivianReleaseReason):
+    """FM Pilot: torque took the wheel by a rule that isn't in _update_torque_active."""
+    self.release_reason = reason
+
+  def _inside_panda_limit(self, CS) -> bool:
+    """FM Pilot: the panda would take the wheel's own angle as the first one of a hand-back. It refuses one past its lateral
+    acceleration limit. At the speed the angle limiter goes by (_update_angle), which is a second ahead."""
+    v_ahead = max(CS.out.vEgoRaw + max(CS.out.aEgo, 0.0), 1.0)
+    return abs(CS.out.steeringAngleDeg) < get_max_angle_vm(v_ahead, self.VM_safety, CCP)
+
+  def _angle_target(self, CS, desired_angle: float) -> float:
+    """FM Pilot: where the angle goes while it steers, before every limit. A hand-over mode can hold or ease it."""
+    return desired_angle
 
   def _torque_requested(self) -> bool:
     """Torque goes on the wire this frame: it steers, or builds up under the held angle."""
@@ -552,6 +569,8 @@ class ExternalController:
 
   def _update_angle(self, CS, lat_active: bool, desired_angle: float, desired_lat_accel: float):
     self.angle_active = lat_active and not self.torque_active
+    if self.angle_active:
+      desired_angle = self._angle_target(CS, desired_angle)
 
     apply_angle = desired_angle
     saturated = False

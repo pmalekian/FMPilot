@@ -122,7 +122,7 @@
               "widget": "toggle",
               "needs_onroad_cycle": true,
               "title": "Rivian: Angle-Torque Overlap",
-              "description": "Angle and torque steering overlap during a handover instead of a hard switch. Works with any Handover Mode.",
+              "description": "Torque takes over sooner when you push on the wheel and gets a small head start, and the return to angle is softer. Adds its own push test to the Handover Mode's. Above 20 mph (32 km/h) a push toward your turn signal does not count for it.",
               "visibility": [
                 {
                   "type": "capability",

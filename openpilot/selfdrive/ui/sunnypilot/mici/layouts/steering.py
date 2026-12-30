@@ -95,8 +95,10 @@ class SteeringLayoutMici(NavScroller):
                                                   "returns after 0.75 seconds hands off, never while the wheel moves or is pushed.\n" +
                                                   "Takes effect on the next drive."))
     overlap = ParamToggleRow(tr("angle-torque overlap"), "FM_AngleTorqueOverlap",
-                             description=tr("Angle and torque overlap during a handover instead of a hard switch.\n" +
-                                            "Works with any handover mode.\n" +
+                             description=tr("Torque takes over sooner when you push on the wheel and gets a small head start, and " +
+                                            "the return to angle is softer.\n" +
+                                            "Adds its own push test to the handover mode's. Above 20 mph (32 km/h) a push toward " +
+                                            "your turn signal does not count for it.\n" +
                                             "Takes effect on the next drive."))
     for row in (handover_mode, overlap):
       row.set_visible(has_angle_harness)

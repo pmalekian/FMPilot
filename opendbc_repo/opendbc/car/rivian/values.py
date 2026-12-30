@@ -75,7 +75,7 @@ class RivianReleaseReason(IntEnum):
   # FM Pilot, carStateSP.fmReleaseReason: what gave torque the wheel, kept until angle has it back
   NONE = 0                  # angle steers, or nothing does
   DRIVER = 1                # hands on the wheel and pressing (stock AdventurePilot and EVPilot, each with its own hands-on)
-  IMPULSE = 2               # reserved: Angle-Torque Overlap's own release test
+  IMPULSE = 2               # Angle-Torque Overlap's own release test (fm_overlap.py)
   RACK_DROPOUT = 3          # the EPAS stopped steering on angle, 15 frames
   FORCED_TORQUE = 4         # Always-Torque Below Speed, the wheel icon, or Steering Mode: Torque only
   START_ON_TORQUE = 5       # lateral started while the mode didn't allow angle yet
@@ -85,6 +85,14 @@ class RivianReleaseReason(IntEnum):
   DD_EPAS_HANDS_ON = 9      # DD-Angle: the EPAS reports a strong hand (EPAS_HandsOnLevel over 1)
   DD_LOW_SPEED_TOUCH = 10   # DD-Angle: a hand resting on the wheel at a crawl
   DD_HANDBACK_ABORTED = 11  # DD-Angle: a hand-back called off just before angle took over
+
+
+class RivianOverlapState(IntEnum):
+  # FM Pilot, carStateSP.fmOverlapState: what Angle-Torque Overlap is doing (fm_overlap.py)
+  OFF = 0
+  PRELOAD = 1    # torque builds up under the angle while the driver pushes, or comes back down
+  WAITING = 2    # back on angle: the command stays at the wheel until the rack steers on it
+  BLENDING = 3   # and then moves over to openpilot's angle. A push meanwhile shows as PRELOAD
 
 
 class RivianSafetyFlags(IntFlag):

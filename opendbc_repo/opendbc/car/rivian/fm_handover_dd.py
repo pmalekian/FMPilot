@@ -33,7 +33,6 @@ from collections import deque
 
 import numpy as np
 
-from opendbc.car.lateral import get_max_angle_vm
 from opendbc.car.rivian.ext_controller import (
   EPAS_FW_ANGLE_MARGIN, EPAS_FW_MAX_ANGLE_BP, EPAS_FW_MAX_ANGLE_V, ExternalController,
 )
@@ -387,15 +386,9 @@ class DDAngleController(ExternalController):
     return ((v_ego >= CREEP_SPEED or d.notouch_cnt >= CREEP_NOTOUCH_FRAMES) and
             (not d.touch or v_ego >= TORQUE_LOW_SPEED_EXIT) and
             abs(wheel) < float(np.interp(v_ego, EPAS_FW_MAX_ANGLE_BP, EPAS_FW_MAX_ANGLE_V)) * EPAS_FW_ANGLE_MARGIN and
-            self._inside_panda_limit(CS) and
+            self._inside_panda_limit(CS) and  # not in DD
             abs(CS.out.steeringRateDeg) < UNWIND_HANDOFF_RATE and
             (released or not unwinding or gap < UNWIND_HANDOFF_DEG))
-
-  def _inside_panda_limit(self, CS) -> bool:
-    # not in DD: the first angle is the wheel's own, and the panda refuses one past its lateral acceleration limit. At the
-    # speed the angle limiter goes by (_update_angle), which is a second ahead
-    v_ahead = max(CS.out.vEgoRaw + max(CS.out.aEgo, 0.0), 1.0)
-    return abs(CS.out.steeringAngleDeg) < get_max_angle_vm(v_ahead, self.VM_safety, CCP)
 
   def _update_release_reason(self, CS, eac_dead_frames: int):
     if not (self.torque_active or self.handoff_torque):
@@ -454,18 +447,18 @@ class DDAngleController(ExternalController):
       self.handoff_torque = False  # angle has the wheel: torque stops on this frame
       self.release_reason = RivianReleaseReason.NONE
     self.active_frames = self.active_frames + 1 if ready else 0
+    super()._update_angle(CS, ready, desired_angle, desired_lat_accel)  # angle steers (angle_active) exactly when ready
 
-    target, last = desired_angle, self.apply_angle_last
-    if ready:
-      if self.active_frames < REARM_RAMP_FRAMES:
-        step = float(np.interp(self.active_frames, [0, REARM_RAMP_FRAMES], [REARM_RAMP_START, CCP.ANGLE_LIMITS.MAX_ANGLE_RATE]))
-        target = float(np.clip(target, last - step, last + step))
-      d = self.driver
-      if d.force_hold_cnt >= FORCE_HOLD_FRAMES and d.force_hold_frames < FORCE_HOLD_MAX_FRAMES:
-        d.force_hold_frames += 1
-        target = last
-    # AdventurePilot's limits on top; angle steers (angle_active) exactly when ready
-    super()._update_angle(CS, ready, target, desired_lat_accel)
+  def _angle_target(self, CS, desired_angle: float) -> float:
+    last = self.apply_angle_last
+    if self.active_frames < REARM_RAMP_FRAMES:
+      step = float(np.interp(self.active_frames, [0, REARM_RAMP_FRAMES], [REARM_RAMP_START, CCP.ANGLE_LIMITS.MAX_ANGLE_RATE]))
+      desired_angle = float(np.clip(desired_angle, last - step, last + step))
+    d = self.driver
+    if d.force_hold_cnt >= FORCE_HOLD_FRAMES and d.force_hold_frames < FORCE_HOLD_MAX_FRAMES:
+      d.force_hold_frames += 1
+      return last
+    return desired_angle
 
   # --- torque ---------------------------------------------------------------------------------------------------------
   def _update_torque(self, CS, actuators):

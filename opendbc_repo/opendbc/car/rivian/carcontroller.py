@@ -75,7 +75,8 @@ class CarController(CarControllerBase, MadsCarController):
       tune = steer_tune.for_drive(CP_SP.safetyParam, lambda k: self._params.get(k, return_default=True))
     # FM Pilot: AdventurePilot's hand-over between angle and torque, or another fork's (fm_handover.py)
     assist_yield = self._params is not None and self._params.get_bool("FM_AssistYield")
-    self.erc = fm_handover.controller(CP, tune, fm_handover.read_mode(self._params), assist_yield)
+    overlap = self._params is not None and self._params.get_bool("FM_AngleTorqueOverlap")
+    self.erc = fm_handover.controller(CP, tune, fm_handover.read_mode(self._params), assist_yield, overlap)
 
     # angle-steering hold-to-confirm toggle (angle hardware only)
     self._angle_toggle = AngleSteerToggle()
@@ -315,6 +316,8 @@ class CarController(CarControllerBase, MadsCarController):
     # the torque channel is idle while the angle channel steers, and reporting the applied 0 is the
     # whole of the integrator freeze (see the comment above).
     reported_torque = self.erc.torque_cmd if self.angle_harness else self.erc.torque_limited
+    if self.erc.driver_preload:
+      reported_torque = 0  # FM Pilot: angle still steers, the torque under it is nobody's yet. Keeps the integrator frozen
     new_actuators.torque = reported_torque / steer_scale
     new_actuators.torqueOutputCan = reported_torque
     if self.angle_harness:
