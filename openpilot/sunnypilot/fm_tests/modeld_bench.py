@@ -51,15 +51,18 @@ class _End(Exception):
   pass
 
 
-def run(x, settings=None, *, harness=truck.DUAL, change_cp=None, action=True):
+def run(x, settings=None, *, harness=truck.DUAL, change_cp=None, action=True, on_frame=None):
   """One pass over the 20 Hz script x: INPUTS plus `action` (the network's lateral acceleration), plan_x / plan_y (33 points)
-  and desire_pred (4 x 8). Missing inputs are 0 / False, lat True. action False: a model without the `action` output.
+  and desire_pred (4 x 8). Missing inputs are 0 / False, lat True. lane_center: how far the lane's middle is to the right of the truck; turn_state: the
+  network's own P(turn left), P(turn right). action False: a model without the `action` output. on_frame(i, params): before
+  frame i.
   Returns per frame: desire (what the network was given), and the modelV2 / modelDataV2SP messages."""
   import openpilot.cereal.messaging as messaging
   from openpilot.cereal import log
   from openpilot.sunnypilot.modeld_v2 import modeld
   n = len(x['v'])
   x = {**{k: np.zeros(n) for k in INPUTS}, 'lat': np.ones(n, bool), 'standstill': np.asarray(x['v']) < 0.01, 'action': np.zeros(n),
+       'lane_center': np.zeros(n), 'turn_state': np.zeros((n, 2)),
        'desire_pred': np.tile(np.eye(8)[0], (n, 4, 1)), **x}
   if 'plan_x' not in x:
     x['plan_x'] = np.maximum(np.asarray(x['v'], dtype=float), 0.8)[:, None] * np.linspace(0, 10, 33)
@@ -80,6 +83,8 @@ def run(x, settings=None, *, harness=truck.DUAL, change_cp=None, action=True):
       if at[0] >= n:
         raise _End
       i, self.frame = at[0], at[0]
+      if on_frame is not None:
+        on_frame(i, params)
       for service in self:
         self.logMonoTime[service], self.recv_time[service] = now(), now() * 1e-9
       fill_car_state(self['carState'], x, i)
@@ -129,9 +134,10 @@ def run(x, settings=None, *, harness=truck.DUAL, change_cp=None, action=True):
       f = lambda *shape, fill=0.0: np.full((1, *shape), fill, np.float32)  # noqa: E731
       plan, lines = f(33, 15), f(4, 33, 2)
       plan[0, :, 0], plan[0, :, 1], plan[0, :, 3] = x['plan_x'][i], x['plan_y'][i], max(float(x['v'][i]), 0.8)
-      lines[0, :, :, 0] = np.array([-5.4, -1.8, 1.8, 5.4])[:, None]
+      lines[0, :, :, 0] = np.array([-5.4, -1.8, 1.8, 5.4])[:, None] + x['lane_center'][i]
       state = f(8)
-      state[0, 0] = 1.0
+      state[0, 1:3] = x['turn_state'][i]
+      state[0, 0] = 1.0 - state[0, 1:3].sum()
       out = {'plan': plan, 'plan_stds': f(33, 15, fill=1.0), 'lane_lines': lines, 'lane_lines_stds': f(4, 33, 2, fill=0.1), 'lane_lines_prob': f(8, fill=0.9),
              'road_edges': f(2, 33, 2), 'road_edges_stds': f(2, 33, 2, fill=1.0), 'lead': f(3, 6, 4), 'lead_stds': f(3, 6, 4, fill=1.0), 'lead_prob': f(3),
              'desire_state': state, 'desire_pred': np.asarray(x['desire_pred'][i], np.float64).reshape(1, 4, 8), 'meta': f(55, fill=0.01), 'pose': f(6),
