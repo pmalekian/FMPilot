@@ -3,6 +3,59 @@
 Frankie Malekian's personal fork of [AdventurePilot](https://github.com/AdventurePilotDev/AdventurePilot) for a 2022
 Rivian R1S Launch Edition (Gen 1) with a comma 4 on the torque harness. Every FM Pilot commit starts with "FM Pilot".
 
+## Branch `fm-ap/dec29-port` (FM Pilot on AdventurePilot `upcoming/dev`, Dec 29-30, 2026)
+
+- **What it is.** A fresh port on AdventurePilot `upcoming/dev` (`7176ee58a`) plus the dual-intercept angle harness and
+  the features Frankie picked from StarPilot, EVPilot, DeliciousDairy's fork and FM Pilot. AdventurePilot's behavior is
+  the default; each new feature has its own setting.
+- **Harness.** The comma 4's panda on the primary network, an external red panda on USB on the front-object network
+  (listen + mirror only). The longitudinal kit's black panda is left alone.
+- **Panda safety** (approved by Frankie): mirror-only mode; extended torque limits with the angle channel; FM Max
+  (580 at low speed, stock highway, down 5); FM Max v2 (580 at low speed, Aggressive's highway values, down 7).
+
+| Feature | Setting | Default | From |
+|---|---|---|---|
+| Torque tunes on the angle harness: Stock, Highway, Aggressive, Custom, plus FM Max and FM Max v2 | `RivianSteerTune` 0-5 | Stock | AdventurePilot; FM |
+| Steering Controller: StarPilot Tuned | `FM_SteerController` | Stock | StarPilot |
+| Saved steering values (30), on either controller | `FM_SteerValuesApply`, `FM_SteerVal_*` | Off | StarPilot |
+| Torque smoothing isn't a limit | `FM_TorqueSmoothingNotLimit` | Off | FM |
+| Wobble damping (stock torque controllers) | `FM_WobbleDamping` | Off | DeliciousDairy |
+| Low-speed smoothing: Off / AdventurePilot / DD Softness (angle only) | `FM_SmoothingMode`, `FM_SoftnessLevel` | AdventurePilot | AdventurePilot; DeliciousDairy |
+| Crawl Hold switch | `FM_AngleCrawlHold` | On | AdventurePilot |
+| Handover Mode: Stock / DD-Angle / EVPilot | `FM_HandoverMode` | Stock | AdventurePilot; DeliciousDairy; EVPilot |
+| Angle-Torque Overlap: earlier release on a push, torque prepared under the angle, soft return | `FM_AngleTorqueOverlap` | Off | FM (hand-torque observer: EVPilot) |
+| Assist Yield: torque stops pulling back when the driver steers tighter at low speed | `FM_AssistYield` | Off | EVPilot |
+| Turn Desire: Off / Lane Turn Desire / Automatic Turn Initiation | `FM_TurnDesire`, `FM_TurnHintOnSignal` | Off (signal picks the side: On) | AdventurePilot; StarPilot |
+| Repeat Desires: Off / Stock / EVPilot | `FM_RepeatDesires` | Stock | AdventurePilot / StarPilot; EVPilot |
+| Turn stop check | `FM_TurnStopCheck` | Off | FM (StarPilot's stop latch) |
+| Turn Mode: Off / StarPilot Turn Assist / EVP Follow Path | `FM_TurnMode` | Off | StarPilot; EVPilot |
+| StarPilot low-speed curvature | `FM_StarPilotLowSpeedCurvature` | Off | StarPilot |
+| Blendful minimum speed; turn release | `FM_BlendfulMinSpeed`, `FM_BlendfulTurnRelease` | 5.0 m/s; Off | FM; StarPilot's release rules |
+| Set Speed Assist; engage grace | `FM_SetSpeedAssist`, `FM_SetSpeedAssistEngageGrace` | Off; On (with the assist) | EVPilot |
+| Crawl Guard: below 1 m/s a braking plan never comes out as throttle | `FM_CrawlGuard` | Off | EVPilot |
+| Learned torque values saved per torque scale | always | - | FM |
+| Lane change nudge needs a press that began after engaging | always | - | openpilot #39549 |
+| controlsd on core 7 | always (Rivian) | - | DeliciousDairy's idea; FM's core |
+| MADS lateral mismatch count pays back on agreeing steps | always | - | DeliciousDairy's idea, FM's version |
+
+- **Fixes to AdventurePilot's hand-over** (always): an unfinished overlap is cancelled when torque is no longer forced;
+  Stock waits for the panda's angle limit before returning to angle.
+
+### Credits for `fm-ap/dec29-port` (add to Credits)
+
+- **AdventurePilot** (AdventurePilotDev): the base, `upcoming/dev` `7176ee58a`, its angle steering, hand-over, torque tunes,
+  smoothing and crawl hold.
+- **sunnypilot** (SUNNYPILOT LLC and contributors, custom MIT license) and **openpilot** (comma.ai, MIT): underneath;
+  openpilot #39549.
+- **StarPilot** (MIT; comma.ai 2018, firestar5683 and StarPilot contributors 2026): Tuned controller, surface values,
+  Turn Assist, signal turn hint, low-speed curvature, Blendful release rules. Sources `947265cb7` and `546ad3b68`
+  (FM Pilot's StarPilot port).
+- **EVPilot** (evpilotgo/openpilot, `dev` `69daa3ad12`): hand-over mode, hand-torque observer, Assist Yield
+  (`85ed55f62e`), Set Speed Assist, Crawl Guard (`a491948ccf`), Follow Path (`b83f28ec11`, `d155c39bae`, `2648a36e3e`,
+  `19f399bcfc`, `4165d81ee9`), repeat rule (`d155c39bae`, `4165d81ee9`).
+- **DeliciousDairy** (AdventurePilot-Dev-Tweaking, `DD-Angle-Fix` `7abea60c7c`): hand-over mode, softness, wobble damping
+  (`f9d5cc962c`, `da8c76d7ad`), the MADS counter idea (`9501c5acc4`), the controlsd core idea (`4ccd086749`).
+
 ## Branch `fm-dev-sync`
 
 - **Base.** AdventurePilot torque branch `dev-next-src` at `cf3ad0ec`, with sunnypilot master through `6b3ac1276`

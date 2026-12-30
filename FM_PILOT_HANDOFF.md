@@ -1,5 +1,175 @@
 # FM Pilot: handoff for new chats (short)
 
+## Dec 30: fresh AdventurePilot port (`fm-ap/dec29-port`)
+
+**INSTALLED Dec 30, 2026 about 02:30 CST (verified live over SSH): the comma runs `fm-ap/dec29-port` `df4abe2a08` on AGNOS 20.8.** All manager processes run offroad (ui, pandad, models manager); no offroad alerts; **not driven yet**.
+- How it was installed (StarPilot's updater refuses any branch without its `upstream-sync.json` manifest: "Source manifest must be a tracked regular file"): cloned next to the running install with the same steps as AdventurePilot's `updated.py` (`/data/fm-install-fetch.sh`: clone depth 1 without the LFS filter, `git submodule update --init --recursive`, `tools/lfs.sh pull`; 0 unresolved LFS pointers), then `mv /data/openpilot /data/openpilot.sp-bak; mv /data/openpilot.new /data/openpilot; sudo reboot`.
+- The AGNOS updater screen (20.8.3 -> 20.8) waits for a tap on Install; started the same flash over SSH: `openpilot/common/hardware/comma/agnos.py --swap openpilot/system/hardware/comma/agnos.json` (env `PYTHONPATH=/data/openpilot`), then reboot. The on-device build took about 2 minutes.
+- **StarPilot leaves cached params in its own wrapper** (`SPCACHE` header + JSON + capnp payload): `CarParamsPersistent`, `CarParamsPrevRoute`, `CalibrationParams`, `LiveParametersV2`, `LiveDelay`, `LiveTorqueParameters`. AdventurePilot's ui crashed on the first one (ui exit 1, manager does not restart it: reboot needed). All six are backed up in `/data/fm-bak/stale-starpilot-params-20261230/`. Unwrapped and kept: calibration (calibrated, 50 blocks), vehicle parameters (steer ratio 15.37), lateral delay (0.298 s). Removed so this build regenerates them: both CarParams caches and the torque learner state. Until the first start with the truck on, the comma 4 Steering panel is hidden (no CarParams yet).
+- Rollback: StarPilot's checkout is still at `/data/openpilot.sp-bak` (7.7 GB; delete it once the new build is accepted); params backups `/data/fm-bak/params-before-dec29-port-20261230.tgz` (also `~/fm-backups/before-dec29-port-20261230/`) and the Dec 29 StarPilot backup. Going back also means AGNOS 20.8.3 again.
+- All 609 drive-log segments (video included, 52 GB) were copied to `C:\fm-data\comma-realdata-20261229\` and verified (sizes for all 4,088 files, sha256 for all logs and one video in ten); nothing was deleted on the comma.
+
+**Settings on the comma:** set over SSH Dec 30 and read back after a reboot (model survived): model **Scarab (Crumbly Cheddar) Nov 24** (`8892f177ea11`); Steering Mode angle; Torque Tune **FM Max v2** (`RivianSteerTune` 5); `FM_TorqueSmoothingNotLimit` on; `FM_SteerController` 1 (StarPilot Tuned) with `FM_SteerValuesApply` on (his nine values); `FM_SmoothingMode` 1 (AdventurePilot); `FM_AngleCrawlHold` on; `FM_HandoverMode` 1 (DD-Angle); `FM_AngleTorqueOverlap` on; `FM_AssistYield` on; `FM_TurnDesire` 1 (Lane Turn Desire); `FM_TurnMode` 1 (StarPilot Turn Assist); `FM_RepeatDesires` 2 (EVPilot: chosen over Stock because Stock keeps hinting through a full circle with Lane Turn Desire); `FM_TurnStopCheck` on (his choice; costs the hint on rolling stops); `FM_StarPilotLowSpeedCurvature` off; `FM_WobbleDamping` off; `Blendful` on at `FM_BlendfulMinSpeed` 0.6 with `FM_BlendfulTurnRelease` on (`LaneCenteringEnabled` off); `FM_SetSpeedAssist` on with the engage grace; `FM_CrawlGuard` on; `CustomLeadSensitivity` on with camera-only 45 / radar-matched 35; `RivianEnhancedMads` and `RivianResumeEnabled` on; `AlphaLongitudinalEnabled` carried over (on).
+
+**Nothing on this build has been driven.**
+
+### What it is
+- Base: AdventurePilot `upcoming/dev` `7176ee58a`. HEAD `df4abe2a08` (pushed to origin), 87 commits on the base.
+- First 8 commits: the dual-panda angle harness (red panda on USB in host mode, buses 4-6 listen-only, the longitudinal kit's black panda left alone,
+  red panda mirror-only safety mode, harness detection, angle copies on the front-object network, mirror panda left out of the controls-allowed checks, a ruff fix).
+- Then features and their tests: torque tunes, hand-over modes, Angle-Torque Overlap, StarPilot Tuned controller and saved values, turn settings,
+  Blendful settings, Set Speed Assist, Crawl Guard, wobble damping, DD Softness.
+
+### Where things are
+- Worktree `~/fm-ap-dec29`. Clean baseline for comparisons: `~/fm-ap-dec29-base` (detached at `7176ee58a`, never edit).
+- `~/fm-scratch/dec29-apport/`: `CONTRACTS*.md` (final names of settings, log fields, modules), `PLAN.md`, `REVIEW-integration.md`, `REVIEW-final.md`,
+  `TESTING-NOTES.md`, `testing/results/final/`, `INSTALL-SETTINGS.md`, `recon-*.md`, `DESIGN-overlap-study.md`.
+- StarPilot backup: comma `/data/fm-bak/starpilot-20261229/`, PC `~/fm-backups/starpilot-20261229/`, code on `backup/starpilot-2026-12-29` (see the Dec 29 section).
+- His StarPilot steering tunes: `~/fm-scratch/dec29-apport/comma-tunes/` (private: CarParams inside, never on GitHub). Notes: `recon-B-comma-tunes.md`.
+- The comma's drive logs: `C:\fm-data\comma-realdata-20261229` (about 49 GB; the log, video and size lists match the comma's).
+
+### New settings
+Every value at its default = AdventurePilot (differences listed below). Rows are on the comma 4 and Sunnylink; the comma 3X panel has only some.
+
+**Steering**
+
+| Key | Choices | Default | Meaning |
+|---|---|---|---|
+| `RivianSteerTune` (existing) | 0 Stock, 1 Highway, 2 Aggressive, 3 Custom, **4 FM Max, 5 FM Max v2** (new) | 0 | torque tune; all offered on the angle harness too (applies whenever torque steers) |
+| `FM_SteerController` | 0 Stock, 1 StarPilot Tuned | 0 | torque controller |
+| `FM_SteerValuesApply` | off / on | off | apply the saved steering values to the selected controller |
+| `FM_SteerVal_<name>` (30) | percent, step 0.25 | nine at 0.5, rest 0 | the saved values (defaults = his StarPilot export) |
+| `FM_TorqueSmoothingNotLimit` | off / on | off | a tune's torque low-pass no longer counts as a limit (integrator and saved values keep acting) |
+| `FM_WobbleDamping` | off / on | off | DD damping of a 2-5 Hz weave, stock torque controllers, about 10-45 mph |
+| `FM_SmoothingMode` | 0 Off, 1 AdventurePilot, 2 DD Softness | 1 | low-speed smoothing on the angle harness (2 shapes the angle command only) |
+| `FM_SoftnessLevel` | 1 Light, 2 Medium, 3 Heavy | 2 | with `FM_SmoothingMode` 2 |
+| `FM_AngleCrawlHold` | off / on | on | AP's crawl hold below 3 m/s |
+
+**Hand-over (angle <-> torque)**
+
+| Key | Choices | Default | Meaning |
+|---|---|---|---|
+| `FM_HandoverMode` | 0 Stock AP, 1 DD-Angle, 2 EVPilot | 0 | who takes the wheel and when angle returns |
+| `FM_AngleTorqueOverlap` | off / on | off | earlier release on a push, torque prepared under the angle, 0.5 s blend back |
+| `FM_AssistYield` | off / on | off | under 9 m/s, on torque: stops pulling back when he steers tighter into a turn |
+
+**Turns (Rivian)**
+
+| Key | Choices | Default | Meaning |
+|---|---|---|---|
+| `FM_TurnDesire` | 0 Off, 1 Lane Turn Desire (AP), 2 Automatic Turn Initiation (StarPilot) | 0 | signal hint to the model; on a Rivian it stands in for `LaneTurnDesire` |
+| `FM_TurnHintOnSignal` | off / on | on | with 2: below 20 mph the signal alone picks the side |
+| `FM_RepeatDesires` | 0 Off, 1 Stock, 2 EVPilot | 1 | send the hint again |
+| `FM_TurnStopCheck` | off / on | off | with Lane Turn Desire: no hint or Follow Path while stopped or stopping |
+| `FM_TurnMode` | 0 Off, 1 StarPilot Turn Assist, 2 EVP Follow Path | 0 | steering help in signaled turns |
+| `FM_StarPilotLowSpeedCurvature` | off / on | off | StarPilot's 2.5 m/s curvature floor and creep turn correction |
+
+**Lane keeping**
+
+| Key | Choices | Default | Meaning |
+|---|---|---|---|
+| `FM_BlendfulMinSpeed` | 0.3-5.0 m/s | 5.0 | Blendful's minimum speed |
+| `FM_BlendfulTurnRelease` | off / on | off | Blendful lets go for a signal below 20 mph or a turn the model predicts |
+
+**Speed (openpilot longitudinal)**
+
+| Key | Choices | Default | Meaning |
+|---|---|---|---|
+| `FM_SetSpeedAssist` | off / on | off | raises the model's accel toward the set speed (EVPilot) |
+| `FM_SetSpeedAssistEngageGrace` | off / on | on | with the assist: 3 s of extra accel after engaging |
+| `FM_CrawlGuard` | off / on | off | below 1 m/s a braking plan never comes out as throttle |
+
+`FM_LiveTorqueParametersByScale` is learner state, not a setting.
+
+### Always on (no toggle)
+- The dual-panda harness support.
+- Learned torque values are saved per torque scale (the stock scale keeps AP's key, so existing values carry over).
+- openpilot #39549: a lane change nudge only counts from a steering press that began after engaging.
+- controlsd runs on core 7 on the Rivian.
+- MADS lateral mismatch count: each agreeing step pays one back (a sustained refusal still trips at 2.0 s).
+- Two fixes to AP's hand-over: an unfinished angle-to-torque overlap is cancelled when torque is no longer forced; Stock waits for the panda's
+  angle limit before returning to angle.
+- The angle-limit warning is judged on openpilot's angle, not the hand-over mode's eased one.
+
+### Panda safety changes (approved by Frankie, Dec 29; `rivian.h`)
+1. Mirror-only mode for the red panda (it can send only the matching copies of the angle command and ACM status).
+2. Extended torque limits (Highway / Aggressive / Custom) allowed with the angle channel on.
+3. FM Max (SP flag 4), also with the angle channel: 9 / 25 / 27 m/s = 580 / 295 / 275; up 5 below 12.5 m/s else 3, down 5.
+4. FM Max v2 (SP flag 8): 9 / 21.354 / 27 m/s = 580 / 359.9 / 305; up 5 below 12.5 m/s else 4, down 7.
+   The panda's table holds 3 points, so it sits up to 0.55 below the larger of the FM Max and extended sets (at 25 m/s), never above.
+- Two or more torque flags, or none, = stock limits. Angle limits, real-time limit, driver-torque rule, longitudinal limits and driver monitoring unchanged.
+- Both pandas reflash on install.
+
+### Differences from stock AdventurePilot with everything at default
+- The "Always on" list above, plus pandad's harness changes (the comma's side USB-C port is in host mode).
+- On a Rivian `LaneTurnDesire` no longer acts; `FM_TurnDesire` does. A one-time migration sets it to 1 if `LaneTurnDesire` was on.
+  Sunnylink hides the old toggle; the comma 3X still shows it, where it does nothing.
+- controlsd also subscribes `modelDataV2SP`, both modelds `longitudinalPlan` (inert).
+- A garbled stored value in a default-on switch reads as on.
+
+### Tested (bench only)
+- Parity vectors recorded from the source forks (StarPilot, EVPilot, DD-Angle), closed loop through the real panda safety code, equality with the clean
+  base at default settings, his first-drive settings from model to panda.
+- Final run: safety 1502 passed (349 skipped), closed loop 256, hand-over 255 + 42 parity, turn modes 221, first drive 61, stock equivalence 75,
+  low-speed 114, extras 78, StarPilot law / turn parity 599, comma 4 panel smoke 2.
+- Overlap tests: 461 passed in the earlier round (production `5dee012eb1`); final full suite on `e717ed9d1a` (code identical to the installed `df4abe2a08`): overlap 534 passed; in total 5,567 passed, 393 skipped, 50 failed + 17 errors, every one of them failing the same way on the clean base.
+
+### Failures that also happen on the clean base
+| Group | Count | What |
+|---|---|---|
+| controls | 9 | `test_following_distance` |
+| opendbc rivian | 11 | `test_harness_configs` 9, `test_torque_equivalence` 2 |
+| sunnypilot controls | 16 | planner SP targets 8, model controls speed 7, speed limit Rivian cap 1 |
+| modeld | 1 | curvature floor, stock modeld |
+| sunnypilot UI | 12 | SLA badge 9, MAX box tap 2, SLA pause button 1 |
+| system | 1 | `test_manager` default values |
+| sunnypilot car / mapd | 17 errors | pytest-mock missing (`mocker`) |
+
+### First drive: watch
+1. controlsd's rate on core 7 next to modeld (carControl at 100 Hz, no camera resyncs, no modelLagging).
+2. Engage grace: engage while slowing toward a red light with no lead (`longitudinalPlanSP.fmSetSpeedAssistState` 3).
+3. Stop check: rolling right turns in MADS (`modelDataV2SP.fmTurnStopHeld`, `fmTurnHintReason` 4).
+4. FM Max v2 with smoothing-isn't-a-limit: overshoot or weave in turn-in below 45 mph (`carStateSP.fmRequestReported`, `carControlSP.fmValuesActive`).
+5. Overlap: preload duty with nobody touching the wheel, and the rack's reaction to torque under an active angle (`fmOverlapState`, `fmPreloadTorque`).
+6. Crawl Guard in stop-and-go: launches not late (`carControlSP.fmCrawlGuard`).
+7. No `controlsMismatchLateral` in MADS-only driving; no refused 0x120 / 0x110 frames.
+8. After reboot: the active model is the chosen one (`ModelManager_ActiveBundle`), and both pandas report.
+- Also unknown until driven: how each hand-over mode feels, and the rack with resumed torque above 385.
+
+### Known caveats
+- **Turn stop check:** a stop asked for while the signal is on holds the hint until a real standstill or the signal ends. Roll through without stopping
+  and that turn gets no more hints. The row text ("start again as you move off") doesn't say this.
+- **Engage grace:** can speed up for 3 s against mild model braking, then hand back in one step. Lead braking, the set speed and stop requests still win.
+  `FM_SetSpeedAssistEngageGrace` 0 turns just that off.
+- **Blendful below 7 mph** needs crawl hold off (crawl hold replaces the request on a straight plan).
+- **EVP Follow Path** has no stop check of its own; only `FM_TurnStopCheck` (with Lane Turn Desire) or Automatic Turn Initiation holds it.
+- **Comma 3X panel** has no rows for turns, smoothing, smoothing-isn't-a-limit, wobble damping, Set Speed Assist, Crawl Guard or low-speed curvature;
+  FM Max v2 shows there as Stock but drives.
+- **FM Max v2's panda table** has 3 points (above).
+- Refused or unsupported saved values show only in the log (`carControlSP.fmValuesStatus`).
+- Blind spot comes from the longitudinal kit's bus; without the kit the turn blind-spot checks never act.
+- AP behavior, unchanged: a rack that never goes active on angle is retried over and over with no alert.
+- Not checked: Jetlink models with the new modeld code.
+
+### Parked for the next round
+- DD / FM Softness: DD's angle softness plus AP-style smoothing for torque only.
+- "Stay on angle and tighten when steering into a wide turn". Stability from `DESIGN-overlap-study.md` (yield gain k, deg/s per Nm, under 8 m/s):
+  largest stable about 60 with a normal hand, 26 firm, 14-15 braced; k = 6 keeps margin 2.4 / 60 deg with a braced hand, k = 12 only 1.2 / 19 deg.
+  Against a hard grab k = 6 did nothing useful (it would have needed about 40), so this is for gentle assist only and needs its own design.
+- A turned-latch for Stock repeat (with Lane Turn Desire it keeps hinting through a full circle).
+- A latch for short stalk presses.
+- DD's wait-before-headroom idea on top of FM Max's extra torque, only if FM Max is ever seen pulsing.
+- From `recon-J-fork-features.md`: Aggressive jerk 0.75; 4 KiB USB reads for the red panda; FM's per-bus CAN parsing; NaN guard in the lead MPC;
+  EVPilot's 10-minute shutdown after an unattended boot; ACC-ended-by-truck alert; Sunnylink map download fix; always-show set speed;
+  DD's boot cruise-fault hold (only if he sees boot faults).
+- The panda stop-mode wake fix stays parked (firmware: his call).
+
+### Housekeeping
+- `~/fmpilot`'s automatic gc fails with "bad tree object fbb8c4c6...". Don't run gc / prune there.
+- D: is nearly full; the WSL disk file needs compacting. Don't copy built trees.
+- AdventurePilot's `Params().all_keys(flag)` returns garbage names on the PC build (`all_keys()` without a flag is fine).
+- A Params destructor race can abort a test process (exit 134); it's in the base.
+
 State as of Nov 28, 2026: **the Nov 28 sunnypilot sync (PR #35) is merged into `fm-dev-sync` at `5332fc67`**, followed by two onroad UI crash fixes and the MPC picker (PR #36, `4f1d891`) after an independent safety review (below). **Next: Frankie installs it (first boot updates AGNOS to 20.6, see below), drives and shares rlogs.** Earlier: plan PRs 1-18 merged and M3 full suites passed Nov 25 (`023ff40f`). Built PR by PR from the agreed plan (project docs
 `claude/FM_DEV_SYNC_BUILD_PLAN.md`, `claude/FM_DEV_SYNC_INVENTORY.md`, `claude/FM_FOLDED_DEFAULTS.md`; repo copy
 `FM_FOLDED_DEFAULTS.md`). Planning and building are finished: don't re-plan. The Nov 27 upstream PRs #29–#33 landed before the Nov 28 sync described below. History before `fm-dev-sync` (every earlier branch, build
