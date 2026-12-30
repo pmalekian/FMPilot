@@ -97,11 +97,14 @@ class Panda:
 
 class Truck:
   def __init__(self, harness=DUAL, settings=None, *, panda=True, alpha_long=False, alternative_experience=0, speed=10.0, angle=0.0, phase=0,
-               safety_param_sp=None, controlsd=None, driver_lag=0, strict_rack=False):
+               safety_param_sp=None, controlsd=None, driver_lag=0, strict_rack=False, free_wheel=False):
     """controlsd: a controls_bench.ControlsBench to run the real Controls object instead of the lines repeated in step().
     driver_lag: frames by which the car port's driver torque is older than the panda's (negative: newer).
     strict_rack: as measured on the truck (Dec 21 and 29 logs), the rack goes Active on angle three frames after the request, only
-    with ACM_FeatureStatus 2 and never while torque is requested. Once Active it stays so with torque requested too."""
+    with ACM_FeatureStatus 2 and never while torque is requested. Once Active it stays so with torque requested too, and only
+    applies that torque once the angle request is off.
+    free_wheel: the torsion bar also carries what it takes to turn the steering wheel along with the column (0.0205 kg*m^2 on
+    51 Nm/rad), as the truck's does."""
     self.params = write_settings(settings or {})
     self.CP, self.CP_SP, self.ci = build_car(harness, alpha_long, alternative_experience)
     if safety_param_sp is not None:  # flags our own code never produces
@@ -121,7 +124,8 @@ class Truck:
     self.request, self.limited, self.torque_request = 0.0, False, 0.0
     self.to_card, self.reported = None, 0.0  # carControl on its way to card, and card's last actuatorsOutput.torque
     self.refused, self.log, self.integral = [], [], []
-    self.strict_rack, self.feature_status, self.preparing = strict_rack, [], []
+    self.strict_rack, self.feature_status, self.preparing, self.preload, self.waiting = strict_rack, [], [], [], []
+    self.free_wheel, self.wheel_free, self.wheel_rate, self.bar = free_wheel, math.radians(angle), 0.0, 0.0
     self.driver_lag, self.driver_seen = driver_lag, [0.0] * (abs(driver_lag) + 1)
     for _ in range(30):  # parsers and the panda see the truck before anything steers
       self.step(lat=False, cruise=False)
@@ -130,6 +134,8 @@ class Truck:
     self.integral.clear()
     self.feature_status.clear()
     self.preparing.clear()
+    self.preload.clear()
+    self.waiting.clear()
 
   # --- the truck ------------------------------------------------------------------------------------------------------
   def _can(self, *, driver, hands, brake, gas, cruise, gear, eac_error, eac, stalk, toi_fault, left, right, level):
@@ -169,6 +175,13 @@ class Truck:
       self.angle += float(np.clip((torque - push_back) * 0.6, -4.0, 4.0))
     self.angle = float(np.clip(self.angle, -480.0, 480.0))
     self.rate = (self.angle - was) * 100.0
+    if self.free_wheel:
+      start, move = math.radians(was), math.radians(self.angle - was)
+      for i in range(1, 51):
+        bar = 51.0 * (self.wheel_free - start - move * i / 50)
+        self.wheel_rate += (-bar - 0.156 * self.wheel_rate - 0.141 * math.tanh(self.wheel_rate / 0.0066)) / 0.0205 * 2e-4
+        self.wheel_free += self.wheel_rate * 2e-4
+      self.bar = 51.0 * (self.wheel_free - math.radians(self.angle))
     # the rack takes external angle a frame after EacEnabled, and lets go as soon as it drops
     if epas_dead:
       self.eac = 0
@@ -179,7 +192,7 @@ class Truck:
       self.eac = 2
     else:
       self.eac, self.eac_wait = 1, 0
-    self.toi_active = bool(self.erc.toi_act_cmd)
+    self.toi_active = bool(self.erc.toi_act_cmd) and not (self.strict_rack and self.eac == 2)
 
   def _controlsd(self, CS, active, *, lat, cruise, curvature, torque, accel, published, lp):
     """What controlsd does for steering, without its other features (test_the_bench_runs_controlsd_in_its_own_order)."""
@@ -211,7 +224,7 @@ class Truck:
     ns = 1_000_000_000 + self.n * 10_000_000
     if speed is not None:
       self.speed = float(speed)
-    self.driver_seen = [*self.driver_seen[1:], driver]
+    self.driver_seen = [*self.driver_seen[1:], driver + self.bar]
     seen = {'hands': hands, 'brake': brake, 'gas': gas, 'cruise': cruise, 'gear': gear, 'eac_error': eac_error, 'eac': self.eac if eac is None else eac,
             'stalk': stalk, 'toi_fault': toi_fault, 'left': left, 'right': right, 'level': level}
     frames = self._can(driver=self.driver_seen[0 if self.driver_lag > 0 else -1], **seen)
@@ -247,6 +260,8 @@ class Truck:
           self.refused.append((self.n, hex(frame[0])))
           self.echo.append((frame[0], frame[1], frame[2] + 192))
     self.sends, self.active = sends, active
+    self.preload.append(bool(getattr(self.erc, 'driver_preload', False)))  # Angle-Torque Overlap: torque for a push, under the angle
+    self.waiting.append(int(getattr(self.erc, 'handback', 0)))
     self.preparing.append(float(getattr(self.erc, 'handoff_torque', False)))  # DD-Angle: decided for angle, torque still steers
     self.feature_status.append(next((d[2] >> 5 for a, d, b in sends if (a, b) == (0x100, 0)), 0))
     self.log.append((self.speed, self.angle, self.erc.torque_cmd, self.erc.torque_limited, float(self.out.torque), self.erc.apply_angle_last,

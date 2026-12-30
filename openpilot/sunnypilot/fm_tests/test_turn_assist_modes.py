@@ -173,10 +173,11 @@ def test_blinker_pause_makes_all_of_it_inert():
 
 
 # --- at the wheel ---------------------------------------------------------------------------------------------------------
-def turn_from_a_stop(settings, frames=900, tap=None):
+def turn_from_a_stop(settings, frames=900, tap=None, push=None):
   """A signaled left turn from a stop, the wheel free to follow what is sent, Controls and panda in the loop. tap: a frame at
-  which the driver taps the wheel icon and then touches the wheel, which hands the turn from angle to torque."""
-  t = truck.Truck(truck.DUAL, settings, speed=0.0, controlsd=ControlsBench(settings=settings))
+  which the driver taps the wheel icon and then touches the wheel, which hands the turn from angle to torque. push: the driver's
+  torque by frame instead."""
+  t = truck.Truck(truck.DUAL, settings, speed=0.0, controlsd=ControlsBench(settings=settings), strict_rack=push is not None, free_wheel=push is not None)
   x = {k: np.zeros(frames) for k in ('plan_k', 'request', 'turn_prob', 'opposite', 'lane_prob')}
   x |= {k: np.zeros(frames, bool) for k in ('left', 'right', 'model_stop', 'lane_change')}
   i = np.arange(frames)
@@ -190,10 +191,11 @@ def turn_from_a_stop(settings, frames=900, tap=None):
     if k == tap:
       t.params.put_bool('RivianForceTorqueSteerReq', True, block=True)
     touch = tap is not None and tap + 20 <= k < tap + 60
-    t.step(speed=v[k], left=bool(x['left'][k]), model=model, plan_stop=bool(x['model_stop'][k]), hands=touch, driver=0.3 if touch else 0.0)
+    t.step(speed=v[k], left=bool(x['left'][k]), model=model, plan_stop=bool(x['model_stop'][k]), hands=touch,
+           driver=0.3 if touch else push(k) if push else 0.0)
     assist.append(t.controlsd.logged().fmTurnTorque)
   assert not t.refused, t.refused[:3]
-  return {**t.trace(), 'assist': np.array(assist)}
+  return {**t.trace(), 'assist': np.array(assist), 'preload': np.array(t.preload)}
 
 
 @pytest.mark.parametrize('controller', CONTROLLERS)

@@ -25,10 +25,10 @@ class Angle:
     return math.radians(self.wanted)
 
 
-def controller(mode, **kw):
+def controller(mode, tune=steer_tune.STOCK, **kw):
   CP = CarInterface.get_non_essential_params('RIVIAN_R1')
   CP.flags = int(RivianFlags.ANGLE_HARNESS | RivianFlags.DUAL_INTERCEPT)  # Gen 1, as his: the touch sensor counts
-  c = fm_handover.controller(CP, steer_tune.STOCK, mode, **kw)
+  c = fm_handover.controller(CP, tune, mode, **kw)
   c.VM = Angle()
   return c
 

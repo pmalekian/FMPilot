@@ -219,7 +219,8 @@ def test_dd_torque_steers_until_angle_takes_over():
   assert np.diff(np.flatnonzero(np.diff(status))).min() > 25  # the EPAS latches an error on two quick changes
   # then the angle command speeds up over 0.8 s
   steps = np.abs(np.diff(x['angle_command'][back - 1:back + 80]))
-  assert (steps <= 0.25 + 2.25 * np.arange(1, len(steps) + 1) / 80 + 1e-6).all()
+  follows = np.array([2 in t.waiting[i - 1:i + 1] for i in range(back, back + 80)])  # Angle-Torque Overlap: at the wheel until the rack is on
+  assert (follows | (steps <= 0.25 + 2.25 * np.arange(1, len(steps) + 1) / 80 + 1e-6)).all() and follows.sum() <= 5
 
 
 def test_dd_a_push_while_it_prepares_keeps_torque():
@@ -371,7 +372,7 @@ def test_an_overlap_cut_short_is_cancelled(mode, ended_by):
     t.step(speed=min(6.5 + 0.25 * i, 10.0), curvature=0.008 if after else 0.04, torque=None if after else -0.9)
     after += not forced()
     if after >= 2:
-      assert not t.erc.toi_act_cmd and not t.erc.torque_cmd and t.erc.angle_active, i
+      assert t.preload[-1] or (not t.erc.toi_act_cmd and not t.erc.torque_cmd and t.erc.angle_active), i
   assert after > 90 and t.eac == 2
   n = len(t.log)
   t.run(60, speed=10.0, curvature=0.008, driver=-5.0, hands=HAND)
