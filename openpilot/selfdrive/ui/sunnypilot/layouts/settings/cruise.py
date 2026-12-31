@@ -118,7 +118,7 @@ class CruiseLayout(Widget):
       title=tr("Use Legacy (Chill) Speed Control"),
       # Keep a literal so the AST translation extractor sees the complete message.
       # A callable, re-read each frame, so the tap speed follows the metric setting.
-      description=lambda: tr('Off (default): the driving model can slow the car below the set speed, as in Experimental Mode. On: cruise holds the set speed and slows only for a lead car, like the old Chill mode. With it on the car will not slow for stop lights, stop signs or curves; turn on Curve Speed Control for curves. Can only be changed here while parked. While driving above {speed}, tap the MAX box to switch it; the set speed shows light blue while it is on.').format(speed="30 km/h" if ui_state.is_metric else "20 mph"),  # noqa: E501
+      description=lambda: tr('Off (default): the driving model can slow the car below the set speed, as in Experimental Mode. On: cruise holds the set speed and slows only for a lead car, like the old Chill mode. With it on the car will not slow for stop lights, stop signs or curves; turn on Curve Speed Control for curves. Can be changed while driving. Above {speed} you can also tap the MAX box to switch it; the set speed shows light blue while it is on.').format(speed="30 km/h" if ui_state.is_metric else "20 mph"),  # noqa: E501
       param="LegacySpeedControl")
 
     self.speed_boost_option = option_item_sp(
@@ -177,7 +177,7 @@ class CruiseLayout(Widget):
       description=tr("Gap behind a stopped lead car (4.5 to 6.0 m). Default 6.0 m. " +
                      "Only active when cruise set speed is 50 kph / 31 mph or below; " +
                      "reverts to 6.0 m above that speed. " +
-                     "Takes effect after changing from OffRoad to OnRoad."),
+                     "Can be changed while driving."),
       param="SPStopDistance",
       min_value=45,
       max_value=60,
@@ -197,7 +197,7 @@ class CruiseLayout(Widget):
       title=tr("Following Distance Offset"),
       description=tr("Scales the time-gap to the lead car across all personality modes. " +
                      "Negative = follow closer; positive = follow further. " +
-                     "Takes effect after changing from OffRoad to OnRoad."),
+                     "Can be changed while driving."),
       param="SPFollowingTimeOffset",
       min_value=-20,
       max_value=20,
@@ -209,7 +209,7 @@ class CruiseLayout(Widget):
       title=tr("Live Learning Speed Correction"),
       description=tr("Let the car learn how far its wheel speed drifts from GPS, and aim the cruise " +
                      "set speed at the GPS figure. Also corrects the Always Display True Speed readout. " +
-                     "Takes effect after changing from OffRoad to OnRoad."),
+                     "Can be changed while driving."),
       param="SPLiveSpeedCorrectionEnabled",
       callback=self._on_live_speed_correction_toggle)
 
@@ -239,7 +239,7 @@ class CruiseLayout(Widget):
                      "whatever the speed limit, your offset or the stalk asks for: useful when towing. " +
                      "Engaging above it brings the truck down to it. Speed Limit Assist still slows for lower limits. " +
                      "Off changes nothing. The number is in km/h or mph, whichever the device shows, so check it after switching units. " +
-                     "Takes effect after changing from OffRoad to OnRoad."),
+                     "Can be changed while driving."),
       param="RivianMaxCruiseSpeed",
       min_value=0,
       max_value=140,
@@ -378,15 +378,15 @@ class CruiseLayout(Widget):
           self.icbm_toggle.show_description(True)
 
       if has_long or has_icbm:
-        self.custom_acc_toggle.action_item.set_enabled(((has_long and not ui_state.CP.pcmCruise) or has_icbm) and ui_state.is_offroad())
+        self.custom_acc_toggle.action_item.set_enabled((has_long and not ui_state.CP.pcmCruise) or has_icbm)
         self.scc_v_toggle.action_item.set_enabled(True)
         self.scc_m_toggle.action_item.set_enabled(True)
         # Curve Speed Control feeds the longitudinal planner, so it only does anything with openpilot
         # longitudinal active -- gate it like the mici UI, which hides it on has_longitudinal_control,
         # instead of leaving it always-on here.
         self.curve_speed_toggle.action_item.set_enabled(has_long)
-        self.following_time_offset.action_item.set_enabled(has_long and ui_state.is_offroad())
-        self.model_controls_speed_toggle.action_item.set_enabled(has_long and ui_state.is_offroad())
+        self.following_time_offset.action_item.set_enabled(has_long)
+        self.model_controls_speed_toggle.action_item.set_enabled(has_long)
         model_speed = has_long and not ui_state.params.get_bool("LegacySpeedControl")
         self.speed_boost_option.set_visible(model_speed)
         self.speed_boost_option.action_item.set_enabled(model_speed)
@@ -395,18 +395,18 @@ class CruiseLayout(Widget):
           w.set_visible(boost_on)
           w.action_item.set_enabled(boost_on)
         self.lead_sensitivity_toggle.action_item.set_enabled(has_long)
-        self.stop_distance_option.action_item.set_enabled(has_long and ui_state.is_offroad())
-        self.stop_distance_personality.action_item.set_enabled(has_long and ui_state.is_offroad())
-        self.live_speed_correction_toggle.action_item.set_enabled(has_long and ui_state.is_offroad())
+        self.stop_distance_option.action_item.set_enabled(has_long)
+        self.stop_distance_personality.action_item.set_enabled(has_long)
+        self.live_speed_correction_toggle.action_item.set_enabled(has_long)
         live_spd = has_long and ui_state.params.get_bool("SPLiveSpeedCorrectionEnabled")
         self.cruise_speed_offset.set_visible(live_spd)
-        self.cruise_speed_offset.action_item.set_enabled(live_spd and ui_state.is_offroad())
+        self.cruise_speed_offset.action_item.set_enabled(live_spd)
 
         example = "2 km/h" if ui_state.is_metric else "2 km/h (about 1.2 mph)"
         new_spd_desc = tr("How far the wheel speed reads above GPS, in whole km/h, learned while cruising. " +
                           f"Positive means the wheels read high, for example +2 if they read {example} above GPS. " +
                           "Usually 0 on standard tires. Set it by hand if you already know your tire bias. " +
-                          "Takes effect after changing from OffRoad to OnRoad.")
+                          "Can be changed while driving.")
         if self.cruise_speed_offset.description != new_spd_desc:
           self.cruise_speed_offset.set_description(new_spd_desc)
       else:
@@ -442,13 +442,13 @@ class CruiseLayout(Widget):
         ui_state.params.remove("SPCruiseSpeedOffset")
 
       is_rivian_long = ui_state.CP.brand == "rivian" and has_long
-      self.rivian_resume_toggle.action_item.set_enabled(is_rivian_long and ui_state.is_offroad())
+      self.rivian_resume_toggle.action_item.set_enabled(is_rivian_long)
       self.rivian_button_offset.set_visible(is_rivian_long)
-      self.rivian_button_offset.action_item.set_enabled(is_rivian_long and ui_state.is_offroad())
+      self.rivian_button_offset.action_item.set_enabled(is_rivian_long)
       has_kit = ui_state.CP_SP is not None and bool(ui_state.CP_SP.flags & RivianFlagsSP.LONGITUDINAL_HARNESS_UPGRADE)
       is_rivian_no_kit = is_rivian_long and not has_kit
       self.rivian_max_speed.set_visible(is_rivian_no_kit)
-      self.rivian_max_speed.action_item.set_enabled(is_rivian_no_kit and ui_state.is_offroad())
+      self.rivian_max_speed.action_item.set_enabled(is_rivian_no_kit)
       if not is_rivian_long and car_recognized:
         ui_state.params.remove("RivianResumeEnabled")
         ui_state.params.remove("RivianCruiseButtonOffset")
@@ -459,7 +459,7 @@ class CruiseLayout(Widget):
       new_btn_desc = tr("Shifts the grid a long press of the speed button snaps to. " +
                         f"The set speed lands on multiples of {step_text} plus this offset. " +
                         f"0 leaves it on plain multiples of {step_text}. Useful range: {range_text}. " +
-                        "Takes effect after changing from OffRoad to OnRoad.")
+                        "Can be changed while driving.")
       if self.rivian_button_offset.description != new_btn_desc:
         self.rivian_button_offset.set_description(new_btn_desc)
 

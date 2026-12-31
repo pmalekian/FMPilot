@@ -33,6 +33,8 @@ UNWIND_TAU = 0.03  # s
 FADE_BP = [20.0, 60.0]  # deg of the target
 FADE_V = [1.0, 0.0]
 FADE_FLOOR = 0.03  # s
+# switched off while angle steers: once the filter holds back less than this, so the command doesn't step
+SWITCH_OFF_DEG = 0.3
 
 
 class SmoothingMode(IntEnum):
@@ -88,9 +90,13 @@ class CriticallyDampedFilter:
     return self.x
 
 
+def valid_level(level) -> int:
+  return level if level in SOFT_TAU else DEFAULT_LEVEL
+
+
 class AngleSoftness:
   def __init__(self, level: int):
-    self.level = level if level in SOFT_TAU else DEFAULT_LEVEL
+    self.level = valid_level(level)
     self.filter = CriticallyDampedFilter(0.0, 0.0, DT_CTRL)
     self.held_back = 0.0  # deg, target minus what goes out, for logs
 
@@ -108,3 +114,15 @@ class AngleSoftness:
     angle = self.filter.update(target)
     self.held_back = target - angle
     return angle
+
+
+def follow_setting(softness: AngleSoftness | None, level: int | None, angle_active: bool, angle: float) -> AngleSoftness | None:
+  """The setting changed while driving, once per frame. level: None for off. angle: the angle command on the wire. Switching on starts from
+  it, a new level goes on from where the filter is, and switching off waits until the filter has caught up."""
+  if level is None:
+    return softness if softness is not None and angle_active and abs(softness.held_back) > SWITCH_OFF_DEG else None
+  if softness is None:
+    softness = AngleSoftness(level)
+    softness.reset(angle)
+  softness.level = valid_level(level)
+  return softness

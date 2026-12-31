@@ -130,6 +130,7 @@ class Controls(ControlsExt):
       CC.leftBlinker = model_v2.meta.laneChangeDirection == LaneChangeDirection.left
       CC.rightBlinker = model_v2.meta.laneChangeDirection == LaneChangeDirection.right
 
+    self.LaC = self.update_live_steering(self.LaC, self.CI, CC.latActive, CS.vEgo, self.desired_curvature)
     if not CC.latActive:
       self.LaC.reset()
     if not CC.longActive:
@@ -152,7 +153,7 @@ class Controls(ControlsExt):
                                                        bool(self.sm.all_checks(['modelV2'])), CS.steeringPressed)
     new_desired_curvature = self.rivian_offtrack.update(new_desired_curvature, CC.latActive)
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
-    lat_delay = self.sm["lateralDelay"].lateralDelay + get_lat_smooth_seconds(CS.vEgo, self.CP.lateralSmoothSeconds)
+    lat_delay = self.sm["lateralDelay"].lateralDelay + get_lat_smooth_seconds(CS.vEgo, self.low_speed.smooth_seconds)
 
     actuators.curvature = self.desired_curvature
     self.turn_assist.prepare(self.LaC, self.desired_curvature)

@@ -49,15 +49,18 @@ def _make(true_speed=False, live_correction=False, offset_kph=0, comma4=False, k
   cs._prev_stalk_down2 = cs._prev_stalk_down = False
   cs._frames_since_acc_on = 0
   cs._increase_long_pressed = cs._decrease_long_pressed = False
-  cs.cruise_button_offset = params.pop("button_offset", 0)
+  button_offset, resume = params.pop("button_offset", 0), params.pop("resume", False)
+  max_setting = 0 if kit else params.pop("max_setting", 0)
+  cs.cruise_button_offset = 0
   metric_setting = params.pop("metric_setting", False)
-  cs.max_set_speed = MAX_SET_SPEED if kit else max_cruise_speed(params.pop("max_setting", 0), metric_setting)  # as __init__ does
-  cs._params = FakeParams(TrueVEgoUI=true_speed, SPLiveSpeedCorrectionEnabled=live_correction,
-                          SPCruiseSpeedOffset=offset_kph, **params)
+  cs.max_set_speed = MAX_SET_SPEED
+  cs._params = FakeParams(TrueVEgoUI=true_speed, SPLiveSpeedCorrectionEnabled=live_correction, SPCruiseSpeedOffset=offset_kph,
+                          RivianCruiseButtonOffset=button_offset, RivianResumeEnabled=resume, RivianMaxCruiseSpeed=max_setting,
+                          IsMetric=metric_setting, **params)
   cs._speed_pref_counter = 0
   cs._shows_true_speed_setting = not comma4
-  cs._resume_enabled = params.pop("resume", False)
   cs._refresh_speed_prefs()
+  cs._refresh_cruise_settings()
   return cs
 
 

@@ -82,6 +82,11 @@ class LatControlTorqueStarPilot(LatControlTorque):
 
     self.turn_assist = turn_assist
 
+  def continue_from(self, torque_params, v_ego, curvature):
+    super().continue_from(torque_params, v_ego, curvature)
+    self.curvature_buffer.extend([curvature] * self.curvature_buffer_len)
+    self.previous_setpoint = curvature * v_ego ** 2
+
   def update_headroom(self, v_ego_raw):
     self.headroom_weight = min(self.headroom_weight + self.dt / HEADROOM_RAMP_SECONDS, 1.0)
     headroom = 1.0 if self.headroom is None else self.headroom(v_ego_raw)

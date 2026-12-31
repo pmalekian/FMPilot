@@ -36,7 +36,7 @@ class CarStateExt:
     from openpilot.common.params import Params
 
     params = Params()
-    self._resume_enabled: bool = params.get_bool("RivianResumeEnabled")
+    self._resume_enabled = False
     self.last_active_set_speed: float | None = None
     self._prev_cruise_enabled: bool = False
     self._resume_eligible: bool = False
@@ -49,11 +49,9 @@ class CarStateExt:
     self._increase_long_pressed: bool = False
     self._decrease_long_pressed: bool = False
     # Shifts the grid a long press snaps to, so it can land on the numbers the driver actually wants.
-    self.cruise_button_offset = max(0, min(6, params.get("RivianCruiseButtonOffset", return_default=True)))
+    self.cruise_button_offset = 0
     # Without the kit: the driver's own top speed (Maximum Cruise Speed setting), 0 = none.
     self.max_set_speed = MAX_SET_SPEED
-    if not (CP_SP.flags & RivianFlagsSP.LONGITUDINAL_HARNESS_UPGRADE):
-      self.max_set_speed = max_cruise_speed(params.get("RivianMaxCruiseSpeed", return_default=True), params.get_bool("IsMetric"))
 
     # What the driver actually sees on the speedometer, mirrored from speed_renderer.py, so the set
     # speed can be snapped to that number rather than to the dash cluster's own.
@@ -66,6 +64,20 @@ class CarStateExt:
     except ImportError:  # opendbc on its own (its test suite): no device to ask
       self._shows_true_speed_setting = True
     self._refresh_speed_prefs()
+    self._refresh_cruise_settings()
+
+  def _refresh_cruise_settings(self) -> None:
+    # FM Pilot: about once a second, so they can change while driving
+    resume_enabled = self._params.get_bool("RivianResumeEnabled")
+    if self._resume_enabled and not resume_enabled:
+      # nothing half armed is left: an armed resume keeps a stalk tap from setting the speed
+      self.last_active_set_speed = None
+      self._resume_eligible = False
+      self._resume_acc_counter = 0
+    self._resume_enabled = resume_enabled
+    self.cruise_button_offset = max(0, min(6, self._params.get("RivianCruiseButtonOffset", return_default=True)))
+    if not self.CP_SP.flags & RivianFlagsSP.LONGITUDINAL_HARNESS_UPGRADE:
+      self.max_set_speed = max_cruise_speed(self._params.get("RivianMaxCruiseSpeed", return_default=True), self._params.get_bool("IsMetric"))
 
   def _refresh_speed_prefs(self) -> None:
     self._true_v_ego_ui = self._shows_true_speed_setting and self._params.get_bool("TrueVEgoUI")
@@ -125,11 +137,12 @@ class CarStateExt:
     has_kit = bool(self.CP_SP.flags & RivianFlagsSP.LONGITUDINAL_HARNESS_UPGRADE)
 
     if self.CP.openpilotLongitudinalControl:
-      # pick up a display preference changed while parked without needing a new drive
+      # pick up a changed setting without needing a new drive
       self._speed_pref_counter += 1
       if self._speed_pref_counter >= 100:  # ~1 s at the 100 Hz car loop
         self._speed_pref_counter = 0
         self._refresh_speed_prefs()
+        self._refresh_cruise_settings()
 
       if has_kit:
         button_events.extend(self._update_wheel_buttons(can_parsers))

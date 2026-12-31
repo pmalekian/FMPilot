@@ -48,6 +48,7 @@ from openpilot.selfdrive.modeld.constants import ModelConstants, Plan
 from openpilot.selfdrive.modeld.helpers import MODELS_DIR, chestnut_present, chestnut_compiled, modeld_pkl_path, load_oob, wait_for_chestnut
 from openpilot.sunnypilot.livedelay.helpers import get_lat_delay
 from openpilot.sunnypilot.modeld_v2.modeld_base import ModelStateBase
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_low_speed import LowSpeedSettings
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.turn_intent import TurnIntent
 from openpilot.sunnypilot.selfdrive.controls.lib.relc import RoadEdgeLaneChangeController
 from openpilot.sunnypilot import jetlink_adapter, read_setting
@@ -369,6 +370,7 @@ def main(demo=False):
   long_delay = CP.longitudinalActuatorDelay + LONG_SMOOTH_SECONDS
   prev_action = log.ModelDataV2.Action()
   crawl_hold = CrawlHold()
+  low_speed = LowSpeedSettings(CP, params, DT_MDL)  # FM Pilot
 
   DH = DesireHelper()
   RELC = RoadEdgeLaneChangeController()
@@ -413,10 +415,11 @@ def main(demo=False):
     is_rhd = sm["driverMonitoringState"].isRHD
     frame_id = sm["narrowRoadCameraState"].frameId
     v_ego = max(sm["carState"].vEgo, 0.)
+    low_speed.update()
     model.lat_delay = get_lat_delay(params, sm["lateralDelay"].lateralDelay)
     # dev's lat_delay source (the live lagd value) + the car's speed-scheduled crawl smoothing;
     # lateralSmoothSeconds is 0 on every car but the Rivian angle harness, so this is dev's line elsewhere
-    lat_smooth_seconds = get_lat_smooth_seconds(v_ego, CP.lateralSmoothSeconds)
+    lat_smooth_seconds = get_lat_smooth_seconds(v_ego, low_speed.smooth_seconds)
     lat_delay = sm["lateralDelay"].lateralDelay + lat_smooth_seconds
     if sm.updated["extrinsicsCalibration"] and sm.seen['narrowRoadCameraState'] and sm.seen['deviceState']:
       device_from_calib_euler = np.array(sm["extrinsicsCalibration"].rpyCalib, dtype=np.float32)
@@ -492,7 +495,7 @@ def main(demo=False):
       action = get_action_from_model(model_output, prev_action, lat_action_t, long_action_t, v_ego, lat_smooth_seconds)
       plan_xy = model_output['plan'][0][:, Plan.POSITION]
       action.desiredCurvature = crawl_hold.update(action.desiredCurvature, prev_action.desiredCurvature, v_ego,
-                                                  plan_xy[:, 0], plan_xy[:, 1], CP.lateralCrawlHoldSpeed,
+                                                  plan_xy[:, 0], plan_xy[:, 1], low_speed.hold_speed,
                                                   sm['carControl'].latActive)
       prev_action = action
       fill_model_msg(modelv2_send, model_output, action,

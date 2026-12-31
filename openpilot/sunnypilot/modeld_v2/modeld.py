@@ -53,6 +53,7 @@ from openpilot.sunnypilot.modeld_v2.frame_fusion import fused_with_warp
 from openpilot.sunnypilot.modeld_v2.model_adapters import get_model_adapter
 from openpilot.sunnypilot.models.helpers import get_active_bundle
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.helpers import is_rivian
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_low_speed import LowSpeedSettings
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.turn_intent import TurnIntent
 from openpilot.sunnypilot.selfdrive.controls.lib.relc import RoadEdgeLaneChangeController
 from openpilot.sunnypilot import jetlink_adapter, read_setting
@@ -408,6 +409,7 @@ def main(demo=False):
   blendful_enabled = False
   blendful_turn_release = False
   crawl_hold = CrawlHold()
+  low_speed = LowSpeedSettings(CP, params, DT_MDL)  # FM Pilot
   starpilot_curvature = False
   creep_turn = CreepTurn()
 
@@ -451,6 +453,7 @@ def main(demo=False):
     is_rhd = sm["driverMonitoringState"].isRHD
     frame_id = sm["narrowRoadCameraState"].frameId
     v_ego = max(sm["carState"].vEgo, 0.)
+    low_speed.update()
     if sm.frame % 60 == 0:
       model.lat_delay = get_lat_delay(params, sm["lateralDelay"].lateralDelay)
       model.PLANPLUS_CONTROL = params.get("PlanplusControl", return_default=True)
@@ -464,7 +467,7 @@ def main(demo=False):
     lat_smooth_seconds = model.LAT_SMOOTH_SECONDS
     generation = getattr(model, 'generation', None)
     if generation is not None and generation >= 10:
-      lat_smooth_seconds = max(lat_smooth_seconds, get_lat_smooth_seconds(v_ego, CP.lateralSmoothSeconds))
+      lat_smooth_seconds = max(lat_smooth_seconds, get_lat_smooth_seconds(v_ego, low_speed.smooth_seconds))
     lat_delay = model.lat_delay + lat_smooth_seconds
     if sm.updated["extrinsicsCalibration"] and sm.seen['narrowRoadCameraState'] and sm.seen['deviceState']:
       device_from_calib_euler = np.array(sm["extrinsicsCalibration"].rpyCalib, dtype=np.float32)
@@ -560,7 +563,7 @@ def main(demo=False):
       if 'plan' in model_output:
         plan_xy = model_output['plan'][0][:, Plan.POSITION]
         action.desiredCurvature = crawl_hold.update(action.desiredCurvature, prev_action.desiredCurvature, v_ego,
-                                                    plan_xy[:, 0], plan_xy[:, 1], CP.lateralCrawlHoldSpeed,
+                                                    plan_xy[:, 0], plan_xy[:, 1], low_speed.hold_speed,
                                                     sm['carControl'].latActive)
       previous_curvature = prev_action.desiredCurvature
       prev_action = action

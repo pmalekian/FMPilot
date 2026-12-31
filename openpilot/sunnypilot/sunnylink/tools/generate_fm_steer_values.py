@@ -39,9 +39,6 @@ def value_row(value: value_table.SteerValue) -> str:
       visibility:
       - {{type: capability, field: brand, equals: rivian}}
       - {{type: param, key: FM_SteerValuesApply, equals: true}}
-      needs_onroad_cycle: true
-      enablement:
-      - $ref: '#/macros/offroad'
 """
 
 

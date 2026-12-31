@@ -175,8 +175,6 @@ class DrivingLayoutMici(NavScroller):
       long_avail = ui_state.has_longitudinal_control
       for w in (self._personality_toggle, self._curve_speed_toggle, self._model_controls_speed_toggle):
         w.set_visible(long_avail)
-      # like the sunnylink setting, this only changes while parked
-      self._model_controls_speed_toggle.set_enabled(lambda: ui_state.is_offroad())
     self._update_speed_boost_visibility()
     for w in (self._speed_boost, self._speed_boost_min, self._speed_boost_max):
       w.refresh()

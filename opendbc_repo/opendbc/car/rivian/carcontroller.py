@@ -1,6 +1,7 @@
 import numpy as np
 from opendbc.can import CANPacker
 from opendbc.car import Bus, structs
+from opendbc.car.carlog import carlog
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.interfaces import CarControllerBase
 from opendbc.car.rivian.angle_toggle import AngleSteerToggle
@@ -31,6 +32,11 @@ LOW_SPEED_TORQUE_HYST_MS = 3 * CV.MPH_TO_MS
 
 # MADS modes in which the panda revokes lateral on a brake press (mads.h, MADS_DISENGAGE_REASON_BRAKE)
 BRAKE_DROPS_LATERAL = ALTERNATIVE_EXPERIENCE.MADS_DISENGAGE_LATERAL_ON_BRAKE | ALTERNATIVE_EXPERIENCE.MADS_PAUSE_LATERAL_ON_BRAKE
+
+# FM Pilot: settings that can change while driving are read every 0.5 s. A new Handover Mode or Angle-Torque Overlap waits until openpilot
+# hasn't steered for as long
+LIVE_SETTINGS_FRAMES = 50
+SWITCH_IDLE_FRAMES = 50
 
 # The stock ACM answers an ACC stalk press within ~30 ms when it takes it. If it hasn't after this long, it declined.
 ACM_ENGAGE_TIMEOUT_FRAMES = 50  # 0.5 s
@@ -76,13 +82,17 @@ class CarController(CarControllerBase, MadsCarController):
     # FM Pilot: AdventurePilot's hand-over between angle and torque, or another fork's (fm_handover.py)
     assist_yield = self._params is not None and self._params.get_bool("FM_AssistYield")
     overlap = self._params is not None and self._params.get_bool("FM_AngleTorqueOverlap")
-    self.erc = fm_handover.controller(CP, tune, fm_handover.read_mode(self._params), assist_yield, overlap)
+    self._handover = (fm_handover.read_mode(self._params), overlap)  # as set, and as driven:
+    self._handover_used = self._handover
+    self._steering_idle_frames = 0
+    self._feature_status_sent = 0
+    self.erc = fm_handover.controller(CP, tune, self._handover[0], assist_yield, overlap)
     # FM Pilot: the tune's torque smoothing isn't reported to openpilot as a limit
     self.erc.smoothing_not_limit = self._params is not None and self._params.get_bool("FM_TorqueSmoothingNotLimit")
     # FM Pilot: the low-speed smoothing choice. AdventurePilot's own is in CarParams (sunnypilot/car/interfaces.py)
-    if self.angle_harness and self._params is not None:
-      if fm_softness.smoothing_mode(self._params.get(fm_softness.PARAM_MODE, return_default=True)) == fm_softness.SmoothingMode.DD_SOFTNESS:
-        self.erc.softness = fm_softness.AngleSoftness(self._params.get(fm_softness.PARAM_LEVEL, return_default=True))
+    self._softness_level = self._read_softness_level()
+    if self._softness_level is not None:
+      self.erc.softness = fm_softness.AngleSoftness(self._softness_level)
 
     # angle-steering hold-to-confirm toggle (angle hardware only)
     self._angle_toggle = AngleSteerToggle()
@@ -92,7 +102,7 @@ class CarController(CarControllerBase, MadsCarController):
     self._angle_eff_last = False
     self._angle_phase_last = 0
     self._angle_sat_last = None  # None sentinel: first frame always writes, seeding the param so a
-                                 # stale True from a prior boot cannot latch the warning on
+    # stale True from a prior boot cannot latch the warning on
     # "always torque below speed" setting (display units -> m/s, 0 = off) and its latched state
     self._angle_min_speed_ms = 0.0
     self._low_speed_torque = False
@@ -100,6 +110,33 @@ class CarController(CarControllerBase, MadsCarController):
       self._angle_master_on = self._params.get_bool("RivianEnableAngleSteering")
       # converts an older mph value (or one from before a units switch) to the display units once, at the start of a drive
       self._angle_min_speed_ms = migrate_angle_min_speed(self._params)
+
+  def _read_softness_level(self) -> int | None:
+    """FM Pilot: DD Softness's level, None while it isn't the low-speed smoothing."""
+    if not self.angle_harness or self._params is None:
+      return None
+    if fm_softness.smoothing_mode(self._params.get(fm_softness.PARAM_MODE, return_default=True)) != fm_softness.SmoothingMode.DD_SOFTNESS:
+      return None
+    return fm_softness.valid_level(self._params.get(fm_softness.PARAM_LEVEL, return_default=True))
+
+  def _update_live_settings(self, CS):
+    """FM Pilot: the steering settings that can change while driving. The torque tune isn't one: the panda has its limits for the drive."""
+    if self._params is not None and self.frame % LIVE_SETTINGS_FRAMES == LIVE_SETTINGS_FRAMES // 2:
+      self.erc.assist_yield = self._params.get_bool("FM_AssistYield")
+      self.erc.smoothing_not_limit = self._params.get_bool("FM_TorqueSmoothingNotLimit")
+      self._softness_level = self._read_softness_level()
+      if self.angle_harness:
+        self._handover = (fm_handover.read_mode(self._params), self._params.get_bool("FM_AngleTorqueOverlap"))
+
+    self.erc.softness = fm_softness.follow_setting(self.erc.softness, self._softness_level, self.erc.angle_active, self.erc.apply_angle_last)
+
+    self._steering_idle_frames = 0 if self.mads.lat_active else self._steering_idle_frames + 1
+    # the rack latches an error if ACM_FeatureStatus changes twice in a row, so not while a mode still has a change to send
+    settled = self._feature_status_sent == int(CS.out.cruiseState.enabled)
+    if self._handover != self._handover_used and self._steering_idle_frames > SWITCH_IDLE_FRAMES and settled:
+      self.erc = fm_handover.replace(self.erc, *self._handover, self._feature_status_sent)
+      self._handover_used = self._handover
+      carlog.warning(f"FM Pilot: handover mode {int(self._handover[0])}, overlap {self._handover[1]}")
 
   def update_live_params(self, roll, angle_offset_deg, stiffness_factor, steer_ratio):
     self.erc.roll = roll
@@ -118,6 +155,7 @@ class CarController(CarControllerBase, MadsCarController):
     # Agreeing with the panda here keeps the 0x110 stream unbroken, as the 0x160 path below already does.
     if self.mads.lat_active and CS.out.brakePressed and (self.CP.alternativeExperience & BRAKE_DROPS_LATERAL):
       self.mads = self.mads._replace(lat_active=False)
+    self._update_live_settings(CS)
     actuators = CC.actuators
     can_sends = []
 
@@ -194,6 +232,7 @@ class CarController(CarControllerBase, MadsCarController):
         feature_status = 1 if CS.out.cruiseState.enabled else 0  # mirror stock cruise state
       if self.erc.feature_status is not None:
         feature_status = self.erc.feature_status
+      self._feature_status_sent = feature_status
       for bus in ANGLE_TX_BUSES:
         can_sends.append(create_angle_steering(self.packer, self.frame, self.erc.apply_angle_last, self.erc.angle_active, bus))
         can_sends.append(create_acm_status(self.packer, self.frame, feature_status, bus))

@@ -12,13 +12,16 @@ from openpilot.cereal import log, custom
 from opendbc.car import structs
 from opendbc.car.rivian.steer_tune import controller_headroom
 from openpilot.common.params import Params
+from openpilot.common.realtime import DT_CTRL
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.controls.lib.latcontrol_torque import LatControlTorque
 from openpilot.sunnypilot import PARAMS_UPDATE_PERIOD
 from openpilot.sunnypilot.livedelay.helpers import get_lat_delay
 from openpilot.sunnypilot.modeld_v2.modeld_base import ModelStateBase
 from openpilot.sunnypilot.selfdrive.controls.lib.blinker_pause_lateral import BlinkerPauseLateral
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_low_speed import LowSpeedSettings
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_starpilot.controller import LatControlTorqueStarPilot
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_starpilot.live_settings import APPLY_KEY, CONTROLLER_KEY, SavedSettings, ValuesRamp
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_starpilot.values import SurfaceValues
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.controls import TurnAssistControl
 from openpilot.sunnypilot.selfdrive.controls.lib.lane_centering import LaneCenteringController
@@ -26,6 +29,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.latcontrol_torque_v0 import Lat
 from openpilot.sunnypilot.selfdrive.controls.lib.rivian_offtrack import RivianOfftrack
 
 STARPILOT_TUNED = 1  # FM_SteerController. Any other value is the stock AdventurePilot controller
+SWITCH_IDLE_TIME = 0.5  # s without steering before a controller picked while driving takes over
 
 
 class ControlsExt(ModelStateBase):
@@ -37,6 +41,8 @@ class ControlsExt(ModelStateBase):
     self.blinker_pause_lateral = BlinkerPauseLateral()
     self.lane_centering = LaneCenteringController(params)
     self.rivian_offtrack = RivianOfftrack(CP, params)
+    self.low_speed = LowSpeedSettings(CP, params, DT_CTRL)
+    self.steering_idle_time = 0.0
     self.lat_active = False
     self._lead_frame = -1
     self._leads: tuple[dict, dict] = ({}, {})
@@ -49,30 +55,65 @@ class ControlsExt(ModelStateBase):
     self.pm_services_ext = ['carControlSP']
 
   def initialize_lateral_control(self, lac, CI, dt):
-    # The names are carControlSP.fmSteerController's
-    self.fm_steer_controller = 'stock'
-    if self.CP.lateralTuning.which() == 'torque':
-      if self.CP.brand == 'rivian' and self.params.get("FM_SteerController", return_default=True) == STARPILOT_TUNED:
-        self.fm_steer_controller = 'starPilot'
-        lac = LatControlTorqueStarPilot(self.CP, self.CP_SP, CI, dt, headroom=controller_headroom(self.CP, self.CP_SP))
-      elif self.params.get("TorqueControlTune") == 0.0:
-        self.fm_steer_controller = 'stockV0'
-        lac = LatControlTorqueV0(self.CP, self.CP_SP, CI, dt)
-
-    self.fm_values_status = self.apply_steer_values(lac)
+    self.steering_settings = SavedSettings(self.params) if self.CP.lateralTuning.which() == 'torque' else None
+    self.v0_tune = self.params.get("TorqueControlTune") == 0.0  # for the drive
+    lac = self.create_torque_controller(lac, CI, dt)
     self.turn_assist = TurnAssistControl(self.CP, self.params)
     return lac
 
-  def apply_steer_values(self, lac) -> str:
-    """FM Pilot: gives the saved steering values to the controller, once per drive. Returns carControlSP.fmValuesStatus."""
-    if not self.params.get_bool("FM_SteerValuesApply"):
-      return 'off'
+  def _wanted_controller(self) -> str:
+    """FM Pilot: the names are carControlSP.fmSteerController's."""
+    if self.CP.brand == 'rivian' and self.steering_settings is not None and self.steering_settings.get(CONTROLLER_KEY) == STARPILOT_TUNED:
+      return 'starPilot'
+    return 'stockV0' if self.v0_tune and self.CP.lateralTuning.which() == 'torque' else 'stock'
+
+  def create_torque_controller(self, stock, CI, dt):
+    """stock: a LatControl for the stock controller, None to make one."""
+    self.fm_steer_controller = self._wanted_controller()
+    if self.fm_steer_controller == 'starPilot':
+      lac = LatControlTorqueStarPilot(self.CP, self.CP_SP, CI, dt, headroom=controller_headroom(self.CP, self.CP_SP))
+    elif self.fm_steer_controller == 'stockV0':
+      lac = LatControlTorqueV0(self.CP, self.CP_SP, CI, dt)
+    else:
+      lac = LatControlTorque(self.CP, self.CP_SP, CI, dt) if stock is None else stock
+    values, self.fm_values_status = self.saved_steer_values(lac)
+    self.values_ramp = ValuesRamp(values, dt)
+    if isinstance(lac, LatControlTorque):
+      lac.values = values
+    return lac
+
+  def update_live_steering(self, lac, CI, lat_active: bool, v_ego: float, curvature: float):
+    """FM Pilot: the steering settings that can change while driving, every frame. Returns the lateral controller to go on with: a new one only
+    once openpilot hasn't steered for half a second."""
+    self.low_speed.update()
+    if self.steering_settings is None:
+      return lac
+    changed = self.steering_settings.update()
+    self.steering_idle_time = 0.0 if lat_active else self.steering_idle_time + DT_CTRL
+    if self._wanted_controller() != self.fm_steer_controller and self.steering_idle_time > SWITCH_IDLE_TIME:
+      old, lac = lac, self.create_torque_controller(None, CI, lac.dt)
+      lac.continue_from(old.torque_params, v_ego, curvature)
+      self._param_update_time = 0.0  # wobble damping is an attribute of the controller: read it now
+      cloudlog.warning(f"FM Pilot: steering controller {self.fm_steer_controller}, saved values {self.fm_values_status}")
+    elif changed:
+      values, self.fm_values_status = self.saved_steer_values(lac)
+      self.values_ramp.aim(values)
+      cloudlog.warning(f"FM Pilot: saved steering values {self.fm_values_status}")
+    if isinstance(lac, LatControlTorque):
+      lac.values = self.values_ramp.update()
+    return lac
+
+  def saved_steer_values(self, lac) -> tuple[SurfaceValues | None, str]:
+    """FM Pilot: the saved steering values for this controller, and carControlSP.fmValuesStatus."""
+    if self.steering_settings is None:
+      return None, 'notSupported' if self.params.get_bool(APPLY_KEY) else 'off'
+    if not self.steering_settings.get(APPLY_KEY):
+      return None, 'off'
     # They act inside the StarPilot law and AP's v1 law. V0 has no place for them, and NNLC and the jerk-aware controller replace what they
     # change in the v1 law; the StarPilot controller runs neither.
     if not isinstance(lac, LatControlTorque) or (self.fm_steer_controller == 'stock' and lac.extension.replaces_torque):
-      return 'notSupported'
-    lac.values, status = SurfaceValues.from_params(lambda key: self.params.get(key, return_default=True), self.CP)
-    return status
+      return None, 'notSupported'
+    return SurfaceValues.from_params(self.steering_settings.get, self.CP)
 
   def get_params_sp(self, sm: messaging.SubMaster) -> None:
     if time.monotonic() - self._param_update_time > PARAMS_UPDATE_PERIOD:

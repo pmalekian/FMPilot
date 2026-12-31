@@ -22,6 +22,7 @@ from openpilot.sunnypilot.models.helpers import get_active_bundle
 from opendbc.sunnypilot.car.rivian.values import RivianFlagsSP, max_cruise_speed
 
 LongitudinalPlanSource = custom.LongitudinalPlanSP.LongitudinalPlanSource
+SETTINGS_REFRESH_FRAMES = 20  # 1 s at 20 Hz
 
 
 class NoCurveSpeed:
@@ -64,22 +65,34 @@ class LongitudinalPlannerSP:
     self._gps_service = 'gpsLocation'
 
     if CP.openpilotLongitudinalControl:
-      _params = Params()
-      raw_stop = _params.get("SPStopDistance", return_default=True)
-      mpc.stop_distance = max(30, min(60, raw_stop)) / 10.0
-      mpc.personality_linked = _params.get_bool("SPStopDistancePersonality")
-      raw_offset = _params.get("SPFollowingTimeOffset", return_default=True)
-      mpc.t_follow_offset_pct = max(-20, min(20, raw_offset))
-      self.live_speed_correction = _params.get_bool("SPLiveSpeedCorrectionEnabled")
-      raw_spd = _params.get("SPCruiseSpeedOffset", return_default=True)
-      # the stored offset only applies with the setting on, as on the speedometer: switched off, cruise aims at the wheel speed
-      self.cruise_speed_offset_ms = max(-5, min(5, raw_spd)) * CV.KPH_TO_MS if self.live_speed_correction else 0.0
-      self._spd_ewa = float(raw_spd)
-      self._gps_service = get_gps_location_service(_params)
-      self._params = _params
-      max_setting = _params.get("RivianMaxCruiseSpeed", return_default=True)
-      if self.limit_sets_speed and max_setting and max_setting > 0:  # off leaves the usual ceiling
-        self.max_cruise_speed = max_cruise_speed(max_setting, _params.get_bool("IsMetric"))
+      self._params = Params()
+      self._gps_service = get_gps_location_service(self._params)
+      self._spd_offset_read: int | None = None  # SPCruiseSpeedOffset as last read,
+      self._spd_offset_learned: int | None = None  # and as last written by the learner
+      self._settings_frame = 0
+      self._read_settings()
+
+  def _read_settings(self) -> None:
+    """FM Pilot: about once a second, so they can change while driving."""
+    params = self._params
+    raw_stop = params.get("SPStopDistance", return_default=True)
+    self.mpc.stop_distance = max(30, min(60, raw_stop)) / 10.0
+    self.mpc.personality_linked = params.get_bool("SPStopDistancePersonality")
+    raw_offset = params.get("SPFollowingTimeOffset", return_default=True)
+    self.mpc.t_follow_offset_pct = max(-20, min(20, raw_offset))
+    self.live_speed_correction = params.get_bool("SPLiveSpeedCorrectionEnabled")
+    raw_spd = params.get("SPCruiseSpeedOffset", return_default=True)
+    if raw_spd not in (self._spd_offset_read, self._spd_offset_learned):
+      self._spd_ewa = float(raw_spd)  # set by the driver: learning goes on from there. Not on the learner's own writes, which land late
+      self._spd_offset_learned = None
+    self._spd_offset_read = raw_spd
+    offset = raw_spd if self._spd_offset_learned is None else self._spd_offset_learned
+    # the stored offset only applies with the setting on, as on the speedometer: switched off, cruise aims at the wheel speed
+    self.cruise_speed_offset_ms = max(-5, min(5, offset)) * CV.KPH_TO_MS if self.live_speed_correction else 0.0
+    max_setting = params.get("RivianMaxCruiseSpeed", return_default=True)
+    self.max_cruise_speed = V_CRUISE_MAX * CV.KPH_TO_MS
+    if self.limit_sets_speed and max_setting and max_setting > 0:  # off leaves the usual ceiling
+      self.max_cruise_speed = max_cruise_speed(max_setting, params.get_bool("IsMetric"))
 
   def update_targets(self, sm: messaging.SubMaster, v_ego: float, a_ego: float, v_cruise: float) -> tuple[float, float]:
     # Aim at the set speed as GPS measures it, not as the wheels report it.
@@ -167,6 +180,10 @@ class LongitudinalPlannerSP:
       self.curve_speed = NoCurveSpeed() if scc_curves else CurveSpeed(self.dt)
 
   def update(self, sm: messaging.SubMaster) -> None:
+    if self.openpilot_longitudinal:
+      self._settings_frame += 1
+      if self._settings_frame % SETTINGS_REFRESH_FRAMES == 0:
+        self._read_settings()
     self._update_curve_speed()
 
     self.events_sp.clear()
@@ -209,6 +226,7 @@ class LongitudinalPlannerSP:
       learned_offset = int(round(self._spd_ewa))
       learned_offset = max(-5, min(5, learned_offset))
       self._params.put("SPCruiseSpeedOffset", learned_offset)
+      self._spd_offset_learned = learned_offset
       self.cruise_speed_offset_ms = learned_offset * CV.KPH_TO_MS
 
   def publish_longitudinal_plan_sp(self, sm: messaging.SubMaster, pm: messaging.PubMaster, model_speed_off: bool = False,

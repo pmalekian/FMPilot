@@ -8,7 +8,6 @@ import math
 from collections.abc import Callable
 import raylib_nb as rl
 
-from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_starpilot import value_table
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.sunnypilot.widgets.list_view import ListItemSP, LineSeparatorSP
@@ -27,7 +26,7 @@ class SteerValueControl(OptionControlSP):
     self._default_percent = value.default_percent
     lowest, highest = value.percent_range
     super().__init__(value.param_key, round(lowest * SCALE), round(highest * SCALE), round(value_table.STEP_PERCENT * SCALE),
-                     enabled=ui_state.is_offroad, label_width=420, use_float_scaling=True, label_callback=self._label)
+                     label_width=420, use_float_scaling=True, label_callback=self._label)
 
   def _read_param(self) -> None:
     percent = self.params.get(self.param_key, return_default=True)
@@ -55,7 +54,7 @@ class FMSteerValuesSettingsLayout(Widget):
     self._intro = ListItemSP(
       title=lambda: tr("Saved Steering Values"),
       description=lambda: tr("Fine adjustments, in percent, applied on top of the selected steering controller. 0% changes nothing. " +
-                             "Turn the vehicle off to change them. They take effect on the next drive."),
+                             "Can be changed while driving."),
     )
     items = [self._intro]
     for group in value_table.GROUPS:

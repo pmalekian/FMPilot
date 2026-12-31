@@ -54,12 +54,16 @@ class CarSpecificEventsSP:
       # "Use enhanced Rivian MADS". Off, none of the Rivian MADS handling below runs and MADS is stock.
       self._rivian_enhanced_mads = bool(CP_SP.flags & RivianFlagsSP.ENHANCED_MADS)
       self._rivian_steering_mode_on_brake = read_steering_mode_param(CP, CP_SP, Params())
-      self._rivian_min_engage_speed_ms = int(Params().get("MadsMinEngageSpeed", return_default=True)) * CV.MPH_TO_MS  # stored in mph
+      self._rivian_settings_frame = 0
+      self._read_rivian_min_engage_speed()
       # angle-steering toggle message phase (CarController owns the state machine; we just render it).
       # Only angle-harness cars use it; poll at ~20Hz to keep the selfdrived loop light.
       self._rivian_angle_harness = bool(CP.flags & RivianFlags.ANGLE_HARNESS)
       self._angle_phase_prev = RivianAngleSteerPhase.QUIET
       self._angle_frame = 0
+
+  def _read_rivian_min_engage_speed(self) -> None:
+    self._rivian_min_engage_speed_ms = int(self._params.get("MadsMinEngageSpeed", return_default=True)) * CV.MPH_TO_MS  # stored in mph
 
   def update(self, CS: structs.CarState, events: Events):
     events_sp = EventsSP()
@@ -87,6 +91,9 @@ class CarSpecificEventsSP:
 
     elif self.CP.brand == 'rivian':
       if self._rivian_enhanced_mads:
+        self._rivian_settings_frame += 1
+        if self._rivian_settings_frame % 100 == 0:  # FM Pilot: once a second, so it can change while driving
+          self._read_rivian_min_engage_speed()
         in_park = CS.gearShifter == GearShifter.park
         # Set on frames where UP_2, Park or Reverse switches MADS off, so the brake PAUSE below stands aside.
         full_disable = False

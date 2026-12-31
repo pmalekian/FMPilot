@@ -70,7 +70,6 @@ class SteerValuesLayoutMici(NavScroller):
                      description=f"{tr(value.group)}: {label}.\n" +
                                  f"{low:.2f} % to {high:.2f} %. " + tr("Default") + f" {value.default_percent:.2f} %." +
                                  (f"\n{tr(value.note)}" if value.note else ""))
-    row.set_enabled(ui_state.is_offroad)
     return row
 
 
@@ -82,9 +81,8 @@ class SteeringLayoutMici(NavScroller):
                                    ((True, tr("angle (AdventurePilot)")), (False, tr("torque only"))), True,
                                    description=tr("Angle: AdventurePilot steers by wheel angle and falls back to torque.\n" +
                                                   "Torque only: angle steering is never used.\n" +
-                                                  "Change it while parked. Takes effect on the next drive."))
+                                                  "Can be changed while driving."))
     steering_mode.set_visible(has_angle_harness)
-    steering_mode.set_enabled(ui_state.is_offroad)
 
     handover_mode = ParamChoiceRow(tr("handover mode"), "FM_HandoverMode",
                                    ((0, tr("stock AdventurePilot")), (1, tr("DD-Angle")), (2, tr("EVPilot"))), 0,
@@ -95,24 +93,22 @@ class SteeringLayoutMici(NavScroller):
                                                   "9 mph (15 km/h). Angle returns when you stop pushing, and eases in.\n" +
                                                   "EVPilot: like stock, but only your own force counts, not the wheel's shake. Angle " +
                                                   "returns after 0.75 seconds hands off, never while the wheel moves or is pushed.\n" +
-                                                  "Takes effect on the next drive."))
+                                                  "Can be changed while driving. Applies once the car has not steered for half a second."))
     overlap = ParamToggleRow(tr("angle-torque overlap"), "FM_AngleTorqueOverlap",
                              description=tr("Torque takes over sooner when you push on the wheel and gets a small head start, and " +
                                             "the return to angle is softer.\n" +
                                             "Adds its own push test to the handover mode's. Above 20 mph (32 km/h) a push toward " +
                                             "your turn signal does not count for it.\n" +
-                                            "Takes effect on the next drive."))
+                                            "Can be changed while driving. Applies once the car has not steered for half a second."))
     for row in (handover_mode, overlap):
       row.set_visible(has_angle_harness)
-      row.set_enabled(ui_state.is_offroad)
 
     assist_yield = ParamToggleRow(tr("assist yield"), "FM_AssistYield",
                                   description=tr("When you steer tighter into a turn than the car wants, its steering torque stops " +
                                                  "pulling back.\n" +
                                                  "Acts below about 20 mph (32 km/h), with the wheel past 30 degrees and torque steering, " +
                                                  "in every handover mode.\n" +
-                                                 "Takes effect on the next drive."))
-    assist_yield.set_enabled(ui_state.is_offroad)
+                                                 "Can be changed while driving."))
 
     self._torque_tune = ParamChoiceRow(tr("torque tune"), steer_tune.PARAM_PRESET,
                                        ((steer_tune.PRESET_STOCK, tr("stock")), (steer_tune.PRESET_HIGHWAY, tr("highway")),
@@ -137,8 +133,7 @@ class SteeringLayoutMici(NavScroller):
                                                         "saved values while the request changes.\n" +
                                                         "On: only real limits count.\n" +
                                                         "No effect on stock and FM Max.\n" +
-                                                        "Takes effect on the next drive."))
-    smoothing_not_limit.set_enabled(ui_state.is_offroad)
+                                                        "Can be changed while driving."))
 
     smoothing = ParamChoiceRow(tr("low-speed smoothing"), PARAM_MODE,
                                ((int(SmoothingMode.OFF), tr("Off")), (int(SmoothingMode.ADVENTUREPILOT), tr("AdventurePilot Smoothing")),
@@ -147,24 +142,22 @@ class SteeringLayoutMici(NavScroller):
                                               "AdventurePilot Smoothing: stock, for angle and torque steering.\n" +
                                               "DD Softness: calm near center, crisp in turns.\n" +
                                               "With DD Softness, torque steering is not smoothed.\n" +
-                                              "Takes effect on the next drive."))
+                                              "Can be changed while driving."))
     softness = ParamChoiceRow(tr("softness"), PARAM_LEVEL, ((1, tr("Light")), (2, tr("Medium")), (3, tr("Heavy"))), DEFAULT_LEVEL,
-                              description=tr("How strongly DD Softness smooths.\nTakes effect on the next drive."))
+                              description=tr("How strongly DD Softness smooths.\nCan be changed while driving."))
     crawl_hold = ParamToggleRow(tr("crawl hold"), "FM_AngleCrawlHold",
                                 description=tr("AdventurePilot's crawl hold below 7 mph (11 km/h). On is stock.\n" +
                                                "Blendful cannot act below 7 mph while this is on.\n" +
-                                               "Takes effect on the next drive."))
+                                               "Can be changed while driving."))
     for row in (smoothing, softness, crawl_hold):
       row.set_visible(has_angle_harness)
-      row.set_enabled(ui_state.is_offroad)
     softness.set_visible(lambda: has_angle_harness() and smoothing.choice == SmoothingMode.DD_SOFTNESS)
 
     controller = ParamChoiceRow(tr("steering controller"), "FM_SteerController",
                                 ((0, tr("stock AdventurePilot")), (1, tr("StarPilot tuned"))), 0,
                                 description=tr("What computes the steering torque.\n" +
                                                "NNLC, jerk-aware and the V0 tune do not act with StarPilot tuned.\n" +
-                                               "Takes effect on the next drive."))
-    controller.set_enabled(ui_state.is_offroad)
+                                               "Can be changed while driving. Applies once the car has not steered for half a second."))
 
     wobble_damping = ParamToggleRow(tr("wobble damping"), "FM_WobbleDamping",
                                     description=tr("From DD-Angle. Calms a wheel that weaves on straights and gentle curves.\n" +
@@ -179,8 +172,7 @@ class SteeringLayoutMici(NavScroller):
                                                        "Stock skips them with its V0 tune, NNLC or the jerk-aware option.\n" +
                                                        "None apply if one turn side's strength values total over 25 %.\n" +
                                                        "The drive log records whether they were applied, refused or not supported.\n" +
-                                                       "Takes effect on the next drive."))
-    self._apply_values.set_enabled(ui_state.is_offroad)
+                                                       "Can be changed while driving."))
     values_panel = SteerValuesLayoutMici()
     values_button = BigButton(tr("saved values"), tr("view or edit"))
     values_button.set_click_callback(lambda: gui_app.push_widget(values_panel))

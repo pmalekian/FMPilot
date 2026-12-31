@@ -351,14 +351,6 @@ def test_assist_yield_never_adds_torque(mode):
 
 
 # --- settings -------------------------------------------------------------------------------------------------------------
-def test_the_mode_is_read_once():
-  t = build(EVP)
-  t.params.put('FM_HandoverMode', 1, block=True)
-  t.params.put_bool('FM_AssistYield', True, block=True)
-  t.run(120)
-  assert int(t.erc.handover_mode) == EVP and not t.erc.assist_yield
-
-
 @pytest.mark.parametrize('stored', [3, 7, -1])
 def test_an_unknown_mode_is_adventurepilots(stored):
   assert int(build(stored).erc.handover_mode) == STOCK

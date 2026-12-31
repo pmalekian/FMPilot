@@ -58,6 +58,16 @@ class SurfaceValues:
     return self.values[name]
 
   @classmethod
+  def between(cls, start: "SurfaceValues | None", end: "SurfaceValues | None", weight: float) -> "SurfaceValues":
+    """weight of the way from start to end; None is all 0. Every limit holds between two sets that keep it, so it isn't checked again: a total
+    of exactly 25 % could fail on rounding."""
+    names = value_table.NAMES + value_table.FIXED_NAMES
+    a, b = (dict.fromkeys(names, 0.0) if values is None else values.values for values in (start, end))
+    values = object.__new__(cls)
+    object.__setattr__(values, "values", MappingProxyType({name: a[name] + (b[name] - a[name]) * weight for name in names}))
+    return values
+
+  @classmethod
   def from_params(cls, get: Callable[[str], float | None], CP) -> tuple["SurfaceValues | None", str]:
     """The values saved in the settings and "applied", or None and "refused". A param that isn't set counts as its default."""
     if not _matches_basis(CP):

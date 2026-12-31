@@ -21,7 +21,6 @@ sections:
       It is recommended to disable the stock Rivian feature: "Set to speed limit
       on divided highways", which uses the same activation mechanism.
     enablement:
-    - $ref: '#/macros/offroad'
     - $ref: '#/macros/longitudinal'
   - key: RivianCruiseButtonOffset
     widget: option
@@ -29,12 +28,11 @@ sections:
     description: >-
       Shifts the grid a long press of the cruise speed button snaps to. The set speed will
       land on multiples of 5 mph / 10 km/h plus this offset (0 leaves it on plain multiples;
-      useful range 1 to 4 in mph, 1 to 6 in km/h). Takes effect after changing from OffRoad to OnRoad.
+      useful range 1 to 4 in mph, 1 to 6 in km/h). Can be changed while driving.
     min: 0
     max: 6
     step: 1
     enablement:
-    - $ref: '#/macros/offroad'
     - $ref: '#/macros/longitudinal'
   - key: RivianMaxCruiseSpeed
     widget: option
@@ -44,8 +42,8 @@ sections:
       the speed limit, your offset or the stalk asks for: useful when towing. Engaging above it brings
       the truck down to it. Speed Limit Assist still slows for lower limits. 0 = off (changes nothing).
       In km/h or mph, whichever the device shows (20 to 85 mph / 32 to 137 km/h; above that is
-      treated as the top), so check it after switching units. Takes effect after changing from
-      OffRoad to OnRoad. Has no effect with the longitudinal kit.
+      treated as the top), so check it after switching units. Can be changed while
+      driving. Has no effect with the longitudinal kit.
     min: 0
     max: 140
     step: 5
@@ -53,7 +51,6 @@ sections:
       metric: km/h
       imperial: mph
     enablement:
-    - $ref: '#/macros/offroad'
     - $ref: '#/macros/longitudinal'
     - {type: capability, field: brand, equals: rivian}
   - key: RivianOfftrackCompensationEnabled
@@ -62,8 +59,6 @@ sections:
     description: Widens tight turns so the rear wheels, which cut inside the front wheels' path on a long
       wheelbase, are less likely to clip a curb. A geometric estimate from the wheelbase (3.45 m on an R1T,
       3.08 m on an R1S, read from the VIN), not curb sensing. Off by default.
-    enablement:
-    - $ref: '#/macros/offroad'
     sub_items:
     - key: RivianOfftrackCompensationGain
       widget: option
@@ -73,7 +68,6 @@ sections:
       max: 1.0
       step: 0.05
       enablement:
-      - $ref: '#/macros/offroad'
       - type: param
         key: RivianOfftrackCompensationEnabled
         equals: true

@@ -146,7 +146,8 @@ class CrawlHold:
     return float(self._update(curvature, prev_curvature, v_ego, plan_x, plan_y, hold_speed, lat_active, dt))
 
   def _update(self, curvature, prev_curvature, v_ego, plan_x, plan_y, hold_speed, lat_active, dt):
-    if hold_speed <= 0.0 or not lat_active:
+    # FM Pilot: switched off while driving, the hold goes out over its crossfade
+    if not lat_active or (hold_speed <= 0.0 and self.weight <= 0.0):
       self.reset()
       return curvature
 

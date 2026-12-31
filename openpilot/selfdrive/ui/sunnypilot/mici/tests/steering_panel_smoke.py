@@ -137,9 +137,11 @@ if model_rows is not None:
 # nothing that changes the drive can be touched while driving
 rows = reopened(panel)
 ui_state.started = True
-locked = ('torque tune', 'low-speed torque', 'highway torque', 'torque ramp up', 'torque ramp down', 'steering controller', 'apply saved values',
-          'steering mode', 'handover mode', 'angle-torque overlap', 'assist yield', 'low-speed smoothing', 'crawl hold')
+locked = ('torque tune', 'low-speed torque', 'highway torque', 'torque ramp up', 'torque ramp down')  # the panda has the tune's limits for the drive
+live = ('steering controller', 'apply saved values', 'steering mode', 'handover mode', 'angle-torque overlap', 'assist yield', 'low-speed smoothing',
+        'softness', 'crawl hold')
 assert not any(rows[name].enabled for name in locked)
+assert all(rows[name].enabled for name in live)
 ui_state.started = False
 assert all(rows[name].enabled for name in locked)
 print('OK', flush=True)

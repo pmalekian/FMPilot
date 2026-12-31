@@ -26,7 +26,7 @@ OVERLAP_CONTROLLERS = {
 
 
 def read_mode(params) -> RivianHandoverMode:
-  """The setting at the start of a drive; stock without a store or with a value that is no mode."""
+  """The setting; stock without a store or with a value that is no mode."""
   try:
     return RivianHandoverMode(int(params.get(PARAM_MODE, return_default=True)))
   except (AttributeError, TypeError, ValueError):
@@ -34,8 +34,27 @@ def read_mode(params) -> RivianHandoverMode:
 
 
 def controller(CP, tune: SteerTune, mode: RivianHandoverMode, assist_yield: bool = False, overlap: bool = False) -> ExternalController:
-  """The angle / torque controller for this drive. overlap: Angle-Torque Overlap (FM_AngleTorqueOverlap) on top of the mode.
+  """A new angle / torque controller. overlap: Angle-Torque Overlap (FM_AngleTorqueOverlap) on top of the mode.
   Without the angle harness there is nothing to hand over: stock, no overlap."""
   if not CP.flags & RivianFlags.ANGLE_HARNESS:
     mode, overlap = RivianHandoverMode.STOCK, False
   return (OVERLAP_CONTROLLERS if overlap else CONTROLLERS)[mode](CP, tune, assist_yield)
+
+
+def replace(old: ExternalController, mode: RivianHandoverMode, overlap: bool, feature_status: int) -> ExternalController:
+  """The controller for a Handover Mode or an Angle-Torque Overlap picked while driving. Only while openpilot doesn't steer. What both
+  controllers keep goes over (the hands, the angles sent, the panda's and the rack's faults); what only the new one keeps starts as at the
+  start of a drive. feature_status: the ACM_FeatureStatus on the wire, which a mode that sequences it itself goes on from."""
+  new = controller(old.CP, old.tune, mode, old.assist_yield, overlap)
+  observer = old.observer or getattr(old, "own_observer", None)
+  for name in vars(old).keys() & vars(new).keys() - {"observer", "own_observer"}:
+    setattr(new, name, getattr(old, name))
+  if observer is not None:
+    if new.observer is not None:
+      new.observer = observer
+    elif getattr(new, "own_observer", None) is not None:
+      new.own_observer = observer
+  if new.feature_status is not None:
+    new.feature_status = feature_status
+    new.feat_held = 0
+  return new

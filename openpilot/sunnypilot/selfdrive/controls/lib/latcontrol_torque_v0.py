@@ -67,6 +67,12 @@ class LatControlTorque(LatControl):
     self.torque_params.friction = friction
     self.update_limits()
 
+  def continue_from(self, torque_params, v_ego, curvature):
+    """FM Pilot: takes over from another controller while openpilot isn't steering, as if it had asked for this curvature all along."""
+    self.update_torque_parameters(torque_params.latAccelFactor, torque_params.latAccelOffset, torque_params.friction)
+    self.lat_accel_request_buffer.extend([curvature * v_ego ** 2] * self.lat_accel_request_buffer_len)
+    self.previous_measurement = curvature * v_ego ** 2
+
   def update_limits(self):
     self.pid.set_limits(self.lateral_accel_from_torque(self.steer_max, self.torque_params),
                         self.lateral_accel_from_torque(-self.steer_max, self.torque_params))
