@@ -31,6 +31,8 @@ Frankie: turns he corrects always jerk back afterwards, untouched ones don't; on
 - **Left on residential streets: confirmed (`left.py`, frames `sheet1.png`, `sheet2.png`).** 498 s without a usable lane: against his own hand rule (d = -0.60 + 0.409 W from the right edge) a median 0.16 m left, over 0.5 m left 26 % of the time, up to about 2 m. Part of it is passing parked cars (`58--1 +28`, `57--2 +40`), part is an empty road (`58--0 +42`, `57--4 +34`, `58--4 +10`).
 - It is the model's own line: Blendful adds almost nothing there. **This port doesn't have Keep Right / Parked Car Room** (`FM_KeepRight`, on `fm-ap/w-junction` `c89ae79db`, on since Dec 18 on that build).
 - **Marked case:** with only a centre line it holds about 1.4 m from that line whatever the width; on the wide road at `57--4 +4..15` the curb was 3.3-3.5 m away.
+  Here Blendful does act (trust up to 0.8): with one line it aims half its remembered lane width from it, 2.85 m from the last marked lane, so about 1.4 m, and ignores the curb (12.8 s with the curb over 3 m away: aim 1.43 m, truck 1.40 m).
+- **Blendful by road type (`bf.py`, trust over 0.3):** both lines 94 % of 56 s, off centre by a median 0.04 m; left line only 63 % of 183 s; no lines 1 % of 360 s. So it works where there are lines, and Keep Right is only for where there are none.
 - **Proposed, not built:** port Keep Right + Parked Car Room and add the centre-line-only case. Its two-way check came from `fmTurnPlan` (map), which this port lacks: needs a map source or another way to rule out one-way roads.
 
 ### Dec 30: `~/fm-train/radar_research` evaluated against this port (logs + radard replay, nothing built)
