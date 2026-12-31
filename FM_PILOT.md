@@ -13,6 +13,9 @@ Rivian R1S Launch Edition (Gen 1) with a comma 4 on the torque harness. Every FM
 - **Panda safety** (approved by Frankie): mirror-only mode; extended torque limits with the angle channel; FM Max
   (580 at low speed, stock highway, down 5); FM Max v2 (580 at low speed, Aggressive's highway values, down 7).
 
+All settings below can be changed while driving, except the torque tune (next drive: the panda has its limits). Handover Mode, Overlap and
+Steering Controller apply once openpilot has not steered for half a second.
+
 | Feature | Setting | Default | From |
 |---|---|---|---|
 | Torque tunes on the angle harness: Stock, Highway, Aggressive, Custom, plus FM Max and FM Max v2 | `RivianSteerTune` 0-5 | Stock | AdventurePilot; FM |
