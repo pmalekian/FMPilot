@@ -34,6 +34,10 @@ Steering Controller apply once openpilot has not steered for half a second.
 | Turn Mode: Off / StarPilot Turn Assist / EVP Follow Path | `FM_TurnMode` | Off | StarPilot; EVPilot |
 | StarPilot low-speed curvature | `FM_StarPilotLowSpeedCurvature` | Off | StarPilot |
 | Blendful minimum speed; turn release | `FM_BlendfulMinSpeed`, `FM_BlendfulTurnRelease` | 5.0 m/s; Off | FM; StarPilot's release rules |
+| Blendful: Follow the Right Curb (no lines: keep right, a distance from the right road edge) | `FM_BlendfulRightCurb`, `FM_BlendfulRightCurbDistance` | Off; 2.0 m | FM |
+| Blendful: Center Line Distance (only a left line: keep away from it, the curb is the limit) | `FM_BlendfulCenterLine`, `FM_BlendfulCenterLineDistance` | Off; 1.8 m | FM; idea from AdventurePilot's One-Line Mode (StarPilot) |
+| Smooth Exit After a Correction: torque comes off before the wheel gets back to openpilot's angle | `FM_SmoothExit` | Off | FM (hand-torque observer: EVPilot) |
+| Hold the Wheel at a Stop: a wheel the driver moved while stopped stays there | `FM_HoldWheelAtStop` | Off | FM |
 | Set Speed Assist; engage grace | `FM_SetSpeedAssist`, `FM_SetSpeedAssistEngageGrace` | Off; On (with the assist) | EVPilot |
 | Crawl Guard: below 1 m/s a braking plan never comes out as throttle | `FM_CrawlGuard` | Off | EVPilot |
 | Learned torque values saved per torque scale | always | - | FM |
