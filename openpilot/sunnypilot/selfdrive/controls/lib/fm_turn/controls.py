@@ -97,6 +97,9 @@ class TurnAssistControl:
     if self.mode != TurnMode.EVP_FOLLOW_PATH or not lat_active:
       self.follow_path.reset()
       return requested
+    if sm.alive['modelDataV2SP'] and sm['modelDataV2SP'].fmWheelHeld:  # FM_HoldWheelAtStop: the driver put the wheel there
+      self.follow_path.reset()
+      return requested
     model = sm['modelV2']
     direction = sm['modelDataV2SP'].fmTurnDirection if sm.alive['modelDataV2SP'] else None
     plan_k = plan_curvature(list(model.orientationRate.t), list(model.orientationRate.z), list(model.velocity.x))

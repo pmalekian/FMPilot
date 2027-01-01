@@ -110,6 +110,11 @@ class SteeringLayoutMici(NavScroller):
                                                  "in every handover mode.\n" +
                                                  "Can be changed while driving."))
 
+    hold_wheel = ParamToggleRow(tr("hold wheel at a stop"), "FM_HoldWheelAtStop",
+                                description=tr("When you move the steering wheel while stopped, it stays where you leave it until the car " +
+                                               "moves again.\n" +
+                                               "Can be changed while driving."))
+
     self._torque_tune = ParamChoiceRow(tr("torque tune"), steer_tune.PARAM_PRESET,
                                        ((steer_tune.PRESET_STOCK, tr("stock")), (steer_tune.PRESET_HIGHWAY, tr("highway")),
                                         (steer_tune.PRESET_AGGRESSIVE, tr("aggressive")), (steer_tune.PRESET_CUSTOM, tr("custom")),
@@ -230,6 +235,7 @@ class SteeringLayoutMici(NavScroller):
       handover_mode,
       overlap,
       assist_yield,
+      hold_wheel,
       self._torque_tune,
       *custom_rows,
       smoothing_not_limit,

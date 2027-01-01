@@ -41,6 +41,7 @@ from openpilot.selfdrive.modeld.modeld import ChestnutGpuState
 from openpilot.sunnypilot.modeld_v2.fill_model_msg import fill_model_msg, fill_pose_msg, PublishState, get_curvature_from_output
 from openpilot.sunnypilot.modeld_v2.parse_model_outputs import Parser
 from openpilot.sunnypilot.modeld_v2.blendful import Blendful, low_speed_release, model_turn_prob
+from openpilot.sunnypilot.modeld_v2.fm_wheel_hold import WheelHold
 from openpilot.sunnypilot.modeld_v2.constants import ModelConstants, Plan
 from openpilot.sunnypilot.modeld_v2.meta_helper import load_meta_constants
 from openpilot.sunnypilot.modeld_v2.camera_offset_helper import CameraOffsetHelper
@@ -409,6 +410,8 @@ def main(demo=False):
   blendful_enabled = False
   blendful_turn_release = False
   crawl_hold = CrawlHold()
+  wheel_hold = WheelHold()  # FM Pilot
+  hold_wheel_at_stop = False
   low_speed = LowSpeedSettings(CP, params, DT_MDL)  # FM Pilot
   starpilot_curvature = False
   creep_turn = CreepTurn()
@@ -461,6 +464,7 @@ def main(demo=False):
       blendful_enabled = params.get_bool("Blendful")
       blendful.set_min_speed(params.get("FM_BlendfulMinSpeed", return_default=True))
       blendful_turn_release = params.get_bool("FM_BlendfulTurnRelease")
+      hold_wheel_at_stop = is_rivian(CP) and params.get_bool("FM_HoldWheelAtStop")
       starpilot_curvature = is_rivian(CP) and params.get_bool("FM_StarPilotLowSpeedCurvature")
     # the car's speed-scheduled crawl smoothing (CP.lateralSmoothSeconds), as stock modeld and controlsd use;
     # the model's own `lat` override still applies when it is larger. Only post-FOF models smooth (generation >= 10).
@@ -552,15 +556,19 @@ def main(demo=False):
         prev_action.desiredCurvature = sm['controlsState'].curvature
       blendful_active = desire == log.Desire.none and DH.lane_change_state == log.LaneChangeState.off
       blendful_let_go = False
-      if blendful_turn_release:  # FM Pilot
-        CS = sm['carState']
-        let_go = low_speed_release(v_ego, CS.leftBlinker, CS.rightBlinker, model_turn_prob(model_output))
+      CS = sm['carState']
+      let_go = low_speed_release(v_ego, CS.leftBlinker, CS.rightBlinker, model_turn_prob(model_output))  # FM Pilot
+      if blendful_turn_release:
         blendful_let_go = blendful_enabled and blendful_active and let_go and v_ego >= blendful.min_speed
         blendful_active = blendful_active and not let_go
       action = model.get_action_from_model(model_output, prev_action, lat_action_t, long_action_t, v_ego,
                                            partial(blendful.update, model_output, v_ego, blendful_active, enabled=blendful_enabled),
                                            lat_smooth_seconds=lat_smooth_seconds)
-      if 'plan' in model_output:
+      held_wheel = wheel_hold.update(hold_wheel_at_stop, sm['carControl'].latActive, v_ego, CS.steeringPressed, sm['controlsState'].curvature)
+      if held_wheel is not None:  # FM Pilot: as if steering had been switched off and on here
+        action.desiredCurvature = held_wheel
+        crawl_hold.reset()
+      elif 'plan' in model_output:
         plan_xy = model_output['plan'][0][:, Plan.POSITION]
         action.desiredCurvature = crawl_hold.update(action.desiredCurvature, prev_action.desiredCurvature, v_ego,
                                                     plan_xy[:, 0], plan_xy[:, 1], low_speed.hold_speed,
@@ -575,7 +583,7 @@ def main(demo=False):
       correction = 0.
       if starpilot_curvature:
         # On what goes out only, like StarPilot: the next frame smooths from the action without it
-        creep_valid = low_speed_curvature and modelv2_send.valid and vipc_dropped_frames == 0
+        creep_valid = low_speed_curvature and modelv2_send.valid and vipc_dropped_frames == 0 and held_wheel is None
         if correction := creep_turn.update(sm, modelv2_send.modelV2, v_ego, previous_curvature, valid=creep_valid):
           modelv2_send.modelV2.action.desiredCurvature += correction
           drivingdata_send.drivingModelData.action.desiredCurvature = modelv2_send.modelV2.action.desiredCurvature
@@ -599,6 +607,7 @@ def main(demo=False):
       mdv2sp_send.modelDataV2SP.fmBlendfulMinSpeed = blendful.min_speed
       mdv2sp_send.modelDataV2SP.fmBlendfulTurnRelease = blendful_enabled and blendful_turn_release
       mdv2sp_send.modelDataV2SP.fmBlendfulLetGo = blendful_let_go
+      mdv2sp_send.modelDataV2SP.fmWheelHeld = held_wheel is not None
       mdv2sp_send.modelDataV2SP.fmLowSpeedCurvature = low_speed_curvature
       mdv2sp_send.modelDataV2SP.fmCreepCorrection = correction
       mdv2sp_send.modelDataV2SP.blendfulTrust = float(blendful.trust)

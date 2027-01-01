@@ -60,6 +60,12 @@ sections:
     description: When you steer tighter into a turn than the car wants, its steering torque stops pulling back. Acts below about 20 mph (32 km/h), with the wheel past 30 degrees and torque steering, in every handover mode.
     visibility:
     - {type: capability, field: brand, equals: rivian}
+  - key: FM_HoldWheelAtStop
+    widget: toggle
+    title: 'Rivian: Hold the Wheel at a Stop'
+    description: When you move the steering wheel while stopped, it stays where you leave it until the car moves again. Without this the car turns it back to where it was before. Can be changed while driving.
+    visibility:
+    - {type: capability, field: brand, equals: rivian}
   - key: RivianSteerTune
     widget: multiple_button
     title: 'Rivian: Torque Tune'

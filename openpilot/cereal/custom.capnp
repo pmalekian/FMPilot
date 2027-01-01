@@ -586,6 +586,7 @@ struct ModelDataV2SP @0xa1680744031fdb2d {
   fmRepeatDesires @19 :UInt8;       # FM_RepeatDesires as adopted: 0 off, 1 stock, 2 EVPilot
   fmTurnDirection @20 :TurnDirection;  # the signaled turn the model has been told about, by either: what EVP Follow Path acts on
   fmTurnStopHeld @21 :Bool;         # FM_TurnStopCheck holds off a Lane Turn Desire (and with it EVP Follow Path) this frame
+  fmWheelHeld @22 :Bool;            # FM_HoldWheelAtStop: stopped, and the request is the wheel where the driver left it
 
   enum TurnDirection {
     none @0;
