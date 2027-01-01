@@ -9,6 +9,7 @@ import time
 import raylib_nb as rl
 
 from openpilot.cereal import custom
+from openpilot.sunnypilot.modeld_v2.fm_curb import CENTER_LINE_DISTANCE, CURB_DISTANCE
 from openpilot.sunnypilot.models.helpers import ACTIVE_BUNDLE_KEYS, get_selected_bundle, resolve_bundle_by_ref
 from openpilot.common.constants import CV
 from openpilot.selfdrive.ui.ui_state import device, ui_state
@@ -126,6 +127,24 @@ class ModelsLayout(Widget):
                                                 tr("Blendful lets go for any turn signal below 20 mph (32 km/h), and when the driving model itself " +
                                                    "predicts a turn. Can be changed while driving."), param="FM_BlendfulTurnRelease")
 
+    tenths = lambda limits: {i: round(limits[0] + i / 10, 1) for i in range(round((limits[1] - limits[0]) * 10) + 1)}  # noqa: E731
+    self.center_line = toggle_item_sp(tr("Blendful: Center Line Distance"),
+                                      tr("With only a center line in view, Blendful keeps you at least the set distance from it. It only moves " +
+                                         "you away from the line, and no closer than 1.8 m to the right curb. Can be changed while driving."),
+                                      param="FM_BlendfulCenterLine")
+    self.center_line_distance = option_item_sp(tr("Distance From the Center Line"), "FM_BlendfulCenterLineDistance", 0, 10,
+                                               tr("From the line to the middle of the car. Larger sits further right."),
+                                               value_map=tenths(CENTER_LINE_DISTANCE),
+                                               label_callback=lambda _: self._distance_label("FM_BlendfulCenterLineDistance"))
+    self.right_curb = toggle_item_sp(tr("Blendful: Follow the Right Curb"),
+                                     tr("With no lane lines in view, Blendful keeps you to the right, at the set distance from the right curb. It " +
+                                        "lets go for turns, and when the driving model moves around a parked car. Can be changed while driving."),
+                                     param="FM_BlendfulRightCurb")
+    self.right_curb_distance = option_item_sp(tr("Distance From the Right Curb"), "FM_BlendfulRightCurbDistance", 0, 12,
+                                              tr("From the curb to the middle of the car. Smaller sits further right."),
+                                              value_map=tenths(CURB_DISTANCE),
+                                              label_callback=lambda _: self._distance_label("FM_BlendfulRightCurbDistance"))
+
     self.camera_offset = option_item_sp(tr("Adjust Camera Offset"), "CameraOffset", -35, 35,
                                         tr("Virtually shift camera's perspective to move model's center to Left(+ values) or Right (- values)"),
                                         1, None, True, "", style.BUTTON_ACTION_WIDTH, None, True,
@@ -133,7 +152,12 @@ class ModelsLayout(Widget):
 
     self.items = [self.small_model_item, self.big_model_item, self.jetlink_item, self.cancel_download_item, self.download_item,
                   self.refresh_item, self.clear_cache_item, self.blendful_toggle, self.blendful_min_speed, self.blendful_turn_release,
+                  self.center_line, self.center_line_distance, self.right_curb, self.right_curb_distance,
                   self.lane_turn_desire_toggle, self.lane_turn_value_control, self.lagd_toggle, self.delay_control, self.camera_offset]
+
+  @staticmethod
+  def _distance_label(param: str) -> str:
+    return f"{ui_state.params.get(param, return_default=True):.1f} m"
 
   @staticmethod
   def _blendful_min_speed_label() -> str:
@@ -370,9 +394,14 @@ class ModelsLayout(Widget):
       self.blendful_toggle.action_item.set_state(False)
       self.blendful_toggle.action_item.set_enabled(False)
 
-    for item in (self.blendful_min_speed, self.blendful_turn_release):
-      item.set_visible(blendful_allowed and self.blendful_toggle.action_item.get_state())
+    blendful_on = blendful_allowed and self.blendful_toggle.action_item.get_state()
+    for item in (self.blendful_min_speed, self.blendful_turn_release, self.center_line, self.right_curb):
+      item.set_visible(blendful_on)
     self.blendful_turn_release.action_item.set_state(ui_state.params.get_bool("FM_BlendfulTurnRelease"))
+    for toggle, distance, param in ((self.center_line, self.center_line_distance, "FM_BlendfulCenterLine"),
+                                    (self.right_curb, self.right_curb_distance, "FM_BlendfulRightCurb")):
+      toggle.action_item.set_state(ui_state.params.get_bool(param))
+      distance.set_visible(blendful_on and toggle.action_item.get_state())
 
     blendful_desc = self._blendful_desc if blendful_allowed else \
       f"<b>{tr('Select a non-Default model to use Blendful.')}</b><br><br>{self._blendful_desc}"

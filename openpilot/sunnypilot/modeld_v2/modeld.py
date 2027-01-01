@@ -41,6 +41,7 @@ from openpilot.selfdrive.modeld.modeld import ChestnutGpuState
 from openpilot.sunnypilot.modeld_v2.fill_model_msg import fill_model_msg, fill_pose_msg, PublishState, get_curvature_from_output
 from openpilot.sunnypilot.modeld_v2.parse_model_outputs import Parser
 from openpilot.sunnypilot.modeld_v2.blendful import Blendful, low_speed_release, model_turn_prob
+from openpilot.sunnypilot.modeld_v2.fm_curb import CENTER_LINE_DISTANCE, CURB_DISTANCE, clamp_distance
 from openpilot.sunnypilot.modeld_v2.fm_wheel_hold import WheelHold
 from openpilot.sunnypilot.modeld_v2.constants import ModelConstants, Plan
 from openpilot.sunnypilot.modeld_v2.meta_helper import load_meta_constants
@@ -464,6 +465,11 @@ def main(demo=False):
       blendful_enabled = params.get_bool("Blendful")
       blendful.set_min_speed(params.get("FM_BlendfulMinSpeed", return_default=True))
       blendful_turn_release = params.get_bool("FM_BlendfulTurnRelease")
+      # FM Pilot: both are for right-hand traffic
+      center_line = params.get_bool("FM_BlendfulCenterLine") and not is_rhd
+      right_curb = params.get_bool("FM_BlendfulRightCurb") and not is_rhd
+      blendful.set_curb(clamp_distance(params.get("FM_BlendfulCenterLineDistance", return_default=True), CENTER_LINE_DISTANCE) if center_line else None,
+                        clamp_distance(params.get("FM_BlendfulRightCurbDistance", return_default=True), CURB_DISTANCE) if right_curb else None)
       hold_wheel_at_stop = is_rivian(CP) and params.get_bool("FM_HoldWheelAtStop")
       starpilot_curvature = is_rivian(CP) and params.get_bool("FM_StarPilotLowSpeedCurvature")
     # the car's speed-scheduled crawl smoothing (CP.lateralSmoothSeconds), as stock modeld and controlsd use;
@@ -562,7 +568,7 @@ def main(demo=False):
         blendful_let_go = blendful_enabled and blendful_active and let_go and v_ego >= blendful.min_speed
         blendful_active = blendful_active and not let_go
       action = model.get_action_from_model(model_output, prev_action, lat_action_t, long_action_t, v_ego,
-                                           partial(blendful.update, model_output, v_ego, blendful_active, enabled=blendful_enabled),
+                                           partial(blendful.update, model_output, v_ego, blendful_active, enabled=blendful_enabled, turning=let_go),
                                            lat_smooth_seconds=lat_smooth_seconds)
       held_wheel = wheel_hold.update(hold_wheel_at_stop, sm['carControl'].latActive, v_ego, CS.steeringPressed, sm['controlsState'].curvature)
       if held_wheel is not None:  # FM Pilot: as if steering had been switched off and on here
@@ -608,6 +614,9 @@ def main(demo=False):
       mdv2sp_send.modelDataV2SP.fmBlendfulTurnRelease = blendful_enabled and blendful_turn_release
       mdv2sp_send.modelDataV2SP.fmBlendfulLetGo = blendful_let_go
       mdv2sp_send.modelDataV2SP.fmWheelHeld = held_wheel is not None
+      mdv2sp_send.modelDataV2SP.fmBlendfulAim = 2 if blendful.right_curb.trust > 0.0 else 1 if blendful.center_line.extra > 0.0 else 0
+      mdv2sp_send.modelDataV2SP.fmCurbDistance = blendful.right_curb.now
+      mdv2sp_send.modelDataV2SP.fmCurbTrust = float(blendful.right_curb.trust)
       mdv2sp_send.modelDataV2SP.fmLowSpeedCurvature = low_speed_curvature
       mdv2sp_send.modelDataV2SP.fmCreepCorrection = correction
       mdv2sp_send.modelDataV2SP.blendfulTrust = float(blendful.trust)

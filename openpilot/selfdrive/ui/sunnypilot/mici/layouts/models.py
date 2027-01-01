@@ -10,9 +10,10 @@ import raylib_nb as rl
 
 from openpilot.cereal import custom
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigConfirmationDialog, BigDialog
+from openpilot.sunnypilot.modeld_v2.fm_curb import CENTER_LINE_DISTANCE, CURB_DISTANCE
 from openpilot.sunnypilot.models.helpers import ACTIVE_BUNDLE_KEYS, get_selected_bundle
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigParamControl
-from openpilot.selfdrive.ui.sunnypilot.mici.widgets.param_rows import ParamChoiceRow, ParamToggleRow
+from openpilot.selfdrive.ui.sunnypilot.mici.widgets.param_rows import NumberRow, ParamChoiceRow, ParamToggleRow
 from openpilot.selfdrive.ui.ui_state import ui_state, device
 from openpilot.selfdrive.ui.sunnypilot.model_info import (active_source, big_model_state, bundles_for_source, carrying_model,
                                                            default_model_name, model_cache_size_mb, model_info, queued_name,
@@ -113,11 +114,26 @@ class ModelsLayoutMici(NavScroller):
     self.blendful_turn_release = ParamToggleRow(tr("blendful turn release"), "FM_BlendfulTurnRelease",
                                                 description=tr("Blendful lets go for any turn signal below 20 mph (32 km/h),\n" +
                                                                "and when the driving model itself predicts a turn."))
-    for row in (self.blendful_min_speed, self.blendful_turn_release):
+    self.center_line = ParamToggleRow(tr("center line distance"), "FM_BlendfulCenterLine",
+                                      description=tr("With only a center line in view, blendful keeps you at least this far from it.\n" +
+                                                     "It only moves you away from the line, and no closer than 1.8 m to the right curb."))
+    self.center_line_distance = NumberRow(tr("distance from center line"), "FM_BlendfulCenterLineDistance", CENTER_LINE_DISTANCE[:2], 0.1,
+                                          CENTER_LINE_DISTANCE[2], title=tr("distance from center line"), show=lambda m: f"{m:.1f} m",
+                                          description=tr("From the line to the middle of the car. Larger sits further right."))
+    self.right_curb = ParamToggleRow(tr("follow the right curb"), "FM_BlendfulRightCurb",
+                                     description=tr("With no lane lines in view, blendful keeps you to the right, this far from the right curb.\n" +
+                                                    "It lets go for turns, and when the driving model moves around a parked car."))
+    self.right_curb_distance = NumberRow(tr("distance from curb"), "FM_BlendfulRightCurbDistance", CURB_DISTANCE[:2], 0.1, CURB_DISTANCE[2],
+                                         title=tr("distance from curb"), show=lambda m: f"{m:.1f} m",
+                                         description=tr("From the curb to the middle of the car. Smaller sits further right."))
+    for row in (self.blendful_min_speed, self.blendful_turn_release, self.center_line, self.right_curb):
       row.set_visible(lambda: self.blendful_toggle._checked)
+    self.center_line_distance.set_visible(lambda: self.blendful_toggle._checked and self.center_line._checked)
+    self.right_curb_distance.set_visible(lambda: self.blendful_toggle._checked and self.right_curb._checked)
 
     self.main_items = [self.current_model_info, self.jetlink_btn, self.select_model_btn, self.cancel_download_btn, self.refresh_btn, self.clear_cache_btn,
-                       self.blendful_toggle, self.blendful_min_speed, self.blendful_turn_release]
+                       self.blendful_toggle, self.blendful_min_speed, self.blendful_turn_release, self.center_line, self.center_line_distance,
+                       self.right_curb, self.right_curb_distance]
     self._scroller.add_widgets(self.main_items)
 
   @property

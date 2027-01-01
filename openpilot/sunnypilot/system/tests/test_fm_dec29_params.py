@@ -19,7 +19,8 @@ STOCK = {
   'FM_StarPilotLowSpeedCurvature': (BOOL, False), 'FM_HandoverMode': (INT, 0), 'FM_AngleTorqueOverlap': (BOOL, False), 'FM_AssistYield': (BOOL, False),
   'FM_TorqueSmoothingNotLimit': (BOOL, False), 'FM_SetSpeedAssist': (BOOL, False), 'FM_SetSpeedAssistEngageGrace': (BOOL, True),
   'FM_CrawlGuard': (BOOL, False),
-  'FM_HoldWheelAtStop': (BOOL, False),
+  'FM_BlendfulCenterLine': (BOOL, False), 'FM_BlendfulCenterLineDistance': (FLOAT, 1.8), 'FM_BlendfulRightCurb': (BOOL, False),
+  'FM_BlendfulRightCurbDistance': (FLOAT, 2.0), 'FM_HoldWheelAtStop': (BOOL, False),
 }
 
 

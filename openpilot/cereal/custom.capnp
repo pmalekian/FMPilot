@@ -587,6 +587,10 @@ struct ModelDataV2SP @0xa1680744031fdb2d {
   fmTurnDirection @20 :TurnDirection;  # the signaled turn the model has been told about, by either: what EVP Follow Path acts on
   fmTurnStopHeld @21 :Bool;         # FM_TurnStopCheck holds off a Lane Turn Desire (and with it EVP Follow Path) this frame
   fmWheelHeld @22 :Bool;            # FM_HoldWheelAtStop: stopped, and the request is the wheel where the driver left it
+  fmBlendfulAim @23 :UInt8;         # what Blendful goes by: 0 its own rules, 1 the distance from a center line (FM_BlendfulCenterLine),
+                                    # 2 the right curb (FM_BlendfulRightCurb)
+  fmCurbDistance @24 :Float32;      # m, the middle of the truck to the right curb in use. 0 = none
+  fmCurbTrust @25 :Float32;         # 0 to 1, how much the right curb steers
 
   enum TurnDirection {
     none @0;

@@ -390,6 +390,10 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_CrawlGuard", {PERSISTENT | BACKUP, BOOL, "0"}},  // openpilot longitudinal: below 1 m/s a braking plan never comes out as throttle (EVPilot)
     {"FM_BlendfulMinSpeed", {PERSISTENT | BACKUP, FLOAT, "5.0"}},  // m/s, 0.3 to 5.0, 5.0 = stock
     {"FM_BlendfulTurnRelease", {PERSISTENT | BACKUP, BOOL, "0"}},  // Blendful lets go for a turn signal below 20 mph or a turn the model predicts
+    {"FM_BlendfulCenterLine", {PERSISTENT | BACKUP, BOOL, "0"}},  // Blendful with only a left line: stay a distance from it, the right curb is the limit
+    {"FM_BlendfulCenterLineDistance", {PERSISTENT | BACKUP, FLOAT, "1.8"}},  // m, line to the middle of the car, 1.4 to 2.4
+    {"FM_BlendfulRightCurb", {PERSISTENT | BACKUP, BOOL, "0"}},  // Blendful with no lines: keep right, a distance from the right curb
+    {"FM_BlendfulRightCurbDistance", {PERSISTENT | BACKUP, FLOAT, "2.0"}},  // m, curb to the middle of the car, 1.6 to 2.8
     {"FM_HoldWheelAtStop", {PERSISTENT | BACKUP, BOOL, "0"}},  // Rivian: stopped, a wheel the driver moved stays where they left it
     {"FM_TurnDesire", {PERSISTENT | BACKUP, INT, "0"}},  // Rivian, turn signal hint to the model: 0 off, 1 Lane Turn Desire, 2 Automatic Turn Initiation
     {"FM_TurnHintOnSignal", {PERSISTENT | BACKUP, BOOL, "1"}},  // with FM_TurnDesire 2: below 20 mph the signal alone picks the side

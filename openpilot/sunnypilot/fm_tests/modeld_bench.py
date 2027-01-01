@@ -55,6 +55,7 @@ def run(x, settings=None, *, harness=truck.DUAL, change_cp=None, action=True, on
   """One pass over the 20 Hz script x: INPUTS plus `action` (the network's lateral acceleration), plan_x / plan_y (33 points),
   desire_pred (4 x 8) and plan_k (the plan's yaw rate as a curvature, 1/m, positive right). Missing inputs are 0 / False, lat True.
   lane_center: how far the lane's middle is to the right of the truck; turn_state: the network's own P(turn left), P(turn right).
+  Optional: line_probs (n x 2), how sure it is of the left and right line, and curb (n), m to the right road edge, nan = not sure of one.
   action False: a model without the `action` output. on_frame(i, params): before frame i.
   Returns per frame: desire (what the network was given), and the modelV2 / modelDataV2SP messages."""
   import openpilot.cereal.messaging as messaging
@@ -144,6 +145,10 @@ def run(x, settings=None, *, harness=truck.DUAL, change_cp=None, action=True, on
              'desire_state': state, 'desire_pred': np.asarray(x['desire_pred'][i], np.float64).reshape(1, 4, 8), 'meta': f(55, fill=0.01), 'pose': f(6),
              'pose_stds': f(6, fill=1.0), 'wide_from_device_euler': f(3), 'wide_from_device_euler_stds': f(3, fill=1.0), 'road_transform': f(6),
              'road_transform_stds': f(6, fill=1.0)}
+      if 'line_probs' in x:
+        out['lane_lines_prob'][0, [3, 5]] = x['line_probs'][i]
+      if 'curb' in x and np.isfinite(x['curb'][i]):
+        out['road_edges'][0, 1, :, 0], out['road_edges_stds'][0, 1] = x['curb'][i], 0.3
       if action:
         out['action'] = np.array([[x['action'][i], -1.0 if x['model_stop'][i] else 0.5]], np.float32)
       return out

@@ -4778,6 +4778,104 @@
               ]
             },
             {
+              "key": "FM_BlendfulCenterLine",
+              "widget": "toggle",
+              "title": "Blendful: Center Line Distance",
+              "description": "With only a center line in view, Blendful keeps you at least the set distance from it. It only moves you away from the line, and no closer than 1.8 m to the right curb. Without a curb in view it works as before. Can be changed while driving.",
+              "visibility": [
+                {
+                  "type": "param",
+                  "key": "Blendful",
+                  "equals": true
+                }
+              ],
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "custom_model_active",
+                  "equals": true
+                }
+              ]
+            },
+            {
+              "key": "FM_BlendfulCenterLineDistance",
+              "widget": "option",
+              "title": "Blendful: Distance From the Center Line",
+              "description": "From the line to the middle of the car. 1.8 m is the default. Larger sits further right.",
+              "min": 1.4,
+              "max": 2.4,
+              "step": 0.1,
+              "unit": "meters",
+              "visibility": [
+                {
+                  "type": "param",
+                  "key": "Blendful",
+                  "equals": true
+                },
+                {
+                  "type": "param",
+                  "key": "FM_BlendfulCenterLine",
+                  "equals": true
+                }
+              ],
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "custom_model_active",
+                  "equals": true
+                }
+              ]
+            },
+            {
+              "key": "FM_BlendfulRightCurb",
+              "widget": "toggle",
+              "title": "Blendful: Follow the Right Curb",
+              "description": "With no lane lines in view, Blendful keeps you to the right, at the set distance from the right curb. It only moves you to the right, up to about 35 mph (58 km/h). It lets go for turn signals and turns, and when the driving model moves around something such as a parked car. Can be changed while driving.",
+              "visibility": [
+                {
+                  "type": "param",
+                  "key": "Blendful",
+                  "equals": true
+                }
+              ],
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "custom_model_active",
+                  "equals": true
+                }
+              ]
+            },
+            {
+              "key": "FM_BlendfulRightCurbDistance",
+              "widget": "option",
+              "title": "Blendful: Distance From the Right Curb",
+              "description": "From the curb to the middle of the car. 2.0 m is the default. Smaller sits further right.",
+              "min": 1.6,
+              "max": 2.8,
+              "step": 0.1,
+              "unit": "meters",
+              "visibility": [
+                {
+                  "type": "param",
+                  "key": "Blendful",
+                  "equals": true
+                },
+                {
+                  "type": "param",
+                  "key": "FM_BlendfulRightCurb",
+                  "equals": true
+                }
+              ],
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "custom_model_active",
+                  "equals": true
+                }
+              ]
+            },
+            {
               "key": "LaneTurnDesire",
               "widget": "toggle",
               "title": "Use Lane Turn Desires",
