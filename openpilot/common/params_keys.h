@@ -395,6 +395,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_BlendfulRightCurb", {PERSISTENT | BACKUP, BOOL, "0"}},  // Blendful with no lines: keep right, a distance from the right curb
     {"FM_BlendfulRightCurbDistance", {PERSISTENT | BACKUP, FLOAT, "2.0"}},  // m, curb to the middle of the car, 1.6 to 2.8
     {"FM_HoldWheelAtStop", {PERSISTENT | BACKUP, BOOL, "0"}},  // Rivian: stopped, a wheel the driver moved stays where they left it
+    {"FM_SmoothExit", {PERSISTENT | BACKUP, BOOL, "0"}},  // Rivian: torque comes off before the wheel gets back to openpilot's angle after a correction
     {"FM_TurnDesire", {PERSISTENT | BACKUP, INT, "0"}},  // Rivian, turn signal hint to the model: 0 off, 1 Lane Turn Desire, 2 Automatic Turn Initiation
     {"FM_TurnHintOnSignal", {PERSISTENT | BACKUP, BOOL, "1"}},  // with FM_TurnDesire 2: below 20 mph the signal alone picks the side
     {"FM_RepeatDesires", {PERSISTENT | BACKUP, INT, "1"}},  // with FM_TurnDesire: send the hint again. 0 off, 1 stock (the hint's own rule), 2 EVPilot

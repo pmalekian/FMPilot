@@ -135,6 +135,19 @@
               ]
             },
             {
+              "key": "FM_SmoothExit",
+              "widget": "toggle",
+              "title": "Rivian: Smooth Exit After a Correction",
+              "description": "After you steer tighter into a turn and let go, steering torque comes off before the wheel gets back to where the car wants it, so that it does not swing past and back. Acts only while torque steers, below about 29 mph (47 km/h). Can be changed while driving.",
+              "visibility": [
+                {
+                  "type": "capability",
+                  "field": "brand",
+                  "equals": "rivian"
+                }
+              ]
+            },
+            {
               "key": "FM_HoldWheelAtStop",
               "widget": "toggle",
               "title": "Rivian: Hold the Wheel at a Stop",

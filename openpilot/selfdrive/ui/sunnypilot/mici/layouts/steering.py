@@ -110,6 +110,11 @@ class SteeringLayoutMici(NavScroller):
                                                  "in every handover mode.\n" +
                                                  "Can be changed while driving."))
 
+    smooth_exit = ParamToggleRow(tr("smooth exit"), "FM_SmoothExit",
+                                 description=tr("After you steer tighter into a turn and let go, steering torque comes off before the wheel " +
+                                                "gets back to where the car wants it, so that it does not swing past and back.\n" +
+                                                "Acts only while torque steers.\n" +
+                                                "Can be changed while driving."))
     hold_wheel = ParamToggleRow(tr("hold wheel at a stop"), "FM_HoldWheelAtStop",
                                 description=tr("When you move the steering wheel while stopped, it stays where you leave it until the car " +
                                                "moves again.\n" +
@@ -235,6 +240,7 @@ class SteeringLayoutMici(NavScroller):
       handover_mode,
       overlap,
       assist_yield,
+      smooth_exit,
       hold_wheel,
       self._torque_tune,
       *custom_rows,

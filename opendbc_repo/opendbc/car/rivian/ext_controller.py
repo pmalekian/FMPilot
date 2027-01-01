@@ -10,6 +10,7 @@ from opendbc.car.lateral import (
   get_max_angle_delta_vm, get_max_angle_vm,
 )
 from opendbc.car.rivian.fm_driver_torque import DriverTorqueObserver
+from opendbc.car.rivian.fm_smooth_exit import SmoothExit
 from opendbc.car.rivian.fm_softness import AngleSoftness
 from opendbc.car.rivian.torque_rt import HIST_FRAMES, REF_AGE_FRAMES, TORQUE_RT_MAX_DELTA, TorqueRtLimiter
 from opendbc.car.rivian.steer_tune import (
@@ -312,6 +313,8 @@ class ExternalController:
     self.desired_angle = 0.0
     # FM Pilot: DD-Angle's softness on the angle command (FM_SmoothingMode 2), set by carcontroller. None: the command as it is
     self.softness: AngleSoftness | None = None
+    # FM Pilot: Smooth Exit After a Correction (FM_SmoothExit), switched on by carcontroller
+    self.smooth_exit = SmoothExit()
 
     # cooperative torque
     self.apply_torque_last = 0   # rate-limiter memory; frozen through a blip
@@ -347,6 +350,7 @@ class ExternalController:
     self._update_release_reason(CS, eac_dead_frames)
     desired_lat_accel = float(actuators.curvature) * CS.out.vEgo ** 2
     self._update_angle(CS, lat_active, desired_angle, desired_lat_accel)
+    self.smooth_exit.update(CS, self._torque_requested() and not self.angle_active, desired_angle)
     self._update_torque(CS, actuators)
 
   def _update_release_reason(self, CS, eac_dead_frames: int):
@@ -368,7 +372,7 @@ class ExternalController:
     return {'fmHandoverMode': int(self.handover_mode), 'fmReleaseReason': int(self.release_reason), 'fmAssistYield': self.yield_scale,
             'fmDriverTorque': float(self.driver_torque), 'fmRequestReported': self.unsmoothed_request is not None,
             'fmSoftnessLevel': self.softness.level if self.softness is not None else 0,
-            'fmSoftness': self.softness.held_back if self.softness is not None else 0.0}
+            'fmSoftness': self.softness.held_back if self.softness is not None else 0.0, 'fmExitDamping': float(self.smooth_exit.damped)}
 
   def _begin_torque(self, reason: RivianReleaseReason):
     """FM Pilot: torque took the wheel by a rule that isn't in _update_torque_active."""
@@ -687,7 +691,7 @@ class ExternalController:
     torque sent this frame, else None. No limit may have touched the smoothed request (rate, driver, cap, real-time, a refusal, Assist
     Yield, a blip), and none of those that go by size may be in the way of the request itself."""
     if (not self.smoothing_not_limit or self.torque_filter is None or self.angle_active or not self.toi_act_cmd or applied != smoothed or
-        self.yield_scale < 1.0 or self.frames_since_refusal == 0):
+        self.yield_scale < 1.0 or self.smooth_exit.damped != 0.0 or self.frames_since_refusal == 0):
       return None
     unsmoothed = int(round(request * self.tune.steer_scale(CS.out.vEgoRaw)))
     # from itself, so the rates don't count: they act on what is sent
@@ -736,7 +740,7 @@ class ExternalController:
     if self.torque_filter is not None:
       self.torque_filter.update_alpha(float(np.interp(v_ego, *TORQUE_FILTER_RC)))
       desired = self.torque_filter.update(desired)
-    new_torque = self._yield_to_driver(CS, int(round(desired * self.tune.steer_scale(v_ego))))
+    new_torque = self.smooth_exit.shape(self._yield_to_driver(CS, int(round(desired * self.tune.steer_scale(v_ego)))))
     apply_torque = apply_driver_steer_torque_limits(new_torque, self.apply_torque_last,
                                                     CS.out.steeringTorque, self.torque_limits, steer_cap)
     if self.tune.extended:

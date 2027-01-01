@@ -190,3 +190,4 @@ class CarStateSP:
   fmRequestReported: bool = auto_field()
   fmSoftnessLevel: int = auto_field()
   fmSoftness: float = auto_field()
+  fmExitDamping: float = auto_field()
