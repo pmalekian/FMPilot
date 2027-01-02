@@ -131,6 +131,11 @@ class SteeringLayout(Widget):
       description=lambda: tr("After you steer tighter into a turn and let go, steering torque comes off before the wheel gets back to where the " +
                              "car wants it, so that it does not swing past and back. ") + LIVE_NOTE,
     )
+    self._give_way = toggle_item_sp(
+      param="FM_GiveWay",
+      title=lambda: tr("Rivian: Give Way to Your Hand"),
+      description=lambda: tr("When you push the steering wheel against the car's steering torque, the car gives way the harder you push. ") + LIVE_NOTE,
+    )
     self._hold_wheel = toggle_item_sp(
       param="FM_HoldWheelAtStop",
       title=lambda: tr("Rivian: Hold the Wheel at a Stop"),
@@ -168,7 +173,7 @@ class SteeringLayout(Widget):
       button_width=800,
       callback=lambda: self._set_current_panel(PanelType.FM_STEER_VALUES)
     )
-    self._fm_toggles = [self._angle_torque_overlap, self._assist_yield, self._smooth_exit, self._hold_wheel, self._angle_crawl_hold,
+    self._fm_toggles = [self._angle_torque_overlap, self._assist_yield, self._smooth_exit, self._give_way, self._hold_wheel, self._angle_crawl_hold,
                         self._steer_values_apply]
     self._lane_centering_toggle = toggle_item_sp(
       param="LaneCenteringEnabled",
@@ -233,6 +238,7 @@ class SteeringLayout(Widget):
       self._angle_torque_overlap,
       self._assist_yield,
       self._smooth_exit,
+      self._give_way,
       self._hold_wheel,
       self._rivian_steer_tune_button,
       self._angle_crawl_hold,
@@ -279,7 +285,8 @@ class SteeringLayout(Widget):
     for item in (self._handover_mode, self._angle_torque_overlap, self._angle_crawl_hold):
       item.set_visible(angle_harness)
 
-    for item in (self._assist_yield, self._smooth_exit, self._hold_wheel, self._rivian_steer_tune_button, self._steer_controller, self._steer_values_apply):
+    for item in (self._assist_yield, self._smooth_exit, self._give_way, self._hold_wheel, self._rivian_steer_tune_button, self._steer_controller,
+                 self._steer_values_apply):
       item.set_visible(rivian)
     if rivian:
       # follow the params: Sunnylink can change them, and get_bool would miss the ones that default to on

@@ -148,6 +148,19 @@
               ]
             },
             {
+              "key": "FM_GiveWay",
+              "widget": "toggle",
+              "title": "Rivian: Give Way to Your Hand",
+              "description": "When you push the steering wheel against the car's steering torque, the car gives way the harder you push, in either direction. Acts while torque steers, up to about 30 mph (47 km/h). Can be changed while driving.",
+              "visibility": [
+                {
+                  "type": "capability",
+                  "field": "brand",
+                  "equals": "rivian"
+                }
+              ]
+            },
+            {
               "key": "FM_HoldWheelAtStop",
               "widget": "toggle",
               "title": "Rivian: Hold the Wheel at a Stop",

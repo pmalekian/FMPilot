@@ -550,6 +550,7 @@ struct CarStateSP @0xb86e6369214c01c8 {
   fmRequestReported @9 :Bool;     # carOutput's torque was openpilot's request, not the smoothed torque sent (FM_TorqueSmoothingNotLimit)
   fmSoftnessLevel @10 :UInt8;     # DD Softness on the angle command (FM_SmoothingMode 2): 1 light, 2 medium, 3 heavy. 0 = not in use
   fmSoftness @11 :Float32;        # deg, how far it holds the angle command back from openpilot's angle. AP's smoothing: carParams.lateralSmoothSeconds
+  fmGiveWay @13 :Float32;         # Give Way to Your Hand (FM_GiveWay): 1 = the torque request goes through, 0 = held back
   fmExitDamping @12 :Float32;     # Smooth Exit After a Correction (FM_SmoothExit): counts taken off the torque request, positive left. 0 = not acting
 }
 

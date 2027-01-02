@@ -115,6 +115,11 @@ class SteeringLayoutMici(NavScroller):
                                                 "gets back to where the car wants it, so that it does not swing past and back.\n" +
                                                 "Acts only while torque steers.\n" +
                                                 "Can be changed while driving."))
+    give_way = ParamToggleRow(tr("give way to your hand"), "FM_GiveWay",
+                              description=tr("When you push the steering wheel against the car's steering torque, the car gives way the harder " +
+                                             "you push.\n" +
+                                             "Acts while torque steers, up to about 30 mph (47 km/h).\n" +
+                                             "Can be changed while driving."))
     hold_wheel = ParamToggleRow(tr("hold wheel at a stop"), "FM_HoldWheelAtStop",
                                 description=tr("When you move the steering wheel while stopped, it stays where you leave it until the car " +
                                                "moves again.\n" +
@@ -241,6 +246,7 @@ class SteeringLayoutMici(NavScroller):
       overlap,
       assist_yield,
       smooth_exit,
+      give_way,
       hold_wheel,
       self._torque_tune,
       *custom_rows,
