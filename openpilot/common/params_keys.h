@@ -402,6 +402,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FM_RepeatDesires", {PERSISTENT | BACKUP, INT, "1"}},  // with FM_TurnDesire: send the hint again. 0 off, 1 stock (the hint's own rule), 2 EVPilot
     {"FM_TurnStopCheck", {PERSISTENT | BACKUP, BOOL, "0"}},  // with FM_TurnDesire 1: no hint and no EVP Follow Path while stopped or stopping
     {"FM_TurnMode", {PERSISTENT | BACKUP, INT, "0"}},  // Rivian, steering help in signaled turns: 0 off, 1 StarPilot Turn Assist, 2 EVP Follow Path
+    {"FM_FollowPathSmoothEnd", {PERSISTENT | BACKUP, BOOL, "0"}},  // with FM_TurnMode 2: EVP Follow Path lets go over the rest of the turn
     {"FM_StarPilotLowSpeedCurvature", {PERSISTENT | BACKUP, BOOL, "0"}},  // Rivian, modeld_v2: StarPilot's 2.5 m/s curvature floor and creep turn correction
     {"FM_SteerController", {PERSISTENT | BACKUP, INT, "0"}},  // 0 Stock AdventurePilot, 1 StarPilot Tuned
     {"FM_WobbleDamping", {PERSISTENT | BACKUP, BOOL, "0"}},  // Rivian, stock torque controllers: damps a 2-5 Hz weave from 10 to 45 mph (DD-Angle)

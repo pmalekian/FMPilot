@@ -231,6 +231,32 @@ def test_the_path_fades_out_when_the_signal_ends():
   assert (p.blend, p.direction, p.peak, p.exit) == (0.0, 0.0, 0.0, 0.0)
 
 
+def ending(side, smooth, k=0.05, plan=0.1, seconds=4.0):
+  """The request unwinds over 2 s while the plan still bends. -> what goes out, 100 Hz, positive into the turn"""
+  p, direction = evp.EvpFollowPath(), RIGHT if side > 0 else LEFT
+  settle(side * k, 4.0, direction, side * plan, p=p)
+  request = np.interp(np.arange(round(seconds * 100)) / 100, [0, 2], [k, 0.0])
+  return side * np.array([p.update(side * r, 4.0, direction, True, side * plan, smooth_end=smooth) for r in request]), request, p
+
+
+@pytest.mark.parametrize('side,seconds', [(-1, 1.0), (1, 1 / 1.5)])
+def test_smooth_end(side, seconds):
+  """FM_FollowPathSmoothEnd: the same until the request unwinds, then it lets go over `seconds`, and leaves nothing behind."""
+  (quick, request, _), (smooth, _, p) = ending(side, False), ending(side, True)
+  start = int(np.argmax(request < 0.8 * 0.05))
+  assert np.array_equal(quick[:start], smooth[:start]) and (smooth >= quick - 1e-12).all()
+  gone = lambda out: int(np.argmax(out - request < 1e-9)) - start  # noqa: E731
+  assert gone(quick) == pytest.approx(25, abs=2) and gone(smooth) == pytest.approx(100 * seconds, abs=2) and p.exit == 1.0
+  steepest = lambda out: (out[:-40] - out[40:]).max()  # noqa: E731
+  assert steepest(smooth) < 0.8 * steepest(quick)
+
+
+def test_smooth_end_through_controlsd():
+  settings = {'FM_TurnDesire': 1, 'FM_TurnMode': 2}
+  off, on = (Drive(turning(), {**settings, 'FM_FollowPathSmoothEnd': s}, rounds=1).field('fmFollowPathCurvature') for s in (False, True))
+  assert np.abs(off).max() > 0.01 and np.abs(on).sum() > np.abs(off).sum() and on[-1] == 0.0
+
+
 # --- which works with which ---------------------------------------------------------------------------------------------------
 def turning(side=-1, seconds=9, v=4.0):
   at = lambda *p: lambda t: float(np.interp(t, [a for a, _ in p], [b for _, b in p]))  # noqa: E731

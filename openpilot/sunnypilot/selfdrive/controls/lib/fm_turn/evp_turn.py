@@ -10,7 +10,8 @@ Copyright (c) 2024, Haibin Wen, SUNNYPILOT LLC (custom MIT license, LICENSE.md):
 Ported for FM Pilot from EVPilot (evpilotgo/openpilot), dev 69daa3ad12:
 - EvpTurnHint: selfdrive/controls/lib/desire_helper.py (d155c39bae, 4165d81ee9). Its R1T wheelbase and steering ratio are the car's own
   here (CarParams).
-- EvpFollowPath: sunnypilot/selfdrive/controls/lib/lane_turn_gain.py, LaneTurnGain (b83f28ec11, 2648a36e3e, 19f399bcfc), unchanged.
+- EvpFollowPath: sunnypilot/selfdrive/controls/lib/lane_turn_gain.py, LaneTurnGain (b83f28ec11, 2648a36e3e, 19f399bcfc), unchanged but for
+  what FM_FollowPathSmoothEnd asks for.
 """
 import math
 from dataclasses import dataclass
@@ -120,6 +121,10 @@ TURN_RIGHT_MIN_CAP = 0.08          # 1/m, so a lagging action can still turn in
 TURN_EXIT_FRACTION = 0.8
 TURN_EXIT_MIN_PEAK = 0.04          # 1/m, only for a real turn: peak tighter than ~25 m radius
 TURN_EXIT_RATE = 4.0               # following fades out at this rate once unwinding (1 -> 0 in 0.25 s)
+# FM_FollowPathSmoothEnd (Jan 1, 2027, drive 64). The plan still has 15 to 50 deg of the turn to go when the action unwinds, so EVPilot's ending
+# takes up to 40e-3 1/m out of the request within a few frames and the wheel spins back at up to 283 deg/s. Over 18 logged turns these take 2 to
+# 14e-3 1/m off the biggest 0.4 s drop where Follow Path was helping, for 2 to 4 deg more turn. Quicker to the right: the curb is on the inside.
+SMOOTH_EXIT_RATE_LEFT, SMOOTH_EXIT_RATE_RIGHT = 1.0, 1.5
 
 
 def plan_curvature(t, yaw_rate, vel_x, lead: float = TURN_PLAN_LEAD) -> float | None:
@@ -160,7 +165,7 @@ class EvpFollowPath:
       self.plan_k += DT_CTRL / (TURN_PLAN_SMOOTH_TAU + DT_CTRL) * (plan_k - self.plan_k)
     return self.plan_k
 
-  def update(self, curvature: float, v_ego: float, turn_direction, active: bool, plan_k: float | None = None) -> float:
+  def update(self, curvature: float, v_ego: float, turn_direction, active: bool, plan_k: float | None = None, *, smooth_end: bool = False) -> float:
     plan_k = self._smooth_plan(plan_k)
     sign = turn_sign(turn_direction) if active else 0.0
     if sign != 0.0 and sign != self.direction:
@@ -182,7 +187,8 @@ class EvpFollowPath:
     s_action = self.direction * curvature
     self.peak = max(self.peak, s_action)
     if self.exit > 0.0 or (self.peak >= TURN_EXIT_MIN_PEAK and s_action < TURN_EXIT_FRACTION * self.peak):
-      self.exit = min(1.0, self.exit + TURN_EXIT_RATE * DT_CTRL)
+      rate = (SMOOTH_EXIT_RATE_RIGHT if self.direction > 0.0 else SMOOTH_EXIT_RATE_LEFT) if smooth_end else TURN_EXIT_RATE
+      self.exit = min(1.0, self.exit + rate * DT_CTRL)
 
     # follow the plan: move toward the plan's curvature when it bends further into the turn than the action
     follow = self.blend * (1.0 - self.exit) * float(np.interp(v_ego, TURN_PLAN_SPEED_BP, TURN_PLAN_SPEED_V))

@@ -686,6 +686,14 @@ sections:
     - {value: 2, label: EVP Follow Path}
     visibility:
     - {type: capability, field: brand, equals: rivian}
+    sub_items:
+    - key: FM_FollowPathSmoothEnd
+      widget: toggle
+      title: Smooth End of Follow Path
+      description: EVP Follow Path lets go over the rest of the turn instead of within a quarter of a second, so the steering wheel unwinds more gently. A change applies once no turn signal is on.
+      visibility:
+      - {type: capability, field: brand, equals: rivian}
+      - {type: param, key: FM_TurnMode, equals: 2}
   - key: FM_StarPilotLowSpeedCurvature
     widget: toggle
     title: 'Rivian: StarPilot Low-Speed Curvature'

@@ -19,6 +19,7 @@ TURN_MODE_KEY = "FM_TurnMode"
 ON_SIGNAL_KEY = "FM_TurnHintOnSignal"
 REPEAT_KEY = "FM_RepeatDesires"
 STOP_CHECK_KEY = "FM_TurnStopCheck"
+SMOOTH_END_KEY = "FM_FollowPathSmoothEnd"
 REFRESH_NS = 1_000_000_000
 
 
@@ -105,12 +106,30 @@ def read_settings(get) -> TurnHintSettings:
 
 class TurnHintPreference:
   """Read about once a second, never during a signal: a change applies from the next one."""
+  settings_type = TurnHintSettings
+  read = staticmethod(read_settings)
+
   def __init__(self, get):
     self.get = get
-    self.settings = TurnHintSettings() if get is None else read_settings(get)
+    self.settings = self.settings_type() if get is None else self.read(get)
     self.last_read_ns = 0
 
-  def sample(self, now_ns: int, *, signaling: bool) -> TurnHintSettings:
+  def sample(self, now_ns: int, *, signaling: bool):
     if self.get is not None and not signaling and not 0 <= now_ns - self.last_read_ns < REFRESH_NS:
-      self.settings, self.last_read_ns = read_settings(self.get), now_ns
+      self.settings, self.last_read_ns = self.read(self.get), now_ns
     return self.settings
+
+
+@dataclass(frozen=True)
+class FollowPathSettings:
+  """With FM_TurnMode 2, EVP Follow Path."""
+  smooth_end: bool = False  # it lets go over the rest of the turn, not within 0.25 s
+
+
+def read_follow_path(get) -> FollowPathSettings:
+  return FollowPathSettings(_read(get, SMOOTH_END_KEY, False))
+
+
+class FollowPathPreference(TurnHintPreference):
+  settings_type = FollowPathSettings
+  read = staticmethod(read_follow_path)

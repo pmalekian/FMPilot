@@ -18,7 +18,8 @@ from openpilot.common.constants import CV
 from openpilot.sunnypilot import read_setting
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.evp_turn import EvpFollowPath, plan_curvature
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.helpers import CURVATURE_HOLD_CONFIRM_MIN, rolling_lat_active
-from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.prefs import TurnDesire, TurnDesirePreference, TurnMode, TurnModePreference
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.prefs import (FollowPathPreference, TurnDesire, TurnDesirePreference, TurnMode,
+                                                                          TurnModePreference)
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.torque_turn_assist import create_turn_assist
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.turn_unlock import TurnUnlock
 
@@ -38,6 +39,7 @@ class TurnAssistControl:
     self.torque_assist = create_turn_assist(cp)
     self.mode_preference = TurnModePreference(get, cp)
     self.source_preference = TurnDesirePreference(get, cp)
+    self.path_preference = FollowPathPreference(get)
     self.mode = TurnMode.OFF
     self.rolling_speed = max(ROLLING_SPEED, cp.minSteerSpeed)
     self.unlock = TurnUnlock()
@@ -62,6 +64,7 @@ class TurnAssistControl:
     now_ns = time.monotonic_ns()
     maneuver = lane_change or self.follow_path.blend > 0.0
     self.mode = self.mode_preference.sample(now_ns, signaling=signaling, maneuver_active=maneuver)
+    self.path_preference.sample(now_ns, signaling=signaling or maneuver)
     self.enabled = self.mode == TurnMode.STARPILOT
     self.hint_enabled = automatic = self.source_preference.sample(now_ns, signaling=signaling, maneuver_active=maneuver) != TurnDesire.OFF
 
@@ -103,7 +106,8 @@ class TurnAssistControl:
     model = sm['modelV2']
     direction = sm['modelDataV2SP'].fmTurnDirection if sm.alive['modelDataV2SP'] else None
     plan_k = plan_curvature(list(model.orientationRate.t), list(model.orientationRate.z), list(model.velocity.x))
-    curvature = self.follow_path.update(requested, sm['carState'].vEgo, direction, not sm.valid['lateralManeuverPlan'], plan_k)
+    curvature = self.follow_path.update(requested, sm['carState'].vEgo, direction, not sm.valid['lateralManeuverPlan'], plan_k,
+                                        smooth_end=self.path_preference.settings.smooth_end)
     self.followed = curvature - requested
     return curvature
 

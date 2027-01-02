@@ -234,6 +234,11 @@ class SteeringLayoutMici(NavScroller):
                                               "It has no stop check: with the signal on it can hint and steer\n" +
                                               "while waiting at a red light, unless turn stop check is on.\n" +
                                               "Can be changed while driving. Applies once no turn signal is on."))
+    smooth_end = ParamToggleRow(tr("smooth end of follow path"), "FM_FollowPathSmoothEnd",
+                                description=tr("EVP Follow Path lets go over the rest of the turn.\n" +
+                                               "The steering wheel unwinds more gently.\n" +
+                                               "Applies once no turn signal is on."))
+    smooth_end.set_visible(lambda: turn_mode.choice == TurnMode.EVP_FOLLOW_PATH)
 
     low_speed_curvature = ParamToggleRow(tr("StarPilot low-speed curvature"), "FM_StarPilotLowSpeedCurvature",
                                          description=tr("Below 5.6 mph (9 km/h) the car asks for less steering, as StarPilot does, " +
@@ -264,6 +269,7 @@ class SteeringLayoutMici(NavScroller):
       repeat_desires,
       stop_check,
       turn_mode,
+      smooth_end,
       low_speed_curvature,
     ])
 
