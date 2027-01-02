@@ -30,6 +30,10 @@ TURN_DESIRE_PROB = 0.5
 LINE_STD = (0.2, 0.6)
 POINT_STD = 0.1
 YIELD = (0.2, 0.45)
+RELEASE = 2.0  # m/s^3
+# FM Pilot, the curb's pull: how fast it goes when it ends by itself, and when the curb rule has to let go. At 2.0, 0.5 m/s^2 was gone in
+# 0.25 s and the model's own pull to the left came out as a jerk (Jan 1, 2027, 62--2 +13 s)
+CURB_RELEASE, CURB_LETS_GO = 0.5, 0.7
 X_IDXS = np.array(ModelConstants.X_IDXS)
 
 
@@ -79,7 +83,7 @@ class Blendful:
     # FM Pilot: the distance to keep from a left line that is on its own, and the one to the right curb without lines
     self.center_line = CenterLine()
     self.right_curb = RightCurb()
-    self.gentle = False  # the curb steers, or just did: let go as slowly as it came
+    self.release = RELEASE  # m/s^3. Slower while the curb steers, or just did
 
   def set_curb(self, center_line_distance: float | None, curb_distance: float | None) -> None:
     """m, None = off."""
@@ -112,10 +116,10 @@ class Blendful:
     if self.right_curb.distance is not None or self.right_curb.trust > 0.0:
       target += self._curb_target(model_output, v_ego, model_curvature, turning or fading, standing)
     elif self.center_line.distance is not None:
-      self.gentle = self.center_line.extra > 0.0 and not self.going_around
+      self.release = CURB_RELEASE if self.center_line.extra > 0.0 and not self.going_around else RELEASE
     target = self.smooth = self.smooth + (target - self.smooth) * DT_MDL / (DT_MDL + np.interp(abs(model_curvature) * v_ego ** 2, [0.18, 0.53], [0.5, 0.0]))
     build = 0.5 / max(v_ego, 1.0) ** 2 * DT_MDL  # jerk over 1 second
-    release = (0.5 if fading or self.gentle else 2.0) / max(v_ego, 1.0) ** 2 * DT_MDL  # lets go fast, but past zero it builds like any other pull
+    release = (0.5 if fading else self.release) / max(v_ego, 1.0) ** 2 * DT_MDL  # lets go fast, but past zero it builds like any other pull
     k = self.curvature
     self.curvature = float(np.clip(target, max(k - release, -build) if k > 0 else k - build, min(k + release, build) if k < 0 else k + build))
     return self.curvature
@@ -128,10 +132,14 @@ class Blendful:
     no_lines = bool(np.max(model_output['lane_lines_prob'][0, 1::2][1:3]) < 0.3 and self.line_trust < 0.1)
     curb, ahead = self.right_curb, int(np.argmin(np.abs(X_IDXS - lookahead)))
     pull = curb.update(model_output, X_IDXS, v_ego, path, window, ahead, model_curvature, no_lines, turning, standing)
-    if curb.let_go or self.going_around:
-      self.gentle = False
-    else:  # as long as any of its pull is left
-      self.gentle = curb.trust > 0.0 or self.center_line.extra > 0.0 or (self.gentle and abs(self.curvature) > 1e-5)
+    if self.going_around:
+      self.release = RELEASE
+    elif curb.let_go:
+      self.release = CURB_LETS_GO
+    elif curb.trust > 0.0 or curb.hold > 0.0 or self.center_line.extra > 0.0:
+      self.release = CURB_RELEASE if curb.trust > 0.0 or curb.hold == 0.0 else self.release
+    elif abs(self.curvature) <= 1e-5:  # nothing of its pull is left
+      self.release = RELEASE
     return pull * (1.0 - self.trust)
 
   @staticmethod

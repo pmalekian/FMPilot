@@ -126,6 +126,7 @@ def test_no_push_from_35_m_before_a_parked_car_until_it_is_passed():
   # the faint lines' own pull is 0.03. The rest is gone 3 s before the car
   assert push[(d < 24) & (d > -PASSED + 1)].max() < 0.08 and push[(d < 20) & (d > -PASSED + 1)].max() < 0.05
   assert push[d < -PASSED - 2.5 * 8.0].min() > 0.05  # and back soon after
+  assert jerk(push) <= 0.7 + 1e-6  # without a jerk
 
 
 @pytest.mark.parametrize('y', [2.5, 3.5, -1.5], ids=['mailbox', 'garden', 'parked on the left'])
@@ -143,6 +144,38 @@ def test_a_car_only_the_model_sees():
   lead[0, 0, 0, 1] = 0.3  # one ahead in our own path isn't parked at the curb
   p = SomethingParked()
   assert not any(p.update([], seen, X, 8.0, path, edge) for _ in range(20))
+
+
+@pytest.mark.parametrize('bend,parked', [(0.0, True), (0.004, True), (-0.004, True), (-0.008, False), (-0.02, False)])
+def test_where_the_curb_comes_across_nothing_is_parked(bend, parked):
+  """A left bend or a junction: what the radar sees 30 m ahead, short of a curb that has come over 2 m to the left, is not at the curb."""
+  p, curb = SomethingParked(), 2.4 + bend * X ** 2 / 2
+  for _ in range(5):
+    seen = p.update([(30.0, float(np.interp(30.0, X, curb)) - 1.0)], {}, X, 8.0, bend * X ** 2 / 2, curb)
+  assert seen == parked
+  p = SomethingParked()  # nor with a wide street between the path and the curb
+  assert not any(p.update([(25.0, 5.0)], {}, X, 8.0, np.zeros(33), np.full(33, 5.9)) for _ in range(5))
+
+
+def passing(curb, toward=5e-3, seconds=2.0, v=9.5):
+  """Beside something parked, parallel to the curb at `curb` m, the model steers to the curb by `toward`. -> what is added, 1/m"""
+  b = make()
+  b.lane_width.x = 3.3
+  for i in range(round(seconds / DT_MDL)):
+    x = road(curb=curb, line=curb - 4.0)
+    x['plan'][0, :, 1] = toward * X ** 2 / 2
+    added = b.update(x, v, True, toward, standing=[(20.0 - v * i * DT_MDL, curb - 1.0)] if 20.0 - v * i * DT_MDL > 3 else [])
+  return added, b
+
+
+def test_no_early_return_beside_a_parked_car():
+  added, b = passing(3.5)
+  assert b.right_curb.is_parked and -5e-3 - 2e-4 <= added < -3.5e-3  # about parallel, never away from the curb
+  assert passing(3.5, toward=0.0)[0] > -1e-3 and passing(3.5, toward=-3e-3)[0] > -1e-3  # nothing to hold back
+
+
+def test_well_clear_of_it_the_model_may_come_back():
+  assert passing(4.6, toward=2e-3)[0] > -5e-4
 
 
 def test_standing_still():

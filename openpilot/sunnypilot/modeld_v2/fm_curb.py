@@ -5,7 +5,8 @@ FM Pilot: what Blendful can do with the right curb (the model's right road edge)
 - FM_BlendfulCenterLine: with only a left line, keep at least FM_BlendfulCenterLineDistance from it, the curb being the limit
   (CenterLine, used in Blendful._target). Idea from AdventurePilot's One-Line Mode (lane_centering.py, ported from StarPilot).
 
-Both only ever push to the right.
+Both push to the right only. The one exception: until the car is past something parked, RightCurb also holds back a model that steers to the
+curb early (Jan 1, 2027, 62--1: it came back while still alongside).
 
 On streets without lines the model often takes the whole street for one lane and drives in the middle, and in left bends it cuts to the left
 (drives of Dec 30, 2026 to Jan 1, 2027: 2.9 m from the right curb in left bends, 4.2 m in the worst tenth; by hand the owner keeps 2.0 m).
@@ -34,6 +35,7 @@ HOLD_TIME = 1.0               # s the last correction goes on without a usable c
 ACQUIRE_TIME = 0.5            # s the curb must be steady, and the lines gone, before it counts
 RAMP_TIME = 1.0               # s, trust in and out
 HERE_FADE = 0.3               # m, full push from this much further from the curb than the setting, none at it
+LEAVING = 0.5                 # m: with the path ahead this much further out than that, it counts as there already
 FREE_GAP = (1.3, 1.6)         # m from the model's right line to the curb
 STEERS_AWAY = 1e-3            # 1/m more to the left than the curb bends
 BEND = (0.03, 0.045)          # 1/m, tighter is a corner
@@ -46,7 +48,13 @@ PARKED_SPEED = 1.5            # m/s
 INSIDE_CURB = 0.2             # m, mailboxes and poles stand outside
 PATH_MARGIN = 1.0             # m left of the planned path that still counts
 PARKED_HITS = 3               # model frames
-PASSED = 5.0                  # m past it, a car's length
+PASSED = 8.5                  # m past where it was seen: its length, and this car's rear behind the camera
+CURB_COMES_LEFT = 2.0         # m: there the curb crosses in front, in a left bend or at a junction, and what stands before it isn't parked
+CURB_FROM_PATH = 4.8          # m: nor is it with this much street between the path and the curb. At parked cars it was 3.6 to 4.0
+                              # (-0.1 to 1.7 m to the right), at three false alarms 5 to 13 (2.1 to 3.6 m to the left), 62--2, --3, --5
+MAX_HOLD = 6e-3               # 1/m held back while passing
+CLEAR_OF_PARKED = 3.7         # m from the curb: a parked car (2.1 m), half of this one and half a metre. Further out it may come back to here
+HOLD_RAMP = 0.3               # s
 LEAD_PROB = 0.35
 
 
@@ -120,7 +128,12 @@ class SomethingParked:
 
   @staticmethod
   def _at_the_curb(distance: float, y: float, x: np.ndarray, path: np.ndarray, edge: np.ndarray, margin: float) -> bool:
-    return 0.0 < distance < PARKED_RANGE and np.interp(distance, x, path) - margin < y < np.interp(distance, x, edge) - INSIDE_CURB
+    if not 0.0 < distance < PARKED_RANGE:
+      return False
+    path_there, curb_there = float(np.interp(distance, x, path)), float(np.interp(distance, x, edge))
+    if curb_there - edge[0] < -CURB_COMES_LEFT or curb_there - path_there > CURB_FROM_PATH:
+      return False
+    return path_there - margin < y < curb_there - INSIDE_CURB
 
 
 def standing_still(points, v_ego: float) -> list[tuple[float, float]]:
@@ -147,6 +160,8 @@ class RightCurb:
     self.dk = 0.0
     self.let_go = False   # let go at once on this frame
     self.now = 0.0        # m to the curb, 0 = none
+    self.hold = 0.0       # 0 to 1, passing something parked
+    self.hold_dk = 0.0    # 1/m, to the left
 
   def _track(self, edge: np.ndarray | None, ahead: int) -> bool:
     """Follow the curb through noise, not through jumps. True: self.curb is where it is now."""
@@ -172,7 +187,7 @@ class RightCurb:
     Returns the curvature to add (1/m, positive right), trust included."""
     self.let_go = False
     if self.distance is None:
-      self.let_go, self.trust, self.dk = self.trust > 0.0, 0.0, 0.0
+      self.let_go, self.trust, self.dk, self.hold, self.hold_dk = self.trust > 0.0, 0.0, 0.0, 0.0, 0.0
       return 0.0
     edge = right_edge(model_output)
     planned = np.interp(x, model_output['plan'][0, :, 0], model_output['plan'][0, :, 1])
@@ -192,7 +207,18 @@ class RightCurb:
     self.trust = min(max(wanted, self.trust - step), self.trust + step)
     if room < self.trust:
       self.trust, self.let_go = room, True
-    return self.trust * self.dk
+    return self.trust * self.dk + self._hold_off(x, path, edge, window, turning)
+
+  def _hold_off(self, x, path, edge, window, turning) -> float:
+    """While something parked isn't passed: what keeps a path that goes to the curb as far from it as the car is now. Never to the right."""
+    passing = self.is_parked and not turning
+    self.hold = min(self.hold + DT_MDL / HOLD_RAMP, 1.0) if passing else max(self.hold - DT_MDL / HOLD_RAMP, 0.0)
+    if self.hold <= 0.0:
+      self.hold_dk = 0.0
+    elif passing and edge is not None:  # from this frame's edge alone: it may jump beside a car, its shape doesn't
+      closer = np.minimum(edge - min(float(edge[0]), CLEAR_OF_PARKED) - path, 0.0)[window]
+      self.hold_dk = max(2.0 * float(np.sum(closer * x[window] ** 2) / np.sum(x[window] ** 4)), -MAX_HOLD)
+    return self.hold * self.hold_dk
 
   def _aim(self, model_output, x, path, window, ahead, model_curvature):
     """self.dk: what it takes to get to the distance, and self.free."""
@@ -204,7 +230,8 @@ class RightCurb:
     square = 1.0 / np.sqrt(1.0 + np.gradient(curb, x) ** 2)  # the curb runs off at an angle in a bend: the distance to it is shorter than sideways
     error = np.clip((curb - path) * square - self.distance, 0.0, MAX_ERROR)
     dk = 2.0 * float(np.sum(error[window] * x[window] ** 2) / np.sum(x[window] ** 4))
-    dk *= float(np.interp(curb[0] * square[0] - self.distance, [0.0, HERE_FADE], [0.0, 1.0]))
+    here = max(curb[0] * square[0], (curb[ahead] - path[ahead]) * square[ahead] - LEAVING)  # or about to be
+    dk *= float(np.interp(here - self.distance, [0.0, HERE_FADE], [0.0, 1.0]))
 
     near = x <= x[window][-1]
     curb_bend = 2.0 * float(np.polyfit(x[near], curb[near], 2)[0])

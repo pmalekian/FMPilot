@@ -616,7 +616,9 @@ def main(demo=False):
       mdv2sp_send.modelDataV2SP.fmBlendfulTurnRelease = blendful_enabled and blendful_turn_release
       mdv2sp_send.modelDataV2SP.fmBlendfulLetGo = blendful_let_go
       mdv2sp_send.modelDataV2SP.fmWheelHeld = held_wheel is not None
-      mdv2sp_send.modelDataV2SP.fmBlendfulAim = 2 if blendful.right_curb.trust > 0.0 else 1 if blendful.center_line.extra > 0.0 else 0
+      # 3: held back from the curb beside something parked
+      mdv2sp_send.modelDataV2SP.fmBlendfulAim = 3 if blendful.right_curb.hold > 0.0 else 2 if blendful.right_curb.trust > 0.0 else \
+                                                1 if blendful.center_line.extra > 0.0 else 0
       mdv2sp_send.modelDataV2SP.fmCurbDistance = blendful.right_curb.now
       mdv2sp_send.modelDataV2SP.fmCurbTrust = float(blendful.right_curb.trust)
       mdv2sp_send.modelDataV2SP.fmCurbParked = blendful.right_curb.is_parked
