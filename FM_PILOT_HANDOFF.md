@@ -2,11 +2,11 @@
 
 ## Dec 30: fresh AdventurePilot port (`fm-ap/dec29-port`)
 
-**Pushed Jan 1 evening, waiting for Frankie's OK to install (he was driving): `9fb668f657`** = `1ca1111b36` + fixes 1 to 3 below (`fm_curb.py`, `blendful.py`). No new keys, no log schema or compiled code: quick install. With it, at his request: `RivianOfftrackCompensationEnabled` on, gain stays 0.50.
+**INSTALLED Jan 1, 2027 19:59 CST (verified live): `9fb668f657`** = `1ca1111b36` + fixes 1 to 3 below (`fm_curb.py`, `blendful.py`). No new keys, no log schema or compiled code: quick install. With it, at his request: `RivianOfftrackCompensationEnabled` turned on, gain 0.50. Params backup: `/data/fm-bak/params-before-9fb668f657.tgz`. Not driven yet.
 - On the logs (`~/fm-scratch/dec31-build/curbreplay3.py`, `spots3.py`): the three false "parked" are gone, the real ones all still seen; over 2.5 m from the curb in left bends the rule acts 48 % of the time (was 25 %); beside the first parked car 4.8e-3 toward the curb becomes 1.2e-3; letting go is at most 0.7 m/s3 (was 2.0). At his driveway it only helps part of the way (-28.7 -> -20.9e-3, then out: too tight).
 - A separate agent is working on turns that don't start from a crawl: `~/fm-scratch/jan1-turnstart/DESIGN.md`.
 
-**INSTALLED Jan 1, 2027 19:31 CST (verified live): `1ca1111b36`** = `63e2d09b1b` + two changes. One new param key (`FM_GiveWay`) and log fields: slow install. **Not driven.**
+**Installed Jan 1 19:31 to 19:59: `1ca1111b36`** = `63e2d09b1b` + two changes. One new param key (`FM_GiveWay`) and log fields: slow install. **Not driven.**
 - **Follow the Right Curb reworked (`fm_curb.py`, same toggle and distance).** A parked car stops the push until it is passed: standing radar points between path and curb up to 35 m (3 frames), or a car the model sees there. Also out when the model's faint right line leaves over 1.3-1.6 m to the curb. While the model steers away from the curb it is held parallel at most. No push at or inside the distance. Bends count (corners tighter than about 30 m don't), and so does the middle of an empty street. Log: `fmCurbParked`, `fmCurbTrust`.
   - Checked on logs: no push beside the two cars it failed on (`5e--1`, `5f--4`), gone about 2 s before the one at `5b--2`; acts on the empty streets it skipped (`5f--4 +17`, `57--4 +34`, `5e--1 +3`).
   - **Left bends are only partly covered:** over 2.5 m from the curb in left bends it acts 25 % of the time (half of it counts as parked cars, not checked on video). It would NOT have helped at `60--6 +2` (parked car just passed, curb lost in the headlights).
