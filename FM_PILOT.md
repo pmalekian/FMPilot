@@ -32,6 +32,8 @@ Steering Controller apply once openpilot has not steered for half a second.
 | Repeat Desires: Off / Stock / EVPilot | `FM_RepeatDesires` | Stock | AdventurePilot / StarPilot; EVPilot |
 | Turn stop check | `FM_TurnStopCheck` | Off | FM (StarPilot's stop latch) |
 | Turn Mode: Off / StarPilot Turn Assist / EVP Follow Path | `FM_TurnMode` | Off | StarPilot; EVPilot |
+| Smooth End of Follow Path: EVP Follow Path lets go over the rest of the turn, not within 0.25 s | `FM_FollowPathSmoothEnd` | Off | FM (Follow Path: EVPilot) |
+| Finish the Turn: with EVP Follow Path, carries on with a signaled right turn the model gives up early on | `FM_FinishTurn` | Off | FM |
 | StarPilot low-speed curvature | `FM_StarPilotLowSpeedCurvature` | Off | StarPilot |
 | Blendful minimum speed; turn release | `FM_BlendfulMinSpeed`, `FM_BlendfulTurnRelease` | 5.0 m/s; Off | FM; StarPilot's release rules |
 | Blendful: Follow the Right Curb (no lines: keep right, a distance from the right road edge) | `FM_BlendfulRightCurb`, `FM_BlendfulRightCurbDistance` | Off; 2.0 m | FM |
