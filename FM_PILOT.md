@@ -37,6 +37,7 @@ Steering Controller apply once openpilot has not steered for half a second.
 | Blendful: Follow the Right Curb (no lines: keep right, a distance from the right road edge) | `FM_BlendfulRightCurb`, `FM_BlendfulRightCurbDistance` | Off; 2.0 m | FM |
 | Blendful: Center Line Distance (only a left line: keep away from it, the curb is the limit) | `FM_BlendfulCenterLine`, `FM_BlendfulCenterLineDistance` | Off; 1.8 m | FM; idea from AdventurePilot's One-Line Mode (StarPilot) |
 | Smooth Exit After a Correction: torque comes off before the wheel gets back to openpilot's angle | `FM_SmoothExit` | Off | FM (hand-torque observer: EVPilot) |
+| Give Way to Your Hand: torque against the driver's push goes down with how hard they push | `FM_GiveWay` | Off | FM (hand-torque observer: EVPilot) |
 | Hold the Wheel at a Stop: a wheel the driver moved while stopped stays there | `FM_HoldWheelAtStop` | Off | FM |
 | Set Speed Assist; engage grace | `FM_SetSpeedAssist`, `FM_SetSpeedAssistEngageGrace` | Off; On (with the assist) | EVPilot |
 | Crawl Guard: below 1 m/s a braking plan never comes out as throttle | `FM_CrawlGuard` | Off | EVPilot |
