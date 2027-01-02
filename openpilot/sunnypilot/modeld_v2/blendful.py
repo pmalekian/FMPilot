@@ -89,8 +89,8 @@ class Blendful:
     self.min_speed = clamp_min_speed(value)
 
   def update(self, model_output: dict[str, np.ndarray], v_ego: float, active: bool, model_curvature: float, enabled: bool = True,
-             turning: bool = False) -> float:
-    """turning: FM Pilot, a turn signal or a turn. Only the right curb asks."""
+             turning: bool = False, standing: list[tuple[float, float]] | None = None) -> float:
+    """FM Pilot, for the right curb only. turning: a turn signal or a turn. standing: fm_curb.standing_still()."""
     self.l_prob = self.r_prob = 0.0
     self.model_curvature = model_curvature
     if not enabled:
@@ -110,7 +110,7 @@ class Blendful:
       self.center_line.extra = 0.0
     target = 0.0 if fading else self._target(model_output, v_ego, model_curvature)
     if self.right_curb.distance is not None or self.right_curb.trust > 0.0:
-      target += self._curb_target(model_output, v_ego, model_curvature, turning or fading)
+      target += self._curb_target(model_output, v_ego, model_curvature, turning or fading, standing)
     elif self.center_line.distance is not None:
       self.gentle = self.center_line.extra > 0.0 and not self.going_around
     target = self.smooth = self.smooth + (target - self.smooth) * DT_MDL / (DT_MDL + np.interp(abs(model_curvature) * v_ego ** 2, [0.18, 0.53], [0.5, 0.0]))
@@ -120,15 +120,14 @@ class Blendful:
     self.curvature = float(np.clip(target, max(k - release, -build) if k > 0 else k - build, min(k + release, build) if k < 0 else k + build))
     return self.curvature
 
-  def _curb_target(self, model_output: dict[str, np.ndarray], v_ego: float, model_curvature: float, turning: bool) -> float:
+  def _curb_target(self, model_output: dict[str, np.ndarray], v_ego: float, model_curvature: float, turning: bool, standing) -> float:
     """FM Pilot: the right curb's pull, in the room the lane lines leave."""
     lookahead = max(v_ego * LOOKAHEAD_TIME, MIN_LOOKAHEAD)
     window = (X_IDXS >= 0.5 * lookahead) & (X_IDXS <= 1.5 * lookahead)
     path = self._model_path(model_output, model_curvature, lookahead, X_IDXS)
-    no_lines = bool(min(self.line_gone.x) > 0.5 and self.line_trust < 0.1)
+    no_lines = bool(np.max(model_output['lane_lines_prob'][0, 1::2][1:3]) < 0.3 and self.line_trust < 0.1)
     curb, ahead = self.right_curb, int(np.argmin(np.abs(X_IDXS - lookahead)))
-    planned = float(np.interp(X_IDXS[ahead], model_output['plan'][0, :, 0], model_output['plan'][0, :, 1]))
-    pull = curb.update(model_output, X_IDXS, v_ego, path, planned, window, ahead, abs(model_curvature), no_lines, turning)
+    pull = curb.update(model_output, X_IDXS, v_ego, path, window, ahead, model_curvature, no_lines, turning, standing)
     if curb.let_go or self.going_around:
       self.gentle = False
     else:  # as long as any of its pull is left

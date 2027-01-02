@@ -1,4 +1,6 @@
 """FM_BlendfulRightCurb and FM_BlendfulCenterLine: the math on made-up roads, and both through modeld_v2's main loop."""
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
@@ -6,7 +8,7 @@ from openpilot.common.prefix import OpenpilotPrefix
 from openpilot.common.realtime import DT_MDL
 from openpilot.sunnypilot.fm_tests import modeld_bench
 from openpilot.sunnypilot.modeld_v2.blendful import Blendful
-from openpilot.sunnypilot.modeld_v2.fm_curb import CENTER_LINE_DISTANCE, CURB_DISTANCE, clamp_distance
+from openpilot.sunnypilot.modeld_v2.fm_curb import CENTER_LINE_DISTANCE, CURB_DISTANCE, PASSED, SomethingParked, clamp_distance, standing_still
 from openpilot.sunnypilot.modeld_v2.tests.test_blendful import X, frame
 
 
@@ -58,11 +60,31 @@ def test_keeps_right_without_lines(v):
   assert b.right_curb.now == pytest.approx(2.6)
 
 
-@pytest.mark.parametrize('case', [{'curb': 2.0}, {'curb': 1.5}, {'std': 1.2}, {'curb': 4.8}, {'curb': 3.6}, {'probs': (0.9, 0.9)}, {'k': 0.03}, {'v': 19.0}])
+@pytest.mark.parametrize('case', [{'curb': 2.0}, {'curb': 1.5}, {'std': 1.2}, {'curb': 5.8}, {'curb': 3.8}, {'probs': (0.9, 0.9)}, {'k': 0.05}, {'v': 19.0}])
 def test_stays_out(case):
-  """At or right of the distance, no sure curb, a curb too far to be this lane's, a plan far left of the rule, lines, a bend, too fast."""
+  """At or right of the distance, no sure curb, a curb too far away, the model's right line leaves room for something, lines, a corner, too fast."""
   b, plain = make(), Blendful(min_speed=0.6)
   assert np.abs(run(b, 12, **case) - run(plain, 12, **case)).max() < 1e-3
+
+
+@pytest.mark.parametrize('k', [-0.02, -0.01, 0.01, 0.02])
+def test_bends_count(k):
+  """The middle of a 6.4 m street, 3.0 m from the curb, the model parallel to it."""
+  b, plain = make(), Blendful(min_speed=0.6)
+  v = 8.0
+  push = run(b, 8, v=v, curb=3.0, line=-1.0, k=k) - run(plain, 8, v=v, curb=3.0, line=-1.0, k=k)
+  assert b.right_curb.trust == 1.0 and push[-1] > 0.1
+
+
+@pytest.mark.parametrize('bend', [0.0, -0.01])
+def test_never_toward_the_curb_while_the_model_steers_away(bend):
+  """The plan turns 4e-3 1/m more to the left than the curb: what goes out is at most parallel to the curb."""
+  b, plain, asked = make(), Blendful(min_speed=0.6), bend - 4e-3
+  for _ in range(160):
+    x = road(k=bend, curb=3.0, line=-1.0)
+    x['plan'][0, :, 1] = asked * X ** 2 / 2
+    added = b.update(x, 8.0, True, asked) - plain.update(x, 8.0, True, asked)  # without what the faint lines do anyway
+  assert b.right_curb.trust == 1.0 and 0.0 < added and asked + added <= bend + 2e-4
 
 
 @pytest.mark.parametrize('v', [5.0, 10.0, 15.0])
@@ -86,12 +108,46 @@ def test_the_truck_settles_near_the_distance(v, home):
   assert path.min() > 1.85 and 1.9 < path[-1] < home - 0.25 * (home - 2.0) and np.ptp(path[-200:]) < 0.05, (path.min(), path[-1])
 
 
-def test_lets_go_when_the_model_goes_around_something():
+def drive_past(ahead, y, seconds=12.0, v=8.0, **kw):
+  """Something standing `ahead` m in front and `y` m to the right at the start. -> push, and how far it still is, per frame."""
   b = make()
-  before = run(b, 10)
-  after = run(b, 1.5, plan=lambda t: -min(t, 1.0) * 1.0)
-  assert before[-1] > 0.2 and after[round(0.8 / DT_MDL)] < 0.6 * before[-1]  # half a metre to the left in the plan
-  assert b.right_curb.trust == 0.0
+  run(b, 6, v=v, **kw)
+  push, distance = [], []
+  for i in range(round(seconds / DT_MDL)):
+    d = ahead - v * i * DT_MDL
+    push.append(b.update(road(**kw), v, True, 0.0, standing=[(d, y)] if d > 2 else []) * v ** 2)
+    distance.append(d)
+  return np.array(push), np.array(distance), b
+
+
+def test_no_push_from_35_m_before_a_parked_car_until_it_is_passed():
+  push, d, _ = drive_past(50.0, 1.9)
+  assert push[d > 36].min() > 0.05  # not seen yet
+  # the faint lines' own pull is 0.03. The rest is gone 3 s before the car
+  assert push[(d < 24) & (d > -PASSED + 1)].max() < 0.08 and push[(d < 20) & (d > -PASSED + 1)].max() < 0.05
+  assert push[d < -PASSED - 2.5 * 8.0].min() > 0.05  # and back soon after
+
+
+@pytest.mark.parametrize('y', [2.5, 3.5, -1.5], ids=['mailbox', 'garden', 'parked on the left'])
+def test_what_stands_elsewhere_does_not_count(y):
+  push, _, b = drive_past(50.0, y)
+  assert push.min() > 0.05 and not b.right_curb.is_parked
+
+
+def test_a_car_only_the_model_sees():
+  p, x, lead = SomethingParked(), road(), np.zeros((1, 3, 6, 4))
+  lead[0, 0, 0, :2] = 30.0, 1.9
+  seen = {**x, 'lead': lead, 'lead_prob': np.array([[0.5, 0.0, 0.0]])}
+  path, edge = np.zeros(33), x['road_edges'][0, 1, :, 0]
+  assert [p.update([], seen, X, 8.0, path, edge) for _ in range(4)][-1]
+  lead[0, 0, 0, 1] = 0.3  # one ahead in our own path isn't parked at the curb
+  p = SomethingParked()
+  assert not any(p.update([], seen, X, 8.0, path, edge) for _ in range(20))
+
+
+def test_standing_still():
+  point = lambda d, y, v: SimpleNamespace(dRel=d, yRel=y, vRel=v)  # noqa: E731
+  assert standing_still([point(20, -2, -8.0), point(20, 2, -8.0), point(20, -2, 0.0), point(20, -2, -12.0)], 8.0) == [(21.5, 2), (21.5, -2)]
 
 
 @pytest.mark.parametrize('curb', [1.6, 3.6])
@@ -101,7 +157,7 @@ def test_a_curb_that_jumps_is_not_followed(curb):
   before = run(b, 10, v=8.0)[-1]
   during = run(b, 0.9, v=8.0, curb=curb)
   assert during.max() <= before + 1e-3
-  assert (b.right_curb.trust == 0.0) == (curb < 2.6)
+  assert b.right_curb.trust < 0.2 if curb < 2.6 else b.right_curb.trust == 1.0
   rest = run(b, 4, v=8.0, curb=curb, std=1.5)
   assert rest[-1] < 0.1 * before and jerk(np.r_[before, during, rest]) <= 2.0 + 1e-6
 

@@ -5,37 +5,49 @@ FM Pilot: what Blendful can do with the right curb (the model's right road edge)
 - FM_BlendfulCenterLine: with only a left line, keep at least FM_BlendfulCenterLineDistance from it, the curb being the limit
   (CenterLine, used in Blendful._target). Idea from AdventurePilot's One-Line Mode (lane_centering.py, ported from StarPilot).
 
-Both only ever push to the right. Measured on Dec 30, 2026 (6 drives, 360 s without lines): the right edge is known to under 1 m std 94 %
-of the time, both edges 77 %. By hand the owner sits 2.0 m from it (p10/90 1.8/2.3 over the road widths there), openpilot 2.3 m (1.8/3.1).
-The edge jumps sideways by over 0.7 m about every 11 s, at side streets, driveways and parked cars.
+Both only ever push to the right.
 
-Letting go, at once: a turn signal or a turn, the plan moving left of where it was (going around something) or already far left of the
-curb rule, the edge suddenly closer. Slowly: lines are back, the curb is gone or too far, a bend, or too fast.
+On streets without lines the model often takes the whole street for one lane and drives in the middle, and in left bends it cuts to the left
+(drives of Dec 30, 2026 to Jan 1, 2027: 2.9 m from the right curb in left bends, 4.2 m in the worst tenth; by hand the owner keeps 2.0 m).
+The first version of RightCurb kept out of those places, and pushed toward parked cars until the model swerved (Dec 31 5e--1, Jan 1 5f--4). Now:
+- Something standing at the curb (SomethingParked: radar, or a car the model sees there): no push until the car is past it.
+- The model's own right line, however faint, more than FREE_GAP from the curb: something is there that the model makes room for. No push. On
+  a free street it stays within about 1.2 m, beside parked cars it is 1.5 to 3 m.
+- While the model steers away from the curb, at most parallel to the curb: never toward it.
+- No push at or inside the distance, where the car is now. Bends count, with the distance square to the curb.
 """
 import numpy as np
 
 from openpilot.common.realtime import DT_MDL
 
 MAX_EDGE_STD = 1.0            # m, lane_centering.MAX_ROAD_EDGE_STD
-CURB_RANGE = (1.0, 4.5)       # m from the middle of the car: further away it isn't this lane's
+CURB_RANGE = (0.8, 5.5)       # m from the middle of the car
 CURB_DISTANCE = (1.6, 2.8, 2.0)         # m, lowest, highest and default setting
 CENTER_LINE_DISTANCE = (1.4, 2.4, 1.8)  # m
 CURB_LIMIT = 1.8              # m, keeping away from a center line never brings the car closer to the curb than this
 EXTRA_TAU = 1.0               # s
 FULL_EXTRA = 0.1              # m
-MAX_ERROR = 0.5               # m, half of Blendful's: a slow move over
+MAX_ERROR = 0.7               # m: a slow move over
 JUMP = 0.5                    # m, a curb this far from where it was isn't followed
 TRACK_TAU = 0.3               # s
 HOLD_TIME = 1.0               # s the last correction goes on without a usable curb
-ACQUIRE_TIME = 1.0            # s a curb must be steady before it counts
-RAMP_TIME = 1.5               # s, trust in and out
-SWERVE = (0.25, 0.5)          # m the plan moves left of its usual place
-SWERVE_CLEAR_TIME = 1.0       # s
-USUAL_TAU = 4.0               # s: shorter, and a slow swerve passes for the usual place. Longer, and the model's own way back to its
-                              # place after the curb rule let go would keep the rule out
-FAR_LEFT = (0.9, 1.4)         # m, a plan this far left of the rule has a reason the curb doesn't know
-BEND = (0.01, 0.02)           # 1/m
+ACQUIRE_TIME = 0.5            # s the curb must be steady, and the lines gone, before it counts
+RAMP_TIME = 1.0               # s, trust in and out
+HERE_FADE = 0.3               # m, full push from this much further from the curb than the setting, none at it
+FREE_GAP = (1.3, 1.6)         # m from the model's right line to the curb
+STEERS_AWAY = 1e-3            # 1/m more to the left than the curb bends
+BEND = (0.03, 0.045)          # 1/m, tighter is a corner
+MAX_ROAD = 9.5                # m between the two edges: wider has more than one lane each way
 SPEED = (16.0, 18.0)          # m/s
+
+CAMERA_TO_BUMPER = 1.5        # m, radar distances start at the bumper
+PARKED_RANGE = 35.0           # m, beyond it the curb isn't known well enough to say which side of it something stands
+PARKED_SPEED = 1.5            # m/s
+INSIDE_CURB = 0.2             # m, mailboxes and poles stand outside
+PATH_MARGIN = 1.0             # m left of the planned path that still counts
+PARKED_HITS = 3               # model frames
+PASSED = 5.0                  # m past it, a car's length
+LEAD_PROB = 0.35
 
 
 def clamp_distance(value, limits) -> float:
@@ -85,6 +97,37 @@ class CenterLine:
       self.extra = 0.0
 
 
+class SomethingParked:
+  """Is anything standing between the planned path and the right curb? It counts until the car has passed it."""
+  def __init__(self):
+    self.hits = 0.0
+    self.left_to_pass = 0.0  # m
+
+  def update(self, standing: list[tuple[float, float]], model_output, x: np.ndarray, v_ego: float, path: np.ndarray, edge: np.ndarray | None) -> bool:
+    """standing: (m ahead of the camera, m to the right) of what the radar sees standing still."""
+    self.left_to_pass = max(self.left_to_pass - v_ego * DT_MDL, 0.0)
+    if edge is not None:
+      there = [d for d, y in standing if self._at_the_curb(d, y, x, path, edge, PATH_MARGIN)]
+      if 'lead_prob' in model_output and 'lead' in model_output:
+        for prob, lead in zip(model_output['lead_prob'][0], model_output['lead'][0], strict=False):
+          # a car the model sees over there, standing or not: nothing drives between this car and the curb
+          if prob > LEAD_PROB and self._at_the_curb(float(lead[0, 0]), float(lead[0, 1]), x, path, edge, -1.0):
+            there.append(float(lead[0, 0]))
+      self.hits = min(self.hits + 1.0, 2 * PARKED_HITS) if there else max(self.hits - 0.25, 0.0)
+      if there and self.hits >= PARKED_HITS:
+        self.left_to_pass = max(self.left_to_pass, max(there) + PASSED)
+    return self.left_to_pass > 0.0
+
+  @staticmethod
+  def _at_the_curb(distance: float, y: float, x: np.ndarray, path: np.ndarray, edge: np.ndarray, margin: float) -> bool:
+    return 0.0 < distance < PARKED_RANGE and np.interp(distance, x, path) - margin < y < np.interp(distance, x, edge) - INSIDE_CURB
+
+
+def standing_still(points, v_ego: float) -> list[tuple[float, float]]:
+  """What SomethingParked wants from radarTracks.points (yRel is positive left)."""
+  return [(p.dRel + CAMERA_TO_BUMPER, -p.yRel) for p in points if abs(p.vRel + v_ego) < PARKED_SPEED]
+
+
 class RightCurb:
   def __init__(self):
     self.distance: float | None = None  # the setting, None = off
@@ -96,8 +139,10 @@ class RightCurb:
     self.lost = 0.0       # s
     self.candidate: float | None = None
     self.candidate_time = 0.0
-    self.usual: float | None = None
-    self.clear = SWERVE_CLEAR_TIME
+    self.parked = SomethingParked()
+    self.is_parked = False
+    self.free = 0.0       # the model's right line leaves no room for anything at the curb
+    self.no_lines_time = 0.0
     self.trust = 0.0
     self.dk = 0.0
     self.let_go = False   # let go at once on this frame
@@ -118,46 +163,56 @@ class RightCurb:
       self.candidate += (edge[ahead] - self.candidate) * DT_MDL / (TRACK_TAU + DT_MDL)
       self.candidate_time += DT_MDL
       if self.trust <= 0.0 and self.candidate_time >= TRACK_TAU:  # a new one, once the old one is out of the steering
-        self.curb, self.steady, self.lost, self.candidate, self.usual = edge.copy(), 0.0, 0.0, None, None
+        self.curb, self.steady, self.lost, self.candidate = edge.copy(), 0.0, 0.0, None
     return False
 
-  def update(self, model_output, x: np.ndarray, v_ego: float, path: np.ndarray, planned: float, window: np.ndarray, ahead: int, bend: float,
-             no_lines: bool, turning: bool) -> float:
-    """path: what the request makes of the road ahead, m to the right at x. planned: the model's planned path itself at x[ahead].
-    window: the part of x it is corrected over, ahead: its middle.
+  def update(self, model_output, x: np.ndarray, v_ego: float, path: np.ndarray, window: np.ndarray, ahead: int, model_curvature: float,
+             no_lines: bool, turning: bool, standing: list[tuple[float, float]] | None = None) -> float:
+    """path: where the request goes, m to the right at x. window: the part of x it is corrected over, ahead: its middle.
     Returns the curvature to add (1/m, positive right), trust included."""
     self.let_go = False
-    if self.distance is None or turning:
-      self.let_go = self.trust > 0.0
-      self.reset_steering()
-      if self.distance is None:
-        return 0.0
+    if self.distance is None:
+      self.let_go, self.trust, self.dk = self.trust > 0.0, 0.0, 0.0
+      return 0.0
     edge = right_edge(model_output)
+    planned = np.interp(x, model_output['plan'][0, :, 0], model_output['plan'][0, :, 1])
+    self.is_parked = self.parked.update(standing or [], model_output, x, v_ego, planned, edge)
     tracked = self._track(edge, ahead)
     self.now = float(self.curb[0]) if self.curb is not None and self.lost < HOLD_TIME else 0.0
+    self.no_lines_time = self.no_lines_time + DT_MDL if no_lines else 0.0
 
-    room = 1.0
-    if not tracked and edge is not None and self.curb is not None and edge[ahead] < self.curb[ahead]:
-      room = 0.0  # suddenly closer: a parked car can look like this
+    # suddenly closer, and not for one frame only
+    closer = self.candidate is not None and self.candidate_time > DT_MDL and self.curb is not None and self.candidate < self.curb[ahead]
     if tracked:
-      error = self.curb - self.distance - path  # positive: the path is left of the rule
-      self.dk = 2.0 * float(np.sum(np.clip(error[window], 0.0, MAX_ERROR) * x[window] ** 2) / np.sum(x[window] ** 4))
-      left = float(self.curb[ahead]) - self.distance - min(float(path[ahead]), planned)  # the plan shows a way around first
-      self.usual = left if self.usual is None else self.usual
-      swerve = left - self.usual
-      room = float(np.interp(swerve, SWERVE, [1.0, 0.0]) * np.interp(left, FAR_LEFT, [1.0, 0.0]))
-      self.usual += swerve * DT_MDL / (USUAL_TAU + DT_MDL)
-      self.clear = 0.0 if room < 1.0 else self.clear + DT_MDL
-
-    usable = no_lines and not turning and self.steady >= ACQUIRE_TIME and self.lost < HOLD_TIME and self.clear >= SWERVE_CLEAR_TIME
-    wanted = float(usable) * float(np.interp(bend, BEND, [1.0, 0.0]) * np.interp(v_ego, SPEED, [1.0, 0.0]))
+      self._aim(model_output, x, path, window, ahead, model_curvature)
+    room = 0.0 if turning or self.is_parked or closer else self.free
+    usable = self.no_lines_time >= ACQUIRE_TIME and self.steady >= ACQUIRE_TIME and self.lost < HOLD_TIME and not self._wide_road(model_output)
+    wanted = float(usable) * float(np.interp(abs(model_curvature), BEND, [1.0, 0.0]) * np.interp(v_ego, SPEED, [1.0, 0.0]))
     step = DT_MDL / RAMP_TIME
     self.trust = min(max(wanted, self.trust - step), self.trust + step)
     if room < self.trust:
       self.trust, self.let_go = room, True
     return self.trust * self.dk
 
-  def reset_steering(self):
-    self.trust = self.dk = 0.0
-    self.clear = 0.0
-    self.usual = None
+  def _aim(self, model_output, x, path, window, ahead, model_curvature):
+    """self.dk: what it takes to get to the distance, and self.free."""
+    curb = self.curb
+    line = model_output['lane_lines'][0, 2, :, 0]
+    gap = max(float(curb[0] - line[0]), float(curb[ahead] - line[ahead]))
+    self.free = float(np.interp(gap, FREE_GAP, [1.0, 0.0]))
+
+    square = 1.0 / np.sqrt(1.0 + np.gradient(curb, x) ** 2)  # the curb runs off at an angle in a bend: the distance to it is shorter than sideways
+    error = np.clip((curb - path) * square - self.distance, 0.0, MAX_ERROR)
+    dk = 2.0 * float(np.sum(error[window] * x[window] ** 2) / np.sum(x[window] ** 4))
+    dk *= float(np.interp(curb[0] * square[0] - self.distance, [0.0, HERE_FADE], [0.0, 1.0]))
+
+    near = x <= x[window][-1]
+    curb_bend = 2.0 * float(np.polyfit(x[near], curb[near], 2)[0])
+    if model_curvature < curb_bend - STEERS_AWAY:
+      dk = min(dk, curb_bend - model_curvature)
+    self.dk = dk
+
+  @staticmethod
+  def _wide_road(model_output) -> bool:
+    left, std = float(model_output['road_edges'][0, 0, 0, 0]), float(model_output['road_edges_stds'][0, 0, 0, 0])
+    return std < MAX_EDGE_STD and float(model_output['road_edges'][0, 1, 0, 0]) - left > MAX_ROAD

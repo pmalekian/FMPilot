@@ -60,7 +60,7 @@ sections:
   - key: FM_BlendfulRightCurb
     widget: toggle
     title: 'Blendful: Follow the Right Curb'
-    description: With no lane lines in view, Blendful keeps you to the right, at the set distance from the right curb. It only moves you to the right, up to about 35 mph (58 km/h). It lets go for turn signals and turns, and when the driving model moves around something such as a parked car. Can be changed while driving.
+    description: With no lane lines in view, Blendful keeps you to the right, at the set distance from the right curb. It only moves you to the right, up to about 35 mph (58 km/h). It lets go for turn signals and turns, and for parked cars. Can be changed while driving.
     visibility:
     - {type: param, key: Blendful, equals: true}
     enablement:

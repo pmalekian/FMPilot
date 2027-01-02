@@ -592,6 +592,7 @@ struct ModelDataV2SP @0xa1680744031fdb2d {
                                     # 2 the right curb (FM_BlendfulRightCurb)
   fmCurbDistance @24 :Float32;      # m, the middle of the truck to the right curb in use. 0 = none
   fmCurbTrust @25 :Float32;         # 0 to 1, how much the right curb steers
+  fmCurbParked @26 :Bool;           # something stands at the right curb, or was just passed: the curb doesn't steer
 
   enum TurnDirection {
     none @0;
