@@ -16,7 +16,8 @@ from opendbc.car import structs
 from openpilot.cereal import log
 from openpilot.common.constants import CV
 from openpilot.sunnypilot import read_setting
-from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.evp_turn import EvpFollowPath, plan_curvature
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.evp_turn import EvpFollowPath, plan_curvature, turn_sign
+from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.finish_turn import FinishTurn
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.helpers import CURVATURE_HOLD_CONFIRM_MIN, rolling_lat_active
 from openpilot.sunnypilot.selfdrive.controls.lib.fm_turn.prefs import (FollowPathPreference, TurnDesire, TurnDesirePreference, TurnMode,
                                                                           TurnModePreference)
@@ -44,12 +45,14 @@ class TurnAssistControl:
     self.rolling_speed = max(ROLLING_SPEED, cp.minSteerSpeed)
     self.unlock = TurnUnlock()
     self.follow_path = EvpFollowPath()
+    self.finish_turn = FinishTurn()
     self.enabled = False
     self.hint_enabled = False
     self.admitted = False  # T1: a turn from a crawl, not the rolling kind
     self.direction = 0  # of the turn signal
     self.added = 0.0  # for logs
     self.followed = 0.0  # for logs
+    self.finished = 0.0  # for logs: also what it would have added
 
   def update_curvature(self, sm, lat_active: bool, measured: float, requested: float) -> float:
     """requested: the model's or the maneuver plan's, before anything else changes it."""
@@ -91,25 +94,35 @@ class TurnAssistControl:
       curvature = unlock.resume_curvature(cs, model, curvature, admitted=bool(ready and ramps and curvature == model.action.desiredCurvature))
     self.admitted = bool(ready and unlocked and not unlock.rolling_turn)
     self.added = curvature - requested
-    return self.follow_planned_path(sm, steering, curvature)
+    return self.follow_planned_path(sm, steering, measured, curvature)
 
-  def follow_planned_path(self, sm, lat_active: bool, requested: float) -> float:
+  def follow_planned_path(self, sm, lat_active: bool, measured: float, requested: float) -> float:
     """EVPilot's lines in controlsd. The trigger is modeld's (TurnIntent.followed_turn): with Lane Turn Desire EVPilot's own. As there it has
-    no stop check of its own, and lateral counts as on at a stop."""
-    self.followed = 0.0
+    no stop check of its own, and lateral counts as on at a stop. Then FM_FinishTurn."""
+    self.followed = self.finished = 0.0
     if self.mode != TurnMode.EVP_FOLLOW_PATH or not lat_active:
       self.follow_path.reset()
+      self.finish_turn.reset()
       return requested
     if sm.alive['modelDataV2SP'] and sm['modelDataV2SP'].fmWheelHeld:  # FM_HoldWheelAtStop: the driver put the wheel there
       self.follow_path.reset()
+      self.finish_turn.reset()
       return requested
     model = sm['modelV2']
     direction = sm['modelDataV2SP'].fmTurnDirection if sm.alive['modelDataV2SP'] else None
     plan_k = plan_curvature(list(model.orientationRate.t), list(model.orientationRate.z), list(model.velocity.x))
-    curvature = self.follow_path.update(requested, sm['carState'].vEgo, direction, not sm.valid['lateralManeuverPlan'], plan_k,
-                                        smooth_end=self.path_preference.settings.smooth_end)
+    cs, settings, active, finish = sm['carState'], self.path_preference.settings, not sm.valid['lateralManeuverPlan'], self.finish_turn
+    heading = math.degrees(model.orientation.z[-1]) if len(model.orientation.z) and sm.all_checks(['modelV2']) else None
+    finish.watch(turn_sign(direction) if active else 0.0, cs.vEgo, measured, heading, model.frameId)
+    curvature = self.follow_path.update(requested, cs.vEgo, direction, active, plan_k, smooth_end=settings.smooth_end,
+                                        exit_counts=finish.exit_counts or not settings.finish_turn)
     self.followed = curvature - requested
-    return curvature
+    self.finished = finish.update(curvature, cs.vEgo, cs.steeringTorque, cs.brakePressed)
+    return curvature + self.finished if self.finish_steers else curvature
+
+  @property
+  def finish_steers(self) -> bool:
+    return self.path_preference.settings.finish_turn and self.finish_turn.direction > 0.0
 
   def prepare(self, lac, desired_curvature: float) -> None:
     """desired_curvature: the final request, as the torque controller gets it."""
@@ -123,7 +136,10 @@ class TurnAssistControl:
     """carControlSP, after the torque controller ran. What Turn Assist does is 0 while it is off; the settings as adopted tell off from idle."""
     fields = {'fmTurnMode': int(self.mode), 'fmTurnAssistOn': self.enabled, 'fmTurnHintOn': self.hint_enabled}
     if self.mode == TurnMode.EVP_FOLLOW_PATH:
-      fields.update(fmFollowPathCurvature=float(self.followed))
+      finish = self.finish_turn
+      fields.update(fmFollowPathCurvature=float(self.followed), fmFinishTurn=int(finish.state(self.finish_steers)),
+                    fmFinishTurnCurvature=float(self.finished), fmTurnTurned=float(finish.turned), fmTurnPlanned=float(finish.planned),
+                    fmTurnTotal=float(finish.total))
     if self.enabled:
       fields.update(fmTurnTorque=float(lac.turn_assist_torque), fmTurnCurvature=float(self.added), fmTurnUnlock=self.unlock.state)
     return fields

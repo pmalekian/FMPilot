@@ -20,6 +20,7 @@ ON_SIGNAL_KEY = "FM_TurnHintOnSignal"
 REPEAT_KEY = "FM_RepeatDesires"
 STOP_CHECK_KEY = "FM_TurnStopCheck"
 SMOOTH_END_KEY = "FM_FollowPathSmoothEnd"
+FINISH_TURN_KEY = "FM_FinishTurn"
 REFRESH_NS = 1_000_000_000
 
 
@@ -124,10 +125,11 @@ class TurnHintPreference:
 class FollowPathSettings:
   """With FM_TurnMode 2, EVP Follow Path."""
   smooth_end: bool = False  # it lets go over the rest of the turn, not within 0.25 s
+  finish_turn: bool = False  # finish_turn.py steers in right turns
 
 
 def read_follow_path(get) -> FollowPathSettings:
-  return FollowPathSettings(_read(get, SMOOTH_END_KEY, False))
+  return FollowPathSettings(_read(get, SMOOTH_END_KEY, False), _read(get, FINISH_TURN_KEY, False))
 
 
 class FollowPathPreference(TurnHintPreference):

@@ -449,6 +449,11 @@ struct CarControlSP @0xa5cd762cd951a455 {
                                             # 2 EVP Follow Path
   fmFollowPathCurvature @17 :Float32;       # 1/m, what EVP Follow Path added to the request. positive is to the right
   fmWobbleDamping @18 :Float32;             # FM_WobbleDamping: 0 off or bypassed (a turn, the wheel behind, too slow or fast), 1 fully damped
+  fmFinishTurn @19 :UInt8;                  # FM_FinishTurn: 0 idle, 1 the planned turn is known, 2 steering, 3 would steer (a left turn, or switched off)
+  fmFinishTurnCurvature @20 :Float32;       # 1/m, what it adds to the request, with fmFinishTurn 3 what it would add. positive is to the right
+  fmTurnTurned @21 :Float32;                # deg turned to the signaled side
+  fmTurnPlanned @22 :Float32;               # deg the model still plans to turn that way
+  fmTurnTotal @23 :Float32;                 # deg, the whole turn as the model planned it at the start. 0 = not known
 
   enum FmSteerController {
     stock @0;

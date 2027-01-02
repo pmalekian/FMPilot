@@ -238,7 +238,14 @@ class SteeringLayoutMici(NavScroller):
                                 description=tr("EVP Follow Path lets go over the rest of the turn.\n" +
                                                "The steering wheel unwinds more gently.\n" +
                                                "Applies once no turn signal is on."))
-    smooth_end.set_visible(lambda: turn_mode.choice == TurnMode.EVP_FOLLOW_PATH)
+    finish_turn = ParamToggleRow(tr("finish the turn"), "FM_FinishTurn",
+                                 description=tr("Right turns with EVP Follow Path. When the driving model gives a\n" +
+                                                "turn up early on, the car carries on turning by itself.\n" +
+                                                "Push the wheel the other way or brake to end it. It cannot tell\n" +
+                                                "if something is in the way, so watch the road.\n" +
+                                                "Applies once no turn signal is on."))
+    for row in (smooth_end, finish_turn):
+      row.set_visible(lambda: turn_mode.choice == TurnMode.EVP_FOLLOW_PATH)
 
     low_speed_curvature = ParamToggleRow(tr("StarPilot low-speed curvature"), "FM_StarPilotLowSpeedCurvature",
                                          description=tr("Below 5.6 mph (9 km/h) the car asks for less steering, as StarPilot does, " +
@@ -270,6 +277,7 @@ class SteeringLayoutMici(NavScroller):
       stop_check,
       turn_mode,
       smooth_end,
+      finish_turn,
       low_speed_curvature,
     ])
 

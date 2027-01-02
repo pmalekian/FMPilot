@@ -11,7 +11,7 @@ Ported for FM Pilot from EVPilot (evpilotgo/openpilot), dev 69daa3ad12:
 - EvpTurnHint: selfdrive/controls/lib/desire_helper.py (d155c39bae, 4165d81ee9). Its R1T wheelbase and steering ratio are the car's own
   here (CarParams).
 - EvpFollowPath: sunnypilot/selfdrive/controls/lib/lane_turn_gain.py, LaneTurnGain (b83f28ec11, 2648a36e3e, 19f399bcfc), unchanged but for
-  what FM_FollowPathSmoothEnd asks for.
+  what FM_FollowPathSmoothEnd and FM_FinishTurn ask for.
 """
 import math
 from dataclasses import dataclass
@@ -165,7 +165,8 @@ class EvpFollowPath:
       self.plan_k += DT_CTRL / (TURN_PLAN_SMOOTH_TAU + DT_CTRL) * (plan_k - self.plan_k)
     return self.plan_k
 
-  def update(self, curvature: float, v_ego: float, turn_direction, active: bool, plan_k: float | None = None, *, smooth_end: bool = False) -> float:
+  def update(self, curvature: float, v_ego: float, turn_direction, active: bool, plan_k: float | None = None, *, smooth_end: bool = False,
+             exit_counts: bool = True) -> float:
     plan_k = self._smooth_plan(plan_k)
     sign = turn_sign(turn_direction) if active else 0.0
     if sign != 0.0 and sign != self.direction:
@@ -186,7 +187,7 @@ class EvpFollowPath:
     # turn exit: the action is unwinding from its peak, so stop pulling it back toward the plan
     s_action = self.direction * curvature
     self.peak = max(self.peak, s_action)
-    if self.exit > 0.0 or (self.peak >= TURN_EXIT_MIN_PEAK and s_action < TURN_EXIT_FRACTION * self.peak):
+    if self.exit > 0.0 or (exit_counts and self.peak >= TURN_EXIT_MIN_PEAK and s_action < TURN_EXIT_FRACTION * self.peak):
       rate = (SMOOTH_EXIT_RATE_RIGHT if self.direction > 0.0 else SMOOTH_EXIT_RATE_LEFT) if smooth_end else TURN_EXIT_RATE
       self.exit = min(1.0, self.exit + rate * DT_CTRL)
 

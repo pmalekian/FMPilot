@@ -694,6 +694,13 @@ sections:
       visibility:
       - {type: capability, field: brand, equals: rivian}
       - {type: param, key: FM_TurnMode, equals: 2}
+    - key: FM_FinishTurn
+      widget: toggle
+      title: Finish the Turn
+      description: Right turns you signal for, with EVP Follow Path. When the driving model plans the turn and then gives it up early on, the car carries on turning by itself until the model is back or the turn is nearly done. Push the steering wheel the other way or brake to end it. It cannot tell a forgotten turn from one given up because something is in the way, so watch the road. A change applies once no turn signal is on.
+      visibility:
+      - {type: capability, field: brand, equals: rivian}
+      - {type: param, key: FM_TurnMode, equals: 2}
   - key: FM_StarPilotLowSpeedCurvature
     widget: toggle
     title: 'Rivian: StarPilot Low-Speed Curvature'
