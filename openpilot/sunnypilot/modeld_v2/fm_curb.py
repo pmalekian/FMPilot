@@ -16,6 +16,9 @@ The first version of RightCurb kept out of those places, and pushed toward parke
   a free street it stays within about 1.2 m, beside parked cars it is 1.5 to 3 m.
 - While the model steers away from the curb, at most parallel to the curb: never toward it.
 - No push at or inside the distance, where the car is now. Bends count, with the distance square to the curb.
+- In left bends only from LEFT_BEND_FROM m, and never more than LEFT_BEND_SHARE of the model's own steering: when the street forks, the right
+  edge goes off into the side street, and steering by it takes the car there (Jan 1, 2027, 64--2 +20: it took a fifth to a third of the model's
+  left steering away for 2.5 s, and the truck went for the cul-de-sac). Nothing at all once the edge bends much less than the model.
 """
 import numpy as np
 
@@ -38,6 +41,10 @@ HERE_FADE = 0.3               # m, full push from this much further from the cur
 LEAVING = 0.5                 # m: with the path ahead this much further out than that, it counts as there already
 FREE_GAP = (1.3, 1.6)         # m from the model's right line to the curb
 STEERS_AWAY = 1e-3            # 1/m more to the left than the curb bends
+LEFT_BEND = (3e-3, 6e-3)      # 1/m the model steers left: from here on the next three count, fully at the second
+LEFT_BEND_FROM = 3.0          # m from the curb
+LEFT_BEND_SHARE = 0.15        # of the model's own curvature
+PEELS_OFF = (0.25, 0.4)       # the curb's bend / the model's: no push, full push. Plain left bends 0.43 and up, the fork 0.44 down to below 0
 BEND = (0.03, 0.045)          # 1/m, tighter is a corner
 MAX_ROAD = 9.5                # m between the two edges: wider has more than one lane each way
 SPEED = (16.0, 18.0)          # m/s
@@ -230,14 +237,20 @@ class RightCurb:
     square = 1.0 / np.sqrt(1.0 + np.gradient(curb, x) ** 2)  # the curb runs off at an angle in a bend: the distance to it is shorter than sideways
     error = np.clip((curb - path) * square - self.distance, 0.0, MAX_ERROR)
     dk = 2.0 * float(np.sum(error[window] * x[window] ** 2) / np.sum(x[window] ** 4))
-    here = max(curb[0] * square[0], (curb[ahead] - path[ahead]) * square[ahead] - LEAVING)  # or about to be
-    dk *= float(np.interp(here - self.distance, [0.0, HERE_FADE], [0.0, 1.0]))
+    now = float(curb[0] * square[0])
+    here = max(now, float((curb[ahead] - path[ahead]) * square[ahead]) - LEAVING)  # or about to be
+    push = dk * float(np.interp(here - self.distance, [0.0, HERE_FADE], [0.0, 1.0]))
 
     near = x <= x[window][-1]
     curb_bend = 2.0 * float(np.polyfit(x[near], curb[near], 2)[0])
+    left = float(np.interp(-model_curvature, LEFT_BEND, [0.0, 1.0]))
+    if left > 0.0:
+      in_bend = min(dk * float(np.interp(now - max(self.distance, LEFT_BEND_FROM), [0.0, HERE_FADE], [0.0, 1.0])), LEFT_BEND_SHARE * -model_curvature)
+      in_bend *= float(np.interp(curb_bend / model_curvature, PEELS_OFF, [0.0, 1.0]))
+      push += left * (min(in_bend, push) - push)
     if model_curvature < curb_bend - STEERS_AWAY:
-      dk = min(dk, curb_bend - model_curvature)
-    self.dk = dk
+      push = min(push, curb_bend - model_curvature)
+    self.dk = push
 
   @staticmethod
   def _wide_road(model_output) -> bool:

@@ -67,21 +67,45 @@ def test_stays_out(case):
   assert np.abs(run(b, 12, **case) - run(plain, 12, **case)).max() < 1e-3
 
 
-@pytest.mark.parametrize('k', [-0.02, -0.01, 0.01, 0.02])
-def test_bends_count(k):
-  """The middle of a 6.4 m street, 3.0 m from the curb, the model parallel to it."""
+def in_bend(k, curb, edge_k=None, v=8.0):
+  """The model steers k, the curb bends edge_k (None: the same) and is `curb` m away. -> 1/m the curb rule adds"""
   b, plain = make(), Blendful(min_speed=0.6)
-  v = 8.0
-  push = run(b, 8, v=v, curb=3.0, line=-1.0, k=k) - run(plain, 8, v=v, curb=3.0, line=-1.0, k=k)
-  assert b.right_curb.trust == 1.0 and push[-1] > 0.1
+  for _ in range(160):
+    x = road(k=k if edge_k is None else edge_k, curb=curb, line=curb - 4.0)
+    x['plan'][0, :, 1] = k * X ** 2 / 2
+    added = b.update(x, v, True, k) - plain.update(x, v, True, k)
+  assert b.right_curb.trust == 1.0
+  return added
 
 
-@pytest.mark.parametrize('bend', [0.0, -0.01])
-def test_never_toward_the_curb_while_the_model_steers_away(bend):
+@pytest.mark.parametrize('k', [0.01, 0.02])
+def test_right_bends_count(k):
+  """The middle of a 6.4 m street, 3.0 m from the curb, the model parallel to it."""
+  assert in_bend(k, 3.0) * 8.0 ** 2 > 0.1
+
+
+@pytest.mark.parametrize('k', [-0.008, -0.014, -0.025])
+def test_left_bends_count_from_3_m_and_only_a_little(k):
+  assert abs(in_bend(k, 2.9)) < 2e-4
+  assert 0.1 * -k < in_bend(k, 3.8) <= 0.15 * -k + 2e-4
+
+
+def test_a_slight_left_bend_is_a_straight():
+  assert in_bend(-0.002, 2.8) == pytest.approx(in_bend(0.0, 2.8), rel=0.25) and in_bend(0.0, 2.8) > 1e-3
+
+
+@pytest.mark.parametrize('edge_k', [-0.003, 0.0, 0.006])
+def test_a_fork(edge_k):
+  """Jan 1, 64--2 +20: the model follows the road to the left, the right edge goes off into a cul-de-sac."""
+  assert abs(in_bend(-0.018, 3.8, edge_k)) < 3e-4
+
+
+@pytest.mark.parametrize('bend,curb', [(0.0, 3.0), (-0.01, 3.8)])
+def test_never_toward_the_curb_while_the_model_steers_away(bend, curb):
   """The plan turns 4e-3 1/m more to the left than the curb: what goes out is at most parallel to the curb."""
   b, plain, asked = make(), Blendful(min_speed=0.6), bend - 4e-3
   for _ in range(160):
-    x = road(k=bend, curb=3.0, line=-1.0)
+    x = road(k=bend, curb=curb, line=curb - 4.0)
     x['plan'][0, :, 1] = asked * X ** 2 / 2
     added = b.update(x, 8.0, True, asked) - plain.update(x, 8.0, True, asked)  # without what the faint lines do anyway
   assert b.right_curb.trust == 1.0 and 0.0 < added and asked + added <= bend + 2e-4
